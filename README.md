@@ -77,6 +77,8 @@ src/
 - Markdown 渲染严格遵循 Markdown → KaTeX → DOMPurify → `v-html`。
 - `WsClient` 封装连接、事件回调与有限次数自动重连。
 - i18n 默认跟随浏览器语言，持久化键为 `oj.locale`，缺失翻译在开发环境告警。
+- 主题默认跟随系统 `prefers-color-scheme`，也可通过顶部按钮循环切换「跟随系统 / 浅色 / 深色」，保存键为 `oj.theme`。
+- 导航默认位于顶部，可切换到类似 Edge 标签页的侧边导航；侧边导航支持收缩，偏好分别保存于 `oj.navigation.mode` 和 `oj.navigation.collapsed`。
 
 ## 当前演示数据
 

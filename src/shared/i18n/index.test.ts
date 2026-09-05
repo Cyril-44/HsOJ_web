@@ -6,5 +6,7 @@ describe('i18n resources', () => {
   it('contains the supported locale domains', () => {
     expect(Object.keys(zhCN)).toEqual(Object.keys(enUS))
     expect(zhCN.nav.home).toBe('首页')
+    expect(zhCN.common.toggleTheme).toBe('切换明暗主题')
+    expect(enUS.nav.sideMode).toBe('Use side navigation')
   })
 })
