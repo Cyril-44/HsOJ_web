@@ -1,0 +1,10 @@
+import { describe, expect, it } from 'vitest'
+import zhCN from './locales/zh-CN'
+import enUS from './locales/en-US'
+
+describe('i18n resources', () => {
+  it('contains the supported locale domains', () => {
+    expect(Object.keys(zhCN)).toEqual(Object.keys(enUS))
+    expect(zhCN.nav.home).toBe('首页')
+  })
+})
