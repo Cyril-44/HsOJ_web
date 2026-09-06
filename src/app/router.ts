@@ -6,6 +6,8 @@ import { useTeamStore } from '../features/team/stores/team'
 import AppLayout from '../layouts/AppLayout.vue'
 import GenericPage from '../pages/GenericPage.vue'
 import LoginPage from '../pages/LoginPage.vue'
+import ProblemsPage from '../pages/ProblemsPage.vue'
+import ProblemDetailPage from '../pages/ProblemDetailPage.vue'
 
 const routes = [
   { path: '/', redirect: '/home' },
@@ -15,9 +17,9 @@ const routes = [
     component: AppLayout,
     children: [
       { path: 'home', component: GenericPage, meta: { title: 'nav.home' } },
-      { path: 'problems', component: GenericPage, meta: { title: 'problem.list' } },
-      { path: 'problems/:slug', component: GenericPage, meta: { title: 'problem.detail' } },
-      { path: 'problems/:slug/submit', component: GenericPage, meta: { title: 'problem.submitCode' } },
+      { path: 'problems', component: ProblemsPage, meta: { title: 'problem.list', authRequired: true } },
+      { path: 'problems/:slug', component: ProblemDetailPage, meta: { title: 'problem.detail', authRequired: true } },
+      { path: 'problems/:slug/submit', component: GenericPage, meta: { title: 'problem.submitCode', authRequired: true } },
       { path: 'submissions', component: GenericPage, meta: { title: 'nav.submissions' } },
       { path: 'submissions/:id', component: GenericPage, meta: { title: 'nav.submissions' } },
       { path: 'contests', component: GenericPage, meta: { title: 'contest.list' } },
@@ -49,8 +51,11 @@ const routes = [
 ]
 
 const router = createRouter({ history: createWebHistory(), routes })
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const auth = useAuthStore()
+  if (to.meta.authRequired && !auth.isAuthenticated && localStorage.getItem('oj.accessToken')) {
+    await auth.loadCurrentUser()
+  }
   if (to.meta.authRequired && !auth.isAuthenticated) return { path: '/login', query: { redirect: to.fullPath } }
   if (to.meta.workspaceRequired && useWorkspaceStore().current.type !== 'personal') return '/home'
   if (to.meta.teamPermission && useTeamStore().currentRole === 'viewer' && to.meta.teamPermission !== 'team.read') return '/home'

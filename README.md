@@ -41,7 +41,7 @@ VITE_API_BASE_URL=/api/v1
 VITE_USE_MOCK=true
 ```
 
-- `VITE_API_BASE_URL`：Go API 的基础地址，默认 `/api/v1`。
+- `VITE_API_BASE_URL`：Go API 的 origin，默认 `http://localhost:8080`；接口路径会自动追加 `/api/v1/...`。
 - `VITE_USE_MOCK`：Mock 开关。`src/mocks` 已准备演示数据；接入真实 API 时由 feature API 切换到后端请求。
 - 不要把 MinIO 密钥放入前端。文件上传、下载必须使用后端返回的预签名 URL。
 
@@ -96,6 +96,7 @@ src/
 
 - [x] Vite 工程、主题、i18n、应用布局、全量路由骨架
 - [x] Auth、Token 请求拦截、权限守卫和用户菜单入口
+- [x] 真实 API 登录、当前用户加载、题目列表和题目详情查看
 - [x] 题目、提交、Markdown/KaTeX/DOMPurify、Monaco Editor 边界
 - [x] 个人云盘、个人题目、收藏夹和团队 feature API/Store 边界
 - [x] 比赛、通知、WebSocket、Chat API/Store 边界

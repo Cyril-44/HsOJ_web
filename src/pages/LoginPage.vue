@@ -2,7 +2,46 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../features/auth/stores/auth'
-const router = useRouter(); const auth = useAuthStore(); const username = ref('demo'); const password = ref('demo')
-function login() { if (username.value && password.value) { auth.user = { id: 'u1', username: username.value, displayName: username.value }; router.push('/home') } }
+import axios from 'axios'
+
+const router = useRouter()
+const auth = useAuthStore()
+const email = ref('')
+const password = ref('')
+const errorMessage = ref('')
+
+async function login() {
+  errorMessage.value = ''
+  if (!email.value || !password.value) {
+    errorMessage.value = 'auth.required'
+    return
+  }
+  try {
+    await auth.login(email.value, password.value)
+    await router.push('/problems')
+  } catch (error: unknown) {
+    errorMessage.value = axios.isAxiosError(error) && error.response?.status === 401
+      ? 'auth.invalid'
+      : 'errors.server'
+  }
+}
 </script>
-<template><section class="login-card"><h1>{{ $t('auth.loginTitle') }}</h1><label>{{ $t('auth.username') }}<input v-model="username" /></label><label>{{ $t('auth.password') }}<input v-model="password" type="password" /></label><button class="primary" @click="login">{{ $t('common.login') }}</button></section></template>
+<template>
+  <section class="login-card">
+    <h1>{{ $t('auth.loginTitle') }}</h1>
+    <p v-if="errorMessage" class="error-message">{{ $t(errorMessage) }}</p>
+    <form @submit.prevent="login">
+      <label>
+        {{ $t('auth.email') }}
+        <input v-model="email" type="email" autocomplete="email" required />
+      </label>
+      <label>
+        {{ $t('auth.password') }}
+        <input v-model="password" type="password" autocomplete="current-password" required />
+      </label>
+      <button class="primary" type="submit" :disabled="auth.isLoading">
+        {{ auth.isLoading ? $t('common.loading') : $t('common.login') }}
+      </button>
+    </form>
+  </section>
+</template>
