@@ -72,6 +72,12 @@ button { color: inherit; }
   color: var(--primary);
 }
 .toolbar { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.login-link { padding: 7px 12px; color: var(--primary); border: 1px solid var(--primary); border-radius: 8px; font-weight: 600; }
+.user-menu { display: flex; align-items: center; gap: 8px; }
+.user-avatar { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; color: #fff; background: var(--primary); font-size: .85rem; font-weight: 700; }
+.user-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.logout-button { padding: 4px 0; border: 0; color: var(--muted); background: transparent; cursor: pointer; }
+.logout-button:hover { color: var(--primary); }
 .icon-button, .mode-button, .collapse-button {
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -126,6 +132,7 @@ button { color: inherit; }
 .problem-io h2 { font-size: 1rem; }
 .error-message { color: #dc2626; }
 .login-card form { display: grid; gap: 16px; }
+.secondary-action { display: block; color: var(--primary); text-align: center; }
 .card, .login-card {
   background: var(--surface);
   border: 1px solid var(--border);

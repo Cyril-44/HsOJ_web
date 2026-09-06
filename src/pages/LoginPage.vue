@@ -42,6 +42,7 @@ async function login() {
       <button class="primary" type="submit" :disabled="auth.isLoading">
         {{ auth.isLoading ? $t('common.loading') : $t('common.login') }}
       </button>
+      <RouterLink class="secondary-action" to="/register">{{ $t('auth.register') }}</RouterLink>
     </form>
   </section>
 </template>

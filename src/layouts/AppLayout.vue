@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { RouterLink, RouterView } from 'vue-router'
+import { useAuthStore } from '../features/auth/stores/auth'
 import LanguageSwitcher from '../shared/components/LanguageSwitcher.vue'
 import { useNavigation } from '../shared/navigation/useNavigation'
 import { useTheme } from '../shared/theme/useTheme'
@@ -11,6 +12,7 @@ const links = [
 ] as const
 const { mode, collapsed, setMode, toggleCollapsed } = useNavigation()
 const { isDark, cycleTheme } = useTheme()
+const auth = useAuthStore()
 </script>
 <template>
   <div class="app-shell" :class="[`navigation-${mode}`, { 'navigation-collapsed': collapsed }]">
@@ -28,6 +30,14 @@ const { isDark, cycleTheme } = useTheme()
           {{ mode === 'top' ? $t('nav.sideMode') : $t('nav.topMode') }}
         </button>
         <LanguageSwitcher />
+        <RouterLink v-if="!auth.isAuthenticated" class="login-link" to="/login">
+          {{ $t('common.login') }}
+        </RouterLink>
+        <div v-else class="user-menu">
+          <span class="user-avatar" aria-hidden="true">{{ (auth.user?.displayName ?? '?').slice(0, 1).toUpperCase() }}</span>
+          <span class="user-name">{{ auth.user?.displayName }}</span>
+          <button class="logout-button" type="button" @click="auth.logout">{{ $t('common.logout') }}</button>
+        </div>
       </div>
     </header>
     <aside v-if="mode === 'side'" class="side-navigation">

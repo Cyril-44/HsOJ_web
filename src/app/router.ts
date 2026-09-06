@@ -6,12 +6,14 @@ import { useTeamStore } from '../features/team/stores/team'
 import AppLayout from '../layouts/AppLayout.vue'
 import GenericPage from '../pages/GenericPage.vue'
 import LoginPage from '../pages/LoginPage.vue'
+import RegisterPage from '../pages/RegisterPage.vue'
 import ProblemsPage from '../pages/ProblemsPage.vue'
 import ProblemDetailPage from '../pages/ProblemDetailPage.vue'
 
 const routes = [
   { path: '/', redirect: '/home' },
   { path: '/login', component: LoginPage, meta: { title: 'auth.loginTitle' } },
+  { path: '/register', component: RegisterPage, meta: { title: 'auth.registerTitle' } },
   {
     path: '/',
     component: AppLayout,

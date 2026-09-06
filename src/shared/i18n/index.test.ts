@@ -8,5 +8,7 @@ describe('i18n resources', () => {
     expect(zhCN.nav.home).toBe('首页')
     expect(zhCN.common.toggleTheme).toBe('切换明暗主题')
     expect(enUS.nav.sideMode).toBe('Use side navigation')
+    expect(zhCN.auth.register).toBe('注册')
+    expect(enUS.auth.register).toBe('Register')
   })
 })

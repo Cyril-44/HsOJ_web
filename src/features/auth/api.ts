@@ -41,6 +41,8 @@ export function normalizeLoginResponse(value: unknown): LoginResponse {
 }
 
 export const authApi = {
+  register: (payload: { email: string; password: string }) =>
+    http.post<unknown>('/api/v1/auth/register', payload),
   login: (payload: { email: string; password: string }) =>
     http.post<unknown>('/api/v1/auth/login', payload).then((response) => normalizeLoginResponse(response.data)),
   me: () =>

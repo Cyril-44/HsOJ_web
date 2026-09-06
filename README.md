@@ -97,6 +97,7 @@ src/
 - [x] Vite 工程、主题、i18n、应用布局、全量路由骨架
 - [x] Auth、Token 请求拦截、权限守卫和用户菜单入口
 - [x] 真实 API 登录、当前用户加载、题目列表和题目详情查看
+- [x] 顶部栏登录/用户信息、退出登录和注册页面
 - [x] 题目、提交、Markdown/KaTeX/DOMPurify、Monaco Editor 边界
 - [x] 个人云盘、个人题目、收藏夹和团队 feature API/Store 边界
 - [x] 比赛、通知、WebSocket、Chat API/Store 边界

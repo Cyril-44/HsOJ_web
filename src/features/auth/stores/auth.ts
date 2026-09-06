@@ -17,6 +17,15 @@ export const useAuthStore = defineStore('auth', () => {
       isLoading.value = false
     }
   }
+  async function register(email: string, password: string) {
+    isLoading.value = true
+    try {
+      await authApi.register({ email, password })
+      await login(email, password)
+    } finally {
+      isLoading.value = false
+    }
+  }
   async function loadCurrentUser() {
     if (!localStorage.getItem('oj.accessToken')) return
     isLoading.value = true
@@ -32,5 +41,5 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null
     localStorage.removeItem('oj.accessToken')
   }
-  return { user, isAuthenticated, isLoading, login, loadCurrentUser, logout }
+  return { user, isAuthenticated, isLoading, login, register, loadCurrentUser, logout }
 })
