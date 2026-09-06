@@ -10,5 +10,7 @@ describe('i18n resources', () => {
     expect(enUS.nav.sideMode).toBe('Use side navigation')
     expect(zhCN.auth.register).toBe('注册')
     expect(enUS.auth.register).toBe('Register')
+    expect(zhCN.nav.pin).toBe('固定侧边栏')
+    expect(enUS.nav.unpin).toBe('Unpin sidebar')
   })
 })
