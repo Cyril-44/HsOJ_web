@@ -1,2 +1,11 @@
-import type { UserRole } from '../../shared/types'
-export type Team = { id: string; slug: string; name: string; role: UserRole }
+export type Team = {
+  id: string
+  name: string
+  ownerId: string
+  createdAt: string
+}
+
+export type TeamMemberAddRequest = {
+  userId: string
+  reason: string
+}

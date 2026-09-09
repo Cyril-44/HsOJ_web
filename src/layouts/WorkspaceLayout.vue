@@ -1,1 +1,5 @@
-<template><div class="workspace-layout"><RouterView /></div></template>
+<template>
+  <div class="workspace-layout">
+    <RouterView />
+  </div>
+</template>

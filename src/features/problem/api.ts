@@ -1,41 +1,158 @@
-import { http } from '../../shared/api/http'
-import type { Problem } from './types'
+import { http, unwrapResponse } from '../../shared/api/http'
+import type {
+  LocalizedContent,
+  PrivilegedReason,
+  ProblemBank,
+  ProblemBankInput,
+  ProblemCreateRequest,
+  ProblemDetail,
+  ProblemGrant,
+  ProblemGrantInput,
+  ProblemPublishRequest,
+  ProblemRevision,
+  ProblemSummary,
+  ProblemType,
+  ProblemUpdateRequest,
+  TestCase,
+  TestCaseGroup,
+  TestCaseGroupInput,
+  TestCaseInput,
+  TestdataCreateRequest,
+  TestdataPatchRequest,
+  TestdataRevision,
+} from './types'
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
-function unwrapData(value: unknown): unknown {
-  if (!isRecord(value) || !('data' in value)) return value
-  return value.data
-}
-
-function normalizeProblem(value: unknown, index: number): Problem {
-  const record = isRecord(value) ? value : {}
-  const id = typeof record.id === 'string' || typeof record.id === 'number' ? String(record.id) : `problem-${index}`
-  const title = typeof record.title === 'string' ? record.title : `Problem ${index + 1}`
-  return {
-    id,
-    slug: typeof record.slug === 'string' ? record.slug : id,
-    title,
-    difficulty: typeof record.difficulty === 'string' ? record.difficulty : undefined,
-    statement: typeof record.statement === 'string' ? record.statement : undefined,
-    description: typeof record.description === 'string' ? record.description : undefined,
-    input: typeof record.input === 'string' ? record.input : undefined,
-    output: typeof record.output === 'string' ? record.output : undefined,
-  }
-}
-
-function normalizeProblemList(value: unknown): Problem[] {
-  const payload = unwrapData(value)
-  const items = Array.isArray(payload)
-    ? payload
-    : isRecord(payload) && Array.isArray(payload.items)
-      ? payload.items
-      : []
-  return items.map(normalizeProblem)
-}
+type List<T> = { items: T[] }
 
 export const problemApi = {
-  list: () => http.get<unknown>('/api/v1/problems').then((response) => normalizeProblemList(response.data)),
+  banks: () => unwrapResponse<List<ProblemBank>>(http.get('/problem-banks')),
+  createBank: (payload: ProblemBankInput) =>
+    unwrapResponse<ProblemBank>(http.post('/problem-banks', payload)),
+  types: () => unwrapResponse<List<ProblemType>>(http.get('/problem-types')),
+  list: () => unwrapResponse<List<ProblemSummary>>(http.get('/problems')),
+  create: (payload: ProblemCreateRequest) =>
+    unwrapResponse<ProblemDetail>(http.post('/problems', payload)),
+  detail: (slug: string) =>
+    unwrapResponse<ProblemDetail>(http.get(`/problems/${slug}`)),
+  update: (slug: string, payload: ProblemUpdateRequest) =>
+    unwrapResponse<ProblemDetail>(http.patch(`/problems/${slug}`, payload)),
+  retract: (slug: string, payload: PrivilegedReason) =>
+    http.delete(`/problems/${slug}`, { data: payload }).then(() => undefined),
+  restore: (slug: string, payload: PrivilegedReason) =>
+    unwrapResponse<ProblemDetail>(
+      http.post(`/problems/${slug}/restore`, payload),
+    ),
+  revisions: (slug: string) =>
+    unwrapResponse<List<ProblemRevision>>(
+      http.get(`/problems/${slug}/revisions`),
+    ),
+  restoreRevision: (
+    slug: string,
+    revisionId: string,
+    payload: PrivilegedReason,
+  ) =>
+    unwrapResponse<ProblemDetail>(
+      http.post(`/problems/${slug}/revisions/${revisionId}/restore`, payload),
+    ),
+  publish: (slug: string, payload: ProblemPublishRequest) =>
+    unwrapResponse<ProblemDetail>(
+      http.post(`/problems/${slug}/publish`, payload),
+    ),
+  locales: (slug: string) =>
+    unwrapResponse<List<LocalizedContent>>(
+      http.get(`/problems/${slug}/locales`),
+    ),
+  replaceLocale: (slug: string, payload: LocalizedContent) =>
+    unwrapResponse<ProblemDetail>(
+      http.post(`/problems/${slug}/locales`, payload),
+    ),
+  updateLocale: (slug: string, locale: string, payload: LocalizedContent) =>
+    unwrapResponse<ProblemDetail>(
+      http.patch(`/problems/${slug}/locales/${locale}`, payload),
+    ),
+  deleteLocale: (slug: string, locale: string) =>
+    unwrapResponse<ProblemDetail>(
+      http.delete(`/problems/${slug}/locales/${locale}`),
+    ),
+  testdataRevisions: (slug: string) =>
+    unwrapResponse<List<TestdataRevision>>(
+      http.get(`/problems/${slug}/testdata-revisions`),
+    ),
+  createTestdataRevision: (slug: string, payload: TestdataCreateRequest) =>
+    unwrapResponse<TestdataRevision>(
+      http.post(`/problems/${slug}/testdata-revisions`, payload),
+    ),
+  testdataRevision: (slug: string, id: string) =>
+    unwrapResponse<TestdataRevision>(
+      http.get(`/problems/${slug}/testdata-revisions/${id}`),
+    ),
+  patchTestdataRevision: (
+    slug: string,
+    id: string,
+    payload: TestdataPatchRequest,
+  ) =>
+    unwrapResponse<TestdataRevision>(
+      http.patch(`/problems/${slug}/testdata-revisions/${id}`, payload),
+    ),
+  publishTestdataRevision: (
+    slug: string,
+    id: string,
+    payload: PrivilegedReason,
+  ) =>
+    unwrapResponse<TestdataRevision>(
+      http.post(`/problems/${slug}/testdata-revisions/${id}/publish`, payload),
+    ),
+  testGroups: (slug: string, revisionId: string) =>
+    unwrapResponse<List<TestCaseGroup>>(
+      http.get(`/problems/${slug}/testdata-revisions/${revisionId}/groups`),
+    ),
+  addTestGroup: (
+    slug: string,
+    revisionId: string,
+    payload: TestCaseGroupInput,
+  ) =>
+    unwrapResponse<TestdataRevision>(
+      http.post(
+        `/problems/${slug}/testdata-revisions/${revisionId}/groups`,
+        payload,
+      ),
+    ),
+  testCases: (slug: string, revisionId: string) =>
+    unwrapResponse<List<TestCase>>(
+      http.get(`/problems/${slug}/testdata-revisions/${revisionId}/cases`),
+    ),
+  addTestCase: (
+    slug: string,
+    revisionId: string,
+    groupId: string,
+    payload: TestCaseInput,
+  ) =>
+    unwrapResponse<TestdataRevision>(
+      http.post(
+        `/problems/${slug}/testdata-revisions/${revisionId}/groups/${groupId}/cases`,
+        payload,
+      ),
+    ),
+  updateTestCase: (caseId: string, payload: TestCaseInput) =>
+    unwrapResponse<TestdataRevision>(
+      http.patch(`/testcases/${caseId}`, payload),
+    ),
+  deleteTestCase: (caseId: string, payload: PrivilegedReason) =>
+    unwrapResponse<TestdataRevision>(
+      http.delete(`/testcases/${caseId}`, { data: payload }),
+    ),
+  grants: (slug: string) =>
+    unwrapResponse<List<ProblemGrant>>(http.get(`/problems/${slug}/grants`)),
+  addGrant: (slug: string, payload: ProblemGrantInput) =>
+    unwrapResponse<List<ProblemGrant>>(
+      http.post(`/problems/${slug}/grants`, payload),
+    ),
+  updateGrant: (slug: string, grantId: string, payload: ProblemGrantInput) =>
+    unwrapResponse<List<ProblemGrant>>(
+      http.patch(`/problems/${slug}/grants/${grantId}`, payload),
+    ),
+  deleteGrant: (slug: string, grantId: string, payload: PrivilegedReason) =>
+    unwrapResponse<List<ProblemGrant>>(
+      http.delete(`/problems/${slug}/grants/${grantId}`, { data: payload }),
+    ),
 }

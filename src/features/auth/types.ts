@@ -1,7 +1,73 @@
+import type { Locale } from '../../shared/i18n/types'
+
+export type UserRole = 'user' | 'moderator' | 'admin'
+export type ProfileVisibility = 'public' | 'registered' | 'private'
+
 export type User = {
   id: string
-  username?: string
-  email?: string
+  email: string
   displayName: string
-  avatar?: string
+  preferredLocale: Locale
+  role: UserRole
+  defaultCodeOpen: boolean
+}
+
+export type AuthResponse = {
+  user: User
+  accessToken: string
+}
+
+export type RegisterRequest = {
+  email: string
+  password: string
+  displayName: string
+}
+
+export type LoginRequest = {
+  email: string
+  password: string
+}
+
+export type PublicProfile = {
+  userId: string
+  displayName: string
+  bio: string
+  signature: string
+  avatarUrl: string
+  profileVisibility: ProfileVisibility
+  updatedAt: string
+}
+
+export type ProfileUpdate = Partial<
+  Pick<
+    PublicProfile,
+    'displayName' | 'bio' | 'signature' | 'avatarUrl' | 'profileVisibility'
+  >
+>
+
+export type ProfileRevision = {
+  id: string
+  revisionNo: number
+  profile: PublicProfile
+  createdAt: string
+}
+
+export type PreferencesUpdate = {
+  preferredLocale?: Locale
+  defaultCodeOpen?: boolean
+}
+
+export type EmailChangeRequest = {
+  currentPassword: string
+  newEmail: string
+}
+
+export type PasswordChangeRequest = {
+  currentPassword: string
+  newPassword: string
+}
+
+export type PasswordChangeResponse = {
+  accessToken: string
+  passwordChanged: boolean
 }

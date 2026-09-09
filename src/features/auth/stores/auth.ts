@@ -1,45 +1,66 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { authApi } from '../api'
-import type { User } from '../types'
+import type { AuthResponse, RegisterRequest, User } from '../types'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
   const isLoading = ref(false)
   const isAuthenticated = computed(() => user.value !== null)
+
+  function applyAuth(response: AuthResponse) {
+    localStorage.setItem('oj.accessToken', response.accessToken)
+    user.value = response.user
+  }
+
   async function login(email: string, password: string) {
     isLoading.value = true
     try {
-      const response = await authApi.login({ email, password })
-      localStorage.setItem('oj.accessToken', response.accessToken)
-      user.value = response.user
+      applyAuth(await authApi.login({ email, password }))
     } finally {
       isLoading.value = false
     }
   }
-  async function register(email: string, password: string) {
+
+  async function register(payload: RegisterRequest) {
     isLoading.value = true
     try {
-      await authApi.register({ email, password })
-      await login(email, password)
+      applyAuth(await authApi.register(payload))
     } finally {
       isLoading.value = false
     }
   }
+
   async function loadCurrentUser() {
     if (!localStorage.getItem('oj.accessToken')) return
     isLoading.value = true
     try {
       user.value = await authApi.me()
     } catch {
-      logout()
+      user.value = null
+      localStorage.removeItem('oj.accessToken')
     } finally {
       isLoading.value = false
     }
   }
-  function logout() {
-    user.value = null
-    localStorage.removeItem('oj.accessToken')
+
+  async function logout() {
+    try {
+      await authApi.logout()
+    } finally {
+      user.value = null
+      localStorage.removeItem('oj.accessToken')
+    }
   }
-  return { user, isAuthenticated, isLoading, login, register, loadCurrentUser, logout }
+
+  return {
+    user,
+    isAuthenticated,
+    isLoading,
+    login,
+    register,
+    loadCurrentUser,
+    logout,
+    applyAuth,
+  }
 })

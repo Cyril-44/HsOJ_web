@@ -12,4 +12,9 @@ const md = new MarkdownIt({ html: false, linkify: true }).use(texmath, {
 })
 const rendered = () => DOMPurify.sanitize(md.render(props.source))
 </script>
-<template><div class="markdown-body" v-html="rendered()" /></template>
+<template>
+  <div
+    class="markdown-body"
+    v-html="rendered()"
+  />
+</template>

@@ -1,11 +1,13 @@
-import { http } from '../../shared/api/http'
-import type { Team } from './types'
+import { http, unwrapResponse } from '../../shared/api/http'
+import type { Team, TeamMemberAddRequest } from './types'
 
 export const teamApi = {
-  list: () => http.get<Team[]>('/teams'),
-  create: (name: string) => http.post<Team>('/teams', { name }),
-  members: (slug: string) => http.get(`/teams/${slug}/members`),
-  problemSets: (slug: string) => http.get(`/teams/${slug}/problem-sets`),
-  contests: (slug: string) => http.get(`/teams/${slug}/contests`),
-  drive: (slug: string) => http.get(`/teams/${slug}/drive`),
+  list: () => unwrapResponse<{ items: Team[] }>(http.get('/teams')),
+  create: (name: string) => unwrapResponse<Team>(http.post('/teams', { name })),
+  members: (teamId: string) =>
+    unwrapResponse<{ items: string[] }>(http.get(`/teams/${teamId}/members`)),
+  addMember: (teamId: string, payload: TeamMemberAddRequest) =>
+    unwrapResponse<{ items: string[] }>(
+      http.post(`/teams/${teamId}/members`, payload),
+    ),
 }

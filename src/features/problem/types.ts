@@ -1,10 +1,199 @@
-export type Problem = {
+import type { Locale } from '../../shared/i18n/types'
+
+export type ProblemVisibility = 'public' | 'unlisted' | 'private' | 'archived'
+export type RevisionState = 'draft' | 'active' | 'retracted'
+export type ProblemBankKind = 'local' | 'remote'
+export type TestCaseType =
+  'traditional' | 'interactive' | 'communication' | 'output_only'
+export type GrantSubjectKind =
+  'user' | 'team' | 'workspace_role' | 'system_role'
+export type ProblemGrantPermission = 'view' | 'edit' | 'manage'
+export type GrantEffect = 'allow' | 'deny'
+
+export type ProblemBank = {
   id: string
   slug: string
+  displayName: string
+  kind: ProblemBankKind
+  adapter: string
+  endpoint?: string
+  isPrimary: boolean
+  isEnabled: boolean
+  config?: Record<string, unknown>
+  createdAt: string
+  updatedAt: string
+}
+
+export type ProblemBankInput = {
+  slug: string
+  displayName: string
+  kind?: ProblemBankKind
+  adapter?: string
+  endpoint?: string
+  isEnabled?: boolean
+  config?: Record<string, unknown>
+}
+
+export type ProblemType = {
+  code: 'traditional' | 'interactive' | 'communication' | 'output_only'
+  displayName: string
+  executorKind: string
+  configurationSchema: Record<string, unknown>
+  isEnabled: boolean
+}
+
+export type LocalizedContent = {
+  locale: Locale
   title: string
-  difficulty?: string
   statement?: string
-  description?: string
-  input?: string
-  output?: string
+  inputSpec?: string
+  outputSpec?: string
+}
+
+export type ProblemRevision = {
+  id: string
+  problemId: string
+  revisionNo: number
+  visibility: ProblemVisibility
+  typeCode: string
+  typeConfig: Record<string, unknown>
+  timeLimitMs: number
+  memoryLimitKb: number
+  locales: LocalizedContent[]
+  createdBy: string
+  createdAt: string
+  publishedAt: string | null
+  state: RevisionState
+}
+
+export type ProblemBase = {
+  id: string
+  bankId: string
+  slug: string
+  ownerId: string
+  currentRevisionId: string
+  createdAt: string
+  updatedAt: string
+  deletedAt?: string | null
+}
+
+export type ProblemSummary = ProblemBase & {
+  bank: ProblemBank
+  currentRevision: ProblemRevision
+}
+
+export type ProblemGrant = {
+  id: string
+  problemId: string
+  subjectKind: GrantSubjectKind
+  subjectId: string
+  permission: ProblemGrantPermission
+  effect: GrantEffect
+  expiresAt: string | null
+  createdBy: string
+  createdAt: string
+}
+
+export type ProblemDetail = ProblemSummary & {
+  revisions: ProblemRevision[]
+  grants: ProblemGrant[]
+}
+
+export type ProblemCreateRequest = {
+  slug: string
+  bankId?: string
+  locale: Locale
+  title: string
+  statement?: string
+  inputSpec?: string
+  outputSpec?: string
+  typeCode: string
+  typeConfig?: Record<string, unknown>
+  visibility?: ProblemVisibility
+  timeLimitMs?: number
+  memoryLimitKb?: number
+}
+
+export type ProblemUpdateRequest = {
+  visibility?: ProblemVisibility
+  typeCode?: string
+  typeConfig?: Record<string, unknown>
+  timeLimitMs?: number
+  memoryLimitKb?: number
+  locales?: LocalizedContent[]
+}
+
+export type PrivilegedReason = {
+  reason: string
+}
+
+export type ProblemPublishRequest = PrivilegedReason & {
+  revisionId: string
+}
+
+export type TestAsset = {
+  text?: string
+  fileId?: string
+}
+
+export type TestCaseInput = {
+  type: TestCaseType
+  input?: TestAsset
+  expectedOutput?: TestAsset
+  weight?: number
+  config?: Record<string, unknown>
+}
+
+export type TestCase = TestCaseInput & {
+  id: string
+  testdataRevisionId: string
+  groupId: string
+  ordinal: number
+  weight: number
+}
+
+export type TestCaseGroupInput = {
+  name: string
+  ordinal?: number
+  scoreWeight?: number
+  dependencyGroupName?: string
+  checkerConfig?: Record<string, unknown>
+  cases?: TestCaseInput[]
+}
+
+export type TestCaseGroup = TestCaseGroupInput & {
+  id: string
+  testdataRevisionId: string
+  dependencyGroupId?: string
+  cases: TestCase[]
+}
+
+export type TestdataRevision = {
+  id: string
+  problemId: string
+  problemRevisionId: string
+  revisionNo: number
+  sourceRevisionId?: string
+  createdBy: string
+  createdAt: string
+  publishedAt: string | null
+  groups: TestCaseGroup[]
+}
+
+export type TestdataCreateRequest = {
+  problemRevisionId?: string
+  groups: TestCaseGroupInput[]
+}
+
+export type TestdataPatchRequest = {
+  groups: TestCaseGroupInput[]
+}
+
+export type ProblemGrantInput = {
+  subjectKind: GrantSubjectKind
+  subjectId: string
+  permission: ProblemGrantPermission
+  effect: GrantEffect
+  reason: string
+  expiresAt?: string | null
 }

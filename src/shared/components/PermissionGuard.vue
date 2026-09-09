@@ -7,5 +7,8 @@ const { can } = usePermission()
 </script>
 <template>
   <slot v-if="can(props.permission)" />
-  <span v-else class="muted">{{ $t('team.forbidden') }}</span>
+  <span
+    v-else
+    class="muted"
+  >{{ $t('team.forbidden') }}</span>
 </template>

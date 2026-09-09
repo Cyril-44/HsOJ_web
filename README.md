@@ -25,14 +25,14 @@ npm run dev
 
 ## 可用命令
 
-| 命令 | 作用 |
-| --- | --- |
-| `npm run dev` | 启动 Vite 开发服务器 |
-| `npm run typecheck` | 执行 `vue-tsc --noEmit` |
-| `npm run lint` | 执行 ESLint |
-| `npm run test` | 执行 Vitest 基础测试 |
-| `npm run build` | 类型检查并构建生产包 |
-| `npm run format` | 使用 Prettier 格式化代码 |
+| 命令                | 作用                     |
+| ------------------- | ------------------------ |
+| `npm run dev`       | 启动 Vite 开发服务器     |
+| `npm run typecheck` | 执行 `vue-tsc --noEmit`  |
+| `npm run lint`      | 执行 ESLint              |
+| `npm run test`      | 执行 Vitest 基础测试     |
+| `npm run build`     | 类型检查并构建生产包     |
+| `npm run format`    | 使用 Prettier 格式化代码 |
 
 ## 环境变量
 
@@ -42,7 +42,7 @@ VITE_USE_MOCK=true
 ```
 
 - `VITE_API_BASE_URL`：Go API 的 origin，默认 `http://localhost:8080`；接口路径会自动追加 `/api/v1/...`。
-- `VITE_USE_MOCK`：Mock 开关。`src/mocks` 已准备演示数据；接入真实 API 时由 feature API 切换到后端请求。
+- `VITE_USE_MOCK`：Mock 开关预留。当前页面按 `openapi.yaml` 直接请求 Go API；演示数据保留在 `src/mocks` 供后续本地适配器使用。
 - 不要把 MinIO 密钥放入前端。文件上传、下载必须使用后端返回的预签名 URL。
 
 ## 目录结构
@@ -69,37 +69,45 @@ src/
 
 ## 已实现的边界
 
-- 路由覆盖公共空间、个人 Workspace、团队空间与后台入口。
-- `authRequired`、`workspaceRequired`、`teamPermission` 路由 meta 与导航守卫。
-- `Workspace = personal | team` 类型；团队角色为 `owner / admin / editor / member / viewer`。
-- `PermissionGuard` 与 `usePermission()` 负责权限展示，不在页面模板中写死团队角色判断。
-- Axios 自动附加 Access Token，并为 401 预留 Refresh Token 重试流程。
+- 路由覆盖首页、题目、提交、团队、Workspace、账户设置、公开资料与后台入口。
+- `authRequired` 路由 meta 与导航守卫；接口层面的题目授权、团队授权和后台管理继续由 Go API 最终裁决。
+- Axios 统一追加 `/api/v1`、自动附加 Access Token、为写操作生成 `Idempotency-Key`，并按 envelope 解包 `{ data, meta, error }`。
+- 401 响应会尝试 `/auth/refresh` 轮换 Access Token 后重放原请求；登录、注册与敏感写操作支持按服务端策略附加 `X-Recaptcha-Token`。
 - Markdown 渲染严格遵循 Markdown → KaTeX → DOMPurify → `v-html`。
-- `WsClient` 封装连接、事件回调与有限次数自动重连。
+- 提交详情使用 `/submissions/{id}/events` SSE 实时更新，并用结果接口轮询兜底；通用 `WsClient` 保留给后续 `/ws` 订阅。
 - i18n 默认跟随浏览器语言，持久化键为 `oj.locale`，缺失翻译在开发环境告警。
 - 主题默认跟随系统 `prefers-color-scheme`，也可通过顶部按钮循环切换「跟随系统 / 浅色 / 深色」，保存键为 `oj.theme`。
 - 导航默认位于顶部，可切换到类似 Edge 标签页的侧边导航；侧边导航支持收缩，偏好分别保存于 `oj.navigation.mode` 和 `oj.navigation.collapsed`。
 - 侧边导航默认是浮动 Drawer，可由遮罩关闭；侧栏头部左侧返回顶部模式，右侧固定/取消固定，固定状态会挤压主内容。固定偏好保存于 `oj.navigation.pinned`。
 
-## 当前演示数据
+## 当前 OpenAPI 操作面
 
-`src/mocks/data.ts` 包含 3 个用户、2 个团队、10 个题目、5 篇文章、8 个讨论贴、5 条提交记录和个人云盘目录。页面骨架优先保证布局与边界可运行；后续阶段将接入真实列表、上传队列、表单校验、比赛榜单、通知和 Chat 交互。
+`openapi.yaml` 中已实现的 bootstrap API 均有可操作界面：
+
+- 认证：注册、登录、刷新、退出、当前用户。
+- 账户：资料修订与恢复、资料历史、语言/默认开源偏好、邮箱与密码修改、可见性感知公开资料。
+- 团队：团队列表、创建团队、成员读取与添加。
+- 题目：题库/题型注册表、题目列表与详情、创建与修订、语言内容、发布/撤回/恢复、修订历史恢复。
+- 测试数据：修订列表/读取/创建/修改/发布、分组与用例列表、添加分组/用例、更新/删除用例。
+- 授权：题目 grant 列表、新增、更新与删除。
+- 提交：Python3/Go/C++17 提交、提交列表、详情、测试点结果、修订历史、重测和 SSE 实时状态。
+- 平台：健康检查、服务端 i18n、Workspace 列表与文件预签名下载 URL。
+- `/ws` 当前只定义升级协议，尚无业务事件负载；通用客户端保留在 `src/shared/realtime/ws-client.ts`。
 
 ## 接入 Go API
 
-1. 在 `src/shared/api/generated/` 放置 OpenAPI 生成类型。
-2. 在对应 `src/features/*/api.ts` 中实现请求与响应映射。
-3. 保持页面只负责编排，避免组件直接导入 Axios。
-4. 文件服务只消费 `/files/upload-url` 与 `/files/:id/download-url` 返回的预签名 URL。
-5. WebSocket 使用 `/api/v1/ws`，通过 `src/shared/realtime/ws-client.ts` 订阅 `submission.*`、`notification.created`、`chat.message_created` 和 `team.member_joined` 事件。
+1. `src/features/*/types.ts` 目前手工维护与 `openapi.yaml` 对应的领域类型；后续可替换为生成类型。
+2. 请求与响应映射保持在 `src/features/*/api.ts` 与 `src/shared/api/platform.ts`。
+3. 页面只负责编排，不直接导入 Axios。
+4. 文件服务只消费后端返回的预签名 URL，不在前端保存对象存储密钥。
+5. 通用 WebSocket 订阅继续通过 `src/shared/realtime/ws-client.ts` 扩展；当前提交实时状态使用 OpenAPI 已定义的 SSE 端点。
 
 ## 阶段状态
 
-- [x] Vite 工程、主题、i18n、应用布局、全量路由骨架
-- [x] Auth、Token 请求拦截、权限守卫和用户菜单入口
-- [x] 真实 API 登录、当前用户加载、题目列表和题目详情查看
-- [x] 顶部栏登录/用户信息、退出登录和注册页面
-- [x] 题目、提交、Markdown/KaTeX/DOMPurify、Monaco Editor 边界
-- [x] 个人云盘、个人题目、收藏夹和团队 feature API/Store 边界
-- [x] 比赛、通知、WebSocket、Chat API/Store 边界
-- [ ] 完整接入 Go API、上传进度/取消、真实表单和端到端交互
+- [x] Vite 工程、主题、i18n、应用布局与可操作路由
+- [x] Auth、Token 请求/刷新拦截、路由守卫和用户菜单入口
+- [x] 注册、登录、当前用户、资料/偏好/邮箱/密码和公开资料
+- [x] 题目列表/详情、题目创作、修订、语言内容、测试数据与授权
+- [x] Python3/Go/C++17 提交、评测结果、测试点、修订历史、重测与 SSE
+- [x] 团队、Workspace、文件下载 URL、题库/题型与平台信息
+- [ ] 比赛榜单、通知、Chat、上传队列等 OpenAPI 后续提升模块

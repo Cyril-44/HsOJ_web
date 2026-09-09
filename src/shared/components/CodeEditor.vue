@@ -1,19 +1,61 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import loader from '@monaco-editor/loader'
 
-const props = defineProps<{ modelValue: string }>()
+const props = withDefaults(
+  defineProps<{ modelValue: string; language?: string }>(),
+  { language: 'go' },
+)
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const container = ref<HTMLElement | null>(null)
-let editor: { dispose: () => void } | null = null
+let editor: {
+  dispose: () => void
+  getValue: () => string
+  setValue: (value: string) => void
+  getModel?: () => unknown
+} | null = null
+let monacoApi: Awaited<ReturnType<typeof loader.init>> | null = null
 
 onMounted(async () => {
   if (!container.value) return
   const monaco = await loader.init()
-  const instance = monaco.editor.create(container.value, { value: props.modelValue, language: 'go', automaticLayout: true, minimap: { enabled: false } })
-  instance.onDidChangeModelContent(() => emit('update:modelValue', instance.getValue()))
+  monacoApi = monaco
+  const instance = monaco.editor.create(container.value, {
+    value: props.modelValue,
+    language: props.language,
+    automaticLayout: true,
+    minimap: { enabled: false },
+  })
+  instance.onDidChangeModelContent(() =>
+    emit('update:modelValue', instance.getValue()),
+  )
   editor = instance
 })
+watch(
+  () => props.modelValue,
+  (value) => {
+    if (editor && editor.getValue() !== value) editor.setValue(value)
+  },
+)
+watch(
+  () => props.language,
+  (language) => {
+    const model = editor?.getModel?.()
+    if (monacoApi && model) {
+      monacoApi.editor.setModelLanguage(
+        model as Parameters<typeof monacoApi.editor.setModelLanguage>[0],
+        language,
+      )
+    }
+  },
+)
 onBeforeUnmount(() => editor?.dispose())
 </script>
-<template><div ref="container" class="code-editor" role="textbox" :aria-label="$t('problem.submitCode')" /></template>
+<template>
+  <div
+    ref="container"
+    class="code-editor"
+    role="textbox"
+    :aria-label="$t('problem.submitCode')"
+  />
+</template>

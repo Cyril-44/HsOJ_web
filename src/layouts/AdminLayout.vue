@@ -1,1 +1,5 @@
-<template><div class="admin-layout"><RouterView /></div></template>
+<template>
+  <div class="admin-layout">
+    <RouterView />
+  </div>
+</template>
