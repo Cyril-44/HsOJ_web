@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { authApi } from '../features/auth/api'
 import { useAuthStore } from '../features/auth/stores/auth'
 import type { ProfileRevision, ProfileVisibility } from '../features/auth/types'
 import { getApiErrorMessage } from '../shared/api/http'
+import ReasonAction from '../shared/components/ReasonAction.vue'
 import type { Locale } from '../shared/i18n/types'
 import { useLocale } from '../shared/i18n/useLocale'
 
 const auth = useAuthStore()
+const { t } = useI18n()
 const { locale: currentLocale, setLocale } = useLocale()
 const locale = ref<Locale>(currentLocale.value)
 const view = ref<'profile' | 'security' | 'history'>('profile')
@@ -70,7 +73,11 @@ async function run(action: () => Promise<void>, success: string) {
   }
 }
 
-function saveProfile() {
+function automaticSaveReason() {
+  return t('profileRevision.manualSave')
+}
+
+function saveProfile(reason: string) {
   if (!displayName.value.trim()) {
     errorMessage.value = '显示名称不能为空'
     return
@@ -82,6 +89,7 @@ function saveProfile() {
       signature: signature.value,
       avatarUrl: avatarUrl.value,
       profileVisibility: profileVisibility.value,
+      reason: reason.trim() || automaticSaveReason(),
     })
     revisions.value = (await authApi.profileRevisions()).items
   }, '资料修订已创建')
@@ -141,9 +149,17 @@ function changePassword() {
   }, '密码已更新，登录会话已轮换')
 }
 
-function restoreRevision(revision: ProfileRevision) {
+function restoreReason(revision: ProfileRevision) {
+  return t('profileRevision.restore', {
+    revisionNo: revision.revisionNo,
+  })
+}
+
+function restoreRevision(revision: ProfileRevision, reason: string) {
   void run(async () => {
-    await authApi.restoreProfileRevision(revision.id)
+    await authApi.restoreProfileRevision(revision.id, {
+      reason: reason.trim() || restoreReason(revision),
+    })
     await loadSettings()
   }, '资料修订已恢复')
 }
@@ -210,7 +226,7 @@ onMounted(loadSettings)
       >
         <form
           class="card form-grid"
-          @submit.prevent="saveProfile"
+          @submit.prevent="saveProfile(automaticSaveReason())"
         >
           <h2 class="span-2">
             个人资料
@@ -256,13 +272,13 @@ onMounted(loadSettings)
               maxlength="512"
             />
           </label>
-          <button
-            class="primary"
-            type="submit"
+          <ReasonAction
+            :action-label="$t('common.save')"
+            :auto-reason="automaticSaveReason()"
+            button-class="primary"
             :disabled="isacting"
-          >
-            {{ $t('common.save') }}
-          </button>
+            @run="saveProfile"
+          />
         </form>
 
         <form
@@ -390,7 +406,13 @@ onMounted(loadSettings)
         class="card data-table"
       >
         <div class="data-row data-head history-grid">
-          <span>修订</span><span>名称</span><span>可见性</span><span>更新时间</span><span />
+          <span>修订</span>
+          <span>修改者</span>
+          <span>原因</span>
+          <span>名称</span>
+          <span>可见性</span>
+          <span>更新时间</span>
+          <span />
         </div>
         <div
           v-for="revision in revisions"
@@ -398,17 +420,24 @@ onMounted(loadSettings)
           class="data-row history-grid"
         >
           <span>#{{ revision.revisionNo }}</span>
+          <span :title="revision.changedBy">
+            {{
+              revision.changedBy === auth.user?.id
+                ? $t('common.currentUser')
+                : `${revision.changedBy.slice(0, 8)}…`
+            }}
+          </span>
+          <span class="table-note">{{ revision.reason || '—' }}</span>
           <span>{{ revision.profile.displayName }}</span>
           <span>{{ revision.profile.profileVisibility }}</span>
           <span>{{ new Date(revision.createdAt).toLocaleString() }}</span>
-          <button
-            class="small-button"
-            type="button"
+          <ReasonAction
+            :action-label="$t('common.restore')"
+            :auto-reason="restoreReason(revision)"
+            button-class="small-button"
             :disabled="isacting"
-            @click="restoreRevision(revision)"
-          >
-            恢复
-          </button>
+            @run="(reason: string) => restoreRevision(revision, reason)"
+          />
         </div>
       </div>
 

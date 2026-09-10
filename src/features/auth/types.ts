@@ -43,13 +43,21 @@ export type ProfileUpdate = Partial<
     PublicProfile,
     'displayName' | 'bio' | 'signature' | 'avatarUrl' | 'profileVisibility'
   >
->
+> & {
+  reason?: string
+}
 
 export type ProfileRevision = {
   id: string
   revisionNo: number
   profile: PublicProfile
+  changedBy: string
+  reason?: string
   createdAt: string
+}
+
+export type PrivilegedReason = {
+  reason: string
 }
 
 export type PreferencesUpdate = {

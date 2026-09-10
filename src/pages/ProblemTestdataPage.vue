@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '../features/auth/stores/auth'
 import { problemApi } from '../features/problem/api'
 import type {
   TestCase,
@@ -10,9 +11,11 @@ import type {
 } from '../features/problem/types'
 import { getApiErrorMessage } from '../shared/api/http'
 import JsonEditorField from '../shared/components/JsonEditorField.vue'
+import ReasonAction from '../shared/components/ReasonAction.vue'
 
 const route = useRoute()
 const { t } = useI18n()
+const auth = useAuthStore()
 const slug = computed(() => String(route.params.slug ?? ''))
 const revisions = ref<TestdataRevision[]>([])
 const selectedRevisionId = ref('')
@@ -47,8 +50,6 @@ const caseJson = ref(
   '{\n  "type": "traditional",\n  "input": { "text": "input" },\n  "expectedOutput": { "text": "output" },\n  "weight": 1\n}',
 )
 const caseId = ref('')
-const publishReason = ref('')
-const deleteReason = ref('')
 const isLoading = ref(true)
 const isacting = ref(false)
 const errorMessage = ref('')
@@ -115,17 +116,18 @@ async function run(action: () => Promise<void>, success: string) {
   }
 }
 
-function createRevision() {
+function createRevision(reason: string) {
   void run(async () => {
     const payload = parseJson<{ groups: unknown }>(revisionJson.value)
     const created = await problemApi.createTestdataRevision(slug.value, {
       groups: payload.groups as never,
+      reason: reason.trim() || t('testdata.reasons.create'),
     })
     await loadRevisions(created.id)
   }, t('testdata.created'))
 }
 
-function patchRevision() {
+function patchRevision(reason: string) {
   if (!selectedRevision.value) return
   void run(async () => {
     const payload = parseJson<{ groups: unknown }>(revisionJson.value)
@@ -134,44 +136,48 @@ function patchRevision() {
       selectedRevision.value!.id,
       {
         groups: payload.groups as never,
+        reason: reason.trim() || t('testdata.reasons.patch'),
       },
     )
     await loadRevisions(created.id)
   }, t('testdata.patched'))
 }
 
-function publishRevision() {
+function automaticPublishReason() {
+  return t('testdata.reasons.publish')
+}
+
+function publishRevision(reason: string) {
   if (!selectedRevision.value) return
-  if (!publishReason.value.trim()) {
-    errorMessage.value = t('testdata.reasonRequired')
-    return
-  }
   void run(async () => {
     const published = await problemApi.publishTestdataRevision(
       slug.value,
       selectedRevision.value!.id,
       {
-        reason: publishReason.value.trim(),
+        reason: reason.trim() || automaticPublishReason(),
       },
     )
     await loadRevisions(published.id)
   }, t('testdata.published'))
 }
 
-function addGroup() {
+function addGroup(reason: string) {
   if (!selectedRevision.value) return
   void run(async () => {
     const payload = parseJson<Record<string, unknown>>(groupJson.value)
     const created = await problemApi.addTestGroup(
       slug.value,
       selectedRevision.value!.id,
-      payload as never,
+      {
+        ...payload,
+        reason: reason.trim() || t('testdata.reasons.addGroup'),
+      } as never,
     )
     await loadRevisions(created.id)
   }, t('testdata.groupAdded'))
 }
 
-function addCase() {
+function addCase(reason: string) {
   if (!selectedRevision.value || !selectedGroupId.value) {
     errorMessage.value = t('testdata.groupRequired')
     return
@@ -182,38 +188,51 @@ function addCase() {
       slug.value,
       selectedRevision.value!.id,
       selectedGroupId.value,
-      payload as never,
+      {
+        ...payload,
+        reason: reason.trim() || t('testdata.reasons.addCase'),
+      } as never,
     )
     await loadRevisions(created.id)
   }, t('testdata.caseAdded'))
 }
 
-function updateCase() {
+function updateCase(reason: string) {
   if (!caseId.value.trim()) {
     errorMessage.value = t('testdata.caseIdRequired')
     return
   }
   void run(async () => {
     const payload = parseJson<Record<string, unknown>>(caseJson.value)
-    const created = await problemApi.updateTestCase(
-      caseId.value.trim(),
-      payload as never,
-    )
+    const created = await problemApi.updateTestCase(caseId.value.trim(), {
+      ...payload,
+      reason: reason.trim() || t('testdata.reasons.updateCase'),
+    } as never)
     await loadRevisions(created.id)
   }, t('testdata.caseUpdated'))
 }
 
-function deleteCase() {
-  if (!caseId.value.trim() || !deleteReason.value.trim()) {
-    errorMessage.value = t('testdata.caseIdAndReasonRequired')
+function automaticDeleteReason() {
+  return t('testdata.reasons.deleteCase')
+}
+
+function deleteCase(reason: string) {
+  if (!caseId.value.trim()) {
+    errorMessage.value = t('testdata.caseIdRequired')
     return
   }
   void run(async () => {
     const created = await problemApi.deleteTestCase(caseId.value.trim(), {
-      reason: deleteReason.value.trim(),
+      reason: reason.trim() || automaticDeleteReason(),
     })
     await loadRevisions(created.id)
   }, t('testdata.caseDeleted'))
+}
+
+function actorLabel(actorId: string | undefined) {
+  if (!actorId) return '—'
+  if (actorId === auth.user?.id) return t('common.currentUser')
+  return `${actorId.slice(0, 8)}…`
 }
 
 async function load() {
@@ -292,26 +311,20 @@ onMounted(load)
             </option>
           </select>
         </label>
-        <label>
-          {{ $t('testdata.publishReason') }}
-          <input
-            v-model="publishReason"
-            maxlength="2048"
-          >
-        </label>
-        <button
-          class="primary"
-          type="button"
+        <ReasonAction
+          :action-label="$t('testdata.publish')"
+          :auto-reason="automaticPublishReason()"
+          button-class="primary"
           :disabled="isacting"
-          @click="publishRevision"
-        >
-          {{ $t('testdata.publish') }}
-        </button>
+          @run="publishRevision"
+        />
       </div>
 
       <div class="card data-table">
         <div class="data-row data-head testdata-grid">
           <span>{{ $t('problem.revision') }}</span>
+          <span>{{ $t('testdata.changedBy') }}</span>
+          <span>{{ $t('problemEditor.reason') }}</span>
           <span>{{ $t('testdata.linkedProblemRevision') }}</span>
           <span>{{ $t('testdata.groupCount') }}</span>
           <span>{{ $t('problem.createdAt') }}</span>
@@ -325,6 +338,10 @@ onMounted(load)
           @click="selectRevision(revision)"
         >
           <span>#{{ revision.revisionNo }}</span>
+          <span :title="revision.createdBy">
+            {{ actorLabel(revision.createdBy) }}
+          </span>
+          <span class="table-note">{{ revision.reason || '—' }}</span>
           <span class="mono">{{ revision.problemRevisionId }}</span>
           <span>{{ revision.groups.length }}</span>
           <span>{{ new Date(revision.createdAt).toLocaleString() }}</span>
@@ -339,7 +356,7 @@ onMounted(load)
       <div class="two-column">
         <form
           class="card json-form"
-          @submit.prevent="createRevision"
+          @submit.prevent="createRevision(t('testdata.reasons.create'))"
         >
           <h2>{{ $t('testdata.createOrReplace') }}</h2>
           <div class="editor-field">
@@ -352,28 +369,27 @@ onMounted(load)
             />
           </div>
           <div class="button-row">
-            <button
-              class="primary"
-              type="submit"
+            <ReasonAction
+              :action-label="$t('testdata.createRevision')"
+              :auto-reason="t('testdata.reasons.create')"
+              button-class="primary"
               :disabled="isacting"
-            >
-              {{ $t('testdata.createRevision') }}
-            </button>
-            <button
-              class="secondary"
-              type="button"
+              @run="createRevision"
+            />
+            <ReasonAction
+              :action-label="$t('testdata.patchFromSelected')"
+              :auto-reason="t('testdata.reasons.patch')"
+              button-class="secondary"
               :disabled="isacting"
-              @click="patchRevision"
-            >
-              {{ $t('testdata.patchFromSelected') }}
-            </button>
+              @run="patchRevision"
+            />
           </div>
         </form>
 
         <div class="stack-form">
           <form
             class="card json-form"
-            @submit.prevent="addGroup"
+            @submit.prevent="addGroup(t('testdata.reasons.addGroup'))"
           >
             <h2>{{ $t('testdata.addGroup') }}</h2>
             <div class="editor-field">
@@ -385,18 +401,18 @@ onMounted(load)
                 height="280px"
               />
             </div>
-            <button
-              class="primary"
-              type="submit"
+            <ReasonAction
+              :action-label="$t('testdata.addGroup')"
+              :auto-reason="t('testdata.reasons.addGroup')"
+              button-class="primary"
               :disabled="isacting"
-            >
-              {{ $t('testdata.addGroup') }}
-            </button>
+              @run="addGroup"
+            />
           </form>
 
           <form
             class="card json-form"
-            @submit.prevent="addCase"
+            @submit.prevent="addCase(t('testdata.reasons.addCase'))"
           >
             <h2>{{ $t('testdata.addCase') }}</h2>
             <label>
@@ -420,13 +436,13 @@ onMounted(load)
                 height="300px"
               />
             </div>
-            <button
-              class="primary"
-              type="submit"
+            <ReasonAction
+              :action-label="$t('testdata.addCase')"
+              :auto-reason="t('testdata.reasons.addCase')"
+              button-class="primary"
               :disabled="isacting"
-            >
-              {{ $t('testdata.addCase') }}
-            </button>
+              @run="addCase"
+            />
           </form>
         </div>
       </div>
@@ -480,13 +496,6 @@ onMounted(load)
           {{ $t('testdata.caseId') }}
           <input v-model="caseId">
         </label>
-        <label>
-          {{ $t('testdata.deleteReason') }}
-          <input
-            v-model="deleteReason"
-            maxlength="2048"
-          >
-        </label>
         <div class="span-2 editor-field">
           <div class="field-label">
             TestCaseInput JSON
@@ -497,22 +506,20 @@ onMounted(load)
           />
         </div>
         <div class="button-row">
-          <button
-            class="secondary"
-            type="button"
+          <ReasonAction
+            :action-label="$t('testdata.update')"
+            :auto-reason="t('testdata.reasons.updateCase')"
+            button-class="secondary"
             :disabled="isacting"
-            @click="updateCase"
-          >
-            {{ $t('testdata.update') }}
-          </button>
-          <button
-            class="danger"
-            type="button"
+            @run="updateCase"
+          />
+          <ReasonAction
+            :action-label="$t('testdata.delete')"
+            :auto-reason="automaticDeleteReason()"
+            button-class="danger"
             :disabled="isacting"
-            @click="deleteCase"
-          >
-            {{ $t('testdata.delete') }}
-          </button>
+            @run="deleteCase"
+          />
         </div>
       </form>
     </template>

@@ -22,6 +22,8 @@ export default {
     toggleTheme: 'Toggle color theme',
     actions: 'Actions',
     restore: 'Restore',
+    confirm: 'Confirm',
+    currentUser: 'Current user',
   },
   nav: {
     home: 'Home',
@@ -98,6 +100,10 @@ export default {
     createdAt: 'Created at',
     publishedAt: 'Published at',
     revisionRestored: 'The revision was restored as the current version',
+    retract: 'Retract problem',
+    restoreProblem: 'Restore problem',
+    retracted: 'The problem was retracted; revision history remains immutable',
+    restored: 'The problem was restored with a new current revision',
     grantFields: {
       subject: 'Subject',
       permission: 'Permission',
@@ -136,11 +142,21 @@ export default {
     visibility: 'Visibility',
     createdAt: 'Created at',
     publishedAt: 'Published at',
+    changedBy: 'Created by',
+    reason: 'Reason',
     noChanges: 'No changes detected; no new problem revision was created',
     saved: 'The new revision was saved and became current',
     revisionRestored: 'The selected revision was restored and became current',
     markdownPlaceholder:
       'Enter Markdown. Inline math $ a+b $ and block math $$ a+b $$ are supported.',
+    reasons: {
+      autoSave: 'Auto-save',
+      manualSave: 'Manual save',
+      autoActivate: 'Automatically published as current after save',
+      restore: 'Restore to history #{revisionNo}',
+      autoRetract: 'Retract the problem and retain complete history',
+      autoRestoreProblem: 'Restore the problem with a new current revision',
+    },
     typeConfigPanel: {
       showJson: 'Show JSON',
       setDefault: 'Set to Default',
@@ -246,6 +262,16 @@ export default {
     caseCount: 'Cases',
     type: 'Type',
     id: 'ID',
+    changedBy: 'Created by',
+    reasons: {
+      create: 'Create test-data revision',
+      patch: 'Manually save test-data revision',
+      publish: 'Publish test-data revision',
+      addGroup: 'Add test-case group',
+      addCase: 'Add test case',
+      updateCase: 'Update test case',
+      deleteCase: 'Delete test case while retaining history',
+    },
   },
   grants: {
     title: 'Permissions',
@@ -270,8 +296,26 @@ export default {
     deleted: 'Permission deleted',
   },
   collection: { title: 'Collections', newFolder: 'New folder' },
-  submission: { detail: 'Submission detail' },
+  submission: {
+    detail: 'Submission detail',
+    reasons: {
+      submit: 'Submit code',
+      rejudge: 'Manually create a rejudge',
+    },
+  },
   profile: { public: 'Public profile' },
+  profileRevision: {
+    manualSave: 'Manually save profile',
+    restore: 'Restore profile to history #{revisionNo}',
+  },
+  reasonAction: {
+    configureReason: 'Configure operation reason',
+    title: 'Operation reason',
+    automatic: 'Automatic reason',
+    useManual: 'Enter a reason manually',
+    placeholder:
+      'Enter the reason for this revision or lifecycle action (maximum 2,048 characters)',
+  },
   team: {
     title: 'Team',
     overview: 'Overview',

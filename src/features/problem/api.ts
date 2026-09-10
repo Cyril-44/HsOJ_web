@@ -13,6 +13,7 @@ import type {
   ProblemSummary,
   ProblemType,
   ProblemUpdateRequest,
+  RevisionReason,
   TestCase,
   TestCaseGroup,
   TestCaseGroupInput,
@@ -70,9 +71,9 @@ export const problemApi = {
     unwrapResponse<ProblemDetail>(
       http.patch(`/problems/${slug}/locales/${locale}`, payload),
     ),
-  deleteLocale: (slug: string, locale: string) =>
+  deleteLocale: (slug: string, locale: string, payload: RevisionReason) =>
     unwrapResponse<ProblemDetail>(
-      http.delete(`/problems/${slug}/locales/${locale}`),
+      http.delete(`/problems/${slug}/locales/${locale}`, { data: payload }),
     ),
   testdataRevisions: (slug: string) =>
     unwrapResponse<List<TestdataRevision>>(
@@ -137,7 +138,7 @@ export const problemApi = {
     unwrapResponse<TestdataRevision>(
       http.patch(`/testcases/${caseId}`, payload),
     ),
-  deleteTestCase: (caseId: string, payload: PrivilegedReason) =>
+  deleteTestCase: (caseId: string, payload: RevisionReason) =>
     unwrapResponse<TestdataRevision>(
       http.delete(`/testcases/${caseId}`, { data: payload }),
     ),

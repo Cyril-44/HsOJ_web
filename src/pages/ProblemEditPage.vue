@@ -17,6 +17,8 @@ import type {
 } from '../features/problem/types'
 import { getApiErrorMessage } from '../shared/api/http'
 import JsonEditorField from '../shared/components/JsonEditorField.vue'
+import ReasonAction from '../shared/components/ReasonAction.vue'
+import { useAuthStore } from '../features/auth/stores/auth'
 import type { Locale } from '../shared/i18n/types'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useTheme } from '../shared/theme/useTheme'
@@ -26,6 +28,7 @@ const router = useRouter()
 const { t } = useI18n()
 const { locale } = useLocale()
 const { isDark } = useTheme()
+const auth = useAuthStore()
 
 const slug = computed(() =>
   route.params.slug ? String(route.params.slug) : '',
@@ -249,7 +252,7 @@ async function load() {
   }
 }
 
-function buildUpdatePayload(): ProblemUpdateRequest | null {
+function buildUpdatePayload(reason: string): ProblemUpdateRequest | null {
   const revision = problem.value?.currentRevision
   if (!revision) throw new Error(t('problemEditor.errors.notLoaded'))
 
@@ -274,7 +277,9 @@ function buildUpdatePayload(): ProblemUpdateRequest | null {
   )
     payload.locales = nextLocales
 
-  return Object.keys(payload).length > 0 ? payload : null
+  const hasChanges = Object.keys(payload).length > 0
+  if (hasChanges && reason.trim()) payload.reason = reason.trim()
+  return hasChanges ? payload : null
 }
 
 async function ensureCurrentRevisionIsPublished(detail: ProblemDetail) {
@@ -288,11 +293,15 @@ async function ensureCurrentRevisionIsPublished(detail: ProblemDetail) {
 
   return problemApi.publish(slug.value || detail.slug, {
     revisionId: detail.currentRevisionId || revision.id,
-    reason: 'Autosaved and activated from the problem editor',
+    reason: t('problemEditor.reasons.autoActivate'),
   })
 }
 
-async function save() {
+function automaticSaveReason() {
+  return t('problemEditor.reasons.manualSave')
+}
+
+async function save(reason: string) {
   errorMessage.value = ''
   successMessage.value = ''
   try {
@@ -323,16 +332,18 @@ async function save() {
         visibility: visibility.value,
         timeLimitMs: Number(timeLimitMs.value),
         memoryLimitKb: Number(memoryLimitKb.value),
+        reason: reason.trim() || automaticSaveReason(),
       })
       const updated = await problemApi.update(created.slug, {
         locales: normalizedLocales.value,
+        reason: reason.trim() || t('problemEditor.reasons.autoSave'),
       })
       applyProblem(await ensureCurrentRevisionIsPublished(updated))
       await router.push(`/problems/${created.slug}/edit`)
       return
     }
 
-    const payload = buildUpdatePayload()
+    const payload = buildUpdatePayload(reason)
     if (!payload) {
       successMessage.value = t('problemEditor.noChanges')
       return
@@ -350,14 +361,20 @@ async function save() {
   }
 }
 
-async function restoreRevision(revision: ProblemRevision) {
+function restoreReason(revision: ProblemRevision) {
+  return t('problemEditor.reasons.restore', {
+    revisionNo: revision.revisionNo,
+  })
+}
+
+async function restoreRevision(revision: ProblemRevision, reason: string) {
   restoringRevisionId.value = revision.id
   errorMessage.value = ''
   successMessage.value = ''
   try {
     applyProblem(
       await problemApi.restoreRevision(slug.value, revision.id, {
-        reason: `Restore problem revision ${revision.revisionNo}`,
+        reason: reason.trim() || restoreReason(revision),
       }),
     )
     successMessage.value = t('problemEditor.revisionRestored')
@@ -369,6 +386,12 @@ async function restoreRevision(revision: ProblemRevision) {
   } finally {
     restoringRevisionId.value = ''
   }
+}
+
+function actorLabel(actorId: string | undefined) {
+  if (!actorId) return '—'
+  if (actorId === auth.user?.id) return t('common.currentUser')
+  return `${actorId.slice(0, 8)}…`
 }
 
 function formatDateTime(value: string | null) {
@@ -401,14 +424,13 @@ onMounted(load)
           {{ isNew ? $t('personalProblem.new') : $t('personalProblem.edit') }}
         </h1>
       </div>
-      <button
-        class="primary"
-        type="button"
+      <ReasonAction
+        :action-label="isSaving ? $t('common.loading') : $t('common.save')"
+        :auto-reason="automaticSaveReason()"
+        button-class="primary"
         :disabled="isLoading || isSaving"
-        @click="save"
-      >
-        {{ isSaving ? $t('common.loading') : $t('common.save') }}
-      </button>
+        @run="save"
+      />
     </div>
 
     <div
@@ -433,7 +455,7 @@ onMounted(load)
 
       <form
         class="card form-grid"
-        @submit.prevent="save"
+        @submit.prevent="save(automaticSaveReason())"
       >
         <div class="span-2 problem-config-grid">
           <div class="form-grid problem-config-fields">
@@ -699,6 +721,8 @@ onMounted(load)
           <span>{{ $t('problemEditor.revision') }}</span>
           <span>{{ $t('problemEditor.state') }}</span>
           <span>{{ $t('problemEditor.visibility') }}</span>
+          <span>{{ $t('problemEditor.changedBy') }}</span>
+          <span>{{ $t('problemEditor.reason') }}</span>
           <span>{{ $t('problemEditor.createdAt') }}</span>
           <span>{{ $t('problemEditor.publishedAt') }}</span>
           <span>{{ $t('common.actions') }}</span>
@@ -711,20 +735,25 @@ onMounted(load)
           <span>#{{ revision.revisionNo }}</span>
           <span>{{ revision.state }}</span>
           <span>{{ revision.visibility }}</span>
+          <span :title="revision.createdBy">
+            {{ actorLabel(revision.createdBy) }}
+          </span>
+          <span class="table-note">
+            {{ revision.reason || '—' }}
+          </span>
           <span>{{ formatDateTime(revision.createdAt) }}</span>
           <span>{{ formatDateTime(revision.publishedAt) }}</span>
           <span class="table-actions">
-            <button
-              class="small-button"
-              type="button"
+            <ReasonAction
+              :action-label="$t('common.restore')"
+              :auto-reason="restoreReason(revision)"
+              button-class="small-button"
               :disabled="
                 restoringRevisionId === revision.id ||
                   revision.id === problem.currentRevisionId
               "
-              @click="restoreRevision(revision)"
-            >
-              {{ $t('common.restore') }}
-            </button>
+              @run="(reason: string) => restoreRevision(revision, reason)"
+            />
           </span>
         </div>
       </section>

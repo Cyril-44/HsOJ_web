@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '../features/auth/stores/auth'
 import { submissionApi } from '../features/submission/api'
 import type {
   SubmissionRevision,
   SubmissionView,
 } from '../features/submission/types'
 import { apiBaseUrl, getApiErrorMessage } from '../shared/api/http'
+import ReasonAction from '../shared/components/ReasonAction.vue'
 
 const route = useRoute()
+const { t } = useI18n()
+const auth = useAuthStore()
 const submissionId = computed(() => String(route.params.id ?? ''))
 const submission = ref<SubmissionView | null>(null)
 const view = ref<'cases' | 'source' | 'revisions'>('cases')
@@ -17,7 +22,6 @@ const hasError = ref(false)
 const errorMessage = ref('')
 const actionMessage = ref('')
 const eventMessage = ref('')
-const reason = ref('')
 const isacting = ref(false)
 let eventController: AbortController | null = null
 let pollTimer = 0
@@ -49,17 +53,17 @@ async function refreshResult() {
   }
 }
 
-async function rejudge() {
-  if (!reason.value.trim()) {
-    actionMessage.value = '请填写重测原因'
-    return
-  }
+function automaticRejudgeReason() {
+  return t('submission.reasons.rejudge')
+}
+
+async function rejudge(reason: string) {
   isacting.value = true
   actionMessage.value = ''
   try {
     submission.value = await submissionApi.rejudge(
       submissionId.value,
-      reason.value.trim(),
+      reason.trim() || automaticRejudgeReason(),
     )
     actionMessage.value = '已创建新的重测修订'
   } catch (error: unknown) {
@@ -67,6 +71,12 @@ async function rejudge() {
   } finally {
     isacting.value = false
   }
+}
+
+function actorLabel(actorId: string | undefined) {
+  if (!actorId) return '—'
+  if (actorId === auth.user?.id) return t('common.currentUser')
+  return `${actorId.slice(0, 8)}…`
 }
 
 function applyEventPayload(payload: string) {
@@ -93,12 +103,12 @@ async function subscribeEvents() {
     const response = await fetch(
       `${apiBaseUrl}/submissions/${submissionId.value}/events`,
       {
-      headers: {
-        Accept: 'text/event-stream',
-        Authorization: `Bearer ${localStorage.getItem('oj.accessToken') ?? ''}`,
-      },
-      credentials: 'include',
-      signal: eventController.signal,
+        headers: {
+          Accept: 'text/event-stream',
+          Authorization: `Bearer ${localStorage.getItem('oj.accessToken') ?? ''}`,
+        },
+        credentials: 'include',
+        signal: eventController.signal,
       },
     )
     if (!response.ok || !response.body)
@@ -306,16 +316,27 @@ onUnmounted(() => {
         v-else
         class="card data-table"
       >
-        <div class="data-row data-head revision-grid">
-          <span>修订</span><span>触发</span><span>状态</span><span>得分</span><span>创建</span><span>完成</span>
+        <div class="data-row data-head submission-revision-grid">
+          <span>修订</span>
+          <span>触发</span>
+          <span>请求者</span>
+          <span>原因</span>
+          <span>状态</span>
+          <span>得分</span>
+          <span>创建</span>
+          <span>完成</span>
         </div>
         <div
           v-for="item in submission.revisions"
           :key="item.id"
-          class="data-row revision-grid"
+          class="data-row submission-revision-grid"
         >
           <span>#{{ item.revisionNo }}</span>
           <span>{{ item.trigger }}</span>
+          <span :title="item.requestedBy">
+            {{ actorLabel(item.requestedBy) }}
+          </span>
+          <span class="table-note">{{ item.reason || '—' }}</span>
           <span>{{ verdictClass(item) }}</span>
           <span>{{ item.score }}</span>
           <span>{{ formatTime(item.createdAt) }}</span>
@@ -324,23 +345,13 @@ onUnmounted(() => {
       </div>
 
       <div class="card privileged-panel">
-        <label>
-          重测原因
-          <textarea
-            v-model="reason"
-            rows="2"
-            maxlength="2048"
-            placeholder="记录申诉、误判或管理员重测依据"
-          />
-        </label>
-        <button
-          class="primary"
-          type="button"
+        <ReasonAction
+          action-label="创建重测"
+          :auto-reason="automaticRejudgeReason()"
+          button-class="primary"
           :disabled="isacting"
-          @click="rejudge"
-        >
-          创建重测
-        </button>
+          @run="rejudge"
+        />
       </div>
     </template>
   </section>

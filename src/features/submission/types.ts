@@ -7,6 +7,7 @@ export type SubmissionCreateRequest = {
   language: 'python3' | 'go' | 'cpp17'
   source: string
   openSource?: boolean | null
+  reason?: string
 }
 
 export type SubmissionCaseResult = {
@@ -33,6 +34,8 @@ export type SubmissionRevision = {
   testdataRevisionId: string
   sourceSha256: string
   isOpenSource: boolean
+  requestedBy: string
+  reason?: string
   status: SubmissionStatus
   verdict: string
   score: number

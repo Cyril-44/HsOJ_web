@@ -48,6 +48,7 @@ export type LocalizedContent = {
   statement?: string
   inputSpec?: string
   outputSpec?: string
+  reason?: string
 }
 
 export type ProblemRevision = {
@@ -61,6 +62,7 @@ export type ProblemRevision = {
   memoryLimitKb: number
   locales: LocalizedContent[]
   createdBy: string
+  reason?: string
   createdAt: string
   publishedAt: string | null
   state: RevisionState
@@ -114,6 +116,7 @@ export type ProblemCreateRequest = {
   visibility?: ProblemVisibility
   timeLimitMs?: number
   memoryLimitKb?: number
+  reason?: string
 }
 
 export type ProblemUpdateRequest = {
@@ -123,6 +126,11 @@ export type ProblemUpdateRequest = {
   timeLimitMs?: number
   memoryLimitKb?: number
   locales?: LocalizedContent[]
+  reason?: string
+}
+
+export type RevisionReason = {
+  reason?: string
 }
 
 export type PrivilegedReason = {
@@ -144,6 +152,7 @@ export type TestCaseInput = {
   expectedOutput?: TestAsset
   weight?: number
   config?: Record<string, unknown>
+  reason?: string
 }
 
 export type TestCase = TestCaseInput & {
@@ -161,6 +170,7 @@ export type TestCaseGroupInput = {
   dependencyGroupName?: string
   checkerConfig?: Record<string, unknown>
   cases?: TestCaseInput[]
+  reason?: string
 }
 
 export type TestCaseGroup = TestCaseGroupInput & {
@@ -177,6 +187,7 @@ export type TestdataRevision = {
   revisionNo: number
   sourceRevisionId?: string
   createdBy: string
+  reason?: string
   createdAt: string
   publishedAt: string | null
   groups: TestCaseGroup[]
@@ -185,10 +196,12 @@ export type TestdataRevision = {
 export type TestdataCreateRequest = {
   problemRevisionId?: string
   groups: TestCaseGroupInput[]
+  reason?: string
 }
 
 export type TestdataPatchRequest = {
   groups: TestCaseGroupInput[]
+  reason?: string
 }
 
 export type ProblemGrantInput = {

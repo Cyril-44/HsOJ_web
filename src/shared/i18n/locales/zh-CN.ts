@@ -22,6 +22,8 @@ export default {
     toggleTheme: '切换明暗主题',
     actions: '操作',
     restore: '恢复',
+    confirm: '确定',
+    currentUser: '当前用户',
   },
   nav: {
     home: '首页',
@@ -98,6 +100,10 @@ export default {
     createdAt: '创建时间',
     publishedAt: '发布时间',
     revisionRestored: '修订已恢复为最新版本',
+    retract: '撤回题目',
+    restoreProblem: '恢复题目',
+    retracted: '题目已撤回，历史修订保持不可变',
+    restored: '题目已恢复，并创建新的当前修订',
     grantFields: {
       subject: '对象',
       permission: '权限',
@@ -136,11 +142,21 @@ export default {
     visibility: '可见性',
     createdAt: '创建时间',
     publishedAt: '发布时间',
+    changedBy: '创建者',
+    reason: '原因',
     noChanges: '没有检测到修改内容，未创建新的题目修订',
     saved: '已保存新的题目修订，并更新为当前版本',
     revisionRestored: '已恢复所选修订，并创建为当前版本',
     markdownPlaceholder:
       '输入 Markdown，支持行内公式 $ a+b $ 与块级公式 $$ a+b $$',
+    reasons: {
+      autoSave: '自动保存',
+      manualSave: '手动保存',
+      autoActivate: '保存后自动发布为当前版本',
+      restore: '撤回到历史 #{revisionNo}',
+      autoRetract: '撤回题目并保留完整历史',
+      autoRestoreProblem: '恢复题目并创建新的当前修订',
+    },
     typeConfigPanel: {
       showJson: '显示 JSON',
       setDefault: '设为默认值',
@@ -243,6 +259,16 @@ export default {
     caseCount: '用例',
     type: '类型',
     id: 'ID',
+    changedBy: '创建者',
+    reasons: {
+      create: '创建测试数据修订',
+      patch: '手动保存测试数据修订',
+      publish: '发布测试数据修订',
+      addGroup: '添加测试点分组',
+      addCase: '添加测试点',
+      updateCase: '更新测试点',
+      deleteCase: '删除测试点并保留历史',
+    },
   },
   grants: {
     title: '授权',
@@ -267,8 +293,25 @@ export default {
     deleted: '授权已删除',
   },
   collection: { title: '收藏夹', newFolder: '新建收藏夹' },
-  submission: { detail: '提交详情' },
+  submission: {
+    detail: '提交详情',
+    reasons: {
+      submit: '提交代码',
+      rejudge: '手动创建重测',
+    },
+  },
   profile: { public: '公开资料' },
+  profileRevision: {
+    manualSave: '手动保存资料',
+    restore: '撤回到资料历史 #{revisionNo}',
+  },
+  reasonAction: {
+    configureReason: '配置操作原因',
+    title: '操作原因',
+    automatic: '自动原因',
+    useManual: '手动输入原因',
+    placeholder: '输入本次修订或生命周期操作的原因（最多 2048 字符）',
+  },
   team: {
     title: '团队',
     overview: '团队概览',

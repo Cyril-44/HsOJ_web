@@ -130,6 +130,7 @@ async function submit() {
       source: source.value,
       teamId: teamId.value || null,
       openSource: openSource.value,
+      reason: t('submission.reasons.submit'),
     })
     await router.push(`/submissions/${submission.id}`)
   } catch (error: unknown) {

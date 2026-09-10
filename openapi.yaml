@@ -184,6 +184,11 @@ paths:
           required: true
           schema: {type: string, format: uuid}
         - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevisionReason'}
       responses:
         "200":
           description: New restored profile revision
@@ -537,7 +542,7 @@ paths:
           schema: {type: string}
       responses:
         "200":
-          description: Immutable problem revision history
+          description: Immutable problem revision history ordered by revisionNo descending
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ProblemRevisionListEnvelope'}
@@ -644,6 +649,11 @@ paths:
       summary: Remove one locale by creating a new revision
       security: [{bearerAuth: [], recaptchaToken: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevisionReason'}
       responses:
         "200":
           description: Updated problem revision
@@ -841,6 +851,11 @@ paths:
       summary: Delete a testcase by creating a new test-data revision
       security: [{bearerAuth: [], recaptchaToken: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevisionReason'}
       responses:
         "200":
           description: New test-data revision
@@ -1181,14 +1196,17 @@ components:
         avatarUrl: {type: string, maxLength: 2048, description: Empty clears the avatar; otherwise an HTTP(S) URL.}
         profileVisibility:
           $ref: '#/components/schemas/ProfileVisibility'
+        reason: {type: string, maxLength: 2048}
     ProfileRevision:
       type: object
-      required: [id, revisionNo, profile, createdAt]
+      required: [id, revisionNo, profile, changedBy, createdAt]
       properties:
         id: {type: string, format: uuid}
         revisionNo: {type: integer, minimum: 1}
         profile:
           $ref: '#/components/schemas/PublicProfile'
+        changedBy: {type: string, format: uuid}
+        reason: {type: string, maxLength: 2048}
         createdAt: {type: string, format: date-time}
     ProfileRevisionEnvelope:
       type: object
@@ -1350,6 +1368,7 @@ components:
         statement: {type: string}
         inputSpec: {type: string}
         outputSpec: {type: string}
+        reason: {type: string, maxLength: 2048, writeOnly: true}
     LocalizedContentList:
       type: object
       required: [items]
@@ -1383,6 +1402,7 @@ components:
           minItems: 1
           items: {$ref: '#/components/schemas/LocalizedContent'}
         createdBy: {type: string, format: uuid}
+        reason: {type: string, maxLength: 2048}
         createdAt: {type: string, format: date-time}
         publishedAt: {type: string, format: date-time, nullable: true}
         state: {$ref: '#/components/schemas/RevisionState'}
@@ -1415,6 +1435,7 @@ components:
             revisions:
               type: array
               items: {$ref: '#/components/schemas/ProblemRevision'}
+              description: Immutable history ordered by revisionNo descending.
             grants:
               type: array
               items: {$ref: '#/components/schemas/ProblemGrant'}
@@ -1472,6 +1493,7 @@ components:
         visibility: {$ref: '#/components/schemas/ProblemVisibility'}
         timeLimitMs: {type: integer, minimum: 100, maximum: 60000}
         memoryLimitKb: {type: integer, minimum: 1024, maximum: 8388608}
+        reason: {type: string, maxLength: 2048}
     ProblemUpdateRequest:
       type: object
       minProperties: 1
@@ -1488,6 +1510,7 @@ components:
           type: array
           minItems: 1
           items: {$ref: '#/components/schemas/LocalizedContent'}
+        reason: {type: string, maxLength: 2048}
     TestAsset:
       type: object
       properties:
@@ -1508,6 +1531,7 @@ components:
         config:
           type: object
           additionalProperties: true
+        reason: {type: string, maxLength: 2048}
     TestCase:
       allOf:
         - $ref: '#/components/schemas/TestCaseInput'
@@ -1533,6 +1557,7 @@ components:
         cases:
           type: array
           items: {$ref: '#/components/schemas/TestCaseInput'}
+        reason: {type: string, maxLength: 2048}
     TestCaseGroup:
       allOf:
         - $ref: '#/components/schemas/TestCaseGroupInput'
@@ -1583,6 +1608,7 @@ components:
         revisionNo: {type: integer, minimum: 1}
         sourceRevisionId: {type: string, format: uuid}
         createdBy: {type: string, format: uuid}
+        reason: {type: string, maxLength: 2048}
         createdAt: {type: string, format: date-time}
         publishedAt: {type: string, format: date-time, nullable: true}
         groups:
@@ -1618,6 +1644,7 @@ components:
         groups:
           type: array
           items: {$ref: '#/components/schemas/TestCaseGroupInput'}
+        reason: {type: string, maxLength: 2048}
     TestdataPatchRequest:
       type: object
       required: [groups]
@@ -1626,6 +1653,7 @@ components:
         groups:
           type: array
           items: {$ref: '#/components/schemas/TestCaseGroupInput'}
+        reason: {type: string, maxLength: 2048}
     GrantSubjectKind:
       type: string
       enum: [user, team, workspace_role, system_role]
@@ -1697,7 +1725,7 @@ components:
         sandbox: {type: string}
     SubmissionRevision:
       type: object
-      required: [id, revisionNo, trigger, jobId, runId, problemRevisionId, testdataRevisionId, sourceSha256, isOpenSource, status, verdict, score, totalTimeMs, peakMemoryKb, cases, createdAt]
+      required: [id, revisionNo, trigger, jobId, runId, problemRevisionId, testdataRevisionId, sourceSha256, isOpenSource, requestedBy, status, verdict, score, totalTimeMs, peakMemoryKb, cases, createdAt]
       properties:
         id: {type: string, format: uuid}
         revisionNo: {type: integer, minimum: 1}
@@ -1708,6 +1736,8 @@ components:
         testdataRevisionId: {type: string, format: uuid}
         sourceSha256: {type: string, minLength: 64, maxLength: 64}
         isOpenSource: {type: boolean}
+        requestedBy: {type: string, format: uuid}
+        reason: {type: string, maxLength: 2048}
         status: {$ref: '#/components/schemas/SubmissionStatus'}
         verdict: {type: string}
         score: {type: number, minimum: 0, maximum: 100}
@@ -1799,9 +1829,15 @@ components:
         language: {type: string, enum: [python3, go, cpp17]}
         source: {type: string, minLength: 1, maxLength: 1048576}
         openSource:
-        type: boolean
-        nullable: true
-        description: Overrides the account defaultCodeOpen preference.
+          type: boolean
+          nullable: true
+          description: Overrides the account defaultCodeOpen preference.
+        reason: {type: string, maxLength: 2048}
+    RevisionReason:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: {type: string, maxLength: 2048}
     PrivilegedReason:
       type: object
       required: [reason]

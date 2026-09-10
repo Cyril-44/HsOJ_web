@@ -8,6 +8,7 @@ import type {
   PreferencesUpdate,
   ProfileRevision,
   ProfileUpdate,
+  PrivilegedReason,
   PublicProfile,
   RegisterRequest,
   User,
@@ -27,9 +28,9 @@ export const authApi = {
     unwrapResponse<{ items: ProfileRevision[] }>(
       http.get('/auth/profile/revisions'),
     ),
-  restoreProfileRevision: (revisionId: string) =>
+  restoreProfileRevision: (revisionId: string, payload: PrivilegedReason) =>
     unwrapResponse<ProfileRevision>(
-      http.post(`/auth/profile/revisions/${revisionId}/restore`),
+      http.post(`/auth/profile/revisions/${revisionId}/restore`, payload),
     ),
   updatePreferences: (payload: PreferencesUpdate) =>
     unwrapResponse<User>(http.patch('/auth/preferences', payload)),

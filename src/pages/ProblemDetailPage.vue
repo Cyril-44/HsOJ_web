@@ -4,13 +4,16 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
 import type { ProblemDetail, ProblemRevision } from '../features/problem/types'
+import { useAuthStore } from '../features/auth/stores/auth'
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
+import ReasonAction from '../shared/components/ReasonAction.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 
 const route = useRoute()
 const { t } = useI18n()
 const { locale } = useLocale()
+const auth = useAuthStore()
 const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
 const selectedLocale = ref('')
@@ -30,6 +33,11 @@ const content = computed(() => {
 })
 const availableLocales = computed(
   () => currentRevision.value?.locales.map((item) => item.locale) ?? [],
+)
+const isRetracted = computed(
+  () =>
+    problem.value?.currentRevision.state === 'retracted' ||
+    Boolean(problem.value?.deletedAt),
 )
 
 function syncSelectedLocale() {
@@ -56,13 +64,19 @@ async function loadProblem() {
   }
 }
 
-async function restoreRevision(revision: ProblemRevision) {
+function restoreRevisionReason(revision: ProblemRevision) {
+  return t('problemEditor.reasons.restore', {
+    revisionNo: revision.revisionNo,
+  })
+}
+
+async function restoreRevision(revision: ProblemRevision, reason: string) {
   if (!problem.value) return
   restoringRevisionId.value = revision.id
   actionMessage.value = ''
   try {
     problem.value = await problemApi.restoreRevision(slug.value, revision.id, {
-      reason: `Restore problem revision ${revision.revisionNo}`,
+      reason: reason.trim() || restoreRevisionReason(revision),
     })
     syncSelectedLocale()
     actionMessage.value = t('problem.revisionRestored')
@@ -71,6 +85,38 @@ async function restoreRevision(revision: ProblemRevision) {
   } finally {
     restoringRevisionId.value = ''
   }
+}
+
+async function retractProblem(reason: string) {
+  actionMessage.value = ''
+  try {
+    await problemApi.retract(slug.value, {
+      reason: reason.trim() || t('problemEditor.reasons.autoRetract'),
+    })
+    await loadProblem()
+    actionMessage.value = t('problem.retracted')
+  } catch (error: unknown) {
+    actionMessage.value = getApiErrorMessage(error)
+  }
+}
+
+async function restoreProblem(reason: string) {
+  actionMessage.value = ''
+  try {
+    problem.value = await problemApi.restore(slug.value, {
+      reason: reason.trim() || t('problemEditor.reasons.autoRestoreProblem'),
+    })
+    syncSelectedLocale()
+    actionMessage.value = t('problem.restored')
+  } catch (error: unknown) {
+    actionMessage.value = getApiErrorMessage(error)
+  }
+}
+
+function actorLabel(actorId: string | undefined) {
+  if (!actorId) return '—'
+  if (actorId === auth.user?.id) return t('common.currentUser')
+  return `${actorId.slice(0, 8)}…`
 }
 
 function formatDateTime(value: string | null) {
@@ -154,6 +200,20 @@ onMounted(loadProblem)
           >
             {{ $t('problem.grants') }}
           </RouterLink>
+          <ReasonAction
+            v-if="!isRetracted"
+            :action-label="$t('problem.retract')"
+            :auto-reason="$t('problemEditor.reasons.autoRetract')"
+            button-class="danger"
+            @run="retractProblem"
+          />
+          <ReasonAction
+            v-else
+            :action-label="$t('problem.restoreProblem')"
+            :auto-reason="$t('problemEditor.reasons.autoRestoreProblem')"
+            button-class="secondary"
+            @run="restoreProblem"
+          />
         </div>
       </div>
 
@@ -268,6 +328,8 @@ onMounted(loadProblem)
           <span>{{ $t('problem.revision') }}</span>
           <span>{{ $t('problem.state') }}</span>
           <span>{{ $t('problem.visibility') }}</span>
+          <span>{{ $t('problemEditor.changedBy') }}</span>
+          <span>{{ $t('problemEditor.reason') }}</span>
           <span>{{ $t('problem.createdAt') }}</span>
           <span>{{ $t('problem.publishedAt') }}</span>
           <span>{{ $t('common.actions') }}</span>
@@ -280,20 +342,25 @@ onMounted(loadProblem)
           <span>#{{ revision.revisionNo }}</span>
           <span>{{ revision.state }}</span>
           <span>{{ revision.visibility }}</span>
+          <span :title="revision.createdBy">
+            {{ actorLabel(revision.createdBy) }}
+          </span>
+          <span class="table-note">
+            {{ revision.reason || '—' }}
+          </span>
           <span>{{ formatDateTime(revision.createdAt) }}</span>
           <span>{{ formatDateTime(revision.publishedAt) }}</span>
           <span class="table-actions">
-            <button
-              class="small-button"
-              type="button"
+            <ReasonAction
+              :action-label="$t('common.restore')"
+              :auto-reason="restoreRevisionReason(revision)"
+              button-class="small-button"
               :disabled="
                 restoringRevisionId === revision.id ||
                   revision.id === problem.currentRevisionId
               "
-              @click="restoreRevision(revision)"
-            >
-              {{ $t('common.restore') }}
-            </button>
+              @run="(reason: string) => restoreRevision(revision, reason)"
+            />
           </span>
         </div>
       </section>
