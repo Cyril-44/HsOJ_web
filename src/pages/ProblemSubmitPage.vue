@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
 import type { ProblemDetail } from '../features/problem/types'
 import { submissionApi } from '../features/submission/api'
@@ -12,6 +13,7 @@ import { useLocale } from '../shared/i18n/useLocale'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const { locale } = useLocale()
 const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
@@ -20,9 +22,16 @@ const language = ref<'python3' | 'go' | 'cpp17'>('python3')
 const teamId = ref('')
 const openSource = ref<boolean | null>(null)
 const source = ref('')
+const disableAdvancedEditor = ref(
+  localStorage.getItem('oj.submission.disableAdvancedEditor') === 'true',
+)
+const cppFileInput = ref<HTMLInputElement | null>(null)
 const isLoading = ref(true)
 const isSubmitting = ref(false)
 const errorMessage = ref('')
+const fileMessage = ref('')
+
+const maxCppUploadBytes = 100 * 1024
 
 const templates = {
   python3:
@@ -33,7 +42,11 @@ const templates = {
 }
 
 const editorLanguage = computed(() =>
-  language.value === 'cpp17' ? 'cpp' : language.value,
+  language.value === 'cpp17'
+    ? 'cpp'
+    : language.value === 'python3'
+      ? 'python'
+      : language.value,
 )
 const content = computed(
   () =>
@@ -45,6 +58,44 @@ const content = computed(
 function changeLanguage(value: 'python3' | 'go' | 'cpp17') {
   language.value = value
   if (!source.value.trim()) source.value = templates[value]
+}
+
+function persistEditorPreference() {
+  localStorage.setItem(
+    'oj.submission.disableAdvancedEditor',
+    String(disableAdvancedEditor.value),
+  )
+}
+
+async function uploadCppFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  fileMessage.value = ''
+  errorMessage.value = ''
+
+  if (!file) return
+  if (!/\.cpp$/i.test(file.name)) {
+    errorMessage.value = t('problemSubmit.cppExtensionOnly')
+    return
+  }
+  if (file.size > maxCppUploadBytes) {
+    errorMessage.value = t('problemSubmit.cppTooLarge', {
+      size: Math.ceil(file.size / 1024),
+    })
+    return
+  }
+
+  try {
+    source.value = await file.text()
+    language.value = 'cpp17'
+    fileMessage.value = t('problemSubmit.cppRead', {
+      name: file.name,
+      size: file.size,
+    })
+  } catch {
+    errorMessage.value = t('problemSubmit.cppReadFailed')
+  }
 }
 
 async function load() {
@@ -67,7 +118,7 @@ async function load() {
 
 async function submit() {
   if (!source.value.trim()) {
-    errorMessage.value = '代码不能为空'
+    errorMessage.value = t('problemSubmit.codeRequired')
     return
   }
   isSubmitting.value = true
@@ -82,7 +133,10 @@ async function submit() {
     })
     await router.push(`/submissions/${submission.id}`)
   } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error, '提交失败，评测队列暂不可用')
+    errorMessage.value = getApiErrorMessage(
+      error,
+      t('problemSubmit.submitFailed'),
+    )
   } finally {
     isSubmitting.value = false
   }
@@ -128,13 +182,19 @@ onMounted(load)
       >
         {{ errorMessage }}
       </p>
+      <p
+        v-if="fileMessage"
+        class="success-message"
+      >
+        {{ fileMessage }}
+      </p>
 
       <form
         class="card submit-options"
         @submit.prevent="submit"
       >
         <label>
-          语言
+          {{ $t('problemSubmit.language') }}
           <select
             :value="language"
             @change="
@@ -150,9 +210,9 @@ onMounted(load)
           </select>
         </label>
         <label>
-          团队（可选）
+          {{ $t('problemSubmit.team') }}
           <select v-model="teamId">
-            <option value="">个人提交</option>
+            <option value="">{{ $t('problemSubmit.personal') }}</option>
             <option
               v-for="team in teams"
               :key="team.id"
@@ -172,16 +232,48 @@ onMounted(load)
                 : null
             "
           >
-          开源本次提交
+          {{ $t('problemSubmit.openSource') }}
         </label>
+        <label class="checkbox-label">
+          <input
+            v-model="disableAdvancedEditor"
+            type="checkbox"
+            @change="persistEditorPreference"
+          >
+          {{ $t('problemSubmit.disableAdvancedEditor') }}
+        </label>
+        <div class="cpp-upload">
+          <button
+            class="secondary"
+            type="button"
+            @click="cppFileInput?.click()"
+          >
+            {{ $t('problemSubmit.uploadCpp') }}
+          </button>
+          <input
+            ref="cppFileInput"
+            type="file"
+            accept=".cpp"
+            @change="uploadCppFile"
+          >
+          <small class="muted">{{ $t('problemSubmit.uploadCppHint') }}</small>
+        </div>
         <p class="muted">
-          不选择时使用账户默认开源偏好。
+          {{ $t('problemSubmit.openSourceHint') }}
         </p>
       </form>
       <div class="card editor-card">
         <CodeEditor
+          v-if="!disableAdvancedEditor"
           v-model="source"
           :language="editorLanguage"
+        />
+        <textarea
+          v-else
+          v-model="source"
+          class="plain-code-editor"
+          spellcheck="false"
+          :aria-label="$t('problem.submitCode')"
         />
       </div>
     </template>

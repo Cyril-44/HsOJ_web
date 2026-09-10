@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import MarkdownIt from 'markdown-it'
-import texmath from 'markdown-it-texmath'
-import katex from 'katex'
 import DOMPurify from 'dompurify'
+import 'highlight.js/styles/github.min.css'
 import 'katex/dist/katex.min.css'
+import { createMarkdownRenderer } from '../markdown/createMarkdownRenderer'
 
 const props = defineProps<{ source: string }>()
-const md = new MarkdownIt({ html: false, linkify: true }).use(texmath, {
-  engine: katex,
-  delimiters: 'dollars',
-})
+const md = createMarkdownRenderer()
 const rendered = () => DOMPurify.sanitize(md.render(props.source))
 </script>
 <template>

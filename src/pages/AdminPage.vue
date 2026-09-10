@@ -7,6 +7,7 @@ import type {
   ProblemType,
 } from '../features/problem/types'
 import { getApiErrorMessage } from '../shared/api/http'
+import JsonEditorField from '../shared/components/JsonEditorField.vue'
 import { platformApi } from '../shared/api/platform'
 import { useAuthStore } from '../features/auth/stores/auth'
 
@@ -166,13 +167,15 @@ onMounted(load)
             v-model="isEnabled"
             type="checkbox"
           >启用</label>
-          <label class="span-2">配置 JSON<textarea
-            v-model="configJson"
-            class="mono"
-            rows="6"
-            spellcheck="false"
-          />
-          </label>
+          <div class="span-2 editor-field">
+            <div class="field-label">
+              配置 JSON
+            </div>
+            <JsonEditorField
+              v-model="configJson"
+              height="260px"
+            />
+          </div>
           <button
             class="primary"
             type="submit"

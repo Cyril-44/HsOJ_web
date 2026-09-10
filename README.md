@@ -37,11 +37,11 @@ npm run dev
 ## 环境变量
 
 ```dotenv
-VITE_API_BASE_URL=/api/v1
+VITE_API_BASE_URL=http://localhost:8080
 VITE_USE_MOCK=true
 ```
 
-- `VITE_API_BASE_URL`：Go API 的 origin，默认 `http://localhost:8080`；接口路径会自动追加 `/api/v1/...`。
+- `VITE_API_BASE_URL`：Go API 的 origin，默认 `http://localhost:8080`。当前 OpenAPI 服务挂在 origin 根路径；如部署在 `/api/v1` 反向代理后，可显式配置完整前缀。
 - `VITE_USE_MOCK`：Mock 开关预留。当前页面按 `openapi.yaml` 直接请求 Go API；演示数据保留在 `src/mocks` 供后续本地适配器使用。
 - 不要把 MinIO 密钥放入前端。文件上传、下载必须使用后端返回的预签名 URL。
 
@@ -71,7 +71,7 @@ src/
 
 - 路由覆盖首页、题目、提交、团队、Workspace、账户设置、公开资料与后台入口。
 - `authRequired` 路由 meta 与导航守卫；接口层面的题目授权、团队授权和后台管理继续由 Go API 最终裁决。
-- Axios 统一追加 `/api/v1`、自动附加 Access Token、为写操作生成 `Idempotency-Key`，并按 envelope 解包 `{ data, meta, error }`。
+- Axios 统一使用配置的 API origin、自动附加 Access Token、为写操作生成 `Idempotency-Key`，并按 envelope 解包 `{ data, meta, error }`。
 - 401 响应会尝试 `/auth/refresh` 轮换 Access Token 后重放原请求；登录、注册与敏感写操作支持按服务端策略附加 `X-Recaptcha-Token`。
 - Markdown 渲染严格遵循 Markdown → KaTeX → DOMPurify → `v-html`。
 - 提交详情使用 `/submissions/{id}/events` SSE 实时更新，并用结果接口轮询兜底；通用 `WsClient` 保留给后续 `/ws` 订阅。

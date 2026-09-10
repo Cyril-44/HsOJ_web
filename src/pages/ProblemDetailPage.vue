@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
 import type { ProblemDetail, ProblemRevision } from '../features/problem/types'
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
@@ -8,6 +9,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 
 const route = useRoute()
+const { t } = useI18n()
 const { locale } = useLocale()
 const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
@@ -17,8 +19,7 @@ const isLoading = ref(true)
 const hasError = ref(false)
 const errorMessage = ref('')
 const actionMessage = ref('')
-const reason = ref('')
-const isacting = ref(false)
+const restoringRevisionId = ref('')
 
 const currentRevision = computed(() => problem.value?.currentRevision)
 const content = computed(() => {
@@ -32,10 +33,9 @@ const availableLocales = computed(
 )
 
 function syncSelectedLocale() {
-  if (!availableLocales.value.includes(selectedLocale.value as never)) {
+  if (!availableLocales.value.some((item) => item === selectedLocale.value))
     selectedLocale.value =
       currentRevision.value?.locales[0]?.locale ?? locale.value
-  }
 }
 
 async function loadProblem() {
@@ -47,75 +47,39 @@ async function loadProblem() {
     syncSelectedLocale()
   } catch (error: unknown) {
     hasError.value = true
-    errorMessage.value = getApiErrorMessage(error, '题目不存在或暂无权限')
+    errorMessage.value = getApiErrorMessage(
+      error,
+      t('problem.notFoundOrForbidden'),
+    )
   } finally {
     isLoading.value = false
   }
 }
 
-async function run(action: () => Promise<void>) {
-  isacting.value = true
+async function restoreRevision(revision: ProblemRevision) {
+  if (!problem.value) return
+  restoringRevisionId.value = revision.id
   actionMessage.value = ''
   try {
-    await action()
-    actionMessage.value = '操作成功'
+    problem.value = await problemApi.restoreRevision(slug.value, revision.id, {
+      reason: `Restore problem revision ${revision.revisionNo}`,
+    })
+    syncSelectedLocale()
+    actionMessage.value = t('problem.revisionRestored')
   } catch (error: unknown) {
     actionMessage.value = getApiErrorMessage(error)
   } finally {
-    isacting.value = false
+    restoringRevisionId.value = ''
   }
 }
 
-function requireReason(): string | null {
-  if (!reason.value.trim()) {
-    actionMessage.value = '请填写操作原因'
-    return null
-  }
-  return reason.value.trim()
-}
-
-function publish() {
-  if (!problem.value) return
-  const text = requireReason()
-  if (!text) return
-  void run(async () => {
-    problem.value = await problemApi.publish(slug.value, {
-      revisionId: problem.value!.currentRevisionId,
-      reason: text,
-    })
-  })
-}
-
-function retract() {
-  const text = requireReason()
-  if (!text) return
-  void run(async () => {
-    await problemApi.retract(slug.value, { reason: text })
-    await loadProblem()
-  })
-}
-
-function restore() {
-  const text = requireReason()
-  if (!text) return
-  void run(async () => {
-    problem.value = await problemApi.restore(slug.value, { reason: text })
-  })
-}
-
-function restoreRevision(revision: ProblemRevision) {
-  const text = requireReason()
-  if (!text) return
-  void run(async () => {
-    problem.value = await problemApi.restoreRevision(slug.value, revision.id, {
-      reason: text,
-    })
-    syncSelectedLocale()
-  })
-}
-
-function formatDate(value: string | null) {
-  return value ? new Date(value).toLocaleString() : '—'
+function formatDateTime(value: string | null) {
+  return value
+    ? new Intl.DateTimeFormat(locale.value, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(new Date(value))
+    : '—'
 }
 
 watch(locale, syncSelectedLocale)
@@ -182,40 +146,53 @@ onMounted(loadProblem)
             class="secondary"
             :to="`/problems/${problem.slug}/testdata`"
           >
-            测试数据
+            {{ $t('problem.testdata') }}
           </RouterLink>
           <RouterLink
             class="secondary"
             :to="`/problems/${problem.slug}/grants`"
           >
-            权限
+            {{ $t('problem.grants') }}
           </RouterLink>
         </div>
       </div>
 
       <div class="metadata-grid card">
         <div>
-          <span>状态</span><strong>{{ problem.currentRevision.state }}</strong>
+          <span>{{ $t('problem.state') }}</span>
+          <strong>{{ problem.currentRevision.state }}</strong>
         </div>
         <div>
-          <span>可见性</span><strong>{{ problem.currentRevision.visibility }}</strong>
+          <span>{{ $t('problem.visibility') }}</span>
+          <strong>{{ problem.currentRevision.visibility }}</strong>
         </div>
         <div>
-          <span>时间限制</span><strong>{{ problem.currentRevision.timeLimitMs }} ms</strong>
+          <span>{{ $t('problem.timeLimit') }}</span>
+          <strong>{{ problem.currentRevision.timeLimitMs }} ms</strong>
         </div>
         <div>
-          <span>内存限制</span><strong>{{
-            Math.round(problem.currentRevision.memoryLimitKb / 1024)
-          }}
-            MiB</strong>
+          <span>{{ $t('problem.memoryLimit') }}</span>
+          <strong>
+            {{ Math.round(problem.currentRevision.memoryLimitKb / 1024) }}
+            MiB
+          </strong>
         </div>
         <div>
-          <span>当前修订</span><strong>#{{ problem.currentRevision.revisionNo }}</strong>
+          <span>{{ $t('problem.currentRevision') }}</span>
+          <strong>#{{ problem.currentRevision.revisionNo }}</strong>
         </div>
         <div>
-          <span>更新时间</span><strong>{{ formatDate(problem.updatedAt) }}</strong>
+          <span>{{ $t('problem.updatedAt') }}</span>
+          <strong>{{ formatDateTime(problem.updatedAt) }}</strong>
         </div>
       </div>
+
+      <p
+        v-if="actionMessage"
+        class="success-message"
+      >
+        {{ actionMessage }}
+      </p>
 
       <div class="tabs">
         <button
@@ -223,21 +200,21 @@ onMounted(loadProblem)
           type="button"
           @click="view = 'statement'"
         >
-          题面
+          {{ $t('problem.statement') }}
         </button>
         <button
           :class="{ active: view === 'revisions' }"
           type="button"
           @click="view = 'revisions'"
         >
-          修订历史
+          {{ $t('problem.revisionHistory') }}
         </button>
         <button
           :class="{ active: view === 'grants' }"
           type="button"
           @click="view = 'grants'"
         >
-          授权
+          {{ $t('problem.grants') }}
         </button>
       </div>
 
@@ -247,7 +224,7 @@ onMounted(loadProblem)
       >
         <div class="inline-toolbar">
           <label class="compact-label">
-            语言
+            {{ $t('common.language') }}
             <select v-model="selectedLocale">
               <option
                 v-for="item in availableLocales"
@@ -283,39 +260,47 @@ onMounted(loadProblem)
         </div>
       </article>
 
-      <div
+      <section
         v-else-if="view === 'revisions'"
-        class="card"
+        class="card data-table revision-history"
       >
-        <div class="data-table">
-          <div class="data-row data-head">
-            <span>修订</span><span>状态</span><span>可见性</span><span>创建时间</span><span>发布时间</span><span />
-          </div>
-          <div
-            v-for="revision in problem.revisions"
-            :key="revision.id"
-            class="data-row"
-          >
-            <span>#{{ revision.revisionNo }}</span>
-            <span>{{ revision.state }}</span>
-            <span>{{ revision.visibility }}</span>
-            <span>{{ formatDate(revision.createdAt) }}</span>
-            <span>{{ formatDate(revision.publishedAt) }}</span>
+        <div class="data-row data-head revision-grid">
+          <span>{{ $t('problem.revision') }}</span>
+          <span>{{ $t('problem.state') }}</span>
+          <span>{{ $t('problem.visibility') }}</span>
+          <span>{{ $t('problem.createdAt') }}</span>
+          <span>{{ $t('problem.publishedAt') }}</span>
+          <span>{{ $t('common.actions') }}</span>
+        </div>
+        <div
+          v-for="revision in problem.revisions"
+          :key="revision.id"
+          class="data-row revision-grid"
+        >
+          <span>#{{ revision.revisionNo }}</span>
+          <span>{{ revision.state }}</span>
+          <span>{{ revision.visibility }}</span>
+          <span>{{ formatDateTime(revision.createdAt) }}</span>
+          <span>{{ formatDateTime(revision.publishedAt) }}</span>
+          <span class="table-actions">
             <button
               class="small-button"
               type="button"
-              :disabled="isacting"
+              :disabled="
+                restoringRevisionId === revision.id ||
+                  revision.id === problem.currentRevisionId
+              "
               @click="restoreRevision(revision)"
             >
-              恢复
+              {{ $t('common.restore') }}
             </button>
-          </div>
+          </span>
         </div>
-      </div>
+      </section>
 
       <div
         v-else
-        class="card"
+        class="card data-table"
       >
         <p
           v-if="problem.grants.length === 0"
@@ -323,71 +308,30 @@ onMounted(loadProblem)
         >
           {{ $t('common.empty') }}
         </p>
-        <div
-          v-else
-          class="data-table"
-        >
-          <div class="data-row data-head">
-            <span>对象</span><span>权限</span><span>效果</span><span>过期时间</span><span>创建时间</span>
+        <template v-else>
+          <div class="data-row data-head grant-grid">
+            <span>{{ $t('problem.grantFields.subject') }}</span>
+            <span>{{ $t('problem.grantFields.permission') }}</span>
+            <span>{{ $t('problem.grantFields.effect') }}</span>
+            <span>{{ $t('problem.grantFields.expiresAt') }}</span>
+            <span>{{ $t('problem.grantFields.createdAt') }}</span>
           </div>
           <div
             v-for="grant in problem.grants"
             :key="grant.id"
-            class="data-row"
+            class="data-row grant-grid"
           >
-            <span>{{ grant.subjectKind }} / {{ grant.subjectId }}</span>
+            <span>
+              {{ grant.subjectKind }}
+              <br>
+              <span class="mono table-note">{{ grant.subjectId }}</span>
+            </span>
             <span>{{ grant.permission }}</span>
             <span>{{ grant.effect }}</span>
-            <span>{{ formatDate(grant.expiresAt) }}</span>
-            <span>{{ formatDate(grant.createdAt) }}</span>
+            <span>{{ formatDateTime(grant.expiresAt) }}</span>
+            <span>{{ formatDateTime(grant.createdAt) }}</span>
           </div>
-        </div>
-      </div>
-
-      <div class="card privileged-panel">
-        <label>
-          管理操作原因（发布 / 撤回 / 恢复修订必填）
-          <textarea
-            v-model="reason"
-            rows="2"
-            maxlength="2048"
-            placeholder="记录审核、撤回或恢复依据"
-          />
-        </label>
-        <div class="button-row">
-          <button
-            class="primary"
-            type="button"
-            :disabled="isacting"
-            @click="publish"
-          >
-            发布当前修订
-          </button>
-          <button
-            class="danger"
-            type="button"
-            :disabled="isacting"
-            @click="retract"
-          >
-            撤回题目
-          </button>
-          <button
-            class="secondary"
-            type="button"
-            :disabled="isacting"
-            @click="restore"
-          >
-            恢复题目
-          </button>
-        </div>
-        <p
-          v-if="actionMessage"
-          :class="
-            actionMessage === '操作成功' ? 'success-message' : 'error-message'
-          "
-        >
-          {{ actionMessage }}
-        </p>
+        </template>
       </div>
     </template>
   </section>

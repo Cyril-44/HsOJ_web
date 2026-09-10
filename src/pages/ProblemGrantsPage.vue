@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
 import type {
   GrantEffect,
@@ -12,6 +13,7 @@ import type {
 import { getApiErrorMessage } from '../shared/api/http'
 
 const route = useRoute()
+const { t } = useI18n()
 const slug = computed(() => String(route.params.slug ?? ''))
 const grants = ref<ProblemGrant[]>([])
 const subjectKind = ref<GrantSubjectKind>('user')
@@ -29,7 +31,7 @@ const actionMessage = ref('')
 
 function payload(): ProblemGrantInput | null {
   if (!subjectId.value.trim() || !reason.value.trim()) {
-    errorMessage.value = '请填写对象 ID 和操作原因'
+    errorMessage.value = t('grants.inputRequired')
     return null
   }
   return {
@@ -70,7 +72,7 @@ function saveGrant() {
         await problemApi.updateGrant(slug.value, editingId.value, input)
       else await problemApi.addGrant(slug.value, input)
     },
-    editingId.value ? '授权已更新' : '授权已创建',
+    editingId.value ? t('grants.updated') : t('grants.created'),
   )
 }
 
@@ -94,7 +96,7 @@ function resetForm() {
 
 function removeGrant(grant: ProblemGrant) {
   if (!deleteReason.value.trim()) {
-    errorMessage.value = '请填写删除原因'
+    errorMessage.value = t('grants.deleteReasonRequired')
     return
   }
   void run(async () => {
@@ -102,7 +104,7 @@ function removeGrant(grant: ProblemGrant) {
       reason: deleteReason.value.trim(),
     })
     if (editingId.value === grant.id) resetForm()
-  }, '授权已删除')
+  }, t('grants.deleted'))
 }
 
 async function load() {
@@ -132,9 +134,9 @@ onMounted(load)
     <div class="page-heading">
       <div>
         <p class="eyebrow">
-          Permissions
+          {{ $t('problem.grants') }}
         </p>
-        <h1>{{ slug }} · 授权</h1>
+        <h1>{{ slug }} · {{ $t('grants.title') }}</h1>
       </div>
     </div>
     <p
@@ -155,10 +157,10 @@ onMounted(load)
       @submit.prevent="saveGrant"
     >
       <h2 class="span-2">
-        {{ editingId ? '更新授权' : '新增授权' }}
+        {{ editingId ? $t('grants.update') : $t('grants.create') }}
       </h2>
       <label>
-        对象类型
+        {{ $t('grants.subjectKind') }}
         <select v-model="subjectKind">
           <option value="user">user</option>
           <option value="team">team</option>
@@ -167,7 +169,7 @@ onMounted(load)
         </select>
       </label>
       <label>
-        对象 UUID
+        {{ $t('grants.subjectId') }}
         <input
           v-model="subjectId"
           required
@@ -175,7 +177,7 @@ onMounted(load)
         >
       </label>
       <label>
-        权限
+        {{ $t('grants.permission') }}
         <select v-model="permission">
           <option value="view">view</option>
           <option value="edit">edit</option>
@@ -183,21 +185,21 @@ onMounted(load)
         </select>
       </label>
       <label>
-        效果
+        {{ $t('grants.effect') }}
         <select v-model="effect">
           <option value="allow">allow</option>
           <option value="deny">deny</option>
         </select>
       </label>
       <label>
-        过期时间（可选）
+        {{ $t('grants.expiresAt') }}
         <input
           v-model="expiresAt"
           type="datetime-local"
         >
       </label>
       <label>
-        操作原因
+        {{ $t('grants.reason') }}
         <input
           v-model="reason"
           maxlength="2048"
@@ -217,14 +219,14 @@ onMounted(load)
           type="button"
           @click="resetForm"
         >
-          新增模式
+          {{ $t('grants.createMode') }}
         </button>
       </div>
     </form>
 
     <div class="card">
       <label>
-        删除原因
+        {{ $t('grants.deleteReason') }}
         <input
           v-model="deleteReason"
           maxlength="2048"
@@ -243,7 +245,12 @@ onMounted(load)
       class="card data-table"
     >
       <div class="data-row data-head grant-grid">
-        <span>对象</span><span>权限</span><span>效果</span><span>过期</span><span /><span />
+        <span>{{ $t('grants.subject') }}</span>
+        <span>{{ $t('grants.permission') }}</span>
+        <span>{{ $t('grants.effect') }}</span>
+        <span>{{ $t('grants.expires') }}</span>
+        <span />
+        <span />
       </div>
       <div
         v-for="grant in grants"
@@ -263,7 +270,7 @@ onMounted(load)
           type="button"
           @click="editGrant(grant)"
         >
-          编辑
+          {{ $t('grants.edit') }}
         </button>
         <button
           class="small-button danger"
@@ -271,7 +278,7 @@ onMounted(load)
           :disabled="isacting"
           @click="removeGrant(grant)"
         >
-          删除
+          {{ $t('grants.delete') }}
         </button>
       </div>
     </div>

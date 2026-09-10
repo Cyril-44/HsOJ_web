@@ -3,9 +3,12 @@ import axios, { type InternalAxiosRequestConfig } from 'axios'
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
 
 function resolveBaseUrl(value: string | undefined): string {
-  if (!value) return 'http://localhost:8080/api/v1'
+  // The executable OpenAPI contract is mounted at the server root (`/healthz`,
+  // `/auth/login`, ...). An explicit `/api/v1` value is still preserved for
+  // deployments that put a reverse proxy in front of the service.
+  if (!value) return 'http://localhost:8080'
   const origin = value.replace(/\/+$/, '')
-  return origin.endsWith('/api/v1') ? origin : `${origin}/api/v1`
+  return origin
 }
 
 export const apiBaseUrl = resolveBaseUrl(configuredBaseUrl)
@@ -16,6 +19,46 @@ export const http = axios.create({
   withCredentials: true,
 })
 
+let fallbackUuidCounter = 0
+
+/**
+ * `crypto.randomUUID()` is only available in secure browser contexts. The Vite
+ * dev server may also be opened through a plain-HTTP hostname or IP address,
+ * where login and registration still need a valid idempotency key.
+ */
+export function createIdempotencyKey(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    try {
+      return globalThis.crypto.randomUUID()
+    } catch {
+      // Fall through to the byte-based UUID implementation below.
+    }
+  }
+
+  const bytes = new Uint8Array(16)
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes)
+  } else {
+    fallbackUuidCounter = (fallbackUuidCounter + 1) % 0x100
+    const timestamp = Date.now()
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] =
+        (timestamp >> ((index % 4) * 8)) ^
+        (Math.random() * 0xff) ^
+        (fallbackUuidCounter + index)
+    }
+  }
+
+  // Set the RFC 4122 version 4 and variant bits.
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0'))
+  return `${hex.slice(0, 4).join('')}-${hex.slice(4, 6).join('')}-${hex
+    .slice(6, 8)
+    .join('')}-${hex.slice(8, 10).join('')}-${hex.slice(10).join('')}`
+}
+
 http.interceptors.request.use((config) => {
   const token = localStorage.getItem('oj.accessToken')
   if (token) config.headers.Authorization = `Bearer ${token}`
@@ -23,7 +66,7 @@ http.interceptors.request.use((config) => {
   const method = config.method?.toLowerCase()
   if (['post', 'patch', 'delete'].includes(method ?? '')) {
     if (!config.headers['Idempotency-Key']) {
-      config.headers['Idempotency-Key'] = crypto.randomUUID()
+      config.headers['Idempotency-Key'] = createIdempotencyKey()
     }
     const recaptchaToken = sessionStorage.getItem('oj.recaptchaToken')
     if (recaptchaToken) config.headers['X-Recaptcha-Token'] = recaptchaToken

@@ -1,43 +1,69 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 import { useAuthStore } from '../features/auth/stores/auth'
 import LanguageSwitcher from '../shared/components/LanguageSwitcher.vue'
 import { useNavigation } from '../shared/navigation/useNavigation'
 import { useTheme } from '../shared/theme/useTheme'
 
+interface NavItem {
+  label: string
+  path: string
+  icon: 'home' | 'problems' | 'submissions' | 'teams' | 'workspace' | 'settings' | 'admin'
+}
+
 const auth = useAuthStore()
-const navigationLinks = computed(() => {
-  const base: [string, string][] = [
-    ['nav.home', '/home'],
-    ['nav.problems', '/problems'],
-    ['nav.submissions', '/submissions'],
-    ['nav.teams', '/teams'],
-    ['nav.workspace', '/workspace'],
-    ['nav.settings', '/settings'],
+const navigationLinks = computed<NavItem[]>(() => {
+  const base: NavItem[] = [
+    { label: 'nav.home', path: '/home', icon: 'home' },
+    { label: 'nav.problems', path: '/problems', icon: 'problems' },
+    { label: 'nav.submissions', path: '/submissions', icon: 'submissions' },
+    { label: 'nav.teams', path: '/teams', icon: 'teams' },
+    { label: 'nav.workspace', path: '/workspace', icon: 'workspace' },
+    { label: 'nav.settings', path: '/settings', icon: 'settings' },
   ]
-  return auth.user?.role === 'admin' ? [...base, ['nav.admin', '/admin']] : base
+  return auth.user?.role === 'admin'
+    ? [...base, { label: 'nav.admin', path: '/admin', icon: 'admin' }]
+    : base
 })
+
 const router = useRouter()
 const {
   mode,
-  collapsed,
-  pinned,
   drawerOpen,
   setMode,
-  toggleCollapsed,
-  setPinned,
   toggleDrawer,
 } = useNavigation()
 const { isDark, cycleTheme } = useTheme()
+
+// 侧栏三种模式：'hidden' (完全隐藏) | 'icon' (只显示图标) | 'expanded' (展开)
+type SideSubMode = 'hidden' | 'icon' | 'expanded'
+
+// 默认侧栏显示方式为：只显示图标 ('icon')
+const sideSubMode = ref<SideSubMode>('icon')
+
 const isSidebarMode = computed(() => mode.value === 'side')
-const isPinned = computed(() => pinned.value)
-const isDrawerVisible = computed(
-  () => isSidebarMode.value && (isPinned.value || drawerOpen.value),
-)
+
+// 侧栏是否处于可见/抽屉拉出状态
+const isSidebarVisible = computed(() => {
+  if (!isSidebarMode.value) return false
+  if (sideSubMode.value === 'hidden') return drawerOpen.value
+  return true
+})
 
 function returnToTopNavigation() {
   setMode('top')
+}
+
+function switchToSideMode() {
+  setMode('side')
+}
+
+function setSideSubMode(targetMode: SideSubMode) {
+  sideSubMode.value = targetMode
+  if (targetMode === 'hidden') {
+    drawerOpen.value = true // 切换为隐藏模式时默认拉出 Drawer，由用户点击 × 关闭
+  }
 }
 
 async function logout() {
@@ -45,49 +71,72 @@ async function logout() {
   await router.push('/home')
 }
 </script>
+
 <template>
   <div
     class="app-shell"
     :class="[
       `navigation-${mode}`,
+      `side-submode-${sideSubMode}`,
       {
-        'navigation-collapsed': collapsed,
-        'navigation-pinned': isPinned,
         'drawer-open': drawerOpen,
+        'is-dark': isDark,
       },
     ]"
   >
+    <!-- 顶栏 Header -->
     <header class="topbar">
-      <RouterLink
-        v-if="mode === 'top'"
-        class="brand"
-        to="/home"
-      >
-        {{ $t('common.appName') }}
-      </RouterLink>
-      <button
-        v-if="mode === 'side' && !isPinned"
-        class="icon-button drawer-trigger"
-        type="button"
-        :title="$t('nav.openSidebar')"
-        :aria-label="$t('nav.openSidebar')"
-        @click="toggleDrawer"
-      >
-        <span aria-hidden="true">☰</span>
-      </button>
-      <nav
-        v-if="mode === 'top'"
-        class="top-navigation"
-        :aria-label="$t('nav.primary')"
-      >
-        <RouterLink
-          v-for="[label, path] in navigationLinks"
-          :key="path"
-          :to="path"
+      <div class="topbar-left">
+        <!-- 顶栏模式下：左侧“↙”按钮，点击切换到侧栏模式 -->
+        <button
+          v-if="mode === 'top'"
+          class="icon-button mode-switch-btn"
+          type="button"
+          :title="$t('nav.sideMode')"
+          :aria-label="$t('nav.sideMode')"
+          @click="switchToSideMode"
         >
-          {{ $t(label) }}
+          <span aria-hidden="true">↙</span>
+        </button>
+
+        <!-- 侧栏完全隐藏模式下：顶栏左侧“☰”按钮打开侧栏 -->
+        <button
+          v-if="mode === 'side' && sideSubMode === 'hidden'"
+          class="icon-button drawer-trigger"
+          type="button"
+          :title="$t('nav.openSidebar')"
+          :aria-label="$t('nav.openSidebar')"
+          @click="toggleDrawer"
+        >
+          <span aria-hidden="true">☰</span>
+        </button>
+
+        <!-- HsOJ 品牌 Logo -->
+        <RouterLink
+          class="brand"
+          to="/home"
+        >
+          {{ $t('common.appName') }}
         </RouterLink>
-      </nav>
+
+        <!-- 顶栏模式下的横向导航菜单 -->
+        <nav
+          v-if="mode === 'top'"
+          class="top-navigation"
+          :aria-label="$t('nav.primary')"
+        >
+          <RouterLink
+            v-for="item in navigationLinks"
+            :key="item.path"
+            :to="item.path"
+            class="nav-item"
+          >
+            {{ $t(item.label) }}
+          </RouterLink>
+        </nav>
+      </div>
+
+      <!-- 右侧工具栏 -->
       <div class="toolbar">
         <button
           class="icon-button"
@@ -98,17 +147,9 @@ async function logout() {
           <span aria-hidden="true">{{ isDark ? '☀' : '☾' }}</span>
           <span class="sr-only">{{ $t('common.toggleTheme') }}</span>
         </button>
-        <button
-          v-if="mode === 'top'"
-          class="icon-button"
-          type="button"
-          :title="$t('nav.sideMode')"
-          :aria-label="$t('nav.sideMode')"
-          @click="setMode('side')"
-        >
-          <span aria-hidden="true">☷</span>
-        </button>
+
         <LanguageSwitcher />
+
         <RouterLink
           v-if="!auth.isAuthenticated"
           class="login-link"
@@ -116,6 +157,7 @@ async function logout() {
         >
           {{ $t('common.login') }}
         </RouterLink>
+
         <div
           v-else
           class="user-menu"
@@ -138,86 +180,713 @@ async function logout() {
         </div>
       </div>
     </header>
+
+    <!-- 情况 1：完全隐藏模式拉出抽屉时的背景半透明遮罩 -->
     <Transition name="sidebar-fade">
       <button
-        v-if="mode === 'side' && !isPinned && isDrawerVisible"
+        v-if="mode === 'side' && sideSubMode === 'hidden' && drawerOpen"
         class="sidebar-overlay"
         type="button"
         :aria-label="$t('nav.closeSidebar')"
         @click="toggleDrawer"
       />
     </Transition>
+
+    <!-- 侧栏 Sidebar -->
     <Transition name="sidebar-slide">
       <aside
-        v-if="isDrawerVisible"
+        v-if="isSidebarVisible"
         class="side-navigation"
       >
+        <!-- 侧栏顶部控制区 -->
         <div class="sidebar-header">
-          <button
-            class="icon-button"
-            type="button"
-            :title="$t('nav.topMode')"
-            :aria-label="$t('nav.topMode')"
-            @click="returnToTopNavigation"
-          >
-            <span aria-hidden="true">‹</span>
-          </button>
-          <RouterLink
-            class="sidebar-brand"
-            to="/home"
-          >
-            {{ $t('common.appName') }}
-          </RouterLink>
-          <button
-            class="icon-button"
-            type="button"
-            :title="isPinned ? $t('nav.unpin') : $t('nav.pin')"
-            :aria-label="isPinned ? $t('nav.unpin') : $t('nav.pin')"
-            @click="setPinned(!isPinned)"
-          >
-            <span aria-hidden="true">{{ isPinned ? '📌' : '⌖' }}</span>
-          </button>
+          <!-- 情况 1：完全隐藏模式下拉出侧栏的顶部控制按钮 -->
+          <template v-if="sideSubMode === 'hidden'">
+            <!-- 左侧：固定图标，点击转为图标侧栏 -->
+            <button
+              class="icon-button"
+              type="button"
+              :title="$t('nav.convertToFixedSidebar')"
+              :aria-label="$t('nav.convertToFixedSidebar')"
+              @click="setSideSubMode('icon')"
+            >
+              <span aria-hidden="true">📌</span>
+            </button>
+            <div class="header-right-actions">
+              <button
+                class="icon-button"
+                type="button"
+                :title="$t('nav.topMode')"
+                @click="returnToTopNavigation"
+              >
+                <span aria-hidden="true">↖</span>
+              </button>
+              <button
+                class="icon-button"
+                type="button"
+                :title="$t('nav.closeSidebar')"
+                @click="toggleDrawer"
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            </div>
+          </template>
+
+          <!-- 情况 2：只显示图标（默认模式），上方保留展开按钮 -->
+          <template v-else-if="sideSubMode === 'icon'">
+            <button
+              class="icon-button expand-toggle-btn"
+              type="button"
+              :title="$t('nav.expandSidebar')"
+              :aria-label="$t('nav.expandSidebar')"
+              @click="setSideSubMode('expanded')"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <rect
+                  x="3"
+                  y="3"
+                  width="18"
+                  height="18"
+                  rx="2"
+                  ry="2"
+                />
+                <line
+                  x1="9"
+                  y1="3"
+                  x2="9"
+                  y2="21"
+                />
+              </svg>
+            </button>
+          </template>
+
+          <!-- 情况 3：展开模式下的顶部控制按钮 -->
+          <template v-else-if="sideSubMode === 'expanded'">
+            <!-- 左侧：回缩为图标模式（<<） -->
+            <button
+              class="icon-button"
+              type="button"
+              :title="$t('nav.collapseSidebar')"
+              :aria-label="$t('nav.collapseSidebar')"
+              @click="setSideSubMode('icon')"
+            >
+              <span aria-hidden="true">«</span>
+            </button>
+            <div class="header-right-actions">
+              <!-- 次右侧：切换成隐藏模式（取消固定图标 ⌖） -->
+              <button
+                class="icon-button"
+                type="button"
+                :title="$t('nav.switchToHiddenMode')"
+                :aria-label="$t('nav.switchToHiddenMode')"
+                @click="setSideSubMode('hidden')"
+              >
+                <span aria-hidden="true">⌖</span>
+              </button>
+              <!-- 最右侧：恢复顶栏显示模式（↗） -->
+              <button
+                class="icon-button"
+                type="button"
+                :title="$t('nav.topMode')"
+                @click="returnToTopNavigation"
+              >
+                <span aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </template>
         </div>
-        <div class="sidebar-tools">
-          <button
-            class="collapse-button"
-            type="button"
-            :title="collapsed ? $t('nav.expand') : $t('nav.collapse')"
-            :aria-label="collapsed ? $t('nav.expand') : $t('nav.collapse')"
-            @click="toggleCollapsed"
-          >
-            <span aria-hidden="true">{{ collapsed ? '›' : '‹' }}</span>
-            <span v-if="!collapsed">{{ $t('nav.collapse') }}</span>
-          </button>
-          <button
-            v-if="!isPinned"
-            class="collapse-button"
-            type="button"
-            :title="$t('nav.closeSidebar')"
-            :aria-label="$t('nav.closeSidebar')"
-            @click="toggleDrawer"
-          >
-            <span aria-hidden="true">×</span>
-            <span v-if="!collapsed">{{ $t('nav.closeSidebar') }}</span>
-          </button>
-        </div>
-        <nav :aria-label="$t('nav.primary')">
+
+        <!-- 导航菜单 -->
+        <nav
+          class="side-nav-list"
+          :aria-label="$t('nav.primary')"
+        >
           <RouterLink
-            v-for="[label, path] in navigationLinks"
-            :key="path"
-            :to="path"
+            v-for="item in navigationLinks"
+            :key="item.path"
+            :to="item.path"
+            class="side-nav-item"
           >
+            <!-- 个性化图标容器 -->
+            <span class="nav-icon-wrapper">
+              <!-- 1. 首页图标 -->
+              <svg
+                v-if="item.icon === 'home'"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                <polyline points="9 22 9 12 15 12 15 22" />
+              </svg>
+
+              <!-- 2. 题目图标 -->
+              <svg
+                v-else-if="item.icon === 'problems'"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <polyline points="16 18 22 12 16 6" />
+                <polyline points="8 6 2 12 8 18" />
+              </svg>
+
+              <!-- 3. 提交记录图标 -->
+              <svg
+                v-else-if="item.icon === 'submissions'"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+              </svg>
+
+              <!-- 4. 团队图标 -->
+              <svg
+                v-else-if="item.icon === 'teams'"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                <circle
+                  cx="9"
+                  cy="7"
+                  r="4"
+                />
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+              </svg>
+
+              <!-- 5. 工作区图标 -->
+              <svg
+                v-else-if="item.icon === 'workspace'"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect
+                  x="2"
+                  y="3"
+                  width="20"
+                  height="14"
+                  rx="2"
+                  ry="2"
+                />
+                <line
+                  x1="8"
+                  y1="21"
+                  x2="16"
+                  y2="21"
+                />
+                <line
+                  x1="12"
+                  y1="17"
+                  x2="12"
+                  y2="21"
+                />
+              </svg>
+
+              <!-- 6. 设置图标 -->
+              <svg
+                v-else-if="item.icon === 'settings'"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="3"
+                />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+
+              <!-- 7. 管理后台图标 -->
+              <svg
+                v-else-if="item.icon === 'admin'"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+            </span>
+
+            <!-- 文本名称：展开模式（情况 3）或完全隐藏抽屉拉出（情况 1）时在右侧显示 -->
             <span
-              aria-hidden="true"
-              class="nav-glyph"
-            >•</span>
-            <span v-if="!collapsed">{{ $t(label) }}</span>
+              v-if="sideSubMode === 'expanded' || sideSubMode === 'hidden'"
+              class="nav-text"
+            >
+              {{ $t(item.label) }}
+            </span>
+
+            <!-- 悬浮弹出提示框：在情况 2（只显示图标）下向右弹出 -->
+            <span
+              v-if="sideSubMode === 'icon'"
+              class="nav-tooltip"
+            >
+              {{ $t(item.label) }}
+            </span>
           </RouterLink>
         </nav>
       </aside>
     </Transition>
+
+    <!-- 页面内容主体 -->
     <main class="content">
       <RouterView />
     </main>
   </div>
 </template>
+
+<style scoped>
+/* 1. 主题变量配置（默认浅色模式） */
+.app-shell {
+  --topbar-height: 56px;
+  --sidebar-width: 0px;
+
+  /* 语义化颜色变量 */
+  --color-bg-topbar: var(--bg-topbar, #ffffff);
+  --color-bg-sidebar: var(--bg-sidebar, #ffffff);
+  --color-bg-main: var(--bg-main, #f9fafb);
+  --color-border: var(--border-color, rgba(0, 0, 0, 0.08));
+  --color-text-primary: var(--text-primary, #111827);
+  --color-text-secondary: var(--text-secondary, #4b5563);
+  --color-hover-bg: var(--hover-bg, rgba(0, 0, 0, 0.05));
+  --color-active-bg: var(--active-bg, rgba(0, 0, 0, 0.10));
+
+  /* 悬浮提示框颜色规范 */
+  --color-tooltip-bg: #1e293b;
+  --color-tooltip-text: #ffffff;
+
+  min-height: 100vh;
+  display: block;
+  background-color: var(--color-bg-main);
+  color: var(--color-text-primary);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* 2. 深色模式变量覆写 */
+:global(html.dark) .app-shell,
+:global(body.dark) .app-shell,
+.app-shell.is-dark {
+  --color-bg-topbar: var(--bg-topbar, #18181c);
+  --color-bg-sidebar: var(--bg-sidebar, #18181c);
+  --color-bg-main: var(--bg-main, #121214);
+  --color-border: var(--border-color, rgba(255, 255, 255, 0.08));
+  --color-text-primary: var(--text-primary, #f3f4f6);
+  --color-text-secondary: var(--text-secondary, #9ca3af);
+  --color-hover-bg: var(--hover-bg, rgba(255, 255, 255, 0.08));
+  --color-active-bg: var(--active-bg, rgba(255, 255, 255, 0.16));
+
+  --color-tooltip-bg: #334155;
+  --color-tooltip-text: #f8fafc;
+}
+
+/* 3. 动态侧栏宽度控制 */
+.app-shell.navigation-side.side-submode-icon {
+  --sidebar-width: 60px;
+}
+
+.app-shell.navigation-side.side-submode-expanded {
+  --sidebar-width: 220px;
+}
+
+.app-shell.navigation-side.side-submode-hidden {
+  --sidebar-width: 0px;
+}
+
+/* 4. 顶栏 Topbar 样式 */
+.topbar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: var(--sidebar-width);
+  height: var(--topbar-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1.25rem;
+  background-color: var(--color-bg-topbar);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+  z-index: 90;
+  transition: left 0.2s ease-in-out, background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 1.125rem;
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.top-navigation {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 0.25rem;
+  min-width: 0;
+  margin-left: 0.5rem;
+}
+
+.top-navigation .nav-item {
+  padding: 0.4rem 0.75rem;
+  border-radius: 6px;
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  font-size: 0.875rem;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.top-navigation .nav-item:hover {
+  color: var(--color-text-primary);
+  background-color: var(--color-hover-bg);
+}
+
+.top-navigation .nav-item.router-link-active {
+  color: var(--color-text-primary);
+  background-color: var(--color-active-bg);
+  font-weight: 600;
+}
+
+/* 工具栏与通用按钮样式 */
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 0.5rem;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.icon-button:hover {
+  background-color: var(--color-hover-bg);
+}
+
+.login-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  min-width: 64px;
+  padding: 0.35rem 0.85rem;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+  text-decoration: none;
+  font-size: 0.875rem;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.login-link:hover {
+  background-color: var(--color-hover-bg);
+}
+
+.user-menu {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 0.5rem;
+}
+
+.user-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background-color: var(--color-active-bg);
+  color: var(--color-text-primary);
+  font-weight: 600;
+  text-decoration: none;
+  font-size: 0.875rem;
+}
+
+.user-name {
+  display: inline-block;
+  flex: 0 0 auto;
+  min-width: 64px;
+  max-width: 180px;
+  width: max-content;
+  font-size: 0.875rem;
+  color: var(--color-text-primary);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logout-button {
+  padding: 0.3rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.logout-button:hover {
+  color: var(--color-text-primary);
+  background-color: var(--color-hover-bg);
+}
+
+/* 5. 侧栏 Sidebar 样式 */
+.side-navigation {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: var(--sidebar-width);
+  background-color: var(--color-bg-sidebar);
+  border-right: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+  z-index: 100;
+  transition: width 0.2s ease-in-out, transform 0.2s ease-in-out, background-color 0.2s ease, border-color 0.2s ease;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 情况 2（只显示图标）：取消溢出裁剪 */
+.side-submode-icon .side-navigation,
+.side-submode-icon .side-nav-list {
+  overflow: visible;
+}
+
+/* 情况 1：隐藏模式 Drawer 适配 */
+.side-submode-hidden .side-navigation {
+  width: 220px;
+  transform: translateX(-100%);
+}
+
+.side-submode-hidden.drawer-open .side-navigation {
+  transform: translateX(0);
+}
+
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--topbar-height);
+  padding: 0 0.5rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.header-right-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.side-submode-icon .sidebar-header {
+  justify-content: center;
+  padding: 0;
+}
+
+/* 侧栏导航菜单 */
+.side-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.5rem;
+  align-items: center;
+}
+
+.side-submode-expanded .side-nav-list,
+.side-submode-hidden .side-nav-list {
+  align-items: stretch;
+}
+
+.side-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 0.75rem;
+  border-radius: 6px;
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  transition: color 0.15s, background-color 0.15s, border-radius 0.15s, width 0.15s;
+}
+
+/* 情况 2（只显示图标）下的更宽、更方正矩形阴影托衬 */
+.side-submode-icon .side-nav-item {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 8px; /* 方正圆角 */
+}
+
+.side-nav-item:hover {
+  color: var(--color-text-primary);
+  background-color: var(--color-hover-bg);
+}
+
+.side-nav-item.router-link-active {
+  color: var(--color-text-primary);
+  background-color: var(--color-active-bg);
+  font-weight: 600;
+}
+
+/* 图标居中与尺寸控制 */
+.nav-icon-wrapper {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.nav-text {
+  margin-left: 0.75rem;
+}
+
+/* 情况 2 下向右平滑弹出的提示框（Tooltip） */
+.nav-tooltip {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-6px);
+  padding: 0.35rem 0.65rem;
+  border-radius: 6px;
+  background-color: var(--color-tooltip-bg);
+  color: var(--color-tooltip-text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+  z-index: 120;
+}
+
+.side-submode-icon .side-nav-item:hover .nav-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* 6. 遮罩层 */
+.sidebar-overlay {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.5);
+  z-index: 95;
+  border: none;
+}
+
+/* 7. 主内容区域偏移（排除侧栏后水平居中） */
+.app-shell .content {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% - var(--sidebar-width));
+  min-width: 0;
+  max-width: 1280px;
+  padding-top: calc(var(--topbar-height) + 1.25rem);
+  padding-left: 1.25rem;
+  padding-right: 1.25rem;
+  /* 动态计算 margin-left：侧栏宽度 + 排除侧栏后的剩余左右空白的一半 */
+  margin-left: calc(var(--sidebar-width) + max(0px, (100% - var(--sidebar-width) - 1280px) / 2));
+  margin-right: auto;
+  flex: 1;
+  transition: margin-left 0.2s ease-in-out;
+}
+
+/* 移动端/小屏幕适配 */
+@media (max-width: 700px) {
+  .app-shell.navigation-side.side-submode-icon,
+  .app-shell.navigation-side.side-submode-expanded,
+  .app-shell.navigation-side.side-submode-hidden {
+    --sidebar-width: 0px;
+  }
+
+  .side-submode-icon .side-navigation,
+  .side-submode-expanded .side-navigation {
+    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.18);
+  }
+
+  .side-submode-expanded .side-navigation {
+    width: 220px;
+  }
+
+  .content {
+    width: 100%;
+    margin-left: 0;
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}
+</style>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
 import type {
   TestCase,
@@ -8,8 +9,10 @@ import type {
   TestdataRevision,
 } from '../features/problem/types'
 import { getApiErrorMessage } from '../shared/api/http'
+import JsonEditorField from '../shared/components/JsonEditorField.vue'
 
 const route = useRoute()
+const { t } = useI18n()
 const slug = computed(() => String(route.params.slug ?? ''))
 const revisions = ref<TestdataRevision[]>([])
 const selectedRevisionId = ref('')
@@ -26,8 +29,8 @@ const revisionJson = ref(
           cases: [
             {
               type: 'traditional',
-              input: { text: '输入' },
-              expectedOutput: { text: '输出' },
+              input: { text: 'input' },
+              expectedOutput: { text: 'output' },
               weight: 1,
             },
           ],
@@ -41,7 +44,7 @@ const revisionJson = ref(
 const groupJson = ref('{\n  "name": "default",\n  "scoreWeight": 100\n}')
 const selectedGroupId = ref('')
 const caseJson = ref(
-  '{\n  "type": "traditional",\n  "input": { "text": "输入" },\n  "expectedOutput": { "text": "输出" },\n  "weight": 1\n}',
+  '{\n  "type": "traditional",\n  "input": { "text": "input" },\n  "expectedOutput": { "text": "output" },\n  "weight": 1\n}',
 )
 const caseId = ref('')
 const publishReason = ref('')
@@ -55,7 +58,7 @@ function parseJson<T>(text: string): T {
   try {
     return JSON.parse(text) as T
   } catch {
-    throw new Error('JSON 格式不正确')
+    throw new Error(t('testdata.invalidJson'))
   }
 }
 
@@ -119,7 +122,7 @@ function createRevision() {
       groups: payload.groups as never,
     })
     await loadRevisions(created.id)
-  }, '测试数据修订已创建')
+  }, t('testdata.created'))
 }
 
 function patchRevision() {
@@ -134,13 +137,13 @@ function patchRevision() {
       },
     )
     await loadRevisions(created.id)
-  }, '已基于所选修订创建新测试数据')
+  }, t('testdata.patched'))
 }
 
 function publishRevision() {
   if (!selectedRevision.value) return
   if (!publishReason.value.trim()) {
-    errorMessage.value = '请填写发布原因'
+    errorMessage.value = t('testdata.reasonRequired')
     return
   }
   void run(async () => {
@@ -152,7 +155,7 @@ function publishRevision() {
       },
     )
     await loadRevisions(published.id)
-  }, '测试数据已发布')
+  }, t('testdata.published'))
 }
 
 function addGroup() {
@@ -165,12 +168,12 @@ function addGroup() {
       payload as never,
     )
     await loadRevisions(created.id)
-  }, '测试点分组已添加')
+  }, t('testdata.groupAdded'))
 }
 
 function addCase() {
   if (!selectedRevision.value || !selectedGroupId.value) {
-    errorMessage.value = '请选择测试点分组'
+    errorMessage.value = t('testdata.groupRequired')
     return
   }
   void run(async () => {
@@ -182,12 +185,12 @@ function addCase() {
       payload as never,
     )
     await loadRevisions(created.id)
-  }, '测试点已添加')
+  }, t('testdata.caseAdded'))
 }
 
 function updateCase() {
   if (!caseId.value.trim()) {
-    errorMessage.value = '请输入测试点 ID'
+    errorMessage.value = t('testdata.caseIdRequired')
     return
   }
   void run(async () => {
@@ -197,12 +200,12 @@ function updateCase() {
       payload as never,
     )
     await loadRevisions(created.id)
-  }, '测试点已更新')
+  }, t('testdata.caseUpdated'))
 }
 
 function deleteCase() {
   if (!caseId.value.trim() || !deleteReason.value.trim()) {
-    errorMessage.value = '请输入测试点 ID 和删除原因'
+    errorMessage.value = t('testdata.caseIdAndReasonRequired')
     return
   }
   void run(async () => {
@@ -210,7 +213,7 @@ function deleteCase() {
       reason: deleteReason.value.trim(),
     })
     await loadRevisions(created.id)
-  }, '测试点已删除')
+  }, t('testdata.caseDeleted'))
 }
 
 async function load() {
@@ -240,16 +243,16 @@ onMounted(load)
     <div class="page-heading">
       <div>
         <p class="eyebrow">
-          Testdata
+          {{ $t('problem.testdata') }}
         </p>
-        <h1>{{ slug }} · 测试数据</h1>
+        <h1>{{ slug }} · {{ $t('testdata.title') }}</h1>
       </div>
       <button
         class="secondary"
         type="button"
         @click="inspectRevision"
       >
-        读取所选修订
+        {{ $t('testdata.readSelected') }}
       </button>
     </div>
     <p
@@ -274,7 +277,7 @@ onMounted(load)
     <template v-else>
       <div class="filter-bar card">
         <label>
-          测试数据修订
+          {{ $t('testdata.revision') }}
           <select
             v-model="selectedRevisionId"
             @change="changeRevision"
@@ -290,7 +293,7 @@ onMounted(load)
           </select>
         </label>
         <label>
-          发布原因
+          {{ $t('testdata.publishReason') }}
           <input
             v-model="publishReason"
             maxlength="2048"
@@ -302,13 +305,17 @@ onMounted(load)
           :disabled="isacting"
           @click="publishRevision"
         >
-          发布
+          {{ $t('testdata.publish') }}
         </button>
       </div>
 
       <div class="card data-table">
         <div class="data-row data-head testdata-grid">
-          <span>修订</span><span>关联题目修订</span><span>分组</span><span>创建时间</span><span>发布时间</span>
+          <span>{{ $t('problem.revision') }}</span>
+          <span>{{ $t('testdata.linkedProblemRevision') }}</span>
+          <span>{{ $t('testdata.groupCount') }}</span>
+          <span>{{ $t('problem.createdAt') }}</span>
+          <span>{{ $t('problem.publishedAt') }}</span>
         </div>
         <button
           v-for="revision in revisions"
@@ -334,23 +341,23 @@ onMounted(load)
           class="card json-form"
           @submit.prevent="createRevision"
         >
-          <h2>创建 / 替换修订</h2>
-          <label>
-            TestdataCreateRequest JSON
-            <textarea
+          <h2>{{ $t('testdata.createOrReplace') }}</h2>
+          <div class="editor-field">
+            <div class="field-label">
+              TestdataCreateRequest JSON
+            </div>
+            <JsonEditorField
               v-model="revisionJson"
-              class="mono"
-              rows="16"
-              spellcheck="false"
+              height="420px"
             />
-          </label>
+          </div>
           <div class="button-row">
             <button
               class="primary"
               type="submit"
               :disabled="isacting"
             >
-              创建修订
+              {{ $t('testdata.createRevision') }}
             </button>
             <button
               class="secondary"
@@ -358,7 +365,7 @@ onMounted(load)
               :disabled="isacting"
               @click="patchRevision"
             >
-              基于所选修订修改
+              {{ $t('testdata.patchFromSelected') }}
             </button>
           </div>
         </form>
@@ -368,22 +375,22 @@ onMounted(load)
             class="card json-form"
             @submit.prevent="addGroup"
           >
-            <h2>添加分组</h2>
-            <label>
-              TestCaseGroupInput JSON
-              <textarea
+            <h2>{{ $t('testdata.addGroup') }}</h2>
+            <div class="editor-field">
+              <div class="field-label">
+                TestCaseGroupInput JSON
+              </div>
+              <JsonEditorField
                 v-model="groupJson"
-                class="mono"
-                rows="8"
-                spellcheck="false"
+                height="280px"
               />
-            </label>
+            </div>
             <button
               class="primary"
               type="submit"
               :disabled="isacting"
             >
-              添加分组
+              {{ $t('testdata.addGroup') }}
             </button>
           </form>
 
@@ -391,9 +398,9 @@ onMounted(load)
             class="card json-form"
             @submit.prevent="addCase"
           >
-            <h2>添加测试点</h2>
+            <h2>{{ $t('testdata.addCase') }}</h2>
             <label>
-              分组
+              {{ $t('testdata.groups') }}
               <select v-model="selectedGroupId">
                 <option
                   v-for="group in groups"
@@ -404,21 +411,21 @@ onMounted(load)
                 </option>
               </select>
             </label>
-            <label>
-              TestCaseInput JSON
-              <textarea
+            <div class="editor-field">
+              <div class="field-label">
+                TestCaseInput JSON
+              </div>
+              <JsonEditorField
                 v-model="caseJson"
-                class="mono"
-                rows="9"
-                spellcheck="false"
+                height="300px"
               />
-            </label>
+            </div>
             <button
               class="primary"
               type="submit"
               :disabled="isacting"
             >
-              添加测试点
+              {{ $t('testdata.addCase') }}
             </button>
           </form>
         </div>
@@ -426,9 +433,12 @@ onMounted(load)
 
       <div class="two-column">
         <div class="card data-table">
-          <h2>分组</h2>
+          <h2>{{ $t('testdata.groups') }}</h2>
           <div class="data-row data-head group-grid">
-            <span>名称</span><span>顺序</span><span>权重</span><span>用例</span>
+            <span>{{ $t('testdata.name') }}</span>
+            <span>{{ $t('testdata.ordinal') }}</span>
+            <span>{{ $t('testdata.weight') }}</span>
+            <span>{{ $t('testdata.caseCount') }}</span>
           </div>
           <div
             v-for="group in groups"
@@ -441,9 +451,12 @@ onMounted(load)
         </div>
 
         <div class="card data-table">
-          <h2>测试点</h2>
+          <h2>{{ $t('testdata.cases') }}</h2>
           <div class="data-row data-head group-grid">
-            <span>#</span><span>类型</span><span>权重</span><span>ID</span>
+            <span>#</span>
+            <span>{{ $t('testdata.type') }}</span>
+            <span>{{ $t('testdata.weight') }}</span>
+            <span>{{ $t('testdata.id') }}</span>
           </div>
           <div
             v-for="item in cases"
@@ -461,22 +474,28 @@ onMounted(load)
         @submit.prevent
       >
         <h2 class="span-2">
-          更新 / 删除测试点
+          {{ $t('testdata.updateDeleteCase') }}
         </h2>
-        <label>测试点 ID<input v-model="caseId"></label>
-        <label>删除原因<input
-          v-model="deleteReason"
-          maxlength="2048"
-        ></label>
-        <label class="span-2">
-          TestCaseInput JSON
-          <textarea
-            v-model="caseJson"
-            class="mono"
-            rows="8"
-            spellcheck="false"
-          />
+        <label>
+          {{ $t('testdata.caseId') }}
+          <input v-model="caseId">
         </label>
+        <label>
+          {{ $t('testdata.deleteReason') }}
+          <input
+            v-model="deleteReason"
+            maxlength="2048"
+          >
+        </label>
+        <div class="span-2 editor-field">
+          <div class="field-label">
+            TestCaseInput JSON
+          </div>
+          <JsonEditorField
+            v-model="caseJson"
+            height="300px"
+          />
+        </div>
         <div class="button-row">
           <button
             class="secondary"
@@ -484,7 +503,7 @@ onMounted(load)
             :disabled="isacting"
             @click="updateCase"
           >
-            更新
+            {{ $t('testdata.update') }}
           </button>
           <button
             class="danger"
@@ -492,7 +511,7 @@ onMounted(load)
             :disabled="isacting"
             @click="deleteCase"
           >
-            删除
+            {{ $t('testdata.delete') }}
           </button>
         </div>
       </form>

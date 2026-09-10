@@ -80,6 +80,8 @@ export type ProblemBase = {
 export type ProblemSummary = ProblemBase & {
   bank: ProblemBank
   currentRevision: ProblemRevision
+  /** Optional extension field; the current bootstrap API contract has no tags. */
+  tags?: string[]
 }
 
 export type ProblemGrant = {

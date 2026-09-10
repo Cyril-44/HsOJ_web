@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import loader from '@monaco-editor/loader'
+import { useTheme } from '../theme/useTheme'
 
 const props = withDefaults(
   defineProps<{ modelValue: string; language?: string }>(),
@@ -8,6 +9,7 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const container = ref<HTMLElement | null>(null)
+const { isDark } = useTheme()
 let editor: {
   dispose: () => void
   getValue: () => string
@@ -23,6 +25,7 @@ onMounted(async () => {
   const instance = monaco.editor.create(container.value, {
     value: props.modelValue,
     language: props.language,
+    theme: isDark.value ? 'vs-dark' : 'vs',
     automaticLayout: true,
     minimap: { enabled: false },
   })
@@ -49,6 +52,7 @@ watch(
     }
   },
 )
+watch(isDark, (dark) => monacoApi?.editor.setTheme(dark ? 'vs-dark' : 'vs'))
 onBeforeUnmount(() => editor?.dispose())
 </script>
 <template>

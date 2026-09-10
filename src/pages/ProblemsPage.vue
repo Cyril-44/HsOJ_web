@@ -30,6 +30,7 @@ const filtered = computed(() => {
     return (
       problem.slug.toLowerCase().includes(text) ||
       problem.bank.displayName.toLowerCase().includes(text) ||
+      tags(problem).some((tag) => tag.toLowerCase().includes(text)) ||
       problem.currentRevision.locales.some((item) =>
         item.title.toLowerCase().includes(text),
       )
@@ -42,6 +43,10 @@ function localized(revision: ProblemRevision) {
     revision.locales.find((item) => item.locale === locale.value) ??
     revision.locales[0]
   )
+}
+
+function tags(problem: ProblemSummary) {
+  return problem.tags ?? []
 }
 
 async function loadProblems() {
@@ -74,9 +79,7 @@ onMounted(loadProblems)
         class="primary"
         to="/problems/new"
       >
-        {{
-          $t('common.create')
-        }}
+        {{ $t('common.create') }}
       </RouterLink>
     </div>
 
@@ -89,13 +92,13 @@ onMounted(loadProblems)
         <input
           v-model="keyword"
           type="search"
-          placeholder="slug / 标题 / 题库"
+          :placeholder="$t('problem.searchPlaceholder')"
         >
       </label>
       <label>
-        可见性
+        {{ $t('problem.visibility') }}
         <select v-model="visibility">
-          <option value="all">全部</option>
+          <option value="all">{{ $t('problem.all') }}</option>
           <option value="public">public</option>
           <option value="unlisted">unlisted</option>
           <option value="private">private</option>
@@ -140,43 +143,36 @@ onMounted(loadProblems)
     </div>
     <div
       v-else
-      class="problem-grid"
+      class="card problem-list-table"
     >
+      <div class="problem-list-row problem-list-head">
+        <span>{{ $t('problem.slug') }}</span>
+        <span>{{ $t('problem.name') }}</span>
+        <span>{{ $t('problem.tags') }}</span>
+      </div>
       <RouterLink
         v-for="problem in filtered"
         :key="problem.id"
-        class="problem-card"
+        class="problem-list-row"
         :to="`/problems/${problem.slug}`"
       >
-        <div class="problem-card__top">
-          <h2>
-            {{ localized(problem.currentRevision)?.title ?? problem.slug }}
-          </h2>
+        <span class="mono">{{ problem.slug }}</span>
+        <span class="problem-name">
+          {{ localized(problem.currentRevision)?.title ?? problem.slug }}
+        </span>
+        <span class="problem-tags">
           <span
-            class="difficulty"
-            :data-state="problem.currentRevision.state"
-          >{{ problem.currentRevision.state }}</span>
-        </div>
-        <p class="mono">
-          {{ problem.slug }}
-        </p>
-        <p>
-          {{
-            localized(problem.currentRevision)?.statement?.slice(0, 160) ||
-              $t('problem.noStatement')
-          }}
-        </p>
-        <div class="problem-meta">
-          <span>{{ problem.bank.displayName }}</span>
-          <span>{{ problem.currentRevision.typeCode }}</span>
-          <span>{{ problem.currentRevision.timeLimitMs }} ms</span>
-          <span>{{
-            Math.round(problem.currentRevision.memoryLimitKb / 1024)
-          }}
-            MiB</span>
-          <span>{{ problem.currentRevision.visibility }}</span>
-        </div>
-        <span class="problem-card__link">{{ $t('common.view') }} →</span>
+            v-for="tag in tags(problem)"
+            :key="tag"
+            class="problem-tag"
+          >
+            {{ tag }}
+          </span>
+          <span
+            v-if="tags(problem).length === 0"
+            class="muted"
+          >—</span>
+        </span>
       </RouterLink>
     </div>
   </section>
