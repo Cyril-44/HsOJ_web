@@ -10,11 +10,13 @@ import type { Team } from '../features/team/types'
 import CodeEditor from '../shared/components/CodeEditor.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
+import { useDomain } from '../shared/domain/useDomain'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const { locale } = useLocale()
+const { domainPath } = useDomain()
 const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
 const teams = ref<Team[]>([])
@@ -150,7 +152,7 @@ onMounted(load)
   <section class="page">
     <RouterLink
       class="back-link"
-      :to="`/problems/${slug}`"
+      :to="domainPath(`/problems/${slug}`)"
     >
       ← {{ $t('problem.detail') }}
     </RouterLink>

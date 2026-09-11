@@ -69,7 +69,10 @@ http.interceptors.request.use((config) => {
       config.headers['Idempotency-Key'] = createIdempotencyKey()
     }
     const recaptchaToken = sessionStorage.getItem('oj.recaptchaToken')
-    if (recaptchaToken) config.headers['X-Recaptcha-Token'] = recaptchaToken
+    // 调用方已显式携带验证 token（如 v2 Checkbox）时不要用 v3 缓存覆盖。
+    if (recaptchaToken && !config.headers['X-Recaptcha-Token']) {
+      config.headers['X-Recaptcha-Token'] = recaptchaToken
+    }
   }
   return config
 })

@@ -22,6 +22,7 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import type { Locale } from '../shared/i18n/types'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useTheme } from '../shared/theme/useTheme'
+import { useDomain } from '../shared/domain/useDomain'
 
 const route = useRoute()
 const router = useRouter()
@@ -29,13 +30,16 @@ const { t } = useI18n()
 const { locale } = useLocale()
 const { isDark } = useTheme()
 const auth = useAuthStore()
+const { domainPath } = useDomain()
 
 const slug = computed(() =>
   route.params.slug ? String(route.params.slug) : '',
 )
-const isNew = computed(() => route.name === 'problem-new')
+const isNew = computed(
+  () => route.name === 'problem-new' || route.name === 'team-problem-new',
+)
 const backTarget = computed(() =>
-  isNew.value ? '/problems' : `/problems/${slug.value}`,
+  isNew.value ? domainPath('/problems') : domainPath(`/problems/${slug.value}`),
 )
 
 const banks = ref<ProblemBank[]>([])
@@ -339,7 +343,7 @@ async function save(reason: string) {
         reason: reason.trim() || t('problemEditor.reasons.autoSave'),
       })
       applyProblem(await ensureCurrentRevisionIsPublished(updated))
-      await router.push(`/problems/${created.slug}/edit`)
+      await router.push(domainPath(`/problems/${created.slug}/edit`))
       return
     }
 

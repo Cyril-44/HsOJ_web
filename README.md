@@ -102,6 +102,16 @@ src/
 4. 文件服务只消费后端返回的预签名 URL，不在前端保存对象存储密钥。
 5. 通用 WebSocket 订阅继续通过 `src/shared/realtime/ws-client.ts` 扩展；当前提交实时状态使用 OpenAPI 已定义的 SSE 端点。
 
+## 域抽象与权限（Domain-Aware）
+
+全域与团队在底层均为「域（Domain）」，全局根域以零 UUID（字面量 `0`）寻址：
+
+- 路由工厂 `src/app/domain-routes.ts` 让 `/problems…` 与 `/team/:teamUuid/problems…` 共享同一套页面组件；页面从 `useDomain()`（`src/shared/domain/useDomain.ts`）解构 `domainId`、角色与权限，不感知自己运行在哪个域。
+- 细粒度权限目录与 openapi `PermissionCode` 一致；`shared/domain/permission.ts` 同时校验角色基线与个人 allow/deny 覆盖（deny 优先）。UI 侧可用 `v-permission` 指令、`<PermissionGuard>` 组件。
+- 后台批量权限面板（`src/features/admin/components/UserPermissionManagement.vue`）按题目/比赛/讨论/博客分组呈现允许/禁止双 CheckboxGroup 矩阵，支持一键关停讨论、重置默认权限 Preset，并带 Admin 无法管理 SuperAdmin 的等级禁用逻辑。
+- 比赛榜单 `ContestScoreboard.vue` 按 `fully_open | csp | noi | acm` 赛制与封榜状态切换视图；赛制策略为纯函数（`scoreboard-policy.ts`，含单测）。
+- reCAPTCHA：写操作前调用 `ensureRecaptchaV3Token(action)` 隐式刷新 token（http 层自动附加 `X-Recaptcha-Token`）；登录/注册/后台敏感操作使用 `<RecaptchaV2>` Checkbox。站点密钥经 `VITE_RECAPTCHA_V3_SITE_KEY` / `VITE_RECAPTCHA_V2_SITE_KEY` 配置，未配置时开发环境跳过。
+
 ## 阶段状态
 
 - [x] Vite 工程、主题、i18n、应用布局与可操作路由
@@ -110,4 +120,7 @@ src/
 - [x] 题目列表/详情、题目创作、修订、语言内容、测试数据与授权
 - [x] Python3/Go/C++17 提交、评测结果、测试点、修订历史、重测与 SSE
 - [x] 团队、Workspace、文件下载 URL、题库/题型与平台信息
-- [ ] 比赛榜单、通知、Chat、上传队列等 OpenAPI 后续提升模块
+- [x] 域抽象层：`useDomain`、角色等级、个人权限覆盖、`v-permission` 与域感知路由工厂
+- [x] 后台用户权限批量管理面板（allow/deny/clear 三态 + Preset + v2 人机验证）
+- [x] 赛制感知比赛榜单组件（fully_open/csp/noi/acm + ACM 封榜）
+- [ ] 比赛列表/详情页、讨论区/博客页、通知、Chat、上传队列等 OpenAPI 后续提升模块

@@ -11,9 +11,11 @@ import type {
   ProblemGrantPermission,
 } from '../features/problem/types'
 import { getApiErrorMessage } from '../shared/api/http'
+import { useDomain } from '../shared/domain/useDomain'
 
 const route = useRoute()
 const { t } = useI18n()
+const { domainPath } = useDomain()
 const slug = computed(() => String(route.params.slug ?? ''))
 const grants = ref<ProblemGrant[]>([])
 const subjectKind = ref<GrantSubjectKind>('user')
@@ -127,7 +129,7 @@ onMounted(load)
   <section class="page">
     <RouterLink
       class="back-link"
-      :to="`/problems/${slug}`"
+      :to="domainPath(`/problems/${slug}`)"
     >
       ← {{ $t('problem.detail') }}
     </RouterLink>

@@ -9,8 +9,10 @@ import type {
 } from '../features/problem/types'
 import { useLocale } from '../shared/i18n/useLocale'
 import { getApiErrorMessage } from '../shared/api/http'
+import { useDomain } from '../shared/domain/useDomain'
 
 const { locale } = useLocale()
+const { domainPath, profile, isGlobal } = useDomain()
 const problems = ref<ProblemSummary[]>([])
 const isLoading = ref(true)
 const hasError = ref(false)
@@ -71,13 +73,13 @@ onMounted(loadProblems)
     <div class="page-heading">
       <div>
         <p class="eyebrow">
-          {{ $t('problem.title') }}
+          {{ isGlobal ? $t('problem.title') : `${$t('domain.team')} · ${profile?.name ?? ''}` }}
         </p>
         <h1>{{ $t('problem.list') }}</h1>
       </div>
       <RouterLink
         class="primary"
-        to="/problems/new"
+        :to="domainPath('/problems/new')"
       >
         {{ $t('common.create') }}
       </RouterLink>
@@ -154,7 +156,7 @@ onMounted(loadProblems)
         v-for="problem in filtered"
         :key="problem.id"
         class="problem-list-row"
-        :to="`/problems/${problem.slug}`"
+        :to="domainPath(`/problems/${problem.slug}`)"
       >
         <span class="mono">{{ problem.slug }}</span>
         <span class="problem-name">

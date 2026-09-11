@@ -1,16 +1,12 @@
+import type { RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHistory } from 'vue-router'
 import { i18n } from '../shared/i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
 import AppLayout from '../layouts/AppLayout.vue'
 import AdminPage from '../pages/AdminPage.vue'
+import AdminPermissionsPage from '../pages/AdminPermissionsPage.vue'
 import HomePage from '../pages/HomePage.vue'
 import LoginPage from '../pages/LoginPage.vue'
-import ProblemDetailPage from '../pages/ProblemDetailPage.vue'
-import ProblemEditPage from '../pages/ProblemEditPage.vue'
-import ProblemGrantsPage from '../pages/ProblemGrantsPage.vue'
-import ProblemSubmitPage from '../pages/ProblemSubmitPage.vue'
-import ProblemTestdataPage from '../pages/ProblemTestdataPage.vue'
-import ProblemsPage from '../pages/ProblemsPage.vue'
 import RegisterPage from '../pages/RegisterPage.vue'
 import SettingsPage from '../pages/SettingsPage.vue'
 import SubmissionDetailPage from '../pages/SubmissionDetailPage.vue'
@@ -18,8 +14,10 @@ import SubmissionsPage from '../pages/SubmissionsPage.vue'
 import TeamsPage from '../pages/TeamsPage.vue'
 import WorkspacePage from '../pages/WorkspacePage.vue'
 import PublicProfilePage from '../pages/PublicProfilePage.vue'
+import TeamLayout from '../layouts/TeamLayout.vue'
+import { createDomainRoutes } from './domain-routes'
 
-const routes = [
+const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/home' },
   { path: '/login', component: LoginPage, meta: { title: 'auth.loginTitle' } },
   {
@@ -32,42 +30,8 @@ const routes = [
     component: AppLayout,
     children: [
       { path: 'home', component: HomePage, meta: { title: 'nav.home' } },
-      {
-        path: 'problems',
-        component: ProblemsPage,
-        meta: { title: 'problem.list', authRequired: true },
-      },
-      {
-        path: 'problems/new',
-        name: 'problem-new',
-        component: ProblemEditPage,
-        meta: { title: 'personalProblem.new', authRequired: true },
-      },
-      {
-        path: 'problems/:slug',
-        component: ProblemDetailPage,
-        meta: { title: 'problem.detail', authRequired: true },
-      },
-      {
-        path: 'problems/:slug/edit',
-        component: ProblemEditPage,
-        meta: { title: 'personalProblem.edit', authRequired: true },
-      },
-      {
-        path: 'problems/:slug/submit',
-        component: ProblemSubmitPage,
-        meta: { title: 'problem.submitCode', authRequired: true },
-      },
-      {
-        path: 'problems/:slug/testdata',
-        component: ProblemTestdataPage,
-        meta: { title: 'problem.testdata', authRequired: true },
-      },
-      {
-        path: 'problems/:slug/grants',
-        component: ProblemGrantsPage,
-        meta: { title: 'problem.grants', authRequired: true },
-      },
+      // 全局域题目区（/problems…）：与团队域共享同一套页面组件。
+      ...createDomainRoutes('global'),
       {
         path: 'submissions',
         component: SubmissionsPage,
@@ -99,9 +63,31 @@ const routes = [
         meta: { title: 'nav.admin', authRequired: true },
       },
       {
+        path: 'admin/permissions',
+        component: AdminPermissionsPage,
+        meta: { title: 'permissions.panelTitle', authRequired: true },
+      },
+      {
         path: 'users/:id/profile',
         component: PublicProfilePage,
         meta: { title: 'profile.public' },
+      },
+      // 团队域：UUID 专属路由入口，子路由与全域共享页面组件。
+      {
+        path: 'team/:teamUuid',
+        component: TeamLayout,
+        children: [
+          {
+            path: '',
+            redirect: (to) => `/team/${String(to.params.teamUuid)}/problems`,
+          },
+          ...createDomainRoutes('team'),
+          {
+            path: 'permissions',
+            component: AdminPermissionsPage,
+            meta: { title: 'permissions.panelTitle', authRequired: true, domainKind: 'team' },
+          },
+        ],
       },
       { path: ':pathMatch(.*)*', redirect: '/home' },
     ],

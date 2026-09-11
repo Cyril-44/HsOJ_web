@@ -12,10 +12,12 @@ import type {
 import { getApiErrorMessage } from '../shared/api/http'
 import JsonEditorField from '../shared/components/JsonEditorField.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
+import { useDomain } from '../shared/domain/useDomain'
 
 const route = useRoute()
 const { t } = useI18n()
 const auth = useAuthStore()
+const { domainPath } = useDomain()
 const slug = computed(() => String(route.params.slug ?? ''))
 const revisions = ref<TestdataRevision[]>([])
 const selectedRevisionId = ref('')
@@ -255,7 +257,7 @@ onMounted(load)
   <section class="page">
     <RouterLink
       class="back-link"
-      :to="`/problems/${slug}`"
+      :to="domainPath(`/problems/${slug}`)"
     >
       ← {{ $t('problem.detail') }}
     </RouterLink>

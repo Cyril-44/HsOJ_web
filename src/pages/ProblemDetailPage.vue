@@ -9,11 +9,13 @@ import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
+import { useDomain } from '../shared/domain/useDomain'
 
 const route = useRoute()
 const { t } = useI18n()
 const { locale } = useLocale()
 const auth = useAuthStore()
+const { domainPath } = useDomain()
 const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
 const selectedLocale = ref('')
@@ -137,7 +139,7 @@ onMounted(loadProblem)
   <section class="page">
     <RouterLink
       class="back-link"
-      to="/problems"
+      :to="domainPath('/problems')"
     >
       ← {{ $t('problem.list') }}
     </RouterLink>
@@ -178,25 +180,25 @@ onMounted(loadProblem)
         <div class="action-column">
           <RouterLink
             class="primary"
-            :to="`/problems/${problem.slug}/submit`"
+            :to="domainPath(`/problems/${problem.slug}/submit`)"
           >
             {{ $t('problem.solve') }}
           </RouterLink>
           <RouterLink
             class="secondary"
-            :to="`/problems/${problem.slug}/edit`"
+            :to="domainPath(`/problems/${problem.slug}/edit`)"
           >
             {{ $t('common.edit') }}
           </RouterLink>
           <RouterLink
             class="secondary"
-            :to="`/problems/${problem.slug}/testdata`"
+            :to="domainPath(`/problems/${problem.slug}/testdata`)"
           >
             {{ $t('problem.testdata') }}
           </RouterLink>
           <RouterLink
             class="secondary"
-            :to="`/problems/${problem.slug}/grants`"
+            :to="domainPath(`/problems/${problem.slug}/grants`)"
           >
             {{ $t('problem.grants') }}
           </RouterLink>

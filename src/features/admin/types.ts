@@ -1,0 +1,37 @@
+import type { PermissionCode } from '../../shared/domain/types'
+
+/** 与 openapi.yaml BatchPermissionsRequest / BatchPermissionUpdate 对齐。 */
+export type BatchPermissionUpdate = {
+  userId: string
+  allow?: PermissionCode[]
+  deny?: PermissionCode[]
+  clear?: PermissionCode[]
+}
+
+export type BatchPermissionsRequest = {
+  /** 覆盖作用域：仅本域或全站。 */
+  scope?: 'domain' | 'global'
+  updates: BatchPermissionUpdate[]
+  reason: string
+}
+
+export type UserPermissionOverride = {
+  userId: string
+  allowPermissions: PermissionCode[]
+  denyPermissions: PermissionCode[]
+}
+
+export type BatchPermissionsResult = {
+  items: UserPermissionOverride[]
+}
+
+/** 后台用户面板的行视图模型（由页面层按域拼装后传入组件）。 */
+export type AdminUserRow = {
+  userId: string
+  displayName: string
+  role: 'owner' | 'super_admin' | 'admin' | 'member' | 'guest'
+  /** 注册/加入时间（注册时间筛选用）。 */
+  joinedAt?: string
+  allowPermissions: PermissionCode[]
+  denyPermissions: PermissionCode[]
+}
