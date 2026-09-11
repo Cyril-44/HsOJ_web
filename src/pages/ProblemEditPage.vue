@@ -30,14 +30,12 @@ const { t } = useI18n()
 const { locale } = useLocale()
 const { isDark } = useTheme()
 const auth = useAuthStore()
-const { domainPath } = useDomain()
+const { domainPath, apiDomainId } = useDomain()
 
 const slug = computed(() =>
   route.params.slug ? String(route.params.slug) : '',
 )
-const isNew = computed(
-  () => route.name === 'problem-new' || route.name === 'team-problem-new',
-)
+const isNew = computed(() => route.path.endsWith('/new'))
 const backTarget = computed(() =>
   isNew.value ? domainPath('/problems') : domainPath(`/problems/${slug.value}`),
 )
@@ -326,6 +324,9 @@ async function save(reason: string) {
       const created = await problemApi.create({
         slug: slugValue.value.trim(),
         bankId: bankId.value || undefined,
+        // 归属域随创建上下文：主题库→根域（省略走后端默认），团队页→团队域，
+        // 个人页→个人域。body 字段为严格 UUID，根域哨兵 `0` 不能直接发送。
+        domainId: apiDomainId.value,
         locale: primary.locale,
         title: primary.title.trim(),
         statement: primary.statement || undefined,

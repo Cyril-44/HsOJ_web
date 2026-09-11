@@ -104,10 +104,15 @@ src/
 
 ## 域抽象与权限（Domain-Aware）
 
-全域与团队在底层均为「域（Domain）」，全局根域以零 UUID（字面量 `0`）寻址：
+三种域作用域在底层共用一套 Domain 抽象，全局根域以零 UUID（字面量 `0`）寻址：
 
-- 路由工厂 `src/app/domain-routes.ts` 让 `/problems…` 与 `/team/:teamUuid/problems…` 共享同一套页面组件；页面从 `useDomain()`（`src/shared/domain/useDomain.ts`）解构 `domainId`、角色与权限，不感知自己运行在哪个域。
-- 细粒度权限目录与 openapi `PermissionCode` 一致；`shared/domain/permission.ts` 同时校验角色基线与个人 allow/deny 覆盖（deny 优先）。UI 侧可用 `v-permission` 指令、`<PermissionGuard>` 组件。
+- **根域（global）**：主题库中默认创建的对象（题目/比赛/讨论/博客）归属根域；
+- **团队域（team）**：`/team/:teamUuid/*` 下创建的对象归属对应团队；
+- **个人域（personal）**：`/personal/*` 是当前用户的个人创作区（题目/比赛/博客；按产品规则不允许讨论）。个人域 domainId 暂按「与用户 UUID 一一对应」的约定推导，集中在一处实现，待后端端点定稿后替换。
+
+- 路由工厂 `src/app/domain-routes.ts` 让三种作用域共享同一套页面组件；页面从 `useDomain()` 解构 `domainId`、角色与权限，不感知自己运行在哪个域。
+- 细粒度权限目录与 openapi `PermissionCode` 一致；`shared/domain/permission.ts` 同时校验角色基线与个人 allow/deny 覆盖（deny 优先）。UI 侧可用 `v-permission` 指令、`<PermissionGuard>` 组件；域种类对象创建规则见 `role-catalog.ts` 的 `canCreateInDomainKind`。
+- 域内题目可被平台管理员「提升为全站公开」（`/problems/{slug}/expose`，ProblemDetailPage 提供开关与 🌐 徽标）。
 - 后台批量权限面板（`src/features/admin/components/UserPermissionManagement.vue`）按题目/比赛/讨论/博客分组呈现允许/禁止双 CheckboxGroup 矩阵，支持一键关停讨论、重置默认权限 Preset，并带 Admin 无法管理 SuperAdmin 的等级禁用逻辑。
 - 比赛榜单 `ContestScoreboard.vue` 按 `fully_open | csp | noi | acm` 赛制与封榜状态切换视图；赛制策略为纯函数（`scoreboard-policy.ts`，含单测）。
 - reCAPTCHA：写操作前调用 `ensureRecaptchaV3Token(action)` 隐式刷新 token（http 层自动附加 `X-Recaptcha-Token`）；登录/注册/后台敏感操作使用 `<RecaptchaV2>` Checkbox。站点密钥经 `VITE_RECAPTCHA_V3_SITE_KEY` / `VITE_RECAPTCHA_V2_SITE_KEY` 配置，未配置时开发环境跳过。
@@ -123,4 +128,5 @@ src/
 - [x] 域抽象层：`useDomain`、角色等级、个人权限覆盖、`v-permission` 与域感知路由工厂
 - [x] 后台用户权限批量管理面板（allow/deny/clear 三态 + Preset + v2 人机验证）
 - [x] 赛制感知比赛榜单组件（fully_open/csp/noi/acm + ACM 封榜）
-- [ ] 比赛列表/详情页、讨论区/博客页、通知、Chat、上传队列等 OpenAPI 后续提升模块
+- [x] 讨论区与博客（域感知列表/详情、贴吧楼层评论、锁定/置顶/审核、修订恢复）
+- [ ] 比赛列表/详情页、通知、Chat、上传队列等 OpenAPI 后续提升模块

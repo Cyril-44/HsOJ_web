@@ -13,7 +13,7 @@ const sections = [
   { labelKey: 'problem.list', path: '/problems' },
   { labelKey: 'contest.list', path: '/contests' },
   { labelKey: 'discussion.title', path: '/discussions' },
-  { labelKey: 'article.title', path: '/articles' },
+  { labelKey: 'blog.title', path: '/blogs' },
   { labelKey: 'permissions.panelTitle', path: '/permissions' },
 ]
 </script>

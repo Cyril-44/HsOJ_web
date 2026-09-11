@@ -9,7 +9,14 @@
 /** 全局根域的 domainId（openapi.yaml `DomainId` 参数：零 UUID 或字面量 `0`）。 */
 export const GLOBAL_DOMAIN_ID = '0'
 
-export type DomainKind = 'global' | 'team'
+/**
+ * 三种域作用域（产品规则）：
+ * - global：根域。主题库中默认创建的对象归属根域（零 UUID / `0`）；
+ * - team：团队域。团队页创建的对象归属对应团队；
+ * - personal：个人域。个人创作（题目/比赛/博客）归属作者的个人域，
+ *   讨论不允许在个人域创建。
+ */
+export type DomainKind = 'global' | 'team' | 'personal'
 
 /**
  * 域内角色等级。团队侧：owner > super_admin > admin > member > guest。

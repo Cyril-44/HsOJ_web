@@ -59,6 +59,14 @@ export const problemApi = {
     unwrapResponse<ProblemDetail>(
       http.post(`/problems/${slug}/publish`, payload),
     ),
+  /**
+   * 平台管理员将域内题目提升为全站可见（exposed=true 跨越域墙），
+   * 或恢复域边界（exposed=false）。原因必填，写入审计。
+   */
+  expose: (slug: string, payload: { exposed: boolean; reason: string }) =>
+    unwrapResponse<ProblemDetail>(
+      http.post(`/problems/${slug}/expose`, payload),
+    ),
   locales: (slug: string) =>
     unwrapResponse<List<LocalizedContent>>(
       http.get(`/problems/${slug}/locales`),

@@ -1,4 +1,8 @@
 import type { RouteRecordRaw } from 'vue-router'
+import BlogDetailPage from '../pages/BlogDetailPage.vue'
+import BlogsPage from '../pages/BlogsPage.vue'
+import DiscussionDetailPage from '../pages/DiscussionDetailPage.vue'
+import DiscussionsPage from '../pages/DiscussionsPage.vue'
 import ProblemDetailPage from '../pages/ProblemDetailPage.vue'
 import ProblemEditPage from '../pages/ProblemEditPage.vue'
 import ProblemGrantsPage from '../pages/ProblemGrantsPage.vue'
@@ -8,12 +12,16 @@ import ProblemsPage from '../pages/ProblemsPage.vue'
 import type { DomainKind } from '../shared/domain/types'
 
 /**
- * 域感知路由工厂：同一份路由记录同时挂到全域（`/problems`…）与团队域
- * （`/team/:teamUuid/problems`…）两个地址空间，页面组件完全复用。
+ * 域感知路由工厂：同一份路由记录挂到不同域作用域的地址空间，页面组件
+ * 完全复用：
+ * - global：`/problems`、`/discussions`、`/blogs`…（主题库默认根域）；
+ * - team：`/team/:teamUuid/problems`…（团队域）；
+ * - personal：`/personal/problems`、`/personal/blogs`…（个人域，
+ *   按产品规则不注册讨论区）。
  *
  * - 页面不接收 domainId prop，统一从 `useDomain()` 解构当前上下文；
  * - `meta.domainKind` 标记作用域，供导航守卫与布局读取；
- * - 比赛列表、讨论区、博客等域感知页面就绪后，只需往 SECTIONS 里加行。
+ * - 比赛列表/详情页就绪后加入 SECTIONS 即可。
  */
 export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
   const domainKind: DomainKind = scope
@@ -21,13 +29,13 @@ export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
   const sections: RouteRecordRaw[] = [
     {
       path: 'problems',
-      name: scope === 'team' ? 'team-problems' : 'global-problems',
+      name: `${scope}-problems`,
       component: ProblemsPage,
       meta: { title: 'problem.list', authRequired: true, domainKind },
     },
     {
       path: 'problems/new',
-      name: scope === 'team' ? 'team-problem-new' : 'problem-new',
+      name: `${scope}-problem-new`,
       component: ProblemEditPage,
       meta: { title: 'personalProblem.new', authRequired: true, domainKind },
     },
@@ -56,12 +64,35 @@ export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
       component: ProblemGrantsPage,
       meta: { title: 'problem.grants', authRequired: true, domainKind },
     },
-    // TODO(contests)：ContestsPage / ContestDetailPage 就绪后加入
-    //   { path: 'contests', component: ContestsPage, ... } 与
-    //   { path: 'contests/:contestId', component: ContestDetailPage, ... }，
-    //   榜单由 ContestScoreboard 渲染（已实现）。
-    // TODO(discussions / articles)：讨论区与博客列表页就绪后同样加入。
+    {
+      path: 'blogs',
+      name: `${scope}-blogs`,
+      component: BlogsPage,
+      meta: { title: 'blog.title', authRequired: true, domainKind },
+    },
+    {
+      path: 'blogs/:slug',
+      component: BlogDetailPage,
+      meta: { title: 'blog.title', authRequired: true, domainKind },
+    },
   ]
+
+  // 产品规则：讨论不允许在个人域创建/展示（仅根域与团队域注册讨论区）。
+  if (scope !== 'personal') {
+    sections.push(
+      {
+        path: 'discussions',
+        name: scope === 'team' ? 'team-discussions' : 'global-discussions',
+        component: DiscussionsPage,
+        meta: { title: 'discussion.title', authRequired: true, domainKind },
+      },
+      {
+        path: 'discussions/:id',
+        component: DiscussionDetailPage,
+        meta: { title: 'discussion.title', authRequired: true, domainKind },
+      },
+    )
+  }
 
   return sections
 }

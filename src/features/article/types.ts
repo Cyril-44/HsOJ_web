@@ -1,1 +1,86 @@
-export type Article = { id: string; slug: string; title: string; content: string }
+import type {
+  ContentRevisionState,
+  ModerationState,
+  PostVisibility,
+} from '../../shared/content/types'
+
+export type {
+  ContentRevisionState,
+  ModerationRequest,
+  ModerationState,
+  PostVisibility,
+} from '../../shared/content/types'
+
+export type Post = {
+  id: string
+  domainId: string
+  authorId: string
+  slug: string
+  title: string
+  body: string
+  visibility: PostVisibility
+  moderationState: ModerationState
+  currentRevisionId?: string
+  revisionNo: number
+  commentCount: number
+  deletedAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type PostListItem = {
+  id: string
+  domainId: string
+  authorId: string
+  authorDisplayName?: string
+  slug: string
+  title: string
+  visibility: PostVisibility
+  moderationState: ModerationState
+  commentCount?: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type PostRevision = {
+  id: string
+  revisionNo: number
+  title: string
+  body: string
+  visibility: PostVisibility
+  state: ContentRevisionState
+  changedBy: string
+  reason?: string
+  createdAt: string
+}
+
+export type PostListQuery = {
+  q?: string
+  sort?: 'createdAt' | 'updatedAt' | 'title'
+  order?: 'asc' | 'desc'
+  domainId?: string
+  authorId?: string
+  visibility?: PostVisibility
+  limit?: number
+  cursor?: string
+}
+
+export type PostListResult = {
+  items: PostListItem[]
+  nextCursor?: string
+}
+
+export type PostCreateRequest = {
+  domainId?: string
+  slug: string
+  title: string
+  body: string
+  visibility?: PostVisibility
+}
+
+export type PostUpdateRequest = {
+  title?: string
+  body?: string
+  visibility?: PostVisibility
+  reason?: string
+}

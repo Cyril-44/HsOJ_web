@@ -5,6 +5,22 @@ import {
   isDiscussionShutDown,
   resolvePermission,
 } from './permission'
+import { canCreateInDomainKind } from './role-catalog'
+
+describe('canCreateInDomainKind（域种类对象创建规则）', () => {
+  it('根域与团队域允许四类对象；个人域禁止讨论', () => {
+    for (const kind of ['global', 'team'] as const) {
+      expect(canCreateInDomainKind(kind, 'problem.create')).toBe(true)
+      expect(canCreateInDomainKind(kind, 'contest.create')).toBe(true)
+      expect(canCreateInDomainKind(kind, 'discussion.create')).toBe(true)
+      expect(canCreateInDomainKind(kind, 'blog.create')).toBe(true)
+    }
+    expect(canCreateInDomainKind('personal', 'discussion.create')).toBe(false)
+    expect(canCreateInDomainKind('personal', 'blog.create')).toBe(true)
+    expect(canCreateInDomainKind('personal', 'problem.create')).toBe(true)
+    expect(canCreateInDomainKind('personal', 'contest.create')).toBe(true)
+  })
+})
 
 describe('resolvePermission', () => {
   it('拒绝未登录用户的一切权限（anonymous）', () => {

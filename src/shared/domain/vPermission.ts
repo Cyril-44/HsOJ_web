@@ -2,7 +2,7 @@ import type { Directive, DirectiveBinding } from 'vue'
 import router from '../../app/router'
 import { useAuthStore } from '../../features/auth/stores/auth'
 import { i18n } from '../i18n'
-import { checkPermissions } from './permission'
+import { checkPermissions, type PermissionOverrides } from './permission'
 import { useDomainStore } from './stores/domain'
 import { GLOBAL_DOMAIN_ID, type PermissionCode } from './types'
 
@@ -21,23 +21,34 @@ function evaluate(binding: DirectiveBinding<unknown>): boolean {
   const domainStore = useDomainStore()
 
   // 指令运行在路由组件树内，直接读当前路由判断域作用域。
-  const teamUuid = router.currentRoute.value.params.teamUuid
-  const domainId =
+  const current = router.currentRoute.value
+  const teamUuid = current.params.teamUuid
+  const kind =
     typeof teamUuid === 'string' && teamUuid.length > 0
-      ? teamUuid
-      : GLOBAL_DOMAIN_ID
-  const membership = domainStore.membershipOf(domainId, auth.user?.id)
-  const role = membership?.role ?? 'guest'
+      ? 'team'
+      : ((current.meta.domainKind as string | undefined) ?? 'global')
 
-  return checkPermissions(
-    codes,
-    role,
-    { allow: membership?.allowPermissions, deny: membership?.denyPermissions },
-    {
-      isAuthenticated: auth.isAuthenticated,
-      mode: binding.modifiers.any ? 'any' : 'all',
-    },
-  )
+  let role: Parameters<typeof checkPermissions>[1] = 'guest'
+  let overrides: PermissionOverrides = {}
+  if (kind === 'personal') {
+    // 个人域：作者即 owner，无个人覆盖。
+    if (!auth.isAuthenticated) return false
+    role = 'owner'
+  } else {
+    const domainId =
+      kind === 'team' && typeof teamUuid === 'string' ? teamUuid : GLOBAL_DOMAIN_ID
+    const membership = domainStore.membershipOf(domainId, auth.user?.id)
+    role = membership?.role ?? 'guest'
+    overrides = {
+      allow: membership?.allowPermissions,
+      deny: membership?.denyPermissions,
+    }
+  }
+
+  return checkPermissions(codes, role, overrides, {
+    isAuthenticated: auth.isAuthenticated,
+    mode: binding.modifiers.any ? 'any' : 'all',
+  })
 }
 
 /**

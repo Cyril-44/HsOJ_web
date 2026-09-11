@@ -9,7 +9,17 @@ import { useTheme } from '../shared/theme/useTheme'
 interface NavItem {
   label: string
   path: string
-  icon: 'home' | 'problems' | 'submissions' | 'teams' | 'workspace' | 'settings' | 'admin'
+  icon:
+    | 'home'
+    | 'problems'
+    | 'submissions'
+    | 'discussions'
+    | 'blogs'
+    | 'personal'
+    | 'teams'
+    | 'workspace'
+    | 'settings'
+    | 'admin'
 }
 
 const auth = useAuthStore()
@@ -18,6 +28,9 @@ const navigationLinks = computed<NavItem[]>(() => {
     { label: 'nav.home', path: '/home', icon: 'home' },
     { label: 'nav.problems', path: '/problems', icon: 'problems' },
     { label: 'nav.submissions', path: '/submissions', icon: 'submissions' },
+    { label: 'nav.discussions', path: '/discussions', icon: 'discussions' },
+    { label: 'nav.blogs', path: '/blogs', icon: 'blogs' },
+    { label: 'nav.personal', path: '/personal/problems', icon: 'personal' },
     { label: 'nav.teams', path: '/teams', icon: 'teams' },
     { label: 'nav.workspace', path: '/workspace', icon: 'workspace' },
     { label: 'nav.settings', path: '/settings', icon: 'settings' },
@@ -363,7 +376,58 @@ async function logout() {
                 <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
               </svg>
 
-              <!-- 4. 团队图标 -->
+              <!-- 4. 讨论区图标 -->
+              <svg
+                v-else-if="item.icon === 'discussions'"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+
+              <!-- 5. 博客图标 -->
+              <svg
+                v-else-if="item.icon === 'blogs'"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+              </svg>
+
+              <!-- 6. 我的创作（个人域）图标 -->
+              <svg
+                v-else-if="item.icon === 'personal'"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle
+                  cx="12"
+                  cy="7"
+                  r="4"
+                />
+              </svg>
+
+              <!-- 7. 团队图标 -->
               <svg
                 v-else-if="item.icon === 'teams'"
                 width="18"

@@ -2,67 +2,71 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useAuthStore } from '../features/auth/stores/auth'
 import { problemApi } from '../features/problem/api'
-import type {
-  TestCase,
-  TestCaseGroup,
-  TestdataRevision,
-} from '../features/problem/types'
-import { getApiErrorMessage } from '../shared/api/http'
-import JsonEditorField from '../shared/components/JsonEditorField.vue'
+import type { TestdataRevision } from '../features/problem/types'
+import {
+  draftFromRevision,
+  draftSignature,
+  serializeDraft,
+  validateDraft,
+  type DraftGroup,
+} from '../features/problem/testdata-draft'
+import TestdataDraftEditor from '../features/problem/components/TestdataDraftEditor.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
+import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
+import { useAuthStore } from '../features/auth/stores/auth'
 
+/**
+ * 测试数据管理页（重写，交互参考 LibreOJ judge-settings）：
+ *
+ * - 修订时间线：浏览历史不可变修订，一键载入为草稿；
+ * - 草稿编辑器：本地编辑整棵分组/测试点树（TestdataDraftEditor），
+ *   「保存为新修订 / 基于所选修订修改」一次性提交，杜绝旧版
+ *   「每加一个测试点调一次 API = 多一个不可变修订」的问题；
+ * - 发布：将所选修订发布为当前生效版本。
+ */
 const route = useRoute()
 const { t } = useI18n()
 const auth = useAuthStore()
 const { domainPath } = useDomain()
+
 const slug = computed(() => String(route.params.slug ?? ''))
 const revisions = ref<TestdataRevision[]>([])
 const selectedRevisionId = ref('')
-const selectedRevision = ref<TestdataRevision | null>(null)
-const groups = ref<TestCaseGroup[]>([])
-const cases = ref<TestCase[]>([])
-const revisionJson = ref(
-  JSON.stringify(
-    {
-      groups: [
-        {
-          name: 'default',
-          scoreWeight: 100,
-          cases: [
-            {
-              type: 'traditional',
-              input: { text: 'input' },
-              expectedOutput: { text: 'output' },
-              weight: 1,
-            },
-          ],
-        },
-      ],
-    },
-    null,
-    2,
-  ),
-)
-const groupJson = ref('{\n  "name": "default",\n  "scoreWeight": 100\n}')
-const selectedGroupId = ref('')
-const caseJson = ref(
-  '{\n  "type": "traditional",\n  "input": { "text": "input" },\n  "expectedOutput": { "text": "output" },\n  "weight": 1\n}',
-)
-const caseId = ref('')
+const draftGroups = ref<DraftGroup[]>([])
 const isLoading = ref(true)
 const isacting = ref(false)
 const errorMessage = ref('')
 const actionMessage = ref('')
 
-function parseJson<T>(text: string): T {
-  try {
-    return JSON.parse(text) as T
-  } catch {
-    throw new Error(t('testdata.invalidJson'))
-  }
+const selectedRevision = computed(
+  () => revisions.value.find((item) => item.id === selectedRevisionId.value) ?? null,
+)
+
+/** 草稿脏检测：与所选修订的序列化形态对比。 */
+const savedSignature = computed(() => {
+  if (!selectedRevision.value) return ''
+  const restored = draftFromRevision(selectedRevision.value)
+  return draftSignature(restored)
+})
+const isDirty = computed(
+  () =>
+    draftGroups.value.length > 0 &&
+    draftSignature(draftGroups.value) !== savedSignature.value,
+)
+const validationProblems = computed(() => validateDraft(draftGroups.value))
+const canSave = computed(
+  () =>
+    !isacting.value &&
+    draftGroups.value.length > 0 &&
+    validationProblems.value.length === 0,
+)
+
+function actorLabel(actorId: string | undefined) {
+  if (!actorId) return '—'
+  if (actorId === auth.user?.id) return t('common.currentUser')
+  return `${actorId.slice(0, 8)}…`
 }
 
 async function loadRevisions(selectId?: string) {
@@ -70,38 +74,26 @@ async function loadRevisions(selectId?: string) {
   const next =
     revisions.value.find(
       (item) => item.id === (selectId ?? selectedRevisionId.value),
-    ) ?? revisions.value[0]
-  if (next) await selectRevision(next)
+    ) ??
+    revisions.value.find((item) => item.publishedAt) ??
+    revisions.value[0]
+  if (next) applySelection(next)
 }
 
-async function selectRevision(revision: TestdataRevision) {
+function applySelection(revision: TestdataRevision) {
   selectedRevisionId.value = revision.id
-  selectedRevision.value = revision
-  const [groupResult, caseResult] = await Promise.all([
-    problemApi.testGroups(slug.value, revision.id),
-    problemApi.testCases(slug.value, revision.id),
-  ])
-  groups.value = groupResult.items
-  cases.value = caseResult.items
-  selectedGroupId.value = groups.value[0]?.id ?? ''
+  draftGroups.value = draftFromRevision(revision)
 }
 
-async function inspectRevision() {
-  const found = revisions.value.find(
-    (item) => item.id === selectedRevisionId.value,
-  )
-  if (found)
-    selectedRevision.value = await problemApi.testdataRevision(
-      slug.value,
-      found.id,
-    )
-}
-
-async function changeRevision() {
-  const found = revisions.value.find(
-    (item) => item.id === selectedRevisionId.value,
-  )
-  if (found) await selectRevision(found)
+function selectRevision(revision: TestdataRevision) {
+  if (
+    isDirty.value &&
+    revision.id !== selectedRevisionId.value &&
+    !window.confirm(t('testdata.discardDraftConfirm'))
+  ) {
+    return
+  }
+  applySelection(revision)
 }
 
 async function run(action: () => Promise<void>, success: string) {
@@ -118,26 +110,26 @@ async function run(action: () => Promise<void>, success: string) {
   }
 }
 
-function createRevision(reason: string) {
+function saveNewRevision(reason: string) {
+  if (!canSave.value) return
   void run(async () => {
-    const payload = parseJson<{ groups: unknown }>(revisionJson.value)
     const created = await problemApi.createTestdataRevision(slug.value, {
-      groups: payload.groups as never,
+      groups: serializeDraft(draftGroups.value),
       reason: reason.trim() || t('testdata.reasons.create'),
     })
     await loadRevisions(created.id)
   }, t('testdata.created'))
 }
 
-function patchRevision(reason: string) {
-  if (!selectedRevision.value) return
+function savePatchRevision(reason: string) {
+  const revision = selectedRevision.value
+  if (!canSave.value || !revision) return
   void run(async () => {
-    const payload = parseJson<{ groups: unknown }>(revisionJson.value)
     const created = await problemApi.patchTestdataRevision(
       slug.value,
-      selectedRevision.value!.id,
+      revision.id,
       {
-        groups: payload.groups as never,
+        groups: serializeDraft(draftGroups.value),
         reason: reason.trim() || t('testdata.reasons.patch'),
       },
     )
@@ -145,96 +137,19 @@ function patchRevision(reason: string) {
   }, t('testdata.patched'))
 }
 
-function automaticPublishReason() {
-  return t('testdata.reasons.publish')
-}
-
 function publishRevision(reason: string) {
-  if (!selectedRevision.value) return
+  const revision = selectedRevision.value
+  if (!revision || revision.publishedAt) return
   void run(async () => {
     const published = await problemApi.publishTestdataRevision(
       slug.value,
-      selectedRevision.value!.id,
+      revision.id,
       {
-        reason: reason.trim() || automaticPublishReason(),
+        reason: reason.trim() || t('testdata.reasons.publish'),
       },
     )
     await loadRevisions(published.id)
   }, t('testdata.published'))
-}
-
-function addGroup(reason: string) {
-  if (!selectedRevision.value) return
-  void run(async () => {
-    const payload = parseJson<Record<string, unknown>>(groupJson.value)
-    const created = await problemApi.addTestGroup(
-      slug.value,
-      selectedRevision.value!.id,
-      {
-        ...payload,
-        reason: reason.trim() || t('testdata.reasons.addGroup'),
-      } as never,
-    )
-    await loadRevisions(created.id)
-  }, t('testdata.groupAdded'))
-}
-
-function addCase(reason: string) {
-  if (!selectedRevision.value || !selectedGroupId.value) {
-    errorMessage.value = t('testdata.groupRequired')
-    return
-  }
-  void run(async () => {
-    const payload = parseJson<Record<string, unknown>>(caseJson.value)
-    const created = await problemApi.addTestCase(
-      slug.value,
-      selectedRevision.value!.id,
-      selectedGroupId.value,
-      {
-        ...payload,
-        reason: reason.trim() || t('testdata.reasons.addCase'),
-      } as never,
-    )
-    await loadRevisions(created.id)
-  }, t('testdata.caseAdded'))
-}
-
-function updateCase(reason: string) {
-  if (!caseId.value.trim()) {
-    errorMessage.value = t('testdata.caseIdRequired')
-    return
-  }
-  void run(async () => {
-    const payload = parseJson<Record<string, unknown>>(caseJson.value)
-    const created = await problemApi.updateTestCase(caseId.value.trim(), {
-      ...payload,
-      reason: reason.trim() || t('testdata.reasons.updateCase'),
-    } as never)
-    await loadRevisions(created.id)
-  }, t('testdata.caseUpdated'))
-}
-
-function automaticDeleteReason() {
-  return t('testdata.reasons.deleteCase')
-}
-
-function deleteCase(reason: string) {
-  if (!caseId.value.trim()) {
-    errorMessage.value = t('testdata.caseIdRequired')
-    return
-  }
-  void run(async () => {
-    const created = await problemApi.deleteTestCase(caseId.value.trim(), {
-      reason: reason.trim() || automaticDeleteReason(),
-    })
-    await loadRevisions(created.id)
-  }, t('testdata.caseDeleted'))
-}
-
-function actorLabel(actorId: string | undefined) {
-  if (!actorId) return '—'
-  if (actorId === auth.user?.id) return t('common.currentUser')
-  return `${actorId.slice(0, 8)}…`
 }
 
 async function load() {
@@ -268,13 +183,14 @@ onMounted(load)
         </p>
         <h1>{{ slug }} · {{ $t('testdata.title') }}</h1>
       </div>
-      <button
-        class="secondary"
-        type="button"
-        @click="inspectRevision"
-      >
-        {{ $t('testdata.readSelected') }}
-      </button>
+      <ReasonAction
+        v-if="selectedRevision && !selectedRevision.publishedAt"
+        :action-label="$t('testdata.publish')"
+        :auto-reason="t('testdata.reasons.publish')"
+        button-class="primary"
+        :disabled="isacting"
+        @run="publishRevision"
+      />
     </div>
     <p
       v-if="errorMessage"
@@ -296,234 +212,166 @@ onMounted(load)
     </div>
 
     <template v-else>
-      <div class="filter-bar card">
-        <label>
-          {{ $t('testdata.revision') }}
-          <select
-            v-model="selectedRevisionId"
-            @change="changeRevision"
-          >
-            <option
-              v-for="revision in revisions"
-              :key="revision.id"
-              :value="revision.id"
-            >
-              #{{ revision.revisionNo }} ·
-              {{ revision.publishedAt ? 'published' : 'draft' }}
-            </option>
-          </select>
-        </label>
-        <ReasonAction
-          :action-label="$t('testdata.publish')"
-          :auto-reason="automaticPublishReason()"
-          button-class="primary"
-          :disabled="isacting"
-          @run="publishRevision"
-        />
-      </div>
-
+      <!-- 修订时间线 -->
       <div class="card data-table">
-        <div class="data-row data-head testdata-grid">
+        <h2>{{ $t('testdata.revisionHistory') }}</h2>
+        <p
+          v-if="revisions.length === 0"
+          class="muted"
+        >
+          {{ $t('testdata.noRevisions') }}
+        </p>
+        <div
+          v-else
+          class="data-row data-head testdata-revision-grid"
+        >
           <span>{{ $t('problem.revision') }}</span>
+          <span>{{ $t('testdata.state') }}</span>
+          <span>{{ $t('testdata.summary') }}</span>
           <span>{{ $t('testdata.changedBy') }}</span>
-          <span>{{ $t('problemEditor.reason') }}</span>
-          <span>{{ $t('testdata.linkedProblemRevision') }}</span>
-          <span>{{ $t('testdata.groupCount') }}</span>
           <span>{{ $t('problem.createdAt') }}</span>
-          <span>{{ $t('problem.publishedAt') }}</span>
+          <span>{{ $t('common.actions') }}</span>
         </div>
-        <button
+        <div
           v-for="revision in revisions"
           :key="revision.id"
-          class="data-row testdata-grid"
-          type="button"
-          @click="selectRevision(revision)"
+          class="data-row testdata-revision-grid"
+          :class="{ 'testdata-revision-selected': revision.id === selectedRevisionId }"
         >
-          <span>#{{ revision.revisionNo }}</span>
-          <span :title="revision.createdBy">
-            {{ actorLabel(revision.createdBy) }}
+          <span class="mono">#{{ revision.revisionNo }}</span>
+          <span>
+            <span :class="revision.publishedAt ? 'testdata-tag--published' : 'testdata-tag--draft'">
+              {{ revision.publishedAt ? $t('testdata.publishedState') : $t('testdata.draftState') }}
+            </span>
           </span>
-          <span class="table-note">{{ revision.reason || '—' }}</span>
-          <span class="mono">{{ revision.problemRevisionId }}</span>
-          <span>{{ revision.groups.length }}</span>
+          <span>{{ $t('testdata.revisionSummary', { groups: revision.groups.length, cases: revision.groups.reduce((sum, group) => sum + group.cases.length, 0) }) }}</span>
+          <span :title="revision.createdBy">{{ actorLabel(revision.createdBy) }}</span>
           <span>{{ new Date(revision.createdAt).toLocaleString() }}</span>
-          <span>{{
-            revision.publishedAt
-              ? new Date(revision.publishedAt).toLocaleString()
-              : '—'
-          }}</span>
-        </button>
+          <span class="testdata-revision-actions">
+            <button
+              class="secondary-action"
+              type="button"
+              @click="selectRevision(revision)"
+            >
+              {{ $t('testdata.loadToDraft') }}
+            </button>
+            <span
+              v-if="revision.reason"
+              class="muted table-note"
+              :title="revision.reason"
+            >{{ revision.reason }}</span>
+          </span>
+        </div>
       </div>
 
-      <div class="two-column">
-        <form
-          class="card json-form"
-          @submit.prevent="createRevision(t('testdata.reasons.create'))"
+      <!-- 草稿编辑器 -->
+      <div class="card testdata-draft-card">
+        <div class="testdata-draft-head">
+          <h2>{{ $t('testdata.draftTitle') }}</h2>
+          <span
+            class="testdata-dirty-badge"
+            :class="{ 'testdata-dirty-badge--dirty': isDirty }"
+          >
+            {{ isDirty ? $t('testdata.draftDirty') : $t('testdata.draftClean') }}
+          </span>
+        </div>
+        <TestdataDraftEditor v-model="draftGroups" />
+
+        <div
+          v-if="validationProblems.length > 0"
+          class="error-message"
         >
-          <h2>{{ $t('testdata.createOrReplace') }}</h2>
-          <div class="editor-field">
-            <div class="field-label">
-              TestdataCreateRequest JSON
-            </div>
-            <JsonEditorField
-              v-model="revisionJson"
-              height="420px"
-            />
-          </div>
-          <div class="button-row">
-            <ReasonAction
-              :action-label="$t('testdata.createRevision')"
-              :auto-reason="t('testdata.reasons.create')"
-              button-class="primary"
-              :disabled="isacting"
-              @run="createRevision"
-            />
-            <ReasonAction
-              :action-label="$t('testdata.patchFromSelected')"
-              :auto-reason="t('testdata.reasons.patch')"
-              button-class="secondary"
-              :disabled="isacting"
-              @run="patchRevision"
-            />
-          </div>
-        </form>
-
-        <div class="stack-form">
-          <form
-            class="card json-form"
-            @submit.prevent="addGroup(t('testdata.reasons.addGroup'))"
-          >
-            <h2>{{ $t('testdata.addGroup') }}</h2>
-            <div class="editor-field">
-              <div class="field-label">
-                TestCaseGroupInput JSON
-              </div>
-              <JsonEditorField
-                v-model="groupJson"
-                height="280px"
-              />
-            </div>
-            <ReasonAction
-              :action-label="$t('testdata.addGroup')"
-              :auto-reason="t('testdata.reasons.addGroup')"
-              button-class="primary"
-              :disabled="isacting"
-              @run="addGroup"
-            />
-          </form>
-
-          <form
-            class="card json-form"
-            @submit.prevent="addCase(t('testdata.reasons.addCase'))"
-          >
-            <h2>{{ $t('testdata.addCase') }}</h2>
-            <label>
-              {{ $t('testdata.groups') }}
-              <select v-model="selectedGroupId">
-                <option
-                  v-for="group in groups"
-                  :key="group.id"
-                  :value="group.id"
-                >
-                  {{ group.name }}
-                </option>
-              </select>
-            </label>
-            <div class="editor-field">
-              <div class="field-label">
-                TestCaseInput JSON
-              </div>
-              <JsonEditorField
-                v-model="caseJson"
-                height="300px"
-              />
-            </div>
-            <ReasonAction
-              :action-label="$t('testdata.addCase')"
-              :auto-reason="t('testdata.reasons.addCase')"
-              button-class="primary"
-              :disabled="isacting"
-              @run="addCase"
-            />
-          </form>
-        </div>
-      </div>
-
-      <div class="two-column">
-        <div class="card data-table">
-          <h2>{{ $t('testdata.groups') }}</h2>
-          <div class="data-row data-head group-grid">
-            <span>{{ $t('testdata.name') }}</span>
-            <span>{{ $t('testdata.ordinal') }}</span>
-            <span>{{ $t('testdata.weight') }}</span>
-            <span>{{ $t('testdata.caseCount') }}</span>
-          </div>
-          <div
-            v-for="group in groups"
-            :key="group.id"
-            class="data-row group-grid"
-          >
-            <span>{{ group.name }}</span><span>{{ group.ordinal ?? '—' }}</span>
-            <span>{{ group.scoreWeight ?? '—' }}</span><span>{{ group.cases.length }}</span>
-          </div>
+          {{ $t('testdata.validation.title') }}
+          <ul>
+            <li
+              v-for="problem in validationProblems"
+              :key="problem"
+            >
+              {{ $t(problem) }}
+            </li>
+          </ul>
         </div>
 
-        <div class="card data-table">
-          <h2>{{ $t('testdata.cases') }}</h2>
-          <div class="data-row data-head group-grid">
-            <span>#</span>
-            <span>{{ $t('testdata.type') }}</span>
-            <span>{{ $t('testdata.weight') }}</span>
-            <span>{{ $t('testdata.id') }}</span>
-          </div>
-          <div
-            v-for="item in cases"
-            :key="item.id"
-            class="data-row group-grid"
-          >
-            <span>{{ item.ordinal }}</span><span>{{ item.type }}</span><span>{{ item.weight }}</span>
-            <span class="mono">{{ item.id }}</span>
-          </div>
-        </div>
-      </div>
-
-      <form
-        class="card form-grid"
-        @submit.prevent
-      >
-        <h2 class="span-2">
-          {{ $t('testdata.updateDeleteCase') }}
-        </h2>
-        <label>
-          {{ $t('testdata.caseId') }}
-          <input v-model="caseId">
-        </label>
-        <div class="span-2 editor-field">
-          <div class="field-label">
-            TestCaseInput JSON
-          </div>
-          <JsonEditorField
-            v-model="caseJson"
-            height="300px"
-          />
-        </div>
-        <div class="button-row">
+        <div class="testdata-save-bar">
           <ReasonAction
-            :action-label="$t('testdata.update')"
-            :auto-reason="t('testdata.reasons.updateCase')"
+            :action-label="$t('testdata.createRevision')"
+            :auto-reason="t('testdata.reasons.create')"
+            button-class="primary"
+            :disabled="!canSave"
+            @run="saveNewRevision"
+          />
+          <ReasonAction
+            :action-label="$t('testdata.patchFromSelected')"
+            :auto-reason="t('testdata.reasons.patch')"
             button-class="secondary"
-            :disabled="isacting"
-            @run="updateCase"
-          />
-          <ReasonAction
-            :action-label="$t('testdata.delete')"
-            :auto-reason="automaticDeleteReason()"
-            button-class="danger"
-            :disabled="isacting"
-            @run="deleteCase"
+            :disabled="!canSave || !selectedRevision"
+            @run="savePatchRevision"
           />
         </div>
-      </form>
+      </div>
     </template>
   </section>
 </template>
+
+<style scoped>
+.testdata-revision-grid {
+  display: grid;
+  grid-template-columns: 64px 90px 1fr 120px 170px minmax(200px, auto);
+  gap: 8px;
+  align-items: center;
+}
+
+.testdata-revision-selected {
+  background: color-mix(in srgb, #4c6ef5 10%, transparent);
+}
+
+.testdata-revision-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.testdata-tag--published {
+  color: #2f9e6e;
+  font-weight: 600;
+}
+
+.testdata-tag--draft {
+  color: #b8860b;
+  font-weight: 600;
+}
+
+.testdata-draft-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.testdata-draft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.testdata-dirty-badge {
+  font-size: 13px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.testdata-dirty-badge--dirty {
+  color: #e5484d;
+  border-color: #e5484d;
+  background: color-mix(in srgb, #e5484d 8%, transparent);
+}
+
+.testdata-save-bar {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  padding-top: 12px;
+}
+</style>

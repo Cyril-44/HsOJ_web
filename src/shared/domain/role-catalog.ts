@@ -1,4 +1,5 @@
 import type {
+  DomainKind,
   DomainRole,
   PermissionCode,
 } from './types'
@@ -22,6 +23,31 @@ export const DOMAIN_ROLES: readonly DomainRole[] = [
 
 export function roleLevel(role: DomainRole): number {
   return ROLE_LEVEL[role]
+}
+
+/**
+ * 各域种类允许创建的对象（产品规则）：题目、比赛、讨论、博客在根域与
+ * 团队域均可创建；个人域不允许讨论。
+ */
+export const DOMAIN_CREATABLE_OBJECTS: Record<
+  DomainKind,
+  readonly PermissionCode[]
+> = {
+  global: ['problem.create', 'contest.create', 'discussion.create', 'blog.create'],
+  team: ['problem.create', 'contest.create', 'discussion.create', 'blog.create'],
+  personal: ['problem.create', 'contest.create', 'blog.create'],
+}
+
+/** 域种类 + 权限位是否允许创建该对象（讨论在个人域一律禁止）。 */
+export function canCreateInDomainKind(
+  kind: DomainKind,
+  code: PermissionCode,
+): boolean {
+  return DOMAIN_CREATABLE_OBJECTS[kind].includes(code)
+}
+
+export function domainKindLabelKey(kind: DomainKind): string {
+  return `domain.${kind}`
 }
 
 /** 当前用户是否可以管理目标角色（严格高于目标才可管理）。 */

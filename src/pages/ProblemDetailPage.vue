@@ -10,6 +10,7 @@ import ReasonAction from '../shared/components/ReasonAction.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
+import { GLOBAL_DOMAIN_ID } from '../shared/domain/types'
 
 const route = useRoute()
 const { t } = useI18n()
@@ -41,6 +42,36 @@ const isRetracted = computed(
     problem.value?.currentRevision.state === 'retracted' ||
     Boolean(problem.value?.deletedAt),
 )
+
+/** 域内题目（团队域/个人域，而非根域主题库）。 */
+const isDomainOwned = computed(
+  () =>
+    Boolean(problem.value?.domainId) &&
+    problem.value?.domainId !== GLOBAL_DOMAIN_ID,
+)
+
+/** 平台管理员（openapi /problems/{slug}/expose：Platform administrators only）。 */
+const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
+const isExposing = ref(false)
+
+async function exposeProblem(reason: string) {
+  if (!problem.value) return
+  isExposing.value = true
+  actionMessage.value = ''
+  try {
+    problem.value = await problemApi.expose(slug.value, {
+      exposed: !problem.value.isGloballyExposed,
+      reason: reason.trim(),
+    })
+    actionMessage.value = problem.value.isGloballyExposed
+      ? t('problem.exposeUpdated.exposed')
+      : t('problem.exposeUpdated.unexposed')
+  } catch (error: unknown) {
+    actionMessage.value = getApiErrorMessage(error)
+  } finally {
+    isExposing.value = false
+  }
+}
 
 function syncSelectedLocale() {
   if (!availableLocales.value.some((item) => item === selectedLocale.value))
@@ -172,7 +203,19 @@ onMounted(loadProblem)
             {{ problem.bank.displayName }} /
             {{ problem.currentRevision.typeCode }}
           </p>
-          <h1>{{ content?.title ?? problem.slug }}</h1>
+          <h1>
+            {{ content?.title ?? problem.slug }}
+            <span
+              v-if="problem.isGloballyExposed"
+              class="problem-domain-badge"
+              :title="$t('problem.isGloballyExposed')"
+            >🌐</span>
+            <span
+              v-else-if="isDomainOwned"
+              class="problem-domain-badge problem-domain-badge--domain"
+              :title="$t('problem.domainOwned')"
+            >{{ $t('domain.badge') }}</span>
+          </h1>
           <p class="mono muted">
             {{ problem.slug }}
           </p>
@@ -215,6 +258,23 @@ onMounted(loadProblem)
             :auto-reason="$t('problemEditor.reasons.autoRestoreProblem')"
             button-class="secondary"
             @run="restoreProblem"
+          />
+          <!-- 平台管理员：域内题目的全站公开化开关 -->
+          <ReasonAction
+            v-if="isPlatformAdmin && isDomainOwned"
+            :action-label="
+              problem.isGloballyExposed
+                ? $t('problem.revokeExpose')
+                : $t('problem.expose')
+            "
+            :auto-reason="
+              problem.isGloballyExposed
+                ? $t('problem.reasons.revokeExpose')
+                : $t('problem.reasons.expose')
+            "
+            button-class="secondary"
+            :disabled="isExposing"
+            @run="exposeProblem"
           />
         </div>
       </div>

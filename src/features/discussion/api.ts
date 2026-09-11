@@ -1,3 +1,80 @@
-import { http } from '../../shared/api/http'
-import type { Discussion } from './types'
-export const discussionApi = { list: () => http.get<Discussion[]>('/discussions') }
+import { http, unwrapResponse } from '../../shared/api/http'
+import { createReplyApi } from '../../shared/content/reply-api'
+import type {
+  Discussion,
+  DiscussionCreateRequest,
+  DiscussionListQuery,
+  DiscussionListResult,
+  DiscussionLockRequest,
+  DiscussionPinRequest,
+  DiscussionRevision,
+  DiscussionUpdateRequest,
+} from './types'
+import type { ModerationRequest } from '../../shared/content/types'
+
+export const discussionApi = {
+  list: (query: DiscussionListQuery = {}) =>
+    unwrapResponse<DiscussionListResult>(
+      http.get('/discussions', { params: query }),
+    ),
+
+  detail: (id: string) =>
+    unwrapResponse<{ discussion: Discussion; revisions: DiscussionRevision[] }>(
+      http.get(`/discussions/${id}`),
+    ),
+
+  create: (payload: DiscussionCreateRequest) =>
+    unwrapResponse<{ discussion: Discussion; revisions: DiscussionRevision[] }>(
+      http.post('/discussions', payload),
+    ),
+
+  update: (id: string, payload: DiscussionUpdateRequest) =>
+    unwrapResponse<{ discussion: Discussion; revisions: DiscussionRevision[] }>(
+      http.patch(`/discussions/${id}`, payload),
+    ),
+
+  retract: (id: string, reason: string) =>
+    unwrapResponse<unknown>(
+      http.delete(`/discussions/${id}`, { data: { reason } }),
+    ).then(() => undefined),
+
+  restore: (id: string, reason: string) =>
+    unwrapResponse<{ discussion: Discussion; revisions: DiscussionRevision[] }>(
+      http.post(`/discussions/${id}/restore`, { reason }),
+    ),
+
+  revisions: (id: string) =>
+    unwrapResponse<{ items: DiscussionRevision[] }>(
+      http.get(`/discussions/${id}/revisions`),
+    ),
+
+  restoreRevision: (id: string, revisionId: string, reason: string) =>
+    unwrapResponse<{ discussion: Discussion; revisions: DiscussionRevision[] }>(
+      http.post(`/discussions/${id}/revisions/${revisionId}/restore`, {
+        reason,
+      }),
+    ),
+
+  lock: (id: string, payload: DiscussionLockRequest) =>
+    unwrapResponse<{ discussion: Discussion }>(
+      http.post(`/discussions/${id}/lock`, payload),
+    ),
+
+  pin: (id: string, payload: DiscussionPinRequest) =>
+    unwrapResponse<{ discussion: Discussion }>(
+      http.post(`/discussions/${id}/pin`, payload),
+    ),
+
+  moderate: (id: string, payload: ModerationRequest) =>
+    unwrapResponse<{ discussion: Discussion }>(
+      http.post(`/discussions/${id}/moderate`, payload),
+    ),
+}
+
+/** 讨论楼层（贴吧模式）：/discussions/{id}/posts + /discussion-posts/{id}。 */
+export function floorsApi(discussionId: string) {
+  return createReplyApi({
+    collectionUrl: `/discussions/${discussionId}/posts`,
+    itemBase: '/discussion-posts',
+  })
+}

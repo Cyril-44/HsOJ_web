@@ -32,6 +32,11 @@ const routes: RouteRecordRaw[] = [
       { path: 'home', component: HomePage, meta: { title: 'nav.home' } },
       // 全局域题目区（/problems…）：与团队域共享同一套页面组件。
       ...createDomainRoutes('global'),
+      // 个人域：当前登录用户的个人创作区（题目/博客/比赛；讨论不注册）。
+      ...createDomainRoutes('personal').map((record) => ({
+        ...record,
+        path: `personal/${String(record.path).replace(/^\/+/, '')}`,
+      })),
       {
         path: 'submissions',
         component: SubmissionsPage,

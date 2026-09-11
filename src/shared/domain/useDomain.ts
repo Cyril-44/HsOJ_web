@@ -38,10 +38,16 @@ export type UseDomainReturn = {
   outranks: (target: DomainRole) => boolean
   /** 被覆盖禁用的权限集合，用于 UI 标注「已被管理员暂停」。 */
   deniedByOverride: ComputedRef<Set<PermissionCode>>
-  /** 域感知路由前缀：全域为 ''，团队页为 '/team/:uuid'。 */
+  /** 域感知路由前缀：全域为 ''，团队页为 '/team/:uuid'，个人页为 '/personal'。 */
   domainBase: ComputedRef<string>
   /** 把 '/problems' 映射为 '/problems' 或 '/team/:uuid/problems'。 */
   domainPath: (path: string) => string
+  /**
+   * 写请求 body 里使用的 domainId：根域为 undefined（走后端默认——
+   * body 字段是严格 UUID，字面量 `0` 会被拒），团队/个人域为真实 UUID。
+   * 查询参数两种写法后端都接受，列表查询用 domainId 即可。
+   */
+  apiDomainId: ComputedRef<string | undefined>
 }
 
 /**
@@ -60,29 +66,61 @@ export function useDomain(): UseDomainReturn {
     const value = route.params.teamUuid
     return typeof value === 'string' && value.length > 0 ? value : undefined
   })
-  const domainId = computed(() => teamUuid.value ?? GLOBAL_DOMAIN_ID)
-  const kind = computed<DomainKind>(() => (teamUuid.value ? 'team' : 'global'))
+  const metaKind = computed<DomainKind>(
+    () => (route.meta.domainKind as DomainKind | undefined) ?? 'global',
+  )
+  const kind = computed<DomainKind>(() =>
+    teamUuid.value ? 'team' : metaKind.value === 'personal' ? 'personal' : 'global',
+  )
   const isGlobal = computed(() => kind.value === 'global')
+
+  /**
+   * 个人域的 domainId。后端暂无「查询我的个人域」端点，按约定与用户
+   * UUID 一一对应；端点定稿后只需替换这一处实现。
+   */
+  const personalDomainId = computed(() => auth.user?.id ?? '')
+
+  const domainId = computed(() =>
+    teamUuid.value ?? (kind.value === 'personal' ? personalDomainId.value : GLOBAL_DOMAIN_ID),
+  )
 
   const isAuthenticated = computed(() => auth.isAuthenticated)
 
-  // 路由切换即切换域：拉取域档案与当前用户的域内身份。
+  // 个人域：作者即 owner，无需请求；其余域切换时拉取档案与域内身份。
   watch(
-    domainId,
-    (id) => {
+    [domainId, kind],
+    ([id, currentKind]) => {
+      if (currentKind === 'personal') return
       void store.ensureProfile(id)
       if (isAuthenticated.value) void store.ensureMembership(id)
     },
     { immediate: true },
   )
   watch(isAuthenticated, (authenticated) => {
-    if (authenticated) void store.ensureMembership(domainId.value)
+    if (authenticated && kind.value !== 'personal') {
+      void store.ensureMembership(domainId.value)
+    }
   })
 
-  const profile = computed(() => store.profileOf(domainId.value))
-  const membership = computed(() =>
-    store.membershipOf(domainId.value, auth.user?.id),
+  const profile = computed(() =>
+    kind.value === 'personal'
+      ? undefined
+      : store.profileOf(domainId.value),
   )
+  const membership = computed(() => {
+    if (kind.value === 'personal' && isAuthenticated.value) {
+      return {
+        domainId: domainId.value,
+        userId: auth.user?.id ?? '',
+        role: 'owner' as DomainRole,
+        allowPermissions: [],
+        denyPermissions: [],
+        loadedAt: '',
+        derived: true,
+      }
+    }
+    return store.membershipOf(domainId.value, auth.user?.id)
+  })
   const role = computed<DomainRole>(() => membership.value?.role ?? 'guest')
   const roleLevelValue = computed(() => roleLevel(role.value))
 
@@ -115,13 +153,21 @@ export function useDomain(): UseDomainReturn {
   }
 
   const domainBase = computed(() =>
-    teamUuid.value ? `/team/${teamUuid.value}` : '',
+    teamUuid.value
+      ? `/team/${teamUuid.value}`
+      : kind.value === 'personal'
+        ? '/personal'
+        : '',
   )
 
   function domainPath(path: string): string {
     const suffix = path.startsWith('/') ? path : `/${path}`
     return `${domainBase.value}${suffix}`
   }
+
+  const apiDomainId = computed<string | undefined>(() =>
+    kind.value === 'global' ? undefined : domainId.value,
+  )
 
   return {
     domainId,
@@ -139,5 +185,6 @@ export function useDomain(): UseDomainReturn {
     deniedByOverride,
     domainBase,
     domainPath,
+    apiDomainId,
   }
 }

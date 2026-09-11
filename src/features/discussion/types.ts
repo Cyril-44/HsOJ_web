@@ -1,1 +1,90 @@
-export type Discussion = { id: string; title: string; replies: number }
+import type {
+  ContentRevisionState,
+  ModerationState,
+} from '../../shared/content/types'
+
+export type {
+  ContentRevisionState,
+  ModerationRequest,
+  ModerationState,
+} from '../../shared/content/types'
+
+export type Discussion = {
+  id: string
+  domainId: string
+  authorId: string
+  title: string
+  body: string
+  isLocked: boolean
+  isPinned: boolean
+  moderationState: ModerationState
+  currentRevisionId?: string
+  revisionNo: number
+  floorCount: number
+  deletedAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type DiscussionListItem = {
+  id: string
+  domainId: string
+  authorId: string
+  authorDisplayName?: string
+  title: string
+  isLocked: boolean
+  isPinned: boolean
+  moderationState: ModerationState
+  floorCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type DiscussionRevision = {
+  id: string
+  revisionNo: number
+  title: string
+  body: string
+  state: ContentRevisionState
+  changedBy: string
+  reason?: string
+  createdAt: string
+}
+
+export type DiscussionListQuery = {
+  q?: string
+  sort?: 'createdAt' | 'updatedAt' | 'floorCount'
+  order?: 'asc' | 'desc'
+  domainId?: string
+  authorId?: string
+  pinned?: boolean
+  limit?: number
+  cursor?: string
+}
+
+export type DiscussionListResult = {
+  items: DiscussionListItem[]
+  nextCursor?: string
+}
+
+export type DiscussionCreateRequest = {
+  domainId?: string
+  title: string
+  body: string
+}
+
+export type DiscussionUpdateRequest = {
+  title?: string
+  body?: string
+  reason?: string
+}
+
+export type DiscussionLockRequest = {
+  locked: boolean
+  reason: string
+}
+
+export type DiscussionPinRequest = {
+  pinned: boolean
+  reason: string
+}

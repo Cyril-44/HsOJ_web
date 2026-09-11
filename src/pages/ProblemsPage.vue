@@ -12,7 +12,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
 
 const { locale } = useLocale()
-const { domainPath, profile, isGlobal } = useDomain()
+const { domainPath, profile, kind } = useDomain()
 const problems = ref<ProblemSummary[]>([])
 const isLoading = ref(true)
 const hasError = ref(false)
@@ -73,7 +73,13 @@ onMounted(loadProblems)
     <div class="page-heading">
       <div>
         <p class="eyebrow">
-          {{ isGlobal ? $t('problem.title') : `${$t('domain.team')} · ${profile?.name ?? ''}` }}
+          {{
+            kind === 'global'
+              ? $t('problem.title')
+              : kind === 'personal'
+                ? $t('domain.personal')
+                : `${$t('domain.team')} · ${profile?.name ?? ''}`
+          }}
         </p>
         <h1>{{ $t('problem.list') }}</h1>
       </div>
@@ -160,6 +166,15 @@ onMounted(loadProblems)
       >
         <span class="mono">{{ problem.slug }}</span>
         <span class="problem-name">
+          <span
+            v-if="problem.isGloballyExposed"
+            :title="$t('problem.isGloballyExposed')"
+          >🌐</span>
+          <span
+            v-else-if="problem.domainId && problem.domainId !== '0'"
+            class="problem-domain-tag"
+            :title="$t('problem.domainOwned')"
+          >{{ $t('domain.badge') }}</span>
           {{ localized(problem.currentRevision)?.title ?? problem.slug }}
         </span>
         <span class="problem-tags">

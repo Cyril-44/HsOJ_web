@@ -71,6 +71,10 @@ export type ProblemRevision = {
 export type ProblemBase = {
   id: string
   bankId: string
+  /** 归属域；零 UUID（`0`）为全局根域。 */
+  domainId?: string
+  /** 平台管理员设置的「全站公开」标志：跨越域墙对全站可见。 */
+  isGloballyExposed?: boolean
   slug: string
   ownerId: string
   currentRevisionId: string
@@ -106,6 +110,8 @@ export type ProblemDetail = ProblemSummary & {
 export type ProblemCreateRequest = {
   slug: string
   bankId?: string
+  /** 归属域：根域（主题库默认）/ 团队域 / 个人域；缺省为根域。 */
+  domainId?: string
   locale: Locale
   title: string
   statement?: string
