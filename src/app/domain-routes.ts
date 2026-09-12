@@ -1,6 +1,8 @@
 import type { RouteRecordRaw } from 'vue-router'
 import BlogDetailPage from '../pages/BlogDetailPage.vue'
 import BlogsPage from '../pages/BlogsPage.vue'
+import ContestDetailPage from '../pages/ContestDetailPage.vue'
+import ContestsPage from '../pages/ContestsPage.vue'
 import DiscussionDetailPage from '../pages/DiscussionDetailPage.vue'
 import DiscussionsPage from '../pages/DiscussionsPage.vue'
 import ProblemDetailPage from '../pages/ProblemDetailPage.vue'
@@ -74,6 +76,17 @@ export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
       path: 'blogs/:slug',
       component: BlogDetailPage,
       meta: { title: 'blog.title', authRequired: true, domainKind },
+    },
+    {
+      path: 'contests',
+      name: `${scope}-contests`,
+      component: ContestsPage,
+      meta: { title: 'contest.list', authRequired: true, domainKind },
+    },
+    {
+      path: 'contests/:contestId',
+      component: ContestDetailPage,
+      meta: { title: 'contest.title', authRequired: true, domainKind },
     },
   ]
 

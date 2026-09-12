@@ -2,7 +2,6 @@
 import { computed, onMounted, ref } from 'vue'
 import UserPermissionManagement from '../features/admin/components/UserPermissionManagement.vue'
 import type { AdminUserRow } from '../features/admin/types'
-import { authApi } from '../features/auth/api'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { teamApi } from '../features/team/api'
 import { useDomain } from '../shared/domain/useDomain'
@@ -35,25 +34,16 @@ async function loadUsers() {
       notice.value = '全域用户检索接口尚未上线，目前支持在团队域内管理成员权限。'
       return
     }
-    const [teamProfile, memberIds] = await Promise.all([
-      Promise.resolve(profile.value),
-      teamApi.members(domainId.value),
-    ])
-    const list: AdminUserRow[] = []
-    for (const userId of memberIds.items) {
-      const userProfile = await authApi
-        .publicProfile(userId)
-        .catch(() => null)
-      list.push({
-        userId,
-        displayName: userProfile?.displayName ?? userId.slice(0, 8),
-        role: teamProfile?.ownerId === userId ? 'owner' : 'member',
-        joinedAt: teamProfile?.createdAt,
-        allowPermissions: [],
-        denyPermissions: [],
-      })
-    }
-    rows.value = list
+    const teamProfile = profile.value
+    const memberList = await teamApi.members(domainId.value)
+    rows.value = memberList.items.map((member) => ({
+      userId: member.userId,
+      displayName: member.displayName ?? member.userId.slice(0, 8),
+      role: member.role,
+      joinedAt: teamProfile?.createdAt,
+      allowPermissions: [],
+      denyPermissions: [],
+    }))
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {

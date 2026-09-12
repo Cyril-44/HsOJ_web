@@ -330,6 +330,13 @@ const totalWeight = computed(() =>
             step="any"
           >
         </label>
+        <label class="testdata-group-scoring">
+          {{ $t('testdata.scoringType') }}
+          <select v-model="group.scoringType">
+            <option value="sum">{{ $t('testdata.scoringSum') }}</option>
+            <option value="group_min">{{ $t('testdata.scoringGroupMin') }}</option>
+          </select>
+        </label>
         <label class="testdata-group-dependency">
           {{ $t('testdata.dependency') }}
           <select v-model="group.dependencyGroupName">

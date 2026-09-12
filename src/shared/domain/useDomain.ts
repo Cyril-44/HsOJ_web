@@ -86,12 +86,13 @@ export function useDomain(): UseDomainReturn {
 
   const isAuthenticated = computed(() => auth.isAuthenticated)
 
-  // 个人域：作者即 owner，无需请求；其余域切换时拉取档案与域内身份。
+  // 域切换即拉取档案（个人域走 /domains/{uuid} 合成档案）；
+  // 个人域身份恒为 owner（作者本人），团队/根域走 /domains/{id}/me。
   watch(
     [domainId, kind],
     ([id, currentKind]) => {
-      if (currentKind === 'personal') return
       void store.ensureProfile(id)
+      if (currentKind === 'personal') return
       if (isAuthenticated.value) void store.ensureMembership(id)
     },
     { immediate: true },
@@ -102,11 +103,7 @@ export function useDomain(): UseDomainReturn {
     }
   })
 
-  const profile = computed(() =>
-    kind.value === 'personal'
-      ? undefined
-      : store.profileOf(domainId.value),
-  )
+  const profile = computed(() => store.profileOf(domainId.value))
   const membership = computed(() => {
     if (kind.value === 'personal' && isAuthenticated.value) {
       return {

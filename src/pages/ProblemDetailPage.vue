@@ -210,11 +210,6 @@ onMounted(loadProblem)
               class="problem-domain-badge"
               :title="$t('problem.isGloballyExposed')"
             >🌐</span>
-            <span
-              v-else-if="isDomainOwned"
-              class="problem-domain-badge problem-domain-badge--domain"
-              :title="$t('problem.domainOwned')"
-            >{{ $t('domain.badge') }}</span>
           </h1>
           <p class="mono muted">
             {{ problem.slug }}

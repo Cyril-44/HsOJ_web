@@ -11,6 +11,8 @@ import RegisterPage from '../pages/RegisterPage.vue'
 import SettingsPage from '../pages/SettingsPage.vue'
 import SubmissionDetailPage from '../pages/SubmissionDetailPage.vue'
 import SubmissionsPage from '../pages/SubmissionsPage.vue'
+import TeamHomePage from '../pages/TeamHomePage.vue'
+import TeamMembersPage from '../pages/TeamMembersPage.vue'
 import TeamsPage from '../pages/TeamsPage.vue'
 import WorkspacePage from '../pages/WorkspacePage.vue'
 import PublicProfilePage from '../pages/PublicProfilePage.vue'
@@ -82,11 +84,10 @@ const routes: RouteRecordRaw[] = [
         path: 'team/:teamUuid',
         component: TeamLayout,
         children: [
-          {
-            path: '',
-            redirect: (to) => `/team/${String(to.params.teamUuid)}/problems`,
-          },
+          { path: '', redirect: (to) => `/team/${String(to.params.teamUuid)}/home` },
+          { path: 'home', component: TeamHomePage, meta: { title: 'team.overview', authRequired: true, domainKind: 'team' } },
           ...createDomainRoutes('team'),
+          { path: 'members', component: TeamMembersPage, meta: { title: 'team.members', authRequired: true, domainKind: 'team' } },
           {
             path: 'permissions',
             component: AdminPermissionsPage,

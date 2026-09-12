@@ -1,17 +1,83 @@
 /** 与 openapi.yaml ContestFormat 枚举一致。 */
 export type ContestFormat = 'fully_open' | 'csp' | 'noi' | 'acm'
 
-export type Contest = {
+export type ContestVisibility = 'domain' | 'global'
+
+export type ContestParticipation = 'open' | 'domain_members' | 'invite'
+
+export type ContestScoreBasis = 'best' | 'last'
+
+export type ContestScoreboardVisibility = 'live' | 'hidden' | 'frozen'
+
+/** 比赛题目（赛内以 label 寻址）。 */
+export type ContestProblem = {
+  label: string
+  problemSlug: string
+  points?: number
+  maxSubmissions?: number
+}
+
+/** 与 openapi ContestRules 对齐。 */
+export type ContestRules = {
   id: string
+  domainId: string
   name: string
+  slug?: string
   startsAt: string
-  endsAt?: string
-  format?: ContestFormat
-  /** ACM 封榜时长（分钟）；封榜窗口 = [endsAt - freezeMinutes, 解封时刻)。 */
+  endsAt: string
+  format: ContestFormat
+  visibility: ContestVisibility
+  participation: ContestParticipation
+  scoreBasis: ContestScoreBasis
+  scoreboardVisibility: ContestScoreboardVisibility
+  ownScoreVisible: boolean
   freezeMinutes?: number
-  /** 手动解封时刻（管理员解封后榜单恢复实时）。 */
   scoreboardUnfrozenAt?: string | null
+  penaltyMinutes?: number
+  maxSubmissionsPerProblem?: number
+  problems: ContestProblem[]
+  createdBy: string
+  createdAt: string
+  deletedAt?: string | null
+}
+
+export type ContestListQuery = {
+  q?: string
+  sort?: 'createdAt' | 'startsAt'
+  order?: 'asc' | 'desc'
   domainId?: string
+  limit?: number
+  cursor?: string
+}
+
+export type ContestListResult = {
+  items: ContestRules[]
+  nextCursor?: string
+}
+
+export type ContestCreateRequest = {
+  domainId?: string
+  name: string
+  slug?: string
+  startsAt: string
+  endsAt: string
+  format: ContestFormat
+  visibility?: ContestVisibility
+  participation?: ContestParticipation
+  freezeMinutes?: number
+  penaltyMinutes?: number
+  maxSubmissionsPerProblem?: number
+  problems: Array<{ label: string; problemSlug: string; points?: number }>
+}
+
+export type ContestUpdateRequest = {
+  name?: string
+  startsAt?: string
+  endsAt?: string
+  freezeMinutes?: number
+  penaltyMinutes?: number
+  maxSubmissionsPerProblem?: number
+  reason: string
 }
 
 export type ContestSubmitRequest = {
@@ -59,9 +125,3 @@ export type Scoreboard = {
   freeze: ScoreboardFreeze
   entries: ScoreboardEntry[]
 }
-
-/** 后端 403 scoreboard_hidden 等错误码（error.code）。 */
-export type ScoreboardErrorCode =
-  | 'scoreboard_hidden'
-  | 'domain_visibility_denied'
-  | (string & {})

@@ -8,9 +8,16 @@ import type {
   SubmissionRevision,
   SubmissionView,
 } from '../features/submission/types'
+import SubmissionCaseList from '../features/submission/components/SubmissionCaseList.vue'
+import VerdictBadge from '../shared/components/VerdictBadge.vue'
 import { apiBaseUrl, getApiErrorMessage } from '../shared/api/http'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 
+/**
+ * 提交详情：总分/总耗时/总内存/代码 + 按子任务分组的测试点列表
+ * （下拉展开持久化工件详情）。实时状态走 SSE（/events）+ 5s 轮询兜底，
+ * 历史修订（含重测）全部持久化可查。
+ */
 const route = useRoute()
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -37,7 +44,10 @@ async function loadSubmission() {
     hasError.value = false
   } catch (error: unknown) {
     hasError.value = true
-    errorMessage.value = getApiErrorMessage(error, '提交不存在或暂无权限')
+    errorMessage.value = getApiErrorMessage(
+      error,
+      t('submission.notFoundOrForbidden'),
+    )
   } finally {
     isLoading.value = false
   }
@@ -65,7 +75,7 @@ async function rejudge(reason: string) {
       submissionId.value,
       reason.trim() || automaticRejudgeReason(),
     )
-    actionMessage.value = '已创建新的重测修订'
+    actionMessage.value = t('submission.rejudgeCreated')
   } catch (error: unknown) {
     actionMessage.value = getApiErrorMessage(error)
   } finally {
@@ -111,8 +121,7 @@ async function subscribeEvents() {
         signal: eventController.signal,
       },
     )
-    if (!response.ok || !response.body)
-      throw new Error(`SSE ${response.status}`)
+    if (!response.ok || !response.body) throw new Error(`SSE ${response.status}`)
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
@@ -136,7 +145,7 @@ async function subscribeEvents() {
       (error as DOMException).name !== 'AbortEvent' &&
       (error as DOMException).name !== 'AbortError'
     ) {
-      eventMessage.value = '实时更新连接中断，将使用轮询兜底'
+      eventMessage.value = t('submission.sseFallback')
     }
   }
 }
@@ -145,8 +154,14 @@ function formatTime(value: string | null) {
   return value ? new Date(value).toLocaleString() : '—'
 }
 
-function verdictClass(item: SubmissionRevision) {
-  return item.verdict || item.status
+function formatMemory(kb: number): string {
+  if (kb >= 1024 * 1024) return `${(kb / 1024 / 1024).toFixed(1)} GiB`
+  if (kb >= 1024) return `${(kb / 1024).toFixed(1)} MiB`
+  return `${kb} KiB`
+}
+
+function triggerLabel(item: SubmissionRevision) {
+  return t(`submission.trigger.${item.trigger}`)
 }
 
 onMounted(async () => {
@@ -194,55 +209,89 @@ onUnmounted(() => {
     <template v-else-if="submission">
       <div class="page-heading">
         <div>
-          <p class="eyebrow">
+          <p class="eyebrow mono">
             {{ submission.id }}
           </p>
           <h1>{{ submission.problemSlug }} · {{ submission.language }}</h1>
         </div>
-        <RouterLink
-          class="secondary"
-          :to="`/problems/${submission.problemSlug}`"
-        >
-          {{ $t('problem.detail') }}
-        </RouterLink>
+        <div class="heading-actions">
+          <RouterLink
+            class="secondary"
+            :to="`/problems/${submission.problemSlug}`"
+          >
+            {{ $t('problem.detail') }}
+          </RouterLink>
+          <ReasonAction
+            :action-label="$t('submission.rejudge')"
+            :auto-reason="automaticRejudgeReason()"
+            button-class="primary"
+            :disabled="isacting || isRunning"
+            @run="rejudge"
+          />
+        </div>
       </div>
 
+      <!-- 总摘要：判定 / 总分 / 总耗时 / 总内存 -->
       <div
         v-if="revision"
-        class="metadata-grid card"
+        class="card submission-summary"
       >
-        <div>
-          <span>状态</span><strong><span
-            class="status-pill"
-            :data-status="revision.status"
-          >{{
-            revision.status
-          }}</span></strong>
+        <div class="submission-summary-verdict">
+          <VerdictBadge
+            :verdict-code="revision.verdictCode"
+            :verdict="revision.verdict"
+            :status="revision.status"
+          />
+          <span class="muted submission-summary-trigger">
+            {{ triggerLabel(revision) }} · {{ formatTime(revision.createdAt) }}
+          </span>
         </div>
-        <div>
-          <span>判定</span><strong>{{ revision.verdict || '—' }}</strong>
+        <div class="submission-summary-stats">
+          <div class="summary-stat summary-stat--score">
+            <span>{{ $t('submission.totalScore') }}</span>
+            <strong>
+              {{ revision.score }}
+              <template v-if="revision.maxScore !== undefined">
+                / {{ revision.maxScore }}
+              </template>
+              pts
+            </strong>
+          </div>
+          <div class="summary-stat">
+            <span>{{ $t('submission.totalTime') }}</span>
+            <strong>{{ revision.totalTimeMs }} ms</strong>
+          </div>
+          <div class="summary-stat">
+            <span>{{ $t('submission.totalMemory') }}</span>
+            <strong>{{ formatMemory(revision.peakMemoryKb) }}</strong>
+          </div>
         </div>
-        <div>
-          <span>得分</span><strong>{{ revision.score }}</strong>
-        </div>
-        <div>
-          <span>耗时</span><strong>{{ revision.totalTimeMs }} ms</strong>
-        </div>
-        <div>
-          <span>内存</span><strong>{{ Math.round(revision.peakMemoryKb / 1024) }} MiB</strong>
-        </div>
-        <div>
-          <span>提交时间</span><strong>{{ formatTime(revision.createdAt) }}</strong>
-        </div>
+      </div>
+
+      <!-- 编译输出（CE 时显示，1KiB 截断 + 下载） -->
+      <div
+        v-if="revision?.compileOutput?.preview"
+        class="card compile-output"
+      >
+        <h2>{{ $t('submission.compileOutput') }}</h2>
+        <pre class="mono">{{ revision.compileOutput.preview }}</pre>
+        <p
+          v-if="revision.compileOutput.truncated"
+          class="muted"
+        >
+          {{ $t('submission.artifact.truncated') }}
+        </p>
       </div>
 
       <p class="muted">
-        实时更新：{{ eventMessage || '连接中' }}
+        {{ $t('submission.liveUpdate') }}：{{ eventMessage || t('submission.connecting') }}
       </p>
       <p
         v-if="actionMessage"
         :class="
-          actionMessage.includes('已创建') ? 'success-message' : 'error-message'
+          actionMessage === t('submission.rejudgeCreated')
+            ? 'success-message'
+            : 'error-message'
         "
       >
         {{ actionMessage }}
@@ -254,47 +303,30 @@ onUnmounted(() => {
           type="button"
           @click="view = 'cases'"
         >
-          测试点
+          {{ $t('submission.casesTab') }}
         </button>
         <button
           :class="{ active: view === 'source' }"
           type="button"
           @click="view = 'source'"
         >
-          源代码
+          {{ $t('submission.sourceTab') }}
         </button>
         <button
           :class="{ active: view === 'revisions' }"
           type="button"
           @click="view = 'revisions'"
         >
-          修订历史
+          {{ $t('submission.revisionsTab') }}
         </button>
       </div>
 
-      <div
+      <!-- 测试点：子任务分组 + 下拉详情 -->
+      <SubmissionCaseList
         v-if="view === 'cases' && revision"
-        class="card data-table"
-      >
-        <div class="data-row data-head case-grid">
-          <span>#</span><span>状态</span><span>判定</span><span>得分</span><span>耗时</span><span>内存</span><span>检查器</span>
-        </div>
-        <div
-          v-for="item in revision.cases"
-          :key="item.caseId"
-          class="data-row case-grid"
-        >
-          <span>{{ item.caseNo }}</span>
-          <span>{{ item.status }}</span>
-          <span>{{ item.verdict || '—' }}</span>
-          <span>{{ item.score }}</span>
-          <span>{{ item.timeMs }} ms</span>
-          <span>{{ Math.round(item.memoryKb / 1024) }} MiB</span>
-          <span class="table-note">{{
-            item.checkerMessage || item.sandbox || '—'
-          }}</span>
-        </div>
-      </div>
+        :cases="revision.cases"
+        :subtask-results="revision.subtaskResults"
+      />
 
       <div
         v-else-if="view === 'source'"
@@ -304,7 +336,7 @@ onUnmounted(() => {
           v-if="!submission.sourceAvailable"
           class="muted"
         >
-          源代码不可见（权限：{{ submission.codePermission }}）
+          {{ $t('submission.sourceUnavailable', { permission: submission.codePermission }) }}
         </p>
         <pre
           v-else
@@ -312,47 +344,112 @@ onUnmounted(() => {
         >{{ submission.source }}</pre>
       </div>
 
+      <!-- 修订历史（持久化，含重测） -->
       <div
         v-else
         class="card data-table"
       >
         <div class="data-row data-head submission-revision-grid">
-          <span>修订</span>
-          <span>触发</span>
-          <span>请求者</span>
-          <span>原因</span>
-          <span>状态</span>
-          <span>得分</span>
-          <span>创建</span>
-          <span>完成</span>
+          <span>{{ $t('problem.revision') }}</span>
+          <span>{{ $t('submission.triggerLabel') }}</span>
+          <span>{{ $t('testdata.changedBy') }}</span>
+          <span>{{ $t('problemEditor.reason') }}</span>
+          <span>{{ $t('problem.state') }}</span>
+          <span>{{ $t('submission.totalScore') }}</span>
+          <span>{{ $t('problem.createdAt') }}</span>
+          <span>{{ $t('submission.finishedAt') }}</span>
         </div>
         <div
           v-for="item in submission.revisions"
           :key="item.id"
           class="data-row submission-revision-grid"
         >
-          <span>#{{ item.revisionNo }}</span>
-          <span>{{ item.trigger }}</span>
+          <span class="mono">#{{ item.revisionNo }}</span>
+          <span>{{ triggerLabel(item) }}</span>
           <span :title="item.requestedBy">
             {{ actorLabel(item.requestedBy) }}
           </span>
           <span class="table-note">{{ item.reason || '—' }}</span>
-          <span>{{ verdictClass(item) }}</span>
+          <span>
+            <VerdictBadge
+              size="sm"
+              :verdict-code="item.verdictCode"
+              :verdict="item.verdict"
+              :status="item.status"
+            />
+          </span>
           <span>{{ item.score }}</span>
           <span>{{ formatTime(item.createdAt) }}</span>
           <span>{{ formatTime(item.finishedAt) }}</span>
         </div>
       </div>
-
-      <div class="card privileged-panel">
-        <ReasonAction
-          action-label="创建重测"
-          :auto-reason="automaticRejudgeReason()"
-          button-class="primary"
-          :disabled="isacting"
-          @run="rejudge"
-        />
-      </div>
     </template>
   </section>
 </template>
+
+<style scoped>
+.heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.submission-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 20px;
+}
+
+.submission-summary-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.submission-summary-trigger {
+  font-size: 12px;
+}
+
+.submission-summary-stats {
+  display: flex;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+
+.summary-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.summary-stat span {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.summary-stat strong {
+  font-size: 17px;
+}
+
+.summary-stat--score strong {
+  color: #4c6ef5;
+}
+
+.compile-output pre {
+  max-height: 240px;
+  overflow: auto;
+}
+
+.submission-revision-grid {
+  grid-template-columns: 56px 90px 120px 1fr 150px 60px 170px 170px;
+}
+
+.source-view {
+  max-height: 480px;
+  overflow: auto;
+}
+</style>

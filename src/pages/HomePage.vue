@@ -1,13 +1,48 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
 import { platformApi } from '../shared/api/platform'
+import { useDomainStore } from '../shared/domain/stores/domain'
+import { domainApi } from '../shared/domain/api'
+import { GLOBAL_DOMAIN_ID } from '../shared/domain/types'
+import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
+import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
 
 const auth = useAuthStore()
+const domainStore = useDomainStore()
 const health = ref<unknown>(null)
 const errorMessage = ref('')
 const isLoading = ref(true)
+
+/* ---- 站点主页 Markdown 简介（根域档案 description，管理员可编辑） ---- */
+const intro = computed(() => domainStore.profileOf(GLOBAL_DOMAIN_ID)?.description ?? '')
+const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
+const isEditingIntro = ref(false)
+const introDraft = ref('')
+const isSavingIntro = ref(false)
+const introError = ref('')
+
+function beginEditIntro() {
+  introDraft.value = intro.value
+  isEditingIntro.value = true
+}
+
+async function saveIntro() {
+  isSavingIntro.value = true
+  introError.value = ''
+  try {
+    const updated = await domainApi.updateProfile(GLOBAL_DOMAIN_ID, {
+      description: introDraft.value,
+    })
+    domainStore.putProfile({ ...updated, kind: 'global' })
+    isEditingIntro.value = false
+  } catch (error: unknown) {
+    introError.value = getApiErrorMessage(error)
+  } finally {
+    isSavingIntro.value = false
+  }
+}
 
 async function loadHealth() {
   isLoading.value = true
@@ -21,7 +56,10 @@ async function loadHealth() {
   }
 }
 
-onMounted(loadHealth)
+onMounted(() => {
+  void loadHealth()
+  void domainStore.ensureProfile(GLOBAL_DOMAIN_ID)
+})
 </script>
 
 <template>
@@ -63,6 +101,63 @@ onMounted(loadHealth)
             $t('nav.submissions')
           }}
         </RouterLink>
+      </div>
+    </div>
+
+    <!-- 站点简介（根域 Markdown 块，平台管理员可编辑） -->
+    <div
+      v-if="intro || isPlatformAdmin"
+      class="card home-intro"
+    >
+      <div class="home-intro-head">
+        <h2>{{ $t('domain.introTitle') }}</h2>
+        <button
+          v-if="isPlatformAdmin && !isEditingIntro"
+          class="secondary"
+          type="button"
+          @click="beginEditIntro"
+        >
+          {{ $t('common.edit') }}
+        </button>
+      </div>
+      <MarkdownRenderer
+        v-if="intro && !isEditingIntro"
+        :source="intro"
+      />
+      <p
+        v-else-if="!intro && !isEditingIntro"
+        class="muted"
+      >
+        {{ $t('domain.introEmpty') }}
+      </p>
+      <div
+        v-else
+        class="home-intro-editor"
+      >
+        <MarkdownEditor v-model="introDraft" />
+        <p
+          v-if="introError"
+          class="error-message"
+        >
+          {{ introError }}
+        </p>
+        <div class="button-row">
+          <button
+            class="primary"
+            type="button"
+            :disabled="isSavingIntro"
+            @click="saveIntro"
+          >
+            {{ $t('common.save') }}
+          </button>
+          <button
+            class="secondary"
+            type="button"
+            @click="isEditingIntro = false"
+          >
+            {{ $t('common.cancel') }}
+          </button>
+        </div>
       </div>
     </div>
 
@@ -115,3 +210,19 @@ onMounted(loadHealth)
     </div>
   </section>
 </template>
+
+<style scoped>
+.home-intro-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.home-intro-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+</style>

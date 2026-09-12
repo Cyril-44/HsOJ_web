@@ -1,8 +1,44 @@
 import { http, unwrapResponse } from '../../shared/api/http'
-import type { Contest, ContestSubmitRequest, Scoreboard } from './types'
+import type {
+  ContestCreateRequest,
+  ContestListQuery,
+  ContestListResult,
+  ContestRules,
+  ContestSubmitRequest,
+  ContestUpdateRequest,
+  Scoreboard,
+} from './types'
 
 export const contestApi = {
-  list: () => unwrapResponse<{ items: Contest[] }>(http.get('/contests')),
+  /** 比赛列表（域感知：domainId 过滤，`0` 为根域）。 */
+  list: (query: ContestListQuery = {}) =>
+    unwrapResponse<ContestListResult>(http.get('/contests', { params: query })),
+
+  detail: (contestId: string) =>
+    unwrapResponse<ContestRules>(http.get(`/contests/${contestId}`)),
+
+  create: (payload: ContestCreateRequest) =>
+    unwrapResponse<ContestRules>(http.post('/contests', payload)),
+
+  update: (contestId: string, payload: ContestUpdateRequest) =>
+    unwrapResponse<ContestRules>(http.patch(`/contests/${contestId}`, payload)),
+
+  retract: (contestId: string, reason: string) =>
+    unwrapResponse<unknown>(
+      http.delete(`/contests/${contestId}`, { data: { reason } }),
+    ).then(() => undefined),
+
+  /** 平台管理员：域内比赛与全站可见之间切换。 */
+  expose: (contestId: string, payload: { exposed: boolean; reason: string }) =>
+    unwrapResponse<ContestRules>(
+      http.post(`/contests/${contestId}/expose`, payload),
+    ),
+
+  /** 报名 / 退出报名（participation != open 时提交前需要报名）。 */
+  register: (contestId: string, payload: { withdrawn?: boolean; reason: string }) =>
+    unwrapResponse<{ registered: boolean }>(
+      http.post(`/contests/${contestId}/register`, payload),
+    ),
 
   /**
    * 赛制感知榜单（openapi：`GET /domains/{domainId}/contests/{contestId}/scoreboard`）。
@@ -19,5 +55,7 @@ export const contestApi = {
    * 写请求由 http 层自动附带 X-Recaptcha-Token（v3）与 Idempotency-Key。
    */
   submit: (contestId: string, payload: ContestSubmitRequest) =>
-    unwrapResponse<unknown>(http.post(`/contests/${contestId}/submit`, payload)),
+    unwrapResponse<{ id: string }>(
+      http.post(`/contests/${contestId}/submit`, payload),
+    ),
 }

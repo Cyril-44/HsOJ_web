@@ -4,6 +4,7 @@ import { RouterLink, RouterView, useRouter } from 'vue-router'
 import { useAuthStore } from '../features/auth/stores/auth'
 import LanguageSwitcher from '../shared/components/LanguageSwitcher.vue'
 import { useNavigation } from '../shared/navigation/useNavigation'
+import { useBreadcrumbs } from '../shared/navigation/useBreadcrumbs'
 import { useTheme } from '../shared/theme/useTheme'
 
 interface NavItem {
@@ -13,6 +14,7 @@ interface NavItem {
     | 'home'
     | 'problems'
     | 'submissions'
+    | 'contests'
     | 'discussions'
     | 'blogs'
     | 'personal'
@@ -28,6 +30,7 @@ const navigationLinks = computed<NavItem[]>(() => {
     { label: 'nav.home', path: '/home', icon: 'home' },
     { label: 'nav.problems', path: '/problems', icon: 'problems' },
     { label: 'nav.submissions', path: '/submissions', icon: 'submissions' },
+    { label: 'nav.contests', path: '/contests', icon: 'contests' },
     { label: 'nav.discussions', path: '/discussions', icon: 'discussions' },
     { label: 'nav.blogs', path: '/blogs', icon: 'blogs' },
     { label: 'nav.personal', path: '/personal/problems', icon: 'personal' },
@@ -47,6 +50,7 @@ const {
   setMode,
   toggleDrawer,
 } = useNavigation()
+const breadcrumbs = useBreadcrumbs()
 const { isDark, cycleTheme } = useTheme()
 
 // 侧栏三种模式：'hidden' (完全隐藏) | 'icon' (只显示图标) | 'expanded' (展开)
@@ -131,6 +135,36 @@ async function logout() {
         >
           {{ $t('common.appName') }}
         </RouterLink>
+
+        <!-- 侧栏模式下的面包屑：HsOJ > 博客 > 文章，逐层可点击 -->
+        <nav
+          v-if="mode === 'side' && breadcrumbs.length > 1"
+          class="topbar-breadcrumbs"
+          :aria-label="$t('nav.breadcrumb')"
+        >
+          <template
+            v-for="(crumb, index) in breadcrumbs"
+            :key="crumb.key"
+          >
+            <span
+              v-if="index > 0"
+              class="breadcrumb-separator"
+              aria-hidden="true"
+            >/</span>
+            <RouterLink
+              v-if="crumb.to && index < breadcrumbs.length - 1"
+              class="breadcrumb-link"
+              :to="crumb.to"
+            >
+              {{ crumb.label }}
+            </RouterLink>
+            <span
+              v-else
+              class="breadcrumb-current"
+              :aria-current="'page'"
+            >{{ crumb.label }}</span>
+          </template>
+        </nav>
 
         <!-- 顶栏模式下的横向导航菜单 -->
         <nav
@@ -376,7 +410,26 @@ async function logout() {
                 <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
               </svg>
 
-              <!-- 4. 讨论区图标 -->
+              <!-- 4. 比赛图标 -->
+              <svg
+                v-else-if="item.icon === 'contests'"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M8 21h8" />
+                <path d="M12 17v4" />
+                <path d="M7 4h10v6a5 5 0 0 1-10 0z" />
+                <path d="M7 6H4a2 2 0 0 0 2 4h1" />
+                <path d="M17 6h3a2 2 0 0 1-2 4h-1" />
+              </svg>
+
+              <!-- 5. 讨论区图标 -->
               <svg
                 v-else-if="item.icon === 'discussions'"
                 width="18"
@@ -952,5 +1005,39 @@ async function logout() {
     padding-left: 1rem;
     padding-right: 1rem;
   }
+}
+
+/* 顶栏面包屑（侧栏模式） */
+.topbar-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.breadcrumb-separator {
+  opacity: 0.4;
+}
+
+.breadcrumb-link {
+  color: inherit;
+  opacity: 0.75;
+  text-decoration: none;
+}
+
+.breadcrumb-link:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+
+.breadcrumb-current {
+  font-weight: 600;
+  opacity: 0.95;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
 }
 </style>

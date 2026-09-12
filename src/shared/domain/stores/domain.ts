@@ -2,7 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useAuthStore } from '../../../features/auth/stores/auth'
 import { teamApi } from '../../../features/team/api'
-import { domainApi } from '../api'
+import { domainApi, toMembership } from '../api'
 import { siteRoleToDomainRole } from '../role-catalog'
 import type {
   DomainMembership,
@@ -49,52 +49,46 @@ export const useDomainStore = defineStore('domain', () => {
 
   /**
    * 全局域：任何已登录用户至少是 member，站点 admin/moderator 映射为
-   * super_admin/admin。团队域：未加入即 guest（后端最终裁决）。
+   * super_admin/admin（与 /domains/0/me 返回一致，本地即时可得）。
    */
-  function fallbackMembership(
-    domainId: string,
-    userId: string,
-    role: DomainRole,
-    derived: boolean,
-    overrides?: { allow?: string[]; deny?: string[] },
-  ): DomainMembership {
+  function globalFallbackMembership(userId: string): DomainMembership {
+    const role = siteRoleToDomainRole(auth.user?.role ?? 'user')
     return {
-      domainId,
+      domainId: GLOBAL_DOMAIN_ID,
       userId,
       role,
-      allowPermissions: (overrides?.allow ?? []) as DomainMembership['allowPermissions'],
-      denyPermissions: (overrides?.deny ?? []) as DomainMembership['denyPermissions'],
+      allowPermissions: [],
+      denyPermissions: [],
       loadedAt: nowIso(),
-      derived,
+      derived: false,
     }
   }
 
   async function ensureProfile(domainId: string): Promise<DomainProfile | undefined> {
     if (profiles.value[domainId]) return profiles.value[domainId]
-    if (domainId === GLOBAL_DOMAIN_ID) return GLOBAL_PROFILE
-    // 专属域档案端点未定稿；先用可见团队列表匹配（私有团队对非成员不可见属预期）。
-    const direct = await domainApi.profile(domainId)
-    if (direct) {
-      profiles.value[domainId] = direct
-      return direct
+    if (domainId === GLOBAL_DOMAIN_ID) {
+      // 根域档案也走 API（承载主页 Markdown 简介），失败时回退静态档案。
+      try {
+        const profile = await domainApi.profile(GLOBAL_DOMAIN_ID)
+        profiles.value[GLOBAL_DOMAIN_ID] = { ...GLOBAL_PROFILE, ...profile }
+      } catch {
+        profiles.value[GLOBAL_DOMAIN_ID] = GLOBAL_PROFILE
+      }
+      return profiles.value[GLOBAL_DOMAIN_ID]
     }
     try {
-      const teams = (await teamApi.list()).items
-      const team = teams.find((item) => item.id === domainId)
-      if (team) {
-        profiles.value[domainId] = {
-          id: team.id,
-          kind: 'team',
-          name: team.name,
-          ownerId: team.ownerId,
-          createdAt: team.createdAt,
-        }
-        return profiles.value[domainId]
-      }
+      const profile = await domainApi.profile(domainId)
+      profiles.value[domainId] = profile
+      return profile
     } catch {
-      // 未登录或不可见：保留 undefined，UI 显示占位名。
+      // 端点不可用或不可见：保留 undefined，UI 显示占位名。
+      return undefined
     }
-    return undefined
+  }
+
+  /** 同步写回团队档案（创建/更新团队后调用），避免二次请求。 */
+  function putProfile(profile: DomainProfile) {
+    profiles.value[profile.id] = profile
   }
 
   async function ensureMembership(domainId: string): Promise<DomainMembership | undefined> {
@@ -106,30 +100,45 @@ export const useDomainStore = defineStore('domain', () => {
     }
 
     if (domainId === GLOBAL_DOMAIN_ID) {
-      const role = siteRoleToDomainRole(auth.user?.role ?? 'user')
-      const membership = fallbackMembership(domainId, userId, role, false)
+      const membership = globalFallbackMembership(userId)
       applyMembership(membership)
       return membership
     }
 
     pendingMemberships.value[key] = true
     try {
-      const direct = await domainApi.membership(domainId)
-      if (direct && direct.userId === userId) {
-        applyMembership({ ...direct, loadedAt: nowIso(), derived: false })
-        return memberships.value[key]
-      }
-      // 推导：owner 由团队档案判定，成员资格由成员列表判定，否则 guest。
-      const [teamMembership, memberIds] = await Promise.all([
-        ensureProfile(domainId),
-        teamApi.members(domainId).catch(() => null),
-      ])
-      let role: DomainRole = 'guest'
-      if (teamMembership?.ownerId === userId) role = 'owner'
-      else if (memberIds?.items.includes(userId)) role = 'member'
-      const membership = fallbackMembership(domainId, userId, role, true)
+      const me = await domainApi.me(domainId)
+      const membership = toMembership(domainId, userId, me)
       applyMembership(membership)
       return membership
+    } catch {
+      // /domains/{id}/me 不可用时回退：owner 由档案判定，成员由富成员列表判定。
+      try {
+        const [profile, memberList] = await Promise.all([
+          profiles.value[domainId]
+            ? Promise.resolve(profiles.value[domainId])
+            : ensureProfile(domainId),
+          teamApi.members(domainId).catch(() => null),
+        ])
+        let role: DomainRole = 'guest'
+        if (profile?.ownerId === userId) role = 'owner'
+        else if (memberList?.items.some((item) => item.userId === userId)) {
+          role = 'member'
+        }
+        const membership: DomainMembership = {
+          domainId,
+          userId,
+          role,
+          allowPermissions: [],
+          denyPermissions: [],
+          loadedAt: nowIso(),
+          derived: true,
+        }
+        applyMembership(membership)
+        return membership
+      } catch {
+        return undefined
+      }
     } finally {
       pendingMemberships.value[key] = false
     }
@@ -162,6 +171,7 @@ export const useDomainStore = defineStore('domain', () => {
     membershipOf,
     ensureProfile,
     ensureMembership,
+    putProfile,
     patchMembershipOverrides,
     isGlobalDomain,
   }

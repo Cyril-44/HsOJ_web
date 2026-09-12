@@ -170,6 +170,8 @@ export type TestCase = TestCaseInput & {
 }
 
 export type TestCaseGroupInput = {
+  /** 子任务聚合方式（openapi scoringType，默认 sum）。 */
+  scoringType?: 'sum' | 'group_min'
   name: string
   ordinal?: number
   scoreWeight?: number

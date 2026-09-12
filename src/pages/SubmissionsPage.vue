@@ -6,6 +6,7 @@ import type {
   SubmissionView,
 } from '../features/submission/types'
 import { getApiErrorMessage } from '../shared/api/http'
+import VerdictBadge from '../shared/components/VerdictBadge.vue'
 
 const submissions = ref<SubmissionView[]>([])
 const isLoading = ref(true)
@@ -127,7 +128,13 @@ onUnmounted(() => window.clearInterval(timer))
       class="card data-table"
     >
       <div class="data-row data-head submission-grid">
-        <span>题目</span><span>语言</span><span>状态</span><span>结果</span><span>耗时</span><span>内存</span><span />
+        <span>{{ $t('problem.slug') }}</span>
+        <span>{{ $t('problemSubmit.language') }}</span>
+        <span>{{ $t('problem.state') }}</span>
+        <span>{{ $t('submission.totalScore') }}</span>
+        <span>{{ $t('submission.totalTime') }}</span>
+        <span>{{ $t('submission.totalMemory') }}</span>
+        <span />
       </div>
       <RouterLink
         v-for="submission in filtered"
@@ -137,12 +144,17 @@ onUnmounted(() => window.clearInterval(timer))
       >
         <span class="mono">{{ submission.problemSlug }}</span>
         <span>{{ submission.language }}</span>
-        <span><span
-          class="status-pill"
-          :data-status="submission.currentRevision.status"
-        >{{ submission.currentRevision.status }}</span></span>
-        <span>{{ submission.currentRevision.verdict || '—' }} /
-          {{ submission.currentRevision.score }}</span>
+        <span>
+          <VerdictBadge
+            size="sm"
+            :verdict-code="submission.currentRevision.verdictCode"
+            :verdict="submission.currentRevision.verdict"
+            :status="submission.currentRevision.status"
+          />
+        </span>
+        <span class="submission-score">
+          {{ submission.currentRevision.score }}<template v-if="submission.currentRevision.maxScore !== undefined"> / {{ submission.currentRevision.maxScore }}</template> pts
+        </span>
         <span>{{ submission.currentRevision.totalTimeMs }} ms</span>
         <span>{{
           Math.round(submission.currentRevision.peakMemoryKb / 1024)
@@ -153,3 +165,10 @@ onUnmounted(() => window.clearInterval(timer))
     </div>
   </section>
 </template>
+
+<style scoped>
+.submission-score {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+</style>

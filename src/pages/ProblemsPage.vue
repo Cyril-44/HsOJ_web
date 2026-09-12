@@ -170,11 +170,6 @@ onMounted(loadProblems)
             v-if="problem.isGloballyExposed"
             :title="$t('problem.isGloballyExposed')"
           >🌐</span>
-          <span
-            v-else-if="problem.domainId && problem.domainId !== '0'"
-            class="problem-domain-tag"
-            :title="$t('problem.domainOwned')"
-          >{{ $t('domain.badge') }}</span>
           {{ localized(problem.currentRevision)?.title ?? problem.slug }}
         </span>
         <span class="problem-tags">

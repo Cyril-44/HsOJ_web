@@ -77,17 +77,23 @@ export type PermissionVerdict = {
   source: 'role' | 'override' | 'anonymous'
 }
 
-/** 域的基本档案（全局域为静态站点信息，团队域来自 TeamDomain）。 */
+/** 域的基本档案（全局域为静态站点信息，团队域来自 DomainProfile）。 */
 export type DomainProfile = {
   id: string
   kind: DomainKind
   name: string
   slug?: string
+  /** 团队签名 / 一句话简介。 */
   description?: string
+  /** 团队图标 URL；空则前端用首字母占位。 */
+  iconUrl?: string
   isPublic?: boolean
   joinType?: 'open' | 'invite' | 'closed'
   ownerId?: string | null
   createdAt?: string
+  memberCount?: number
+  isMember?: boolean
+  isOwner?: boolean
 }
 
 /** 当前用户在某个域内的身份：角色 + allow/deny 个人覆盖位图。 */

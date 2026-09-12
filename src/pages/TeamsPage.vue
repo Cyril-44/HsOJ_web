@@ -1,28 +1,80 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { teamApi } from '../features/team/api'
-import type { Team } from '../features/team/types'
+import type {
+  TeamListScope,
+  TeamProfile,
+} from '../features/team/types'
+import { useAuthStore } from '../features/auth/stores/auth'
+import { useDomainStore } from '../shared/domain/stores/domain'
 import { getApiErrorMessage } from '../shared/api/http'
 
-const teams = ref<Team[]>([])
-const selectedTeam = ref<Team | null>(null)
-const members = ref<string[]>([])
-const newTeamName = ref('')
-const memberUserId = ref('')
-const memberReason = ref('')
+/**
+ * 团队列表页：全宽团队卡片（名称 / 图标 / 签名 / 灰色 UUID），
+ * 右上角「添加团队」，顶部三选一显示范围（圆形勾选框）。
+ * scope 筛选为 designed 契约：后端参数上线前由前端兜底过滤
+ * （owned 按 ownerId 精确判断；joined 优先用 isMember 标志）。
+ */
+const router = useRouter()
+const { t: t_display } = useI18n()
+const auth = useAuthStore()
+const domainStore = useDomainStore()
+
+const teams = ref<TeamProfile[]>([])
+const scope = ref<TeamListScope>('all')
+const keyword = ref('')
 const isLoading = ref(true)
-const isacting = ref(false)
 const errorMessage = ref('')
 const actionMessage = ref('')
 
-async function loadTeams(select?: Team | null) {
+const isCreateOpen = ref(false)
+const newName = ref('')
+const newDescription = ref('')
+const newIsPublic = ref(true)
+const isCreating = ref(false)
+const createError = ref('')
+
+const SCOPES: Array<{ value: TeamListScope; labelKey: string }> = [
+  { value: 'all', labelKey: 'team.scope.all' },
+  { value: 'joined', labelKey: 'team.scope.joined' },
+  { value: 'owned', labelKey: 'team.scope.owned' },
+]
+
+const myUserId = computed(() => auth.user?.id ?? '')
+
+const filteredTeams = computed(() => {
+  let list = teams.value
+  if (scope.value === 'owned') {
+    list = list.filter(
+      (team) => team.isOwner || team.ownerId === myUserId.value,
+    )
+  } else if (scope.value === 'joined') {
+    list = list.filter(
+      (team) =>
+        team.isMember === true ||
+        (team.isMember === undefined &&
+          domainStore.membershipOf(team.id, myUserId.value)?.role !== undefined &&
+          domainStore.membershipOf(team.id, myUserId.value)?.role !== 'guest'),
+    )
+  }
+  const text = keyword.value.trim().toLowerCase()
+  if (text) {
+    list = list.filter(
+      (team) =>
+        team.name.toLowerCase().includes(text) ||
+        (team.description ?? '').toLowerCase().includes(text),
+    )
+  }
+  return list
+})
+
+async function loadTeams() {
   isLoading.value = true
   errorMessage.value = ''
   try {
     teams.value = (await teamApi.list()).items
-    selectedTeam.value = select ?? teams.value[0] ?? null
-    if (selectedTeam.value) await loadMembers(selectedTeam.value)
-    else members.value = []
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -30,71 +82,55 @@ async function loadTeams(select?: Team | null) {
   }
 }
 
-async function loadMembers(team: Team) {
-  selectedTeam.value = team
-  members.value = (await teamApi.members(team.id)).items
-}
-
 async function createTeam() {
-  if (!newTeamName.value.trim()) {
-    actionMessage.value = '团队名称不能为空'
+  if (!newName.value.trim()) {
+    createError.value = String(t_display('team.nameRequired'))
     return
   }
-  isacting.value = true
-  actionMessage.value = ''
+  isCreating.value = true
+  createError.value = ''
   try {
-    const team = await teamApi.create(newTeamName.value.trim())
-    newTeamName.value = ''
-    await loadTeams(team)
-    actionMessage.value = '团队已创建，你已成为所有者'
+    const team = await teamApi.create(newName.value.trim(), {
+      description: newDescription.value.trim() || undefined,
+      isPublic: newIsPublic.value,
+    })
+    actionMessage.value = String(t_display('team.created'))
+    isCreateOpen.value = false
+    newName.value = ''
+    newDescription.value = ''
+    await router.push(`/team/${team.id}/home`)
   } catch (error: unknown) {
-    actionMessage.value = getApiErrorMessage(error)
+    createError.value = getApiErrorMessage(error)
   } finally {
-    isacting.value = false
+    isCreating.value = false
   }
 }
 
-async function addMember() {
-  if (
-    !selectedTeam.value ||
-    !memberUserId.value.trim() ||
-    !memberReason.value.trim()
-  ) {
-    actionMessage.value = '请完整填写用户 ID 和添加原因'
-    return
-  }
-  isacting.value = true
-  actionMessage.value = ''
-  try {
-    members.value = (
-      await teamApi.addMember(selectedTeam.value.id, {
-        userId: memberUserId.value.trim(),
-        reason: memberReason.value.trim(),
-      })
-    ).items
-    memberUserId.value = ''
-    memberReason.value = ''
-    actionMessage.value = '成员已添加'
-  } catch (error: unknown) {
-    actionMessage.value = getApiErrorMessage(error)
-  } finally {
-    isacting.value = false
-  }
+function initials(name: string): string {
+  return name.slice(0, 1).toUpperCase()
 }
 
-onMounted(() => void loadTeams())
+onMounted(loadTeams)
 </script>
 
 <template>
-  <section class="page">
+  <section class="page teams-page">
     <div class="page-heading">
       <div>
         <p class="eyebrow">
-          Teams
+          {{ $t('domain.team') }}
         </p>
         <h1>{{ $t('team.title') }}</h1>
       </div>
+      <button
+        class="primary"
+        type="button"
+        @click="isCreateOpen = !isCreateOpen"
+      >
+        + {{ $t('team.add') }}
+      </button>
     </div>
+
     <p
       v-if="errorMessage"
       class="error-message card"
@@ -108,109 +144,297 @@ onMounted(() => void loadTeams())
       {{ actionMessage }}
     </p>
 
-    <div class="two-column">
-      <div class="card">
-        <h2>团队列表</h2>
-        <div
-          v-if="isLoading"
-          class="muted"
+    <!-- 创建团队 -->
+    <form
+      v-if="isCreateOpen"
+      class="card team-create-form"
+      @submit.prevent="createTeam"
+    >
+      <label>
+        {{ $t('team.name') }}
+        <input
+          v-model="newName"
+          maxlength="128"
+          required
         >
-          {{ $t('common.loading') }}
-        </div>
-        <div
-          v-else-if="teams.length === 0"
-          class="muted"
+      </label>
+      <label>
+        {{ $t('team.signature') }}
+        <input
+          v-model="newDescription"
+          maxlength="2048"
+          :placeholder="$t('team.signaturePlaceholder')"
         >
-          {{ $t('common.empty') }}
-        </div>
-        <button
-          v-for="team in teams"
-          :key="team.id"
-          :class="['select-row', { active: selectedTeam?.id === team.id }]"
-          type="button"
-          @click="loadMembers(team)"
+      </label>
+      <label class="checkbox-label">
+        <input
+          v-model="newIsPublic"
+          type="checkbox"
         >
-          <strong>{{ team.name }}</strong>
-          <span class="mono">{{ team.id }}</span>
-        </button>
-      </div>
+        {{ $t('team.isPublic') }}
+      </label>
+      <p
+        v-if="createError"
+        class="error-message"
+      >
+        {{ createError }}
+      </p>
+      <button
+        class="primary"
+        type="submit"
+        :disabled="isCreating"
+      >
+        {{ $t('common.create') }}
+      </button>
+    </form>
 
-      <div class="card">
-        <h2>创建团队</h2>
-        <form
-          class="stack-form"
-          @submit.prevent="createTeam"
+    <!-- 显示范围：一行三块，圆形勾选框 -->
+    <div class="card team-scope-bar">
+      <label
+        v-for="option in SCOPES"
+        :key="option.value"
+        class="team-scope-option"
+      >
+        <input
+          v-model="scope"
+          type="radio"
+          name="team-scope"
+          :value="option.value"
+          class="team-scope-radio"
         >
-          <label>
-            团队名称
-            <input
-              v-model="newTeamName"
-              maxlength="128"
-              required
-            >
-          </label>
-          <button
-            class="primary"
-            type="submit"
-            :disabled="isacting"
-          >
-            {{ $t('common.create') }}
-          </button>
-        </form>
-      </div>
+        <span class="team-scope-check" />
+        <span>{{ $t(option.labelKey) }}</span>
+      </label>
+      <label class="team-scope-search">
+        <span class="sr-only">{{ $t('common.search') }}</span>
+        <input
+          v-model="keyword"
+          type="search"
+          :placeholder="$t('common.search')"
+        >
+      </label>
     </div>
 
     <div
-      v-if="selectedTeam"
-      class="card"
+      v-if="isLoading"
+      class="card status-card"
     >
-      <div class="section-heading">
-        <h2>{{ selectedTeam.name }} · 成员</h2>
-        <button
-          class="secondary"
-          type="button"
-          @click="loadMembers(selectedTeam)"
-        >
-          刷新
-        </button>
-      </div>
-      <ul class="id-list">
-        <li
-          v-for="member in members"
-          :key="member"
-          class="mono"
-        >
-          {{ member }}
-        </li>
-      </ul>
-      <form
-        class="form-grid member-form"
-        @submit.prevent="addMember"
+      {{ $t('common.loading') }}
+    </div>
+    <div
+      v-else-if="filteredTeams.length === 0"
+      class="card status-card"
+    >
+      {{ $t('common.empty') }}
+    </div>
+
+    <!-- 全宽团队卡片列表 -->
+    <div
+      v-else
+      class="team-card-list"
+    >
+      <button
+        v-for="team in filteredTeams"
+        :key="team.id"
+        type="button"
+        class="card team-card"
+        @click="router.push(`/team/${team.id}/home`)"
       >
-        <label>
-          用户 UUID
-          <input
-            v-model="memberUserId"
-            required
-            pattern="[0-9a-fA-F-]{36}"
-          >
-        </label>
-        <label>
-          添加原因
-          <input
-            v-model="memberReason"
-            maxlength="2048"
-            required
-          >
-        </label>
-        <button
-          class="primary"
-          type="submit"
-          :disabled="isacting"
+        <img
+          v-if="team.iconUrl"
+          class="team-card-icon"
+          :src="team.iconUrl"
+          :alt="team.name"
         >
-          添加成员
-        </button>
-      </form>
+        <span
+          v-else
+          class="team-card-icon team-card-icon--fallback"
+        >{{ initials(team.name) }}</span>
+        <span class="team-card-main">
+          <span class="team-card-name">
+            {{ team.name }}
+            <span
+              v-if="team.isOwner || team.ownerId === myUserId"
+              class="team-card-badge"
+            >{{ $t('team.scope.ownedBadge') }}</span>
+          </span>
+          <span class="team-card-signature">
+            {{ team.description || $t('team.noSignature') }}
+          </span>
+        </span>
+        <span class="team-card-side">
+          <span
+            v-if="team.memberCount !== undefined"
+            class="muted"
+          >{{ $t('team.memberCount', { n: team.memberCount }) }}</span>
+          <span class="team-card-uuid mono">{{ team.id }}</span>
+        </span>
+      </button>
     </div>
   </section>
 </template>
+
+<style scoped>
+.teams-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.team-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.team-create-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.team-scope-bar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 12px 20px;
+}
+
+.team-scope-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.team-scope-radio {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 圆形勾选框 */
+.team-scope-check {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 40%, transparent);
+  display: inline-block;
+  position: relative;
+  flex: none;
+  transition: border-color 0.15s ease;
+}
+
+.team-scope-radio:checked + .team-scope-check {
+  border-color: currentColor;
+}
+
+.team-scope-radio:checked + .team-scope-check::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.team-scope-radio:focus-visible + .team-scope-check {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.team-scope-search input {
+  width: 180px;
+}
+
+.team-scope-search {
+  margin-left: auto;
+}
+
+.team-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.team-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 16px 20px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.team-card:hover {
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+
+.team-card-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  object-fit: cover;
+  flex: none;
+}
+
+.team-card-icon--fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 18px;
+  background: color-mix(in srgb, #4c6ef5 18%, transparent);
+  color: #4c6ef5;
+}
+
+.team-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.team-card-name {
+  font-weight: 600;
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.team-card-badge {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #e8b93e 18%, transparent);
+  color: #b8860b;
+}
+
+.team-card-signature {
+  font-size: 13px;
+  opacity: 0.75;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-card-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+}
+
+.team-card-uuid {
+  font-size: 11px;
+  color: #9aa4b2;
+  user-select: all;
+}
+</style>

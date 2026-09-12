@@ -1,13 +1,72 @@
 import { http, unwrapResponse } from '../../shared/api/http'
-import type { Team, TeamMemberAddRequest } from './types'
+import type {
+  BlacklistEntry,
+  TeamJoinByUuidRequest,
+  TeamListScope,
+  TeamMember,
+  TeamMemberAddRequest,
+  TeamMemberRemoveRequest,
+  TeamProfile,
+  TeamProfileUpdateRequest,
+} from './types'
+
+export type TeamJoinResult = {
+  team: TeamProfile
+  status: 'joined' | 'pending'
+}
 
 export const teamApi = {
-  list: () => unwrapResponse<{ items: Team[] }>(http.get('/teams')),
-  create: (name: string) => unwrapResponse<Team>(http.post('/teams', { name })),
+  /** 团队列表（scope 筛选为 designed 契约，后端未上线时前端兜底过滤）。 */
+  list: (query: { scope?: TeamListScope; q?: string } = {}) =>
+    unwrapResponse<{ items: TeamProfile[] }>(
+      http.get('/teams', { params: query }),
+    ),
+
+  create: (
+    name: string,
+    extra: { description?: string; isPublic?: boolean } = {},
+  ) => unwrapResponse<TeamProfile>(http.post('/teams', { name, ...extra })),
+
+  updateProfile: (teamId: string, payload: TeamProfileUpdateRequest) =>
+    unwrapResponse<TeamProfile>(http.patch(`/teams/${teamId}`, payload)),
+
+  /** 成员富列表：{userId, role, displayName}。 */
   members: (teamId: string) =>
-    unwrapResponse<{ items: string[] }>(http.get(`/teams/${teamId}/members`)),
+    unwrapResponse<{ items: TeamMember[] }>(
+      http.get(`/teams/${teamId}/members`),
+    ),
+
   addMember: (teamId: string, payload: TeamMemberAddRequest) =>
-    unwrapResponse<{ items: string[] }>(
+    unwrapResponse<{ userId: string; role: TeamMember['role'] }>(
       http.post(`/teams/${teamId}/members`, payload),
     ),
+
+  removeMember: (
+    teamId: string,
+    userId: string,
+    payload: TeamMemberRemoveRequest,
+  ) =>
+    unwrapResponse<unknown>(
+      http.delete(`/teams/${teamId}/members/${userId}`, { data: payload }),
+    ).then(() => undefined),
+
+  blacklist: (teamId: string) =>
+    unwrapResponse<{ items: BlacklistEntry[] }>(
+      http.get(`/teams/${teamId}/blacklist`),
+    ),
+
+  blacklistUser: (teamId: string, payload: { userId: string; reason: string }) =>
+    unwrapResponse<unknown>(
+      http.post(`/teams/${teamId}/blacklist`, payload),
+    ).then(() => undefined),
+
+  unblacklistUser: (teamId: string, userId: string, reason: string) =>
+    unwrapResponse<unknown>(
+      http.delete(`/teams/${teamId}/blacklist/${userId}`, {
+        data: { reason },
+      }),
+    ).then(() => undefined),
+
+  joinByUuid: (payload: TeamJoinByUuidRequest) =>
+    unwrapResponse<TeamJoinResult>(http.post('/teams/join-by-uuid', payload)),
 }

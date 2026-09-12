@@ -1,6 +1,40 @@
 export type SubmissionStatus = 'queued' | 'running' | 'done' | 'failed'
 export type CodePermission = 'open' | 'owner' | 'team' | 'admin' | 'denied'
 
+/** 评测判定（openapi SubmissionVerdict）；旧 worker 的自由文本由前端归一化。 */
+export type SubmissionVerdict =
+  | 'accepted'
+  | 'wrong_answer'
+  | 'time_limit_exceeded'
+  | 'memory_limit_exceeded'
+  | 'output_limit_exceeded'
+  | 'runtime_error'
+  | 'compile_error'
+  | 'system_error'
+  | 'skipped'
+  | 'pending'
+
+/**
+ * 持久化的测试点工件：preview 为前 1KiB 截断文本；fileId 指向持久化
+ * 完整文件，经 /files/{id}/download-url 下载。
+ */
+export type SubmissionArtifact = {
+  preview?: string
+  truncated: boolean
+  bytes?: number
+  fileId?: string
+}
+
+/** 按题型下发相关子集：traditional→input/output/answer/stderr/checker；interactive→feed/output/stderr/checker；output_only→answer/output/checker。 */
+export type SubmissionArtifacts = {
+  input?: SubmissionArtifact
+  feed?: SubmissionArtifact
+  output?: SubmissionArtifact
+  answer?: SubmissionArtifact
+  stderr?: SubmissionArtifact
+  checkerOutput?: SubmissionArtifact
+}
+
 export type SubmissionCreateRequest = {
   problemSlug: string
   teamId?: string | null
@@ -15,13 +49,29 @@ export type SubmissionCaseResult = {
   caseNo: number
   status: string
   verdict: string
+  verdictCode?: SubmissionVerdict
   score: number
+  /** 该测试点满分（来自关联测试数据权重）。 */
+  maxScore?: number
+  /** 子任务（测试点分组）名，用于分组与子任务得分聚合。 */
+  groupName?: string
+  groupOrdinal?: number
   timeMs: number
   wallTimeMs: number
   memoryKb: number
   exitCode: number
+  signal?: number
   checkerMessage?: string
   sandbox?: string
+  artifacts?: SubmissionArtifacts
+}
+
+export type SubmissionSubtaskResult = {
+  name: string
+  ordinal?: number
+  score: number
+  maxScore: number
+  verdictCode?: SubmissionVerdict
 }
 
 export type SubmissionRevision = {
@@ -38,7 +88,13 @@ export type SubmissionRevision = {
   reason?: string
   status: SubmissionStatus
   verdict: string
+  verdictCode?: SubmissionVerdict
   score: number
+  /** 本次提交满分（题目测试数据权重决定）。 */
+  maxScore?: number
+  subtaskResults?: SubmissionSubtaskResult[]
+  /** 编译输出（CE 日志，1KiB 截断 + 持久化文件）。 */
+  compileOutput?: SubmissionArtifact
   totalTimeMs: number
   peakMemoryKb: number
   cases: SubmissionCaseResult[]

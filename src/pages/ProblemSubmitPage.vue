@@ -6,7 +6,7 @@ import { problemApi } from '../features/problem/api'
 import type { ProblemDetail } from '../features/problem/types'
 import { submissionApi } from '../features/submission/api'
 import { teamApi } from '../features/team/api'
-import type { Team } from '../features/team/types'
+import type { TeamProfile } from '../features/team/types'
 import CodeEditor from '../shared/components/CodeEditor.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
@@ -19,7 +19,7 @@ const { locale } = useLocale()
 const { domainPath } = useDomain()
 const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
-const teams = ref<Team[]>([])
+const teams = ref<TeamProfile[]>([])
 const language = ref<'python3' | 'go' | 'cpp17'>('python3')
 const teamId = ref('')
 const openSource = ref<boolean | null>(null)

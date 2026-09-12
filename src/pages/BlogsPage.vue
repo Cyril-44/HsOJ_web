@@ -11,6 +11,7 @@ import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
 import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
+import { visibilityConceptFor } from '../shared/domain/object-visibility'
 import { ensureRecaptchaV3Token } from '../shared/domain/useRecaptcha'
 
 /**
@@ -18,7 +19,9 @@ import { ensureRecaptchaV3Token } from '../shared/domain/useRecaptcha'
  * 支持 markdown 关键词搜索、排序、可见性筛选与游标分页。
  */
 const router = useRouter()
-const { domainId, apiDomainId, domainPath, isGlobal, profile } = useDomain()
+const { domainId, apiDomainId, domainPath, isGlobal, profile, kind } = useDomain()
+/** 公开性由归属域推导（全域=public、团队=domain、个人=private），不可选择。 */
+const visibilityConcept = computed(() => visibilityConceptFor(kind.value))
 
 const items = ref<PostListItem[]>([])
 const nextCursor = ref('')
@@ -35,7 +38,7 @@ const isFormOpen = ref(false)
 const slug = ref('')
 const title = ref('')
 const body = ref('')
-const formVisibility = ref<PostVisibility>('public')
+const formVisibility = computed(() => visibilityConcept.value.postVisibility)
 const isCreating = ref(false)
 const createError = ref('')
 
@@ -167,6 +170,11 @@ onMounted(load)
       @submit.prevent="createPost"
     >
       <h2>{{ $t('blog.newPost') }}</h2>
+      <!-- 归属说明：可见性由创建上下文的域决定，不可选择 -->
+      <p class="blog-ownership-notice">
+        {{ $t(visibilityConcept.noticeKey) }}
+        <span class="mono">({{ visibilityConcept.postVisibility }})</span>
+      </p>
       <div class="blog-form-grid">
         <label>
           {{ $t('blog.slug') }}
@@ -176,14 +184,6 @@ onMounted(load)
             pattern="[a-z0-9][a-z0-9_-]{1,127}"
             placeholder="my-first-blog"
           >
-        </label>
-        <label>
-          {{ $t('blog.visibility') }}
-          <select v-model="formVisibility">
-            <option value="public">{{ $t('blog.visibilityPublic') }}</option>
-            <option value="domain">{{ $t('blog.visibilityDomain') }}</option>
-            <option value="private">{{ $t('blog.visibilityPrivate') }}</option>
-          </select>
         </label>
       </div>
       <label>
@@ -319,6 +319,14 @@ onMounted(load)
 </template>
 
 <style scoped>
+.blog-ownership-notice {
+  font-size: 13px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #4c6ef5 8%, transparent);
+  border: 1px dashed color-mix(in srgb, #4c6ef5 35%, transparent);
+}
+
 .blog-new-form {
   display: flex;
   flex-direction: column;

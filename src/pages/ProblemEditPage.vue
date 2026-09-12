@@ -13,7 +13,6 @@ import type {
   ProblemRevision,
   ProblemType,
   ProblemUpdateRequest,
-  ProblemVisibility,
 } from '../features/problem/types'
 import { getApiErrorMessage } from '../shared/api/http'
 import JsonEditorField from '../shared/components/JsonEditorField.vue'
@@ -23,6 +22,7 @@ import type { Locale } from '../shared/i18n/types'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useTheme } from '../shared/theme/useTheme'
 import { useDomain } from '../shared/domain/useDomain'
+import { visibilityConceptFor } from '../shared/domain/object-visibility'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,7 +30,9 @@ const { t } = useI18n()
 const { locale } = useLocale()
 const { isDark } = useTheme()
 const auth = useAuthStore()
-const { domainPath, apiDomainId } = useDomain()
+const { domainPath, apiDomainId, kind } = useDomain()
+/** 公开性由归属域推导，创建表单不再提供可见性选择。 */
+const visibilityConcept = computed(() => visibilityConceptFor(kind.value))
 
 const slug = computed(() =>
   route.params.slug ? String(route.params.slug) : '',
@@ -46,7 +48,6 @@ const problem = ref<ProblemDetail | null>(null)
 const slugValue = ref('')
 const bankId = ref('')
 const typeCode = ref('traditional')
-const visibility = ref<ProblemVisibility>('private')
 const timeLimitMs = ref(1000)
 const memoryLimitKb = ref(262144)
 const typeConfigJson = ref(typeConfigSample('traditional'))
@@ -200,7 +201,6 @@ function applyProblem(detail: ProblemDetail) {
   slugValue.value = detail.slug
   bankId.value = detail.bankId
   typeCode.value = revision.typeCode
-  visibility.value = revision.visibility
   timeLimitMs.value = revision.timeLimitMs
   memoryLimitKb.value = revision.memoryLimitKb
   const currentTypeConfig = revision.typeConfig ?? {}
@@ -263,8 +263,7 @@ function buildUpdatePayload(reason: string): ProblemUpdateRequest | null {
   const nextLocales = normalizedLocales.value
   const payload: ProblemUpdateRequest = {}
 
-  if (visibility.value !== revision.visibility)
-    payload.visibility = visibility.value
+  // 可见性不在此修改：由归属域推导（object-visibility.ts），跨域公开走管理员 expose。
   if (typeCode.value !== revision.typeCode) payload.typeCode = typeCode.value
   if (!sameJson(config, revision.typeConfig ?? {})) payload.typeConfig = config
   if (Number(timeLimitMs.value) !== revision.timeLimitMs)
@@ -327,6 +326,9 @@ async function save(reason: string) {
         // 归属域随创建上下文：主题库→根域（省略走后端默认），团队页→团队域，
         // 个人页→个人域。body 字段为严格 UUID，根域哨兵 `0` 不能直接发送。
         domainId: apiDomainId.value,
+        // 公开性由归属域推导（全域=public、团队=域内 private、个人=private），
+        // 创建者不可选择；跨域公开只能由管理员映像（expose）。
+        visibility: visibilityConcept.value.problemVisibility,
         locale: primary.locale,
         title: primary.title.trim(),
         statement: primary.statement || undefined,
@@ -334,7 +336,6 @@ async function save(reason: string) {
         outputSpec: primary.outputSpec || undefined,
         typeCode: typeCode.value,
         typeConfig: Object.keys(config).length > 0 ? config : undefined,
-        visibility: visibility.value,
         timeLimitMs: Number(timeLimitMs.value),
         memoryLimitKb: Number(memoryLimitKb.value),
         reason: reason.trim() || automaticSaveReason(),
@@ -462,6 +463,13 @@ onMounted(load)
         class="card form-grid"
         @submit.prevent="save(automaticSaveReason())"
       >
+        <!-- 归属说明：可见性由创建上下文的域决定，不可选择 -->
+        <p class="span-2 domain-ownership-notice">
+          {{ $t(visibilityConcept.noticeKey) }}
+          <span class="mono">
+            ({{ visibilityConcept.problemVisibility }})
+          </span>
+        </p>
         <div class="span-2 problem-config-grid">
           <div class="form-grid problem-config-fields">
             <label>
@@ -503,15 +511,6 @@ onMounted(load)
                 >
                   {{ type.displayName }}
                 </option>
-              </select>
-            </label>
-            <label>
-              {{ $t('problemEditor.fields.visibility') }}
-              <select v-model="visibility">
-                <option value="public">public</option>
-                <option value="unlisted">unlisted</option>
-                <option value="private">private</option>
-                <option value="archived">archived</option>
               </select>
             </label>
             <label>
@@ -765,3 +764,13 @@ onMounted(load)
     </template>
   </section>
 </template>
+
+<style scoped>
+.domain-ownership-notice {
+  font-size: 13px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #4c6ef5 8%, transparent);
+  border: 1px dashed color-mix(in srgb, #4c6ef5 35%, transparent);
+}
+</style>

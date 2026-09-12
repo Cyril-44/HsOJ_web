@@ -19,7 +19,6 @@ export type DraftGroup = Omit<TestCaseGroupInput, 'cases'> & {
   key: string
   cases: DraftCase[]
 }
-
 let keyCounter = 0
 export function draftKey(prefix: string): string {
   keyCounter += 1
@@ -31,6 +30,7 @@ export function createDraftGroup(
 ): DraftGroup {
   return {
     key: draftKey('group'),
+    scoringType: partial.scoringType ?? 'sum',
     name: partial.name ?? '',
     ordinal: partial.ordinal,
     scoreWeight: partial.scoreWeight ?? 100,
@@ -60,6 +60,7 @@ export function draftFromRevision(
   if (!revision) return []
   return revision.groups.map((group: TestCaseGroup) =>
     createDraftGroup({
+      scoringType: group.scoringType,
       name: group.name,
       ordinal: group.ordinal,
       scoreWeight: group.scoreWeight,
@@ -94,6 +95,7 @@ export function serializeDraft(groups: DraftGroup[]): TestCaseGroupInput[] {
   return groups.map((group, index) => ({
     name: group.name.trim(),
     ordinal: index + 1,
+    scoringType: group.scoringType ?? 'sum',
     scoreWeight: positiveOrUndefined(group.scoreWeight),
     dependencyGroupName: group.dependencyGroupName || undefined,
     checkerConfig: group.checkerConfig,
