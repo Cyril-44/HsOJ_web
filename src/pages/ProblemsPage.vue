@@ -12,7 +12,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
 
 const { locale } = useLocale()
-const { domainPath, profile, kind } = useDomain()
+const { domainPath, profile, kind, domainId } = useDomain()
 const problems = ref<ProblemSummary[]>([])
 const isLoading = ref(true)
 const hasError = ref(false)
@@ -20,9 +20,30 @@ const errorMessage = ref('')
 const keyword = ref('')
 const visibility = ref<ProblemVisibility | 'all'>('all')
 
+/** 归属域规范化：`0`、零 UUID 与缺省都视为根域。 */
+const ZERO_UUID = '00000000-0000-0000-0000-000000000000'
+function isRootDomain(id: string | undefined | null): boolean {
+  return !id || id === '0' || id === ZERO_UUID
+}
+
+/**
+ * 客户端兜底过滤：后端 domainId 参数（designed）未上线时，
+ * 按返回值里的 domainId/isGloballyExposed 过滤出当前作用域的题目。
+ * 根域视图 = 根域题目 + 其他域经 expose 映像的题目。
+ */
+function belongsToScope(problem: ProblemSummary): boolean {
+  if (kind.value === 'global') {
+    return isRootDomain(problem.domainId) || problem.isGloballyExposed === true
+  }
+  const wanted =
+    domainId.value === '0' ? ZERO_UUID : domainId.value
+  return problem.domainId === wanted
+}
+
 const filtered = computed(() => {
   const text = keyword.value.trim().toLowerCase()
   return problems.value.filter((problem) => {
+    if (!belongsToScope(problem)) return false
     if (
       visibility.value !== 'all' &&
       problem.currentRevision.visibility !== visibility.value
@@ -56,7 +77,12 @@ async function loadProblems() {
   hasError.value = false
   errorMessage.value = ''
   try {
-    problems.value = (await problemApi.list()).items
+    // 服务端过滤（designed）+ 客户端兜底过滤双保险。
+    problems.value = (
+      await problemApi.list(
+        kind.value === 'global' ? { domainId: '0' } : { domainId: domainId.value },
+      )
+    ).items
   } catch (error: unknown) {
     hasError.value = true
     errorMessage.value = getApiErrorMessage(error)

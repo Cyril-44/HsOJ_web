@@ -2,7 +2,31 @@ import { http, unwrapResponse } from '../../shared/api/http'
 import type {
   BatchPermissionsRequest,
   BatchPermissionsResult,
+  SiteAdminUser,
 } from './types'
+
+/** 站点用户目录与管理（openapi /admin/users，平台管理员 + v2 验证码）。 */
+export const siteAdminApi = {
+  users: (query: { q?: string; role?: 'user' | 'moderator' | 'admin'; active?: boolean } = {}, recaptchaV2Token: string) =>
+    unwrapResponse<{ items: SiteAdminUser[] }>(
+      http.get('/admin/users', {
+        params: query,
+        headers: { 'X-Recaptcha-Token': recaptchaV2Token },
+      }),
+    ),
+
+  /** 每次只能改 role 或 isActive 之一；封禁立即踢下线；不能改自己。 */
+  patchUser: (
+    userId: string,
+    payload: { role?: 'user' | 'moderator' | 'admin'; isActive?: boolean; reason: string },
+    recaptchaV2Token: string,
+  ) =>
+    unwrapResponse<SiteAdminUser>(
+      http.patch(`/admin/users/${userId}`, payload, {
+        headers: { 'X-Recaptcha-Token': recaptchaV2Token },
+      }),
+    ),
+}
 
 export const adminApi = {
   /**

@@ -25,6 +25,7 @@ const tabs = [
   { labelKey: 'team.tabs.contests', path: '/contests' },
   { labelKey: 'team.tabs.discussions', path: '/discussions' },
   { labelKey: 'team.tabs.blogs', path: '/blogs' },
+  { labelKey: 'team.tabs.submissions', path: '/submissions' },
   { labelKey: 'team.tabs.members', path: '/members' },
 ]
 

@@ -49,3 +49,22 @@ export function visibilityConceptFor(kind: DomainKind): VisibilityConcept {
       }
   }
 }
+
+/** 归属域 ID 规范化判定：`0`、零 UUID 与缺省都视为根域。 */
+export function isRootDomainId(id: string | undefined | null): boolean {
+  return !id || id === '0' || id === '00000000-0000-0000-0000-000000000000'
+}
+
+/**
+ * 把（归属域, 可见性, 映像标志）翻译成用户可读的 i18n key：
+ * 题目的 private 不再裸展示——团队域 private = 团队内可见，
+ * 个人域 private = 仅作者可见，expose 后 = 全站可见（映像）。
+ */
+export function problemVisibilityLabelKey(options: {
+  domainId?: string | null
+  isGloballyExposed?: boolean | null
+}): string {
+  if (options.isGloballyExposed) return 'visibility.siteWideMirrored'
+  if (isRootDomainId(options.domainId)) return 'visibility.public'
+  return 'visibility.domainOwned'
+}

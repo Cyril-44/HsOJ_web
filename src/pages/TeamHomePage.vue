@@ -158,10 +158,12 @@ onMounted(loadCount)
             maxlength="128"
           >
         </label>
-        <label>
-          {{ $t('team.homepageIntro') }}
+        <div class="editor-field">
+          <div class="field-label">
+            {{ $t('team.homepageIntro') }}
+          </div>
           <MarkdownEditor v-model="editDescription" />
-        </label>
+        </div>
         <label>
           {{ $t('team.iconUrl') }}
           <input

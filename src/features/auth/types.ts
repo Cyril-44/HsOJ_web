@@ -10,6 +10,8 @@ export type User = {
   preferredLocale: Locale
   role: UserRole
   defaultCodeOpen: boolean
+  /** 账号是否启用（封禁为 false，登录/刷新会话立即失效）。 */
+  isActive?: boolean
 }
 
 export type AuthResponse = {

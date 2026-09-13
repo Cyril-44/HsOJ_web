@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { computed, onMounted, ref } from 'vue'
 import UserPermissionManagement from '../features/admin/components/UserPermissionManagement.vue'
 import type { AdminUserRow } from '../features/admin/types'
@@ -14,6 +15,7 @@ import { getApiErrorMessage } from '../shared/api/http'
  * 全局域的用户检索端点尚未在 openapi 定稿，先给出提示（组件本身只吃
  * `users` props，端点上线后仅需替换这里的加载逻辑）。
  */
+const { t } = useI18n()
 const auth = useAuthStore()
 const { domainId, isGlobal, profile, role } = useDomain()
 
@@ -31,7 +33,7 @@ async function loadUsers() {
   rows.value = []
   try {
     if (isGlobal.value) {
-      notice.value = '全域用户检索接口尚未上线，目前支持在团队域内管理成员权限。'
+      notice.value = t('permissions.globalNotice')
       return
     }
     const teamProfile = profile.value

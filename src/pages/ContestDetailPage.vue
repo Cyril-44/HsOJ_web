@@ -233,9 +233,9 @@ onMounted(load)
           <strong>{{ formatTime(contest.startsAt) }}</strong>
           <span class="muted">{{ $t('contest.endsAt') }}</span>
           <strong>{{ formatTime(contest.endsAt) }}</strong>
-          <span class="muted">{{ $t('contest.participation') }}</span>
+          <span class="muted">{{ $t('contest.participationLabel') }}</span>
           <strong>{{ $t(`contest.participation.${contest.participation}`) }}</strong>
-          <span class="muted">{{ $t('contest.scoreBasis') }}</span>
+          <span class="muted">{{ $t('contest.scoreBasisLabel') }}</span>
           <strong>{{ $t(`contest.scoreBasis.${contest.scoreBasis}`) }}</strong>
           <span class="muted">{{ $t('contest.freezeMinutes') }}</span>
           <strong>{{ contest.freezeMinutes ?? 0 }} min</strong>

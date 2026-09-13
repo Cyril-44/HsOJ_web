@@ -5,10 +5,21 @@ import type {
   SubmissionView,
 } from './types'
 
+export type SubmissionListQuery = {
+  /** mine=我的历史（默认）；public=公开广场；team=本团队完整提交流（需 teamId）。 */
+  scope?: 'mine' | 'public' | 'team'
+  problemSlug?: string
+  contestId?: string
+  /** 团队提交筛选（个人 vs 团队）。 */
+  teamId?: string
+  limit?: number
+  cursor?: string
+}
+
 export const submissionApi = {
-  list: () =>
+  list: (query: SubmissionListQuery = {}) =>
     unwrapResponse<{ items: SubmissionView[]; nextCursor?: string | null }>(
-      http.get('/submissions'),
+      http.get('/submissions', { params: query }),
     ),
   create: (payload: SubmissionCreateRequest) =>
     unwrapResponse<SubmissionView>(http.post('/submissions', payload)),

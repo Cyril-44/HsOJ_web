@@ -35,3 +35,13 @@ export type AdminUserRow = {
   allowPermissions: PermissionCode[]
   denyPermissions: PermissionCode[]
 }
+
+/** 站点用户目录（openapi AdminUser，/admin/users）。 */
+export type SiteAdminUser = {
+  id: string
+  email: string
+  displayName: string
+  role: 'user' | 'moderator' | 'admin'
+  isActive: boolean
+  createdAt: string
+}

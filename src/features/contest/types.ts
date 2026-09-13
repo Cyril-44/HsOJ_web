@@ -46,6 +46,10 @@ export type ContestListQuery = {
   sort?: 'createdAt' | 'startsAt'
   order?: 'asc' | 'desc'
   domainId?: string
+  /** 「我放出的」（designed）。 */
+  ownerId?: string
+  /** 「我参加的」（designed）。 */
+  participantId?: string
   limit?: number
   cursor?: string
 }

@@ -157,10 +157,12 @@ onMounted(load)
           required
         >
       </label>
-      <label>
-        {{ $t('discussion.opBody') }}
+      <div class="editor-field">
+        <div class="field-label">
+          {{ $t('discussion.opBody') }}
+        </div>
         <MarkdownEditor v-model="newBody" />
-      </label>
+      </div>
       <p
         v-if="createError"
         class="error-message"

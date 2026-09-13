@@ -10,6 +10,7 @@ import ReasonAction from '../shared/components/ReasonAction.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
+import { problemVisibilityLabelKey } from '../shared/domain/object-visibility'
 import { GLOBAL_DOMAIN_ID } from '../shared/domain/types'
 
 const route = useRoute()
@@ -52,6 +53,13 @@ const isDomainOwned = computed(
 
 /** 平台管理员（openapi /problems/{slug}/expose：Platform administrators only）。 */
 const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
+/** 可见性人话标签：团队域/个人域的 private 不再裸展示。 */
+const visibilityLabelKey = computed(() =>
+  problemVisibilityLabelKey({
+    domainId: problem.value?.domainId,
+    isGloballyExposed: problem.value?.isGloballyExposed,
+  }),
+)
 const isExposing = ref(false)
 
 async function exposeProblem(reason: string) {
@@ -224,6 +232,12 @@ onMounted(loadProblem)
           </RouterLink>
           <RouterLink
             class="secondary"
+            :to="domainPath(`/problems/${problem.slug}/submissions`)"
+          >
+            {{ $t('problem.submissions') }}
+          </RouterLink>
+          <RouterLink
+            class="secondary"
             :to="domainPath(`/problems/${problem.slug}/edit`)"
           >
             {{ $t('common.edit') }}
@@ -281,7 +295,7 @@ onMounted(loadProblem)
         </div>
         <div>
           <span>{{ $t('problem.visibility') }}</span>
-          <strong>{{ problem.currentRevision.visibility }}</strong>
+          <strong>{{ $t(visibilityLabelKey) }}</strong>
         </div>
         <div>
           <span>{{ $t('problem.timeLimit') }}</span>

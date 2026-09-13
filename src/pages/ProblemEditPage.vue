@@ -2,9 +2,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { MdEditor } from 'md-editor-v3'
-import DOMPurify from 'dompurify'
-import 'md-editor-v3/lib/style.css'
 import { problemApi } from '../features/problem/api'
 import type {
   LocalizedContent,
@@ -16,11 +13,11 @@ import type {
 } from '../features/problem/types'
 import { getApiErrorMessage } from '../shared/api/http'
 import JsonEditorField from '../shared/components/JsonEditorField.vue'
+import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import { useAuthStore } from '../features/auth/stores/auth'
 import type { Locale } from '../shared/i18n/types'
 import { useLocale } from '../shared/i18n/useLocale'
-import { useTheme } from '../shared/theme/useTheme'
 import { useDomain } from '../shared/domain/useDomain'
 import { visibilityConceptFor } from '../shared/domain/object-visibility'
 
@@ -28,11 +25,22 @@ const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const { locale } = useLocale()
-const { isDark } = useTheme()
 const auth = useAuthStore()
 const { domainPath, apiDomainId, kind } = useDomain()
-/** 公开性由归属域推导，创建表单不再提供可见性选择。 */
-const visibilityConcept = computed(() => visibilityConceptFor(kind.value))
+/**
+ * 公开性由归属域推导，创建表单不再提供可见性选择。
+ * 个人主页的「出题」入口通过 ?domain=<用户UUID> 显式指定个人域归属。
+ */
+const explicitDomainId = computed(() => {
+  const value = route.query.domain
+  return typeof value === 'string' && value.length > 0 ? value : undefined
+})
+const effectiveKind = computed(() =>
+  explicitDomainId.value ? 'personal' : kind.value,
+)
+const visibilityConcept = computed(() =>
+  visibilityConceptFor(effectiveKind.value),
+)
 
 const slug = computed(() =>
   route.params.slug ? String(route.params.slug) : '',
@@ -62,7 +70,6 @@ const restoringRevisionId = ref('')
 const errorMessage = ref('')
 const successMessage = ref('')
 
-const editorTheme = computed(() => (isDark.value ? 'dark' : 'light'))
 const supportedLocales: Locale[] = ['zh-CN', 'en-US']
 const normalizedLocales = computed(() =>
   localeForms.value.map((item) => ({
@@ -134,10 +141,6 @@ function showTypeConfigEditor() {
 function confirmResetTypeConfig() {
   resetTypeConfigForSelectedType()
   isResetTypeConfigConfirmVisible.value = false
-}
-
-function sanitizeMarkdownPreview(html: string) {
-  return DOMPurify.sanitize(html)
 }
 
 function parseTypeConfig(): Record<string, unknown> {
@@ -325,7 +328,7 @@ async function save(reason: string) {
         bankId: bankId.value || undefined,
         // 归属域随创建上下文：主题库→根域（省略走后端默认），团队页→团队域，
         // 个人页→个人域。body 字段为严格 UUID，根域哨兵 `0` 不能直接发送。
-        domainId: apiDomainId.value,
+        domainId: explicitDomainId.value ?? apiDomainId.value,
         // 公开性由归属域推导（全域=public、团队=域内 private、个人=private），
         // 创建者不可选择；跨域公开只能由管理员映像（expose）。
         visibility: visibilityConcept.value.problemVisibility,
@@ -665,17 +668,11 @@ onMounted(load)
           <div class="field-label">
             {{ $t('problemEditor.fields.statement') }}
           </div>
-          <MdEditor
-            :id="`statement-${selectedForm.locale}`"
+          <MarkdownEditor
             v-model="selectedForm.statement"
-            :theme="editorTheme"
-            :language="locale"
-            :sanitize="sanitizeMarkdownPreview"
-            :no-prettier="true"
-            :no-upload-img="true"
-            :no-mermaid="true"
+            :editor-id="`statement-${selectedForm.locale}`"
+            height="360px"
             :placeholder="$t('problemEditor.markdownPlaceholder')"
-            style="height: 360px; width: 100%"
           />
         </div>
 
@@ -683,17 +680,11 @@ onMounted(load)
           <div class="field-label">
             {{ $t('problemEditor.fields.inputSpec') }}
           </div>
-          <MdEditor
-            :id="`input-${selectedForm.locale}`"
+          <MarkdownEditor
             v-model="selectedForm.inputSpec"
-            :theme="editorTheme"
-            :language="locale"
-            :sanitize="sanitizeMarkdownPreview"
-            :no-prettier="true"
-            :no-upload-img="true"
-            :no-mermaid="true"
+            :editor-id="`input-${selectedForm.locale}`"
+            height="220px"
             :placeholder="$t('problemEditor.markdownPlaceholder')"
-            style="height: 220px; width: 100%"
           />
         </div>
 
@@ -701,17 +692,11 @@ onMounted(load)
           <div class="field-label">
             {{ $t('problemEditor.fields.outputSpec') }}
           </div>
-          <MdEditor
-            :id="`output-${selectedForm.locale}`"
+          <MarkdownEditor
             v-model="selectedForm.outputSpec"
-            :theme="editorTheme"
-            :language="locale"
-            :sanitize="sanitizeMarkdownPreview"
-            :no-prettier="true"
-            :no-upload-img="true"
-            :no-mermaid="true"
+            :editor-id="`output-${selectedForm.locale}`"
+            height="220px"
             :placeholder="$t('problemEditor.markdownPlaceholder')"
-            style="height: 220px; width: 100%"
           />
         </div>
       </section>

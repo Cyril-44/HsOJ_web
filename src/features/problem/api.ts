@@ -30,7 +30,13 @@ export const problemApi = {
   createBank: (payload: ProblemBankInput) =>
     unwrapResponse<ProblemBank>(http.post('/problem-banks', payload)),
   types: () => unwrapResponse<List<ProblemType>>(http.get('/problem-types')),
-  list: () => unwrapResponse<List<ProblemSummary>>(http.get('/problems')),
+  /**
+   * 题目列表。domainId 为归属域过滤（designed 契约）：`0` = 根域题目
+   * + 经 expose 映像到全站的域内题目；团队/个人传对应 UUID。
+   * 后端参数未上线时前端按 domainId/isGloballyExposed 客户端兜底。
+   */
+  list: (query: { domainId?: string; ownerId?: string } = {}) =>
+    unwrapResponse<List<ProblemSummary>>(http.get('/problems', { params: query })),
   create: (payload: ProblemCreateRequest) =>
     unwrapResponse<ProblemDetail>(http.post('/problems', payload)),
   detail: (slug: string) =>

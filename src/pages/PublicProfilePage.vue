@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { authApi } from '../features/auth/api'
 import type { PublicProfile } from '../features/auth/types'
 import { getApiErrorMessage } from '../shared/api/http'
 
+const { t } = useI18n()
 const route = useRoute()
 const userId = computed(() => String(route.params.id ?? ''))
 const profile = ref<PublicProfile | null>(null)
@@ -17,7 +19,7 @@ async function load() {
   try {
     profile.value = await authApi.publicProfile(userId.value)
   } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error, '用户不存在或资料不可见')
+    errorMessage.value = getApiErrorMessage(error, t('profile.notFoundOrInvisible'))
   } finally {
     isLoading.value = false
   }
@@ -72,7 +74,7 @@ onMounted(load)
         </p>
         <h1>{{ profile.displayName }}</h1>
         <p class="muted">
-          更新于 {{ new Date(profile.updatedAt).toLocaleString() }}
+          {{ $t('profile.updatedAt') }} {{ new Date(profile.updatedAt).toLocaleString() }}
         </p>
         <blockquote
           v-if="profile.signature"

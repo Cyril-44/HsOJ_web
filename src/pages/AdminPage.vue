@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { onMounted, ref } from 'vue'
 import { problemApi } from '../features/problem/api'
 import type {
@@ -11,6 +12,7 @@ import JsonEditorField from '../shared/components/JsonEditorField.vue'
 import { platformApi } from '../shared/api/platform'
 import { useAuthStore } from '../features/auth/stores/auth'
 
+const { t } = useI18n()
 const auth = useAuthStore()
 const banks = ref<ProblemBank[]>([])
 const types = ref<ProblemType[]>([])
@@ -31,13 +33,13 @@ const actionMessage = ref('')
 function parseConfig(): Record<string, unknown> {
   const parsed = JSON.parse(configJson.value || '{}') as unknown
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-    throw new Error('配置必须是 JSON object')
+    throw new Error(t('adminBank.configMustBeObject'))
   return parsed as Record<string, unknown>
 }
 
 async function createBank() {
   if (!slug.value.trim() || !displayName.value.trim()) {
-    errorMessage.value = '请填写题库 slug 和显示名称'
+    errorMessage.value = t('adminBank.slugRequired')
     return
   }
   isacting.value = true
@@ -55,7 +57,7 @@ async function createBank() {
       config,
     })
     banks.value = (await problemApi.banks()).items
-    actionMessage.value = '题库已创建'
+    actionMessage.value = t('adminBank.created')
   } catch (error) {
     errorMessage.value =
       error instanceof Error && !(error instanceof SyntaxError)
@@ -96,7 +98,7 @@ onMounted(load)
     <div class="page-heading">
       <div>
         <p class="eyebrow">
-          当前角色：{{ auth.user?.role ?? 'unknown' }}
+          {{ $t('adminBank.currentRole', { role: auth.user?.role ?? 'unknown' }) }}
         </p>
         <h1>{{ $t('nav.admin') }}</h1>
       </div>
@@ -134,28 +136,28 @@ onMounted(load)
           @submit.prevent="createBank"
         >
           <h2 class="span-2">
-            创建题库
+            {{ $t('adminBank.createTitle') }}
           </h2>
-          <label>Slug<input
+          <label>{{ $t('adminBank.col.slug') }}<input
             v-model="slug"
             required
             pattern="[a-z0-9][a-z0-9_-]+"
             minlength="2"
             maxlength="128"
           ></label>
-          <label>显示名称<input
+          <label>{{ $t('adminBank.displayName') }}<input
             v-model="displayName"
             required
             maxlength="128"
           ></label>
           <label>
-            类型
+            {{ $t('adminBank.kind') }}
             <select v-model="kind">
               <option value="local">local</option>
               <option value="remote">remote</option>
             </select>
           </label>
-          <label>适配器<input
+          <label>{{ $t('adminBank.adapter') }}<input
             v-model="adapter"
             placeholder="local"
           ></label>
@@ -166,10 +168,10 @@ onMounted(load)
           <label class="checkbox-label span-2"><input
             v-model="isEnabled"
             type="checkbox"
-          >启用</label>
+          >{{ $t('adminBank.enabled') }}</label>
           <div class="span-2 editor-field">
             <div class="field-label">
-              配置 JSON
+              {{ $t('adminBank.configJson') }}
             </div>
             <JsonEditorField
               v-model="configJson"
@@ -187,9 +189,9 @@ onMounted(load)
 
         <div class="stack-form">
           <div class="card data-table">
-            <h2>题库</h2>
+            <h2>{{ $t('adminBank.banksTitle') }}</h2>
             <div class="data-row data-head bank-grid">
-              <span>名称</span><span>Slug</span><span>类型</span><span>状态</span>
+              <span>{{ $t('adminBank.col.name') }}</span><span>{{ $t('adminBank.col.slug') }}</span><span>{{ $t('adminBank.col.kind') }}</span><span>{{ $t('adminBank.col.status') }}</span>
             </div>
             <div
               v-for="bank in banks"
@@ -201,9 +203,9 @@ onMounted(load)
             </div>
           </div>
           <div class="card data-table">
-            <h2>题型注册表</h2>
+            <h2>{{ $t('adminBank.typesTitle') }}</h2>
             <div class="data-row data-head bank-grid">
-              <span>名称</span><span>Code</span><span>执行器</span><span>状态</span>
+              <span>{{ $t('adminBank.col.name') }}</span><span>Code</span><span>{{ $t('adminBank.executor') }}</span><span>{{ $t('adminBank.col.status') }}</span>
             </div>
             <div
               v-for="type in types"
@@ -219,13 +221,13 @@ onMounted(load)
 
       <div class="two-column">
         <div class="card">
-          <h2>Workspaces</h2>
+          <h2>{{ $t('adminBank.workspaces') }}</h2>
           <pre class="mono raw-json">{{
             JSON.stringify(workspaces, null, 2)
           }}</pre>
         </div>
         <div class="card">
-          <h2>服务端语言</h2>
+          <h2>{{ $t('adminBank.serverLocales') }}</h2>
           <pre class="mono raw-json">{{
             JSON.stringify(locales, null, 2)
           }}</pre>

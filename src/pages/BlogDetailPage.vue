@@ -137,12 +137,12 @@ function moderate(state: 'published' | 'hidden' | 'removed', reason: string) {
   })
 }
 
-async function submitComment(payload: { body: string }) {
+async function submitComment(payload: { body: string; parentId?: string }) {
   isCommenting.value = true
   commentError.value = ''
   try {
     await comments.value.create({
-      parentId: commentTarget.value?.id,
+      parentId: payload.parentId,
       body: payload.body,
     })
     commentTarget.value = null
@@ -254,10 +254,12 @@ onMounted(load)
               maxlength="200"
             >
           </label>
-          <label>
-            {{ $t('blog.postBody') }}
+          <div class="editor-field">
+            <div class="field-label">
+              {{ $t('blog.postBody') }}
+            </div>
             <MarkdownEditor v-model="editBody" />
-          </label>
+          </div>
           <p
             v-if="editError"
             class="error-message"
@@ -355,23 +357,11 @@ onMounted(load)
       >
         {{ commentError }}
       </p>
-      <div
-        v-if="commentTarget"
-        class="comment-target-banner"
-      >
-        <span>{{ $t('reply.replyingTo', { floor: commentTarget.floor }) }}</span>
-        <button
-          class="secondary-action"
-          type="button"
-          @click="commentTarget = null"
-        >
-          {{ $t('common.cancel') }}
-        </button>
-      </div>
       <ReplyComposer
         permission="blog.comment"
-        :reply-to-floor="commentTarget?.floor"
+        :reply-target="commentTarget"
         :is-submitting="isCommenting"
+        @cancel-reply="commentTarget = null"
         @submitted="submitComment"
       />
     </template>
@@ -445,13 +435,4 @@ onMounted(load)
   margin-top: 8px;
 }
 
-.comment-target-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  background: color-mix(in srgb, #4c6ef5 10%, transparent);
-}
 </style>

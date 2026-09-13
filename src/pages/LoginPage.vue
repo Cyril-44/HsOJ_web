@@ -1,24 +1,27 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
+import { ensureRecaptchaV3Token } from '../shared/domain/useRecaptcha'
 
+const { t } = useI18n()
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
 const email = ref('')
 const password = ref('')
-const captchaToken = ref(sessionStorage.getItem('oj.recaptchaToken') ?? '')
 const errorMessage = ref('')
 
 async function login() {
   errorMessage.value = ''
   if (!email.value || !password.value) {
-    errorMessage.value = '请输入邮箱和密码'
+    errorMessage.value = t('auth.emailPasswordRequired')
     return
   }
-  sessionStorage.setItem('oj.recaptchaToken', captchaToken.value.trim())
+  // 登录按服务端策略附加 v3 隐式人机验证，token 由 http 层自动放入请求头。
+  await ensureRecaptchaV3Token('login')
   try {
     await auth.login(email.value, password.value)
     const redirect = route.query.redirect
@@ -28,7 +31,7 @@ async function login() {
         : '/problems',
     )
   } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error, '登录失败')
+    errorMessage.value = getApiErrorMessage(error, t('auth.loginFailed'))
   }
 }
 </script>
@@ -68,15 +71,6 @@ async function login() {
           minlength="12"
         >
       </label>
-      <label>
-        reCAPTCHA Token（可选）
-        <input
-          v-model="captchaToken"
-          type="password"
-          autocomplete="off"
-          placeholder="服务端策略要求时填写"
-        >
-      </label>
       <button
         class="primary"
         type="submit"
@@ -92,6 +86,15 @@ async function login() {
           $t('auth.register')
         }}
       </RouterLink>
+      <p class="muted first-user-hint">
+        {{ $t('auth.firstUserHint') }}
+      </p>
     </form>
   </section>
 </template>
+
+<style scoped>
+.first-user-hint {
+  font-size: 12px;
+}
+</style>

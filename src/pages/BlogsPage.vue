@@ -194,10 +194,12 @@ onMounted(load)
           required
         >
       </label>
-      <label>
-        {{ $t('blog.postBody') }}
+      <div class="editor-field">
+        <div class="field-label">
+          {{ $t('blog.postBody') }}
+        </div>
         <MarkdownEditor v-model="body" />
-      </label>
+      </div>
       <p
         v-if="createError"
         class="error-message"

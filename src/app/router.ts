@@ -5,6 +5,8 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import AppLayout from '../layouts/AppLayout.vue'
 import AdminPage from '../pages/AdminPage.vue'
 import AdminPermissionsPage from '../pages/AdminPermissionsPage.vue'
+import AdminUsersPage from '../pages/AdminUsersPage.vue'
+import DrivePage from '../pages/DrivePage.vue'
 import HomePage from '../pages/HomePage.vue'
 import LoginPage from '../pages/LoginPage.vue'
 import RegisterPage from '../pages/RegisterPage.vue'
@@ -13,7 +15,13 @@ import SubmissionDetailPage from '../pages/SubmissionDetailPage.vue'
 import SubmissionsPage from '../pages/SubmissionsPage.vue'
 import TeamHomePage from '../pages/TeamHomePage.vue'
 import TeamMembersPage from '../pages/TeamMembersPage.vue'
+import TeamSubmissionsPage from '../pages/TeamSubmissionsPage.vue'
 import TeamsPage from '../pages/TeamsPage.vue'
+import UserProfileBlogsPage from '../pages/UserProfileBlogsPage.vue'
+import UserProfileContestsPage from '../pages/UserProfileContestsPage.vue'
+import UserProfileDiscussionsPage from '../pages/UserProfileDiscussionsPage.vue'
+import UserProfileProblemsPage from '../pages/UserProfileProblemsPage.vue'
+import UserProfileLayout from '../layouts/UserProfileLayout.vue'
 import WorkspacePage from '../pages/WorkspacePage.vue'
 import PublicProfilePage from '../pages/PublicProfilePage.vue'
 import TeamLayout from '../layouts/TeamLayout.vue'
@@ -34,11 +42,6 @@ const routes: RouteRecordRaw[] = [
       { path: 'home', component: HomePage, meta: { title: 'nav.home' } },
       // 全局域题目区（/problems…）：与团队域共享同一套页面组件。
       ...createDomainRoutes('global'),
-      // 个人域：当前登录用户的个人创作区（题目/博客/比赛；讨论不注册）。
-      ...createDomainRoutes('personal').map((record) => ({
-        ...record,
-        path: `personal/${String(record.path).replace(/^\/+/, '')}`,
-      })),
       {
         path: 'submissions',
         component: SubmissionsPage,
@@ -60,6 +63,11 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'nav.workspace', authRequired: true },
       },
       {
+        path: 'drive',
+        component: DrivePage,
+        meta: { title: 'drive.title', authRequired: true },
+      },
+      {
         path: 'settings',
         component: SettingsPage,
         meta: { title: 'nav.settings', authRequired: true },
@@ -75,9 +83,42 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'permissions.panelTitle', authRequired: true },
       },
       {
-        path: 'users/:id/profile',
-        component: PublicProfilePage,
-        meta: { title: 'profile.public' },
+        path: 'admin/users',
+        component: AdminUsersPage,
+        meta: { title: 'adminUsers.title', authRequired: true },
+      },
+      // 个人主页：结构对齐团队页（主页/我出的题目/我发布的讨论/我的比赛/我写的博客）。
+      {
+        path: 'users/:id',
+        component: UserProfileLayout,
+        children: [
+          { path: '', redirect: (to) => `/users/${String(to.params.id)}/profile` },
+          {
+            path: 'profile',
+            component: PublicProfilePage,
+            meta: { title: 'profile.public' },
+          },
+          {
+            path: 'problems',
+            component: UserProfileProblemsPage,
+            meta: { title: 'profile.tabs.problems', authRequired: true },
+          },
+          {
+            path: 'discussions',
+            component: UserProfileDiscussionsPage,
+            meta: { title: 'profile.tabs.discussions', authRequired: true },
+          },
+          {
+            path: 'contests',
+            component: UserProfileContestsPage,
+            meta: { title: 'profile.tabs.contests', authRequired: true },
+          },
+          {
+            path: 'blogs',
+            component: UserProfileBlogsPage,
+            meta: { title: 'profile.tabs.blogs', authRequired: true },
+          },
+        ],
       },
       // 团队域：UUID 专属路由入口，子路由与全域共享页面组件。
       {
@@ -88,6 +129,7 @@ const routes: RouteRecordRaw[] = [
           { path: 'home', component: TeamHomePage, meta: { title: 'team.overview', authRequired: true, domainKind: 'team' } },
           ...createDomainRoutes('team'),
           { path: 'members', component: TeamMembersPage, meta: { title: 'team.members', authRequired: true, domainKind: 'team' } },
+          { path: 'submissions', component: TeamSubmissionsPage, meta: { title: 'team.tabs.submissions', authRequired: true, domainKind: 'team' } },
           {
             path: 'permissions',
             component: AdminPermissionsPage,

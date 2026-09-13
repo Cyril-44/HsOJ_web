@@ -156,12 +156,12 @@ async function moderate(state: 'published' | 'hidden' | 'removed', reason: strin
   )
 }
 
-async function submitReply(payload: { body: string }) {
+async function submitReply(payload: { body: string; parentId?: string }) {
   isReplying.value = true
   replyError.value = ''
   try {
     await floors.value.create({
-      parentId: replyTarget.value?.id,
+      parentId: payload.parentId,
       body: payload.body,
     })
     replyTarget.value = null
@@ -301,10 +301,12 @@ onMounted(load)
               maxlength="200"
             >
           </label>
-          <label>
-            {{ $t('discussion.opBody') }}
+          <div class="editor-field">
+            <div class="field-label">
+              {{ $t('discussion.opBody') }}
+            </div>
             <MarkdownEditor v-model="editBody" />
-          </label>
+          </div>
           <p
             v-if="editError"
             class="error-message"
@@ -411,31 +413,19 @@ onMounted(load)
         @reply-to="(reply) => (replyTarget = reply)"
       />
 
-      <!-- 回帖框（被锁定/被暂停权限时自动降级） -->
+      <!-- 回帖框（被锁定/被暂停权限时自动降级；回复某楼自动带引用与 parentId） -->
       <p
         v-if="replyError"
         class="error-message"
       >
         {{ replyError }}
       </p>
-      <div
-        v-if="replyTarget"
-        class="reply-target-banner"
-      >
-        <span>{{ $t('reply.replyingTo', { floor: replyTarget.floor }) }}</span>
-        <button
-          class="secondary-action"
-          type="button"
-          @click="replyTarget = null"
-        >
-          {{ $t('common.cancel') }}
-        </button>
-      </div>
       <ReplyComposer
         permission="discussion.reply"
-        :reply-to-floor="replyTarget?.floor"
+        :reply-target="replyTarget"
         :locked="isLocked"
         :is-submitting="isReplying"
+        @cancel-reply="replyTarget = null"
         @submitted="submitReply"
       />
     </template>
@@ -515,13 +505,4 @@ onMounted(load)
   margin-top: 8px;
 }
 
-.reply-target-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  background: color-mix(in srgb, #4c6ef5 10%, transparent);
-}
 </style>

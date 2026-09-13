@@ -25,7 +25,6 @@ const currentPassword = ref('')
 const newEmail = ref('')
 const newPassword = ref('')
 const confirmNewPassword = ref('')
-const captchaToken = ref(sessionStorage.getItem('oj.recaptchaToken') ?? '')
 const isLoading = ref(true)
 const isacting = ref(false)
 const errorMessage = ref('')
@@ -79,7 +78,7 @@ function automaticSaveReason() {
 
 function saveProfile(reason: string) {
   if (!displayName.value.trim()) {
-    errorMessage.value = '显示名称不能为空'
+    errorMessage.value = t('settings.messages.displayNameRequired')
     return
   }
   void run(async () => {
@@ -92,7 +91,7 @@ function saveProfile(reason: string) {
       reason: reason.trim() || automaticSaveReason(),
     })
     revisions.value = (await authApi.profileRevisions()).items
-  }, '资料修订已创建')
+  }, t('settings.messages.profileSaved'))
 }
 
 function savePreferences() {
@@ -102,19 +101,13 @@ function savePreferences() {
       defaultCodeOpen: defaultCodeOpen.value,
     })
     setLocale(locale.value)
-  }, '偏好已更新')
+  }, t('settings.messages.prefsSaved'))
 }
 
-function saveCaptchaToken() {
-  sessionStorage.setItem('oj.recaptchaToken', captchaToken.value.trim())
-  actionMessage.value = captchaToken.value.trim()
-    ? '验证 Token 已更新'
-    : '验证 Token 已清除'
-}
 
 function changeEmail() {
   if (!currentPassword.value || !newEmail.value) {
-    errorMessage.value = '请输入当前密码和新邮箱'
+    errorMessage.value = t('settings.messages.emailRequired')
     return
   }
   void run(async () => {
@@ -126,16 +119,16 @@ function changeEmail() {
     )
     currentPassword.value = ''
     newEmail.value = ''
-  }, '邮箱已更新')
+  }, t('settings.messages.emailSaved'))
 }
 
 function changePassword() {
   if (newPassword.value.length < 12) {
-    errorMessage.value = '新密码长度至少 12 位'
+    errorMessage.value = t('settings.messages.passwordMin')
     return
   }
   if (newPassword.value !== confirmNewPassword.value) {
-    errorMessage.value = '两次输入的新密码不一致'
+    errorMessage.value = t('settings.messages.passwordMismatch')
     return
   }
   void run(async () => {
@@ -146,7 +139,7 @@ function changePassword() {
     currentPassword.value = ''
     newPassword.value = ''
     confirmNewPassword.value = ''
-  }, '密码已更新，登录会话已轮换')
+  }, t('settings.messages.passwordSaved'))
 }
 
 function restoreReason(revision: ProfileRevision) {
@@ -161,7 +154,7 @@ function restoreRevision(revision: ProfileRevision, reason: string) {
       reason: reason.trim() || restoreReason(revision),
     })
     await loadSettings()
-  }, '资料修订已恢复')
+  }, t('settings.messages.revisionRestored'))
 }
 
 onMounted(loadSettings)
@@ -202,21 +195,21 @@ onMounted(loadSettings)
           type="button"
           @click="view = 'profile'"
         >
-          资料与偏好
+          {{ $t('settings.tabs.profile') }}
         </button>
         <button
           :class="{ active: view === 'security' }"
           type="button"
           @click="view = 'security'"
         >
-          安全
+          {{ $t('settings.tabs.security') }}
         </button>
         <button
           :class="{ active: view === 'history' }"
           type="button"
           @click="view = 'history'"
         >
-          资料历史
+          {{ $t('settings.tabs.history') }}
         </button>
       </div>
 
@@ -229,10 +222,10 @@ onMounted(loadSettings)
           @submit.prevent="saveProfile(automaticSaveReason())"
         >
           <h2 class="span-2">
-            个人资料
+            {{ $t('settings.profileTitle') }}
           </h2>
           <label>
-            显示名称
+            {{ $t('settings.displayName') }}
             <input
               v-model="displayName"
               maxlength="128"
@@ -240,7 +233,7 @@ onMounted(loadSettings)
             >
           </label>
           <label>
-            可见性
+            {{ $t('settings.visibility') }}
             <select v-model="profileVisibility">
               <option value="public">public</option>
               <option value="registered">registered</option>
@@ -248,7 +241,7 @@ onMounted(loadSettings)
             </select>
           </label>
           <label class="span-2">
-            头像 URL
+            {{ $t('settings.avatarUrl') }}
             <input
               v-model="avatarUrl"
               type="url"
@@ -257,7 +250,7 @@ onMounted(loadSettings)
             >
           </label>
           <label class="span-2">
-            简介
+            {{ $t('settings.bio') }}
             <textarea
               v-model="bio"
               rows="5"
@@ -265,7 +258,7 @@ onMounted(loadSettings)
             />
           </label>
           <label class="span-2">
-            个人主页签名
+            {{ $t('settings.signature') }}
             <textarea
               v-model="signature"
               rows="3"
@@ -286,10 +279,10 @@ onMounted(loadSettings)
           @submit.prevent="savePreferences"
         >
           <h2 class="span-2">
-            偏好
+            {{ $t('settings.prefTitle') }}
           </h2>
           <label>
-            界面 / 账户语言
+            {{ $t('settings.language') }}
             <select
               v-model="locale"
               @change="setLocale(locale)"
@@ -303,7 +296,7 @@ onMounted(loadSettings)
               v-model="defaultCodeOpen"
               type="checkbox"
             >
-            新提交默认开源
+            {{ $t('settings.defaultCodeOpen') }}
           </label>
           <button
             class="primary"
@@ -324,34 +317,38 @@ onMounted(loadSettings)
           @submit.prevent="changeEmail"
         >
           <h2 class="span-2">
-            更换邮箱
+            <h2 class="span-2">
+              {{ $t('settings.emailTitle') }}
+            </h2>
+            <label>
+              {{ $t('settings.currentPassword') }}
+              <input
+                v-model="currentPassword"
+                type="password"
+                autocomplete="current-password"
+                required
+              >
+            </label>
+            <label>
+              {{ $t('settings.newEmail') }}
+              <input
+                v-model="newEmail"
+                type="email"
+                autocomplete="email"
+                required
+                maxlength="320"
+              >
+            </label>
+            <button
+              class="primary"
+              type="submit"
+              :disabled="isacting"
+            >
+              <h2 class="span-2">
+                {{ $t('settings.emailTitle') }}
+              </h2>
+            </button>
           </h2>
-          <label>
-            当前密码
-            <input
-              v-model="currentPassword"
-              type="password"
-              autocomplete="current-password"
-              required
-            >
-          </label>
-          <label>
-            新邮箱
-            <input
-              v-model="newEmail"
-              type="email"
-              autocomplete="email"
-              required
-              maxlength="320"
-            >
-          </label>
-          <button
-            class="primary"
-            type="submit"
-            :disabled="isacting"
-          >
-            更换邮箱
-          </button>
         </form>
 
         <form
@@ -359,45 +356,49 @@ onMounted(loadSettings)
           @submit.prevent="changePassword"
         >
           <h2 class="span-2">
-            更换密码
+            <h2 class="span-2">
+              {{ $t('settings.passwordTitle') }}
+            </h2>
+            <label>
+              {{ $t('settings.currentPassword') }}
+              <input
+                v-model="currentPassword"
+                type="password"
+                autocomplete="current-password"
+                required
+              >
+            </label>
+            <label>
+              {{ $t('settings.newPassword') }}
+              <input
+                v-model="newPassword"
+                type="password"
+                autocomplete="new-password"
+                minlength="12"
+                maxlength="72"
+                required
+              >
+            </label>
+            <label>
+              {{ $t('settings.confirmNewPassword') }}
+              <input
+                v-model="confirmNewPassword"
+                type="password"
+                autocomplete="new-password"
+                minlength="12"
+                required
+              >
+            </label>
+            <button
+              class="danger"
+              type="submit"
+              :disabled="isacting"
+            >
+              <h2 class="span-2">
+                {{ $t('settings.passwordTitle') }}
+              </h2>
+            </button>
           </h2>
-          <label>
-            当前密码
-            <input
-              v-model="currentPassword"
-              type="password"
-              autocomplete="current-password"
-              required
-            >
-          </label>
-          <label>
-            新密码
-            <input
-              v-model="newPassword"
-              type="password"
-              autocomplete="new-password"
-              minlength="12"
-              maxlength="72"
-              required
-            >
-          </label>
-          <label>
-            确认新密码
-            <input
-              v-model="confirmNewPassword"
-              type="password"
-              autocomplete="new-password"
-              minlength="12"
-              required
-            >
-          </label>
-          <button
-            class="danger"
-            type="submit"
-            :disabled="isacting"
-          >
-            更换密码
-          </button>
         </form>
       </div>
 
@@ -406,12 +407,12 @@ onMounted(loadSettings)
         class="card data-table"
       >
         <div class="data-row data-head history-grid">
-          <span>修订</span>
-          <span>修改者</span>
-          <span>原因</span>
-          <span>名称</span>
-          <span>可见性</span>
-          <span>更新时间</span>
+          <span>{{ $t('settings.revisionCols.revision') }}</span>
+          <span>{{ $t('settings.revisionCols.changedBy') }}</span>
+          <span>{{ $t('settings.revisionCols.reason') }}</span>
+          <span>{{ $t('settings.revisionCols.name') }}</span>
+          <span>{{ $t('settings.revisionCols.visibility') }}</span>
+          <span>{{ $t('settings.revisionCols.updatedAt') }}</span>
           <span />
         </div>
         <div
@@ -440,27 +441,6 @@ onMounted(loadSettings)
           />
         </div>
       </div>
-
-      <form
-        class="card recaptcha-panel"
-        @submit.prevent="saveCaptchaToken"
-      >
-        <label>
-          reCAPTCHA / 人机验证 Token（按服务端策略使用）
-          <input
-            v-model="captchaToken"
-            type="password"
-            autocomplete="off"
-            placeholder="留空表示清除"
-          >
-        </label>
-        <button
-          class="secondary"
-          type="submit"
-        >
-          更新 Token
-        </button>
-      </form>
     </template>
   </section>
 </template>

@@ -71,7 +71,7 @@ onMounted(() => {
         </p>
         <h1>HsOJ</h1>
         <p class="muted">
-          面向算法学习与在线评测的操作台：题目修订、测试数据、授权、代码提交、实时评测结果与团队协作。
+          {{ $t('home.heroSubtitle') }}
         </p>
       </div>
       <div class="hero-actions">
@@ -163,17 +163,17 @@ onMounted(() => {
 
     <div class="metadata-grid card">
       <div>
-        <span>API 健康</span><strong>{{
-          isLoading ? $t('common.loading') : errorMessage || '可用'
+        <span>{{ $t('home.apiHealth') }}</span><strong>{{
+          isLoading ? $t('common.loading') : errorMessage || $t('home.apiOk')
         }}</strong>
       </div>
       <div>
-        <span>登录状态</span><strong>{{
-          auth.isAuthenticated ? auth.user?.displayName : '未登录'
+        <span>{{ $t('home.loginState') }}</span><strong>{{
+          auth.isAuthenticated ? auth.user?.displayName : $t('home.notLoggedIn')
         }}</strong>
       </div>
-      <div><span>评测语言</span><strong>Python 3 / Go / C++17</strong></div>
-      <div><span>修订模型</span><strong>题目 / 测试数据 / 提交</strong></div>
+      <div><span>{{ $t('home.judgeLanguages') }}</span><strong>Python 3 / Go / C++17</strong></div>
+      <div><span>{{ $t('home.revisionModel') }}</span><strong>{{ $t('home.revisionModelItems') }}</strong></div>
     </div>
 
     <pre
@@ -187,25 +187,25 @@ onMounted(() => {
         class="card quick-card"
         to="/problems"
       >
-        <strong>题目库</strong><span>浏览、创建和修订题目</span>
+        <strong>{{ $t('home.quick.problems.title') }}</strong><span>{{ $t('home.quick.problems.desc') }}</span>
       </RouterLink>
       <RouterLink
         class="card quick-card"
         to="/submissions"
       >
-        <strong>提交记录</strong><span>查看测试点与实时状态</span>
+        <strong>{{ $t('home.quick.submissions.title') }}</strong><span>{{ $t('home.quick.submissions.desc') }}</span>
       </RouterLink>
       <RouterLink
         class="card quick-card"
         to="/teams"
       >
-        <strong>团队</strong><span>创建团队并添加成员</span>
+        <strong>{{ $t('home.quick.teams.title') }}</strong><span>{{ $t('home.quick.teams.desc') }}</span>
       </RouterLink>
       <RouterLink
         class="card quick-card"
         to="/workspace"
       >
-        <strong>个人空间</strong><span>工作区与安全下载</span>
+        <strong>{{ $t('home.quick.workspace.title') }}</strong><span>{{ $t('home.quick.workspace.desc') }}</span>
       </RouterLink>
     </div>
   </section>

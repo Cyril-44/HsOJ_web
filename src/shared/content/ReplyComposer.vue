@@ -1,32 +1,36 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useDomain } from '../domain/useDomain'
 import { ensureRecaptchaV3Token } from '../domain/useRecaptcha'
 import type { PermissionCode } from '../domain/types'
+import type { Reply } from './types'
+import MarkdownEditor from '../components/MarkdownEditor.vue'
 
 /**
  * 域感知回帖/评论框（讨论楼层与博客评论共用）。
  *
+ * - MarkdownEditor 编辑（与全站统一）；
+ * - 回复某楼时自动预填引用脚手架：`> 回复 [@用户](/users/…)（#楼）：摘要`，
+ *   渲染后用户名是可点击链接；
  * - 权限判定同时考虑角色基线与个人 allow/deny 覆盖：
- *   - 通过 → 正常输入框，提交前隐式刷新 reCAPTCHA v3 token
- *     （http 层自动附加 X-Recaptcha-Token）。
- *   - 被管理员独立关闭（override deny）→ 禁用输入框 + 提示
- *     「您的回帖权限已被管理员暂停」。
- *   - 角色不足（如团队域访客）→ 提示登录/加入团队。
+ *   - 通过 → 提交前隐式刷新 reCAPTCHA v3 token（http 层自动附头）；
+ *   - 被管理员独立关闭（override deny）→ 禁用 + 暂停提示；
+ *   - 角色不足（团队域访客）→ 提示登录/加入团队；
  * - `locked` 为 true（讨论被锁定）时显示锁定提示。
  */
 const props = withDefaults(
   defineProps<{
     /** 权限码：讨论跟帖 discussion.reply；博客评论 blog.comment。 */
     permission: PermissionCode
-    /** 「回复某楼」目标楼层号（贴吧模式）；不传为普通发表。 */
-    replyToFloor?: number
+    /** 「回复某楼」的目标楼层（贴吧模式）；不传为普通发表。 */
+    replyTarget?: Reply | null
     placeholder?: string
     locked?: boolean
     isSubmitting?: boolean
   }>(),
   {
-    replyToFloor: undefined,
+    replyTarget: null,
     placeholder: '',
     locked: false,
     isSubmitting: false,
@@ -34,9 +38,11 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  submitted: [payload: { body: string }]
+  submitted: [payload: { body: string; parentId?: string }]
+  'cancel-reply': []
 }>()
 
+const { t } = useI18n()
 const { verdict, isAuthenticated } = useDomain()
 
 const permissionVerdict = computed(() => verdict(props.permission))
@@ -54,6 +60,39 @@ const needJoinOrLogin = computed(
 
 const body = ref('')
 const localError = ref('')
+/** 最近一次预填的引用脚手架，用于取消回复时按需清空。 */
+let lastScaffold = ''
+
+/** 目标楼层正文摘要：去 Markdown 记号取首行，≤60 字。 */
+function excerptOf(reply: Reply): string {
+  const plain = reply.body
+    .split('\n')
+    .find((line) => line.trim() && !line.trimStart().startsWith('>'))
+    ?.replace(/[#>*_`~\[\]()!-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const text = plain ?? ''
+  return text.length > 60 ? `${text.slice(0, 60)}…` : text
+}
+
+watch(
+  () => props.replyTarget,
+  (target) => {
+    if (target) {
+      // 引用脚手架用代码拼接而非 vue-i18n 插值：消息格式中 `@{...}`、
+      // `[]()`、`#` 都是特殊字符，会令插值整体失效（占位符原样输出）。
+      const name = target.authorDisplayName ?? target.authorId.slice(0, 8)
+      const link = `/users/${target.authorId}/profile`
+      const scaffold = `> ${t('reply.quotePrefix')} [@${name}](${link})（#${target.floor}）：${excerptOf(target)}`
+      lastScaffold = scaffold
+      body.value = `${scaffold}\n\n`
+      return
+    }
+    // 取消回复：若正文仍是未编辑的脚手架则一并清空。
+    if (lastScaffold && body.value === `${lastScaffold}\n\n`) body.value = ''
+    lastScaffold = ''
+  },
+)
 
 async function submit() {
   const text = body.value.trim()
@@ -64,8 +103,9 @@ async function submit() {
   localError.value = ''
   // 发帖类写操作：隐式 v3 人机验证（openapi x-hsoj-recaptcha: v3_score）。
   await ensureRecaptchaV3Token(props.permission.replace('.', '_'))
-  emit('submitted', { body: text })
+  emit('submitted', { body: text, parentId: props.replyTarget?.id })
   body.value = ''
+  lastScaffold = ''
 }
 </script>
 
@@ -81,20 +121,29 @@ async function submit() {
       </p>
     </div>
 
-    <!-- 权限通过：正常输入框 -->
+    <!-- 权限通过：Markdown 编辑 + 引用横幅 -->
     <template v-else-if="permissionVerdict.granted">
-      <p
-        v-if="replyToFloor"
-        class="reply-to-banner"
+      <div
+        v-if="replyTarget"
+        class="reply-target-banner"
       >
-        {{ $t('reply.replyingTo', { floor: replyToFloor }) }}
-      </p>
-      <textarea
-        v-model="body"
-        rows="4"
-        :placeholder="placeholder || $t('reply.placeholder')"
-        :disabled="isSubmitting"
-      />
+        <span>{{ $t('reply.replyingTo', { floor: replyTarget.floor }) }}</span>
+        <button
+          class="secondary-action"
+          type="button"
+          @click="emit('cancel-reply')"
+        >
+          {{ $t('common.cancel') }}
+        </button>
+      </div>
+      <div class="editor-field">
+        <MarkdownEditor
+          v-model="body"
+          height="180px"
+          :placeholder="placeholder || $t('reply.placeholder')"
+          :editor-id="`reply-composer-${permission}`"
+        />
+      </div>
       <p
         v-if="localError"
         class="error-message"
@@ -115,12 +164,6 @@ async function submit() {
 
     <!-- 被管理员独立关闭回帖/评论权限：禁用输入框 + 暂停提示 -->
     <template v-else-if="suspendedByOverride">
-      <textarea
-        :value="$t('reply.suspendedPlaceholder')"
-        rows="3"
-        disabled
-        class="reply-suspended"
-      />
       <div class="reply-suspended-banner">
         <span>⚠️ {{ $t('reply.suspended') }}</span>
       </div>
@@ -152,19 +195,20 @@ async function submit() {
   gap: 8px;
 }
 
-.reply-to-banner {
+.reply-target-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 8px;
   font-size: 13px;
-  opacity: 0.8;
+  background: color-mix(in srgb, #4c6ef5 10%, transparent);
 }
 
 .reply-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-}
-
-.reply-suspended {
-  opacity: 0.6;
 }
 
 .reply-suspended-banner {

@@ -1,33 +1,36 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
+import { ensureRecaptchaV3Token } from '../shared/domain/useRecaptcha'
 
+const { t } = useI18n()
 const router = useRouter()
 const auth = useAuthStore()
 const displayName = ref('')
 const email = ref('')
 const password = ref('')
 const confirmPassword = ref('')
-const captchaToken = ref(sessionStorage.getItem('oj.recaptchaToken') ?? '')
 const errorMessage = ref('')
 
 async function register() {
   errorMessage.value = ''
   if (!displayName.value.trim() || !email.value || !password.value) {
-    errorMessage.value = '请完整填写显示名称、邮箱和密码'
+    errorMessage.value = t('auth.registerFieldsRequired')
     return
   }
   if (password.value.length < 12) {
-    errorMessage.value = '密码长度至少 12 位'
+    errorMessage.value = t('auth.passwordMin')
     return
   }
   if (password.value !== confirmPassword.value) {
-    errorMessage.value = '两次输入的密码不一致'
+    errorMessage.value = t('auth.passwordMismatch')
     return
   }
-  sessionStorage.setItem('oj.recaptchaToken', captchaToken.value.trim())
+  // 注册按服务端策略附加 v3 隐式人机验证，token 由 http 层自动放入请求头。
+  await ensureRecaptchaV3Token('register')
   try {
     await auth.register({
       displayName: displayName.value.trim(),
@@ -36,7 +39,7 @@ async function register() {
     })
     await router.push('/problems')
   } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error, '注册失败')
+    errorMessage.value = getApiErrorMessage(error, t('auth.registerFailed'))
   }
 }
 </script>
@@ -58,7 +61,7 @@ async function register() {
     </p>
     <form @submit.prevent="register">
       <label>
-        显示名称
+        {{ $t('auth.displayName') }}
         <input
           v-model="displayName"
           autocomplete="nickname"
@@ -86,7 +89,7 @@ async function register() {
           minlength="12"
           maxlength="72"
         >
-        <small class="muted">至少 12 位，最多 72 位</small>
+        <small class="muted">{{ $t('auth.passwordHint') }}</small>
       </label>
       <label>
         {{ $t('auth.confirmPassword') }}
@@ -96,15 +99,6 @@ async function register() {
           autocomplete="new-password"
           required
           minlength="12"
-        >
-      </label>
-      <label>
-        reCAPTCHA Token（可选）
-        <input
-          v-model="captchaToken"
-          type="password"
-          autocomplete="off"
-          placeholder="服务端策略要求时填写"
         >
       </label>
       <button

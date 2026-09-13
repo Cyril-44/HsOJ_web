@@ -1,4 +1,5 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios'
+import { i18n } from '../i18n'
 
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
 
@@ -100,7 +101,7 @@ export async function unwrapResponse<T>(
 
 export function getApiErrorMessage(
   error: unknown,
-  fallback = '请求失败，请稍后重试',
+  fallback: string = i18n.global.t('errors.requestFailed') as string,
 ): string {
   if (!axios.isAxiosError(error))
     return error instanceof Error ? error.message : fallback
@@ -113,8 +114,8 @@ export function getApiErrorMessage(
     const message = (payload as { message?: unknown }).message
     if (typeof message === 'string' && message) return message
   }
-  if (!error.response) return '无法连接 API，请检查服务状态'
-  return `请求失败（HTTP ${error.response.status}）`
+  if (!error.response) return i18n.global.t('errors.network') as string
+  return (i18n.global.t('errors.httpStatus', { status: error.response.status }) as string)
 }
 
 http.interceptors.response.use(

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import MarkdownRenderer from '../components/MarkdownRenderer.vue'
+import MarkdownEditor from '../components/MarkdownEditor.vue'
 import ReasonAction from '../components/ReasonAction.vue'
 import { useAuthStore } from '../../features/auth/stores/auth'
 import { getApiErrorMessage } from '../api/http'
@@ -47,6 +48,18 @@ const revisionsOf = ref<Record<string, ReplyRevision[]>>({})
 const actionError = ref('')
 
 const hasMore = computed(() => nextCursor.value !== '')
+
+/** id → 楼层号映射：为带 parentId 的回复显示「↩ #N」回指（尽力匹配当前页）。 */
+const floorById = computed(() => {
+  const map = new Map<string, number>()
+  for (const item of items.value) map.set(item.id, item.floor)
+  return map
+})
+
+function parentFloorOf(reply: Reply): number | null {
+  if (!reply.parentId) return null
+  return floorById.value.get(reply.parentId) ?? null
+}
 
 function isOwn(reply: Reply): boolean {
   return reply.authorId === auth.user?.id
@@ -205,6 +218,11 @@ defineExpose({ reload: load })
             v-if="showFloorNumbers"
             class="reply-floor mono"
           >#{{ reply.floor }}</span>
+          <span
+            v-if="parentFloorOf(reply) !== null"
+            class="reply-parent mono"
+            :title="$t('reply.parentFloor')"
+          >↩ #{{ parentFloorOf(reply) }}</span>
           <RouterLink
             class="reply-author"
             :to="`/users/${reply.authorId}/profile`"
@@ -249,14 +267,15 @@ defineExpose({ reload: load })
           </span>
         </div>
 
-        <!-- 行内编辑 -->
+        <!-- 行内编辑（Markdown） -->
         <div
           v-if="editingId === reply.id"
           class="reply-edit"
         >
-          <textarea
+          <MarkdownEditor
             v-model="editBody"
-            rows="4"
+            height="160px"
+            :editor-id="`reply-edit-${reply.id}`"
           />
           <p
             v-if="editingError"
@@ -359,6 +378,14 @@ defineExpose({ reload: load })
 
 .reply-floor {
   font-weight: 700;
+}
+
+.reply-parent {
+  font-size: 12px;
+  opacity: 0.65;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
 }
 
 .reply-author {

@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { onMounted, ref } from 'vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { platformApi } from '../shared/api/platform'
 
+const { t } = useI18n()
 const workspaces = ref<unknown>(null)
 const fileId = ref('')
 const downloadUrl = ref('')
@@ -27,7 +29,7 @@ async function load() {
 
 async function resolveDownloadUrl() {
   if (!fileId.value.trim()) {
-    errorMessage.value = '请输入文件 ID'
+    errorMessage.value = t('workspace.fileIdRequired')
     return
   }
   isacting.value = true
@@ -35,7 +37,7 @@ async function resolveDownloadUrl() {
   try {
     const result = await platformApi.downloadUrl(fileId.value.trim())
     downloadUrl.value = result.url ?? ''
-    if (!downloadUrl.value) errorMessage.value = 'API 未返回下载 URL'
+    if (!downloadUrl.value) errorMessage.value = t('workspace.noUrl')
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -51,17 +53,25 @@ onMounted(load)
     <div class="page-heading">
       <div>
         <p class="eyebrow">
-          Workspace
+          {{ $t('nav.workspace') }}
         </p>
         <h1>{{ $t('nav.workspace') }}</h1>
       </div>
-      <button
-        class="secondary"
-        type="button"
-        @click="load"
-      >
-        {{ $t('common.retry') }}
-      </button>
+      <div class="heading-actions">
+        <RouterLink
+          class="primary"
+          to="/drive"
+        >
+          {{ $t('drive.title') }} →
+        </RouterLink>
+        <button
+          class="secondary"
+          type="button"
+          @click="load"
+        >
+          {{ $t('common.retry') }}
+        </button>
+      </div>
     </div>
     <p
       v-if="errorMessage"
@@ -78,7 +88,7 @@ onMounted(load)
     <template v-else>
       <div class="two-column">
         <div class="card">
-          <h2>工作区</h2>
+          <h2>{{ $t('workspace.title') }}</h2>
           <pre class="mono raw-json">{{
             JSON.stringify(workspaces, null, 2)
           }}</pre>
@@ -87,9 +97,9 @@ onMounted(load)
           class="card stack-form"
           @submit.prevent="resolveDownloadUrl"
         >
-          <h2>文件下载</h2>
+          <h2>{{ $t('workspace.fileDownload') }}</h2>
           <label>
-            文件 ID
+            {{ $t('workspace.fileId') }}
             <input
               v-model="fileId"
               required
@@ -100,7 +110,7 @@ onMounted(load)
             type="submit"
             :disabled="isacting"
           >
-            获取预签名 URL
+            {{ $t('workspace.getUrl') }}
           </button>
           <a
             v-if="downloadUrl"
@@ -108,15 +118,15 @@ onMounted(load)
             :href="downloadUrl"
             target="_blank"
             rel="noreferrer"
-          >下载文件</a>
+          >{{ $t('workspace.downloadFile') }}</a>
           <p class="muted">
-            前端只消费后端返回的短时 URL，不保存对象存储密钥。
+            {{ $t('workspace.presignedNote') }}
           </p>
         </form>
       </div>
       <div class="card">
         <div class="section-heading">
-          <h2>服务端翻译</h2>
+          <h2>{{ $t('workspace.serverTranslations') }}</h2>
           <select
             v-model="locale"
             @change="load"
