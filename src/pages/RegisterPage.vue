@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
-import { ensureRecaptchaV3Token } from '../shared/domain/useRecaptcha'
+
+import RecaptchaV2 from '../shared/components/RecaptchaV2.vue'
+import { isRecaptchaV2Configured } from '../shared/domain/useRecaptcha'
+
+const captchaToken = ref('')
+const captchaRef = ref<InstanceType<typeof RecaptchaV2> | null>(null)
+const captchaReady = computed(() => !isRecaptchaV2Configured() || !!captchaToken.value)
 
 const { t } = useI18n()
 const router = useRouter()
@@ -16,6 +22,7 @@ const confirmPassword = ref('')
 const errorMessage = ref('')
 
 async function register() {
+  if (auth.isLoading || !captchaReady.value) return
   errorMessage.value = ''
   if (!displayName.value.trim() || !email.value || !password.value) {
     errorMessage.value = t('auth.registerFieldsRequired')
@@ -29,17 +36,18 @@ async function register() {
     errorMessage.value = t('auth.passwordMismatch')
     return
   }
-  // 注册按服务端策略附加 v3 隐式人机验证，token 由 http 层自动放入请求头。
-  await ensureRecaptchaV3Token('register')
   try {
     await auth.register({
       displayName: displayName.value.trim(),
       email: email.value,
       password: password.value,
-    })
+    }, captchaToken.value)
     await router.push('/problems')
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error, t('auth.registerFailed'))
+  } finally {
+    captchaRef.value?.reset()
+    captchaToken.value = ''
   }
 }
 </script>
@@ -101,10 +109,15 @@ async function register() {
           minlength="12"
         >
       </label>
+      <RecaptchaV2
+        ref="captchaRef"
+        @verified="(token) => captchaToken = token"
+        @expired="captchaToken = ''"
+      />
       <button
         class="primary"
         type="submit"
-        :disabled="auth.isLoading"
+        :disabled="auth.isLoading || !captchaReady"
       >
         {{ auth.isLoading ? $t('common.loading') : $t('auth.register') }}
       </button>

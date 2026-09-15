@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
-import { ensureRecaptchaV3Token } from '../shared/domain/useRecaptcha'
+
+import RecaptchaV2 from '../shared/components/RecaptchaV2.vue'
+import { isRecaptchaV2Configured } from '../shared/domain/useRecaptcha'
+
+const captchaToken = ref('')
+const captchaRef = ref<InstanceType<typeof RecaptchaV2> | null>(null)
+const captchaReady = computed(() => !isRecaptchaV2Configured() || !!captchaToken.value)
 
 const { t } = useI18n()
 const router = useRouter()
@@ -15,15 +21,14 @@ const password = ref('')
 const errorMessage = ref('')
 
 async function login() {
+  if (auth.isLoading || !captchaReady.value) return
   errorMessage.value = ''
   if (!email.value || !password.value) {
     errorMessage.value = t('auth.emailPasswordRequired')
     return
   }
-  // 登录按服务端策略附加 v3 隐式人机验证，token 由 http 层自动放入请求头。
-  await ensureRecaptchaV3Token('login')
   try {
-    await auth.login(email.value, password.value)
+    await auth.login(email.value, password.value, captchaToken.value)
     const redirect = route.query.redirect
     await router.push(
       typeof redirect === 'string' && redirect.startsWith('/')
@@ -32,6 +37,9 @@ async function login() {
     )
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error, t('auth.loginFailed'))
+  } finally {
+    captchaRef.value?.reset()
+    captchaToken.value = ''
   }
 }
 </script>
@@ -71,10 +79,15 @@ async function login() {
           minlength="12"
         >
       </label>
+      <RecaptchaV2
+        ref="captchaRef"
+        @verified="(token) => captchaToken = token"
+        @expired="captchaToken = ''"
+      />
       <button
         class="primary"
         type="submit"
-        :disabled="auth.isLoading"
+        :disabled="auth.isLoading || !captchaReady"
       >
         {{ auth.isLoading ? $t('common.loading') : $t('common.login') }}
       </button>

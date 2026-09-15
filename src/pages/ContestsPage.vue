@@ -10,7 +10,6 @@ import type {
 import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
 import { canCreateInDomainKind } from '../shared/domain/role-catalog'
-import { ensureRecaptchaV3Token } from '../shared/domain/useRecaptcha'
 
 /**
  * 比赛列表（域感知）：全域 /contests、团队 /team/:uuid/contests、
@@ -114,7 +113,6 @@ async function createContest() {
   isCreating.value = true
   createError.value = ''
   try {
-    await ensureRecaptchaV3Token('contest_submission')
     const created = await contestApi.create({
       domainId: apiDomainId.value,
       name: form.value.name.trim(),

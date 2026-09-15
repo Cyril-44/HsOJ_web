@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDomain } from '../domain/useDomain'
-import { ensureRecaptchaV3Token } from '../domain/useRecaptcha'
 import type { PermissionCode } from '../domain/types'
 import type { Reply } from './types'
 import MarkdownEditor from '../components/MarkdownEditor.vue'
@@ -14,7 +13,6 @@ import MarkdownEditor from '../components/MarkdownEditor.vue'
  * - 回复某楼时自动预填引用脚手架：`> 回复 [@用户](/users/…)（#楼）：摘要`，
  *   渲染后用户名是可点击链接；
  * - 权限判定同时考虑角色基线与个人 allow/deny 覆盖：
- *   - 通过 → 提交前隐式刷新 reCAPTCHA v3 token（http 层自动附头）；
  *   - 被管理员独立关闭（override deny）→ 禁用 + 暂停提示；
  *   - 角色不足（团队域访客）→ 提示登录/加入团队；
  * - `locked` 为 true（讨论被锁定）时显示锁定提示。
@@ -101,8 +99,6 @@ async function submit() {
     return
   }
   localError.value = ''
-  // 发帖类写操作：隐式 v3 人机验证（openapi x-hsoj-recaptcha: v3_score）。
-  await ensureRecaptchaV3Token(props.permission.replace('.', '_'))
   emit('submitted', { body: text, parentId: props.replyTarget?.id })
   body.value = ''
   lastScaffold = ''

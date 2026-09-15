@@ -10,7 +10,6 @@ import ReasonAction from '../shared/components/ReasonAction.vue'
 import { useDomain } from '../shared/domain/useDomain'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
-import { ensureRecaptchaV3Token } from '../shared/domain/useRecaptcha'
 
 /**
  * 比赛详情：规则概览 + 题目列表 + 报名 + 赛内提交 + 赛制感知榜单。
@@ -105,7 +104,6 @@ async function submitCode() {
   isSubmitting.value = true
   submitError.value = ''
   try {
-    await ensureRecaptchaV3Token('contest_submission')
     const result = await contestApi.submit(contestId.value, {
       problemLabel: submitLabel.value,
       language: submitLanguage.value,

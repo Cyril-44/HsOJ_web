@@ -434,6 +434,9 @@ export default {
     totalScore: 'Total',
   },
   captcha: {
+    title: 'Human verification',
+    retry: 'Retry',
+    cancelled: 'Verification cancelled. Please try again.',
     loadFailed: 'Failed to load the CAPTCHA widget, please refresh',
     notConfigured: 'CAPTCHA not configured (skipped in development)',
   },

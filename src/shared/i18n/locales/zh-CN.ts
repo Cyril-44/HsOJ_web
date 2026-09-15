@@ -434,6 +434,9 @@ export default {
     totalScore: '总分',
   },
   captcha: {
+    title: '人机验证',
+    retry: '重试',
+    cancelled: '已取消人机验证，请重新操作',
     loadFailed: '人机验证组件加载失败，请刷新重试',
     notConfigured: '人机验证未配置（开发环境自动跳过）',
   },

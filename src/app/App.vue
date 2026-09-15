@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RecaptchaChallenge from '../shared/components/RecaptchaChallenge.vue'
 import { NConfigProvider } from 'naive-ui'
 import { onMounted } from 'vue'
 import { useAuthStore } from '../features/auth/stores/auth'
@@ -12,5 +13,6 @@ onMounted(() => auth.loadCurrentUser())
 <template>
   <NConfigProvider :theme="naiveTheme">
     <RouterView />
+    <RecaptchaChallenge />
   </NConfigProvider>
 </template>

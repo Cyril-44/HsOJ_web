@@ -12,7 +12,6 @@ import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
 import { visibilityConceptFor } from '../shared/domain/object-visibility'
-import { ensureRecaptchaV3Token } from '../shared/domain/useRecaptcha'
 
 /**
  * 博客列表（域感知）：全域 /blogs 与团队 /team/:uuid/blogs 复用。
@@ -110,7 +109,6 @@ async function createPost() {
   isCreating.value = true
   createError.value = ''
   try {
-    await ensureRecaptchaV3Token('content_publish')
     const result = await postApi.create({
       domainId: apiDomainId.value,
       slug: slug.value.trim(),

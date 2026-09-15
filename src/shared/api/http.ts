@@ -1,5 +1,8 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios'
 import { i18n } from '../i18n'
+import { ensureRecaptchaV3Token } from '../domain/useRecaptcha'
+import { recaptchaPolicy } from '../domain/recaptcha-policy'
+import { requestRecaptchaV2Token } from '../domain/recaptcha-challenge'
 
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
 
@@ -60,19 +63,26 @@ export function createIdempotencyKey(): string {
     .join('')}-${hex.slice(8, 10).join('')}-${hex.slice(10).join('')}`
 }
 
-http.interceptors.request.use((config) => {
+http.interceptors.request.use(async (config) => {
   const token = localStorage.getItem('oj.accessToken')
   if (token) config.headers.Authorization = `Bearer ${token}`
 
   const method = config.method?.toLowerCase()
-  if (['post', 'patch', 'delete'].includes(method ?? '')) {
+  if (['post', 'put', 'patch', 'delete'].includes(method ?? '')) {
     if (!config.headers['Idempotency-Key']) {
       config.headers['Idempotency-Key'] = createIdempotencyKey()
     }
-    const recaptchaToken = sessionStorage.getItem('oj.recaptchaToken')
-    // 调用方已显式携带验证 token（如 v2 Checkbox）时不要用 v3 缓存覆盖。
-    if (recaptchaToken && !config.headers['X-Recaptcha-Token']) {
-      config.headers['X-Recaptcha-Token'] = recaptchaToken
+  }
+  const base = new URL(apiBaseUrl, window.location.origin)
+  const target = new URL(http.getUri(config), window.location.origin)
+  const basePath = base.pathname.replace(/\/$/, '')
+  if (target.origin === base.origin && (!basePath || target.pathname.startsWith(`${basePath}/`))) {
+    const policy = recaptchaPolicy(target.pathname.slice(basePath.length), method || 'get')
+    if (policy && !config.headers['X-Recaptcha-Token']) {
+      const captcha = policy.version === 'v3'
+        ? await ensureRecaptchaV3Token(policy.action)
+        : await requestRecaptchaV2Token()
+      if (captcha) config.headers['X-Recaptcha-Token'] = captcha
     }
   }
   return config
@@ -124,7 +134,7 @@ http.interceptors.response.use(
     if (!axios.isAxiosError(error) || error.response?.status !== 401)
       return Promise.reject(error)
     const config = error.config as RetryConfig | undefined
-    if (!config || config._retry || config.url?.includes('/auth/refresh')) {
+    if (!config || config._retry || /\/auth\/(login|register|refresh)(?:[?]|$)/.test(config.url || '')) {
       return Promise.reject(error)
     }
     config._retry = true
@@ -136,6 +146,7 @@ http.interceptors.response.use(
         throw new Error('Refresh response did not include an access token')
       localStorage.setItem('oj.accessToken', accessToken)
       config.headers.Authorization = `Bearer ${accessToken}`
+      config.headers.delete('X-Recaptcha-Token')
       return http(config)
     } catch {
       localStorage.removeItem('oj.accessToken')

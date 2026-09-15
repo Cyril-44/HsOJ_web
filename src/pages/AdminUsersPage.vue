@@ -19,13 +19,15 @@ const { t } = useI18n()
 const auth = useAuthStore()
 
 const users = ref<SiteAdminUser[]>([])
-const isLoading = ref(true)
+const isLoading = ref(false)
 const errorMessage = ref('')
 const actionMessage = ref('')
 
 /* --------------------------- 读取（也要 v2） --------------------------- */
 
 const listCaptchaToken = ref('')
+const listCaptchaRef = ref<InstanceType<typeof RecaptchaV2> | null>(null)
+const patchCaptchaRef = ref<InstanceType<typeof RecaptchaV2> | null>(null)
 const listCaptchaReady = computed(
   () => !isRecaptchaV2Configured() || listCaptchaToken.value.length > 0,
 )
@@ -35,7 +37,7 @@ const roleFilter = ref<'all' | 'user' | 'moderator' | 'admin'>('all')
 const activeFilter = ref<'all' | 'active' | 'suspended'>('all')
 
 async function load() {
-  if (!listCaptchaReady.value) return
+  if (isLoading.value || !listCaptchaReady.value) return
   isLoading.value = true
   errorMessage.value = ''
   try {
@@ -54,6 +56,8 @@ async function load() {
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
+    listCaptchaRef.value?.reset()
+    listCaptchaToken.value = ''
     isLoading.value = false
   }
 }
@@ -122,6 +126,8 @@ async function submitPatch() {
   } catch (error: unknown) {
     dialogError.value = getApiErrorMessage(error)
   } finally {
+    patchCaptchaRef.value?.reset()
+    patchCaptchaToken.value = ''
     isSubmitting.value = false
   }
 }
@@ -206,11 +212,15 @@ onMounted(() => {
 
     <!-- 列表读取也需要 v2 验证码 -->
     <div
-      v-if="isRecaptchaV2Configured() && !listCaptchaToken"
+      v-if="isRecaptchaV2Configured()"
       class="card status-card"
     >
       <p>{{ $t('adminUsers.listCaptchaHint') }}</p>
-      <RecaptchaV2 @verified="(token) => { listCaptchaToken = token; load() }" />
+      <RecaptchaV2
+        ref="listCaptchaRef"
+        @expired="listCaptchaToken = ''"
+        @verified="(token) => { listCaptchaToken = token; load() }"
+      />
     </div>
 
     <div
@@ -308,6 +318,7 @@ onMounted(() => {
           />
         </label>
         <RecaptchaV2
+          ref="patchCaptchaRef"
           @verified="(token) => (patchCaptchaToken = token)"
           @expired="() => (patchCaptchaToken = '')"
         />

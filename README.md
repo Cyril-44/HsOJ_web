@@ -115,7 +115,7 @@ src/
 - 域内题目可被平台管理员「提升为全站公开」（`/problems/{slug}/expose`，ProblemDetailPage 提供开关与 🌐 徽标）。
 - 后台批量权限面板（`src/features/admin/components/UserPermissionManagement.vue`）按题目/比赛/讨论/博客分组呈现允许/禁止双 CheckboxGroup 矩阵，支持一键关停讨论、重置默认权限 Preset，并带 Admin 无法管理 SuperAdmin 的等级禁用逻辑。
 - 比赛榜单 `ContestScoreboard.vue` 按 `fully_open | csp | noi | acm` 赛制与封榜状态切换视图；赛制策略为纯函数（`scoreboard-policy.ts`，含单测）。
-- reCAPTCHA：写操作前调用 `ensureRecaptchaV3Token(action)` 隐式刷新 token（http 层自动附加 `X-Recaptcha-Token`）；登录/注册/后台敏感操作使用 `<RecaptchaV2>` Checkbox。站点密钥经 `VITE_RECAPTCHA_V3_SITE_KEY` / `VITE_RECAPTCHA_V2_SITE_KEY` 配置，未配置时开发环境跳过。
+- reCAPTCHA：`shared/domain/recaptcha-policy.ts` 按 OpenAPI 与后端继承策略匹配请求。HTTP 层在每次请求前获取独立 v3 token，使用对应 action（普通提交 `submission`、评论 `comment_publish` 等），不缓存、不复用 token；登录/注册内嵌 `<RecaptchaV2>`，账户设置、域管理等其他 v2 操作由全局验证弹窗处理。Checkbox 过期、错误或请求结束后清空，401 重放重新验证。两种版本共用脚本加载器，客户端统一从 `https://www.recaptcha.net/recaptcha/api.js` 加载，加载失败可重试。站点密钥经 `VITE_RECAPTCHA_V3_SITE_KEY` / `VITE_RECAPTCHA_V2_SITE_KEY` 配置；未配置对应版本时不发送 token，由后端决定是否放行。v2 与 v3 密钥不可相互替代，部署应同时配置并保持前后端策略一致。
 
 ## 阶段状态
 
@@ -141,3 +141,16 @@ src/
 - [x] 提交记录页重构：公开广场（全域题 + 公开榜&成绩比赛的提交，scope=public designed）/ 我的 / 团队三视图；题目提交记录页 `/problems/:slug/submissions`（域感知，团队域含本团队过滤）
 - [x] 修复两类页面卡死：`/api/v1` 开发代理缺失导致全站 404；md-editor-v3 编辑器 id 含点号在挂载钩子崩溃并中断同批次 mounted 队列（楼层永远 Loading）
 - [ ] 通知、Chat、上传队列等 OpenAPI 后续提升模块
+
+## reCAPTCHA 回归检查
+
+`npm run test` 包含接口策略、脚本共享/失败重试/超时及 token 生命周期测试。
+浏览器回归使用模拟 Google 和 API 响应，不创建真实账户或提交：
+
+```bash
+VITE_RECAPTCHA_V2_SITE_KEY=test-v2 VITE_RECAPTCHA_V3_SITE_KEY=test-v3 VITE_API_BASE_URL=/api/v1 npm run dev -- --port 5175
+# 另一个终端
+node scripts/recaptcha-smoke.mjs
+```
+
+脚本覆盖登录 checkbox、失败后重新验证、SPA 页面切换、v2/v3 共存、并发提交 action 与 token 隔离、过期回调和全局敏感操作验证。真实站点仍需使用允许当前域名的 site-key 与后端 secret 完成 Google 联调。

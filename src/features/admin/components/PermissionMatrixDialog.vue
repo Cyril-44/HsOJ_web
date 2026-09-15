@@ -88,6 +88,7 @@ watch(
     if (props.preset === 'shutdown-discussion') applyPresetShutdown()
     reason.value = ''
     captchaToken.value = ''
+    captchaRef.value?.reset()
     dialogError.value = ''
     successCount.value = null
   },
@@ -189,6 +190,8 @@ async function submitChanges() {
   } catch (error: unknown) {
     dialogError.value = getApiErrorMessage(error)
   } finally {
+    captchaRef.value?.reset()
+    captchaToken.value = ''
     isSubmitting.value = false
   }
 }

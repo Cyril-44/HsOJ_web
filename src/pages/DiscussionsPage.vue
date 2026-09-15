@@ -8,7 +8,6 @@ import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
 import { canCreateInDomainKind } from '../shared/domain/role-catalog'
-import { ensureRecaptchaV3Token } from '../shared/domain/useRecaptcha'
 
 /**
  * 讨论区列表（域感知）：全域 /discussions 与团队 /team/:uuid/discussions
@@ -88,7 +87,6 @@ async function createThread() {
   isCreating.value = true
   createError.value = ''
   try {
-    await ensureRecaptchaV3Token('discussion_publish')
     const result = await discussionApi.create({
       domainId: apiDomainId.value,
       title: newTitle.value.trim(),

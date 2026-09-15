@@ -15,10 +15,10 @@ import type {
 } from './types'
 
 export const authApi = {
-  register: (payload: RegisterRequest) =>
-    unwrapResponse<AuthResponse>(http.post('/auth/register', payload)),
-  login: (payload: LoginRequest) =>
-    unwrapResponse<AuthResponse>(http.post('/auth/login', payload)),
+  register: (payload: RegisterRequest, captchaToken?: string) =>
+    unwrapResponse<AuthResponse>(http.post('/auth/register', payload, { headers: { 'X-Recaptcha-Token': captchaToken } })),
+  login: (payload: LoginRequest, captchaToken?: string) =>
+    unwrapResponse<AuthResponse>(http.post('/auth/login', payload, { headers: { 'X-Recaptcha-Token': captchaToken } })),
   refresh: () => unwrapResponse<AuthResponse>(http.post('/auth/refresh')),
   me: () => unwrapResponse<User>(http.get('/auth/me')),
   logout: () => http.post('/auth/logout').then(() => undefined),

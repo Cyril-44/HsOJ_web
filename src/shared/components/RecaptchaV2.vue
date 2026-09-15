@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   isRecaptchaV2Configured,
   recaptchaV2SiteKey,
+  loadGrecaptcha,
 } from '../domain/useRecaptcha'
 
 /**
@@ -19,40 +20,50 @@ const container = ref<HTMLDivElement | null>(null)
 const isFailed = ref(false)
 let widgetId: number | null = null
 
-onMounted(async () => {
+let disposed = false
+async function renderWidget() {
   if (!isRecaptchaV2Configured() || !container.value) return
+  isFailed.value = false
   try {
-    // v2 与 v3 脚本互斥（render 参数不同），v2 用 onload 显式回调加载。
-    window.__hsojRecaptchaOnload = () => {
-      const grecaptcha = window.grecaptcha
-      if (!container.value || typeof grecaptcha?.render !== 'function') {
+    const api = await loadGrecaptcha()
+    if (disposed || !container.value) return
+    widgetId = api.render(container.value, {
+      sitekey: recaptchaV2SiteKey(),
+      callback: (token) => {
+        if (!disposed) {
+          isFailed.value = false
+          emit('verified', token)
+        }
+      },
+      'expired-callback': () => emit('expired'),
+      'error-callback': () => {
         isFailed.value = true
-        return
-      }
-      widgetId = grecaptcha.render(container.value, {
-        sitekey: recaptchaV2SiteKey(),
-        callback: (token: string) => emit('verified', token),
-        'expired-callback': () => emit('expired'),
-      })
-    }
-    const script = document.createElement('script')
-    script.src =
-      'https://www.google.com/recaptcha/api.js?onload=__hsojRecaptchaOnload&render=explicit'
-    script.async = true
-    script.defer = true
-    document.head.appendChild(script)
+        emit('expired')
+      },
+    })
   } catch {
-    isFailed.value = true
+    if (!disposed) {
+      isFailed.value = true
+      emit('expired')
+    }
   }
+}
+onMounted(renderWidget)
+onBeforeUnmount(() => {
+  disposed = true
+  reset()
 })
 
-onBeforeUnmount(() => {
-  if (widgetId !== null && typeof window.grecaptcha?.reset === 'function') {
-    window.grecaptcha.reset(widgetId)
+function retry() {
+  if (widgetId === null) void renderWidget()
+  else {
+    isFailed.value = false
+    reset()
   }
-})
+}
 
 function reset() {
+  emit('expired')
   if (widgetId !== null && typeof window.grecaptcha?.reset === 'function') {
     window.grecaptcha.reset(widgetId)
   }
@@ -72,6 +83,12 @@ defineExpose({ reset })
       class="muted"
     >
       {{ $t('captcha.loadFailed') }}
+      <button
+        type="button"
+        @click="retry"
+      >
+        {{ $t('captcha.retry') }}
+      </button>
     </p>
   </div>
   <p
