@@ -433,6 +433,14 @@ export default {
     penalty: '罚时',
     totalScore: '总分',
   },
+  toast: {
+    region: '消息提醒',
+    success: '操作成功',
+    error: '操作失败',
+    info: '提示',
+    warning: '注意',
+    close: '关闭消息',
+  },
   captcha: {
     title: '人机验证',
     retry: '重试',

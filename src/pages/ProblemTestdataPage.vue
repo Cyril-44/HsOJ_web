@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -37,8 +38,8 @@ const selectedRevisionId = ref('')
 const draftGroups = ref<DraftGroup[]>([])
 const isLoading = ref(true)
 const isacting = ref(false)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success')
 
 const selectedRevision = computed(
   () => revisions.value.find((item) => item.id === selectedRevisionId.value) ?? null,
@@ -192,18 +193,7 @@ onMounted(load)
         @run="publishRevision"
       />
     </div>
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-    <p
-      v-if="actionMessage"
-      class="success-message card"
-    >
-      {{ actionMessage }}
-    </p>
+
     <div
       v-if="isLoading"
       class="card status-card"

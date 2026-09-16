@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { authApi } from '../features/auth/api'
@@ -27,8 +28,8 @@ const newPassword = ref('')
 const confirmNewPassword = ref('')
 const isLoading = ref(true)
 const isacting = ref(false)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success')
 
 async function loadSettings() {
   isLoading.value = true
@@ -104,7 +105,6 @@ function savePreferences() {
   }, t('settings.messages.prefsSaved'))
 }
 
-
 function changeEmail() {
   if (!currentPassword.value || !newEmail.value) {
     errorMessage.value = t('settings.messages.emailRequired')
@@ -170,18 +170,7 @@ onMounted(loadSettings)
         <h1>{{ $t('nav.settings') }}</h1>
       </div>
     </div>
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-    <p
-      v-if="actionMessage"
-      class="success-message card"
-    >
-      {{ actionMessage }}
-    </p>
+
     <div
       v-if="isLoading"
       class="card status-card"

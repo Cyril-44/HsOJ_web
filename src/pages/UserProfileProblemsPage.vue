@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { problemApi } from '../features/problem/api'
@@ -21,7 +22,7 @@ const isSelf = computed(() => auth.user?.id === userId.value)
 
 const problems = ref<ProblemSummary[]>([])
 const isLoading = ref(true)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 
 async function load() {
   isLoading.value = true
@@ -61,12 +62,7 @@ onMounted(load)
         + {{ $t('personalProblem.new') }}
       </RouterLink>
     </div>
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
+
     <div
       v-if="isLoading"
       class="card status-card"

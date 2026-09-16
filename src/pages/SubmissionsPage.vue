@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
@@ -19,7 +20,7 @@ const scope = ref<ScopeTab>('public')
 const submissions = ref<SubmissionView[]>([])
 const isLoading = ref(true)
 const hasError = ref(false)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 const keyword = ref('')
 const status = ref<string>('all')
 const updatedAt = ref('')
@@ -69,7 +70,6 @@ async function loadSubmissions() {
   }
 }
 
-
 function switchScope(next: ScopeTab) {
   scope.value = next
   void loadSubmissions()
@@ -101,13 +101,6 @@ onUnmounted(() => window.clearInterval(refreshTimer))
         {{ $t('common.retry') }}
       </button>
     </div>
-
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
 
     <form
       class="filter-bar card"
@@ -167,9 +160,6 @@ onUnmounted(() => window.clearInterval(refreshTimer))
       v-else-if="hasError"
       class="card status-card"
     >
-      <p class="error-message">
-        {{ errorMessage }}
-      </p>
       <button
         class="primary"
         type="button"

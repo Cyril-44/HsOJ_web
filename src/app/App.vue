@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NotificationCenter from '../shared/notifications/NotificationCenter.vue'
 import RecaptchaChallenge from '../shared/components/RecaptchaChallenge.vue'
 import { NConfigProvider } from 'naive-ui'
 import { onMounted } from 'vue'
@@ -12,6 +13,7 @@ onMounted(() => auth.loadCurrentUser())
 
 <template>
   <NConfigProvider :theme="naiveTheme">
+    <NotificationCenter />
     <RouterView />
     <RecaptchaChallenge />
   </NConfigProvider>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { contestApi } from '../features/contest/api'
@@ -17,7 +18,7 @@ const userId = computed(() => String(route.params.id ?? ''))
 const created = ref<ContestRules[]>([])
 const participating = ref<ContestRules[]>([])
 const isLoading = ref(true)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 /** participantId 参数不被后端识别（返回全量）时置 true。 */
 const participatingUnsupported = ref(false)
 
@@ -63,12 +64,7 @@ onMounted(load)
     <div class="page-heading">
       <h1>{{ $t('profile.tabs.contests') }}</h1>
     </div>
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
+
     <div
       v-if="isLoading"
       class="card status-card"

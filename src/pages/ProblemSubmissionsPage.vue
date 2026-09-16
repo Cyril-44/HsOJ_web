@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { submissionApi } from '../features/submission/api'
@@ -21,7 +22,7 @@ const scope = ref<ScopeTab>('public')
 
 const submissions = ref<SubmissionView[]>([])
 const isLoading = ref(true)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 
 const SCOPE_TABS: Array<{ value: ScopeTab; labelKey: string }> = [
   { value: 'public', labelKey: 'submission.scope.public' },
@@ -73,13 +74,6 @@ onMounted(load)
         <h1>{{ $t('problem.submissions') }}</h1>
       </div>
     </div>
-
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
 
     <div class="card submission-scope-bar">
       <button

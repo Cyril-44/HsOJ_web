@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -26,15 +27,15 @@ const teams = ref<TeamProfile[]>([])
 const scope = ref<TeamListScope>('all')
 const keyword = ref('')
 const isLoading = ref(true)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success')
 
 const isCreateOpen = ref(false)
 const newName = ref('')
 const newDescription = ref('')
 const newIsPublic = ref(true)
 const isCreating = ref(false)
-const createError = ref('')
+const createError = useNotificationMessage('error')
 
 const SCOPES: Array<{ value: TeamListScope; labelKey: string }> = [
   { value: 'all', labelKey: 'team.scope.all' },
@@ -131,19 +132,6 @@ onMounted(loadTeams)
       </button>
     </div>
 
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-    <p
-      v-if="actionMessage"
-      class="success-message card"
-    >
-      {{ actionMessage }}
-    </p>
-
     <!-- 创建团队 -->
     <form
       v-if="isCreateOpen"
@@ -173,12 +161,7 @@ onMounted(loadTeams)
         >
         {{ $t('team.isPublic') }}
       </label>
-      <p
-        v-if="createError"
-        class="error-message"
-      >
-        {{ createError }}
-      </p>
+
       <button
         class="primary"
         type="submit"

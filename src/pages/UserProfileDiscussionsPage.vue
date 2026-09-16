@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { discussionApi } from '../features/discussion/api'
@@ -14,7 +15,7 @@ const userId = computed(() => String(route.params.id ?? ''))
 
 const items = ref<DiscussionListItem[]>([])
 const isLoading = ref(true)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 
 async function load() {
   isLoading.value = true
@@ -37,12 +38,7 @@ onMounted(load)
     <div class="page-heading">
       <h1>{{ $t('profile.tabs.discussions') }}</h1>
     </div>
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
+
     <div
       v-if="isLoading"
       class="card status-card"

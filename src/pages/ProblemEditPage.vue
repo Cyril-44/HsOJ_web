@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -67,8 +68,8 @@ const selectedLocale = ref<Locale>(locale.value)
 const isLoading = ref(true)
 const isSaving = ref(false)
 const restoringRevisionId = ref('')
-const errorMessage = ref('')
-const successMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const successMessage = useNotificationMessage('success')
 
 const supportedLocales: Locale[] = ['zh-CN', 'en-US']
 const normalizedLocales = computed(() =>
@@ -449,19 +450,6 @@ onMounted(load)
       {{ $t('common.loading') }}
     </div>
     <template v-else>
-      <p
-        v-if="errorMessage"
-        class="error-message card"
-      >
-        {{ errorMessage }}
-      </p>
-      <p
-        v-if="successMessage"
-        class="success-message card"
-      >
-        {{ successMessage }}
-      </p>
-
       <form
         class="card form-grid"
         @submit.prevent="save(automaticSaveReason())"

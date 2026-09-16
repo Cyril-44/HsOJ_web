@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { teamApi } from '../features/team/api'
 import type { TeamProfile } from '../features/team/types'
@@ -21,8 +22,8 @@ const editName = ref('')
 const editDescription = ref('')
 const editIconUrl = ref('')
 const isSaving = ref(false)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success', true)
 const memberCount = ref<number | null>(null)
 
 const shown = computed<TeamProfile | undefined>(
@@ -85,19 +86,6 @@ onMounted(loadCount)
 
 <template>
   <section class="page team-home">
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-    <p
-      v-if="actionMessage"
-      class="success-message card"
-    >
-      {{ $t(actionMessage) }}
-    </p>
-
     <div class="card team-home-card">
       <div class="team-home-head">
         <img

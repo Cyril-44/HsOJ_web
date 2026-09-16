@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { discussionApi, floorsApi } from '../features/discussion/api'
@@ -34,18 +35,18 @@ const floors = computed(() => floorsApi(discussionId.value))
 const discussion = ref<Discussion | null>(null)
 const revisions = ref<DiscussionRevision[]>([])
 const isLoading = ref(true)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success', true)
 
 const isEditing = ref(false)
 const editTitle = ref('')
 const editBody = ref('')
 const isSaving = ref(false)
-const editError = ref('')
+const editError = useNotificationMessage('error', true)
 
 const replyTarget = ref<Reply | null>(null)
 const isReplying = ref(false)
-const replyError = ref('')
+const replyError = useNotificationMessage('error')
 const floorListRef = ref<InstanceType<typeof ReplyList> | null>(null)
 
 const canModerate = computed(() => can('discussion.moderate'))
@@ -204,19 +205,6 @@ onMounted(load)
       ← {{ $t('discussion.title') }}
     </RouterLink>
 
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-    <p
-      v-if="actionMessage"
-      class="success-message card"
-    >
-      {{ $t(actionMessage) }}
-    </p>
-
     <div
       v-if="isLoading"
       class="card status-card"
@@ -307,12 +295,7 @@ onMounted(load)
             </div>
             <MarkdownEditor v-model="editBody" />
           </div>
-          <p
-            v-if="editError"
-            class="error-message"
-          >
-            {{ editError.startsWith('discussion.') ? $t(editError) : editError }}
-          </p>
+
           <div class="button-row">
             <ReasonAction
               :action-label="$t('common.save')"
@@ -414,12 +397,7 @@ onMounted(load)
       />
 
       <!-- 回帖框（被锁定/被暂停权限时自动降级；回复某楼自动带引用与 parentId） -->
-      <p
-        v-if="replyError"
-        class="error-message"
-      >
-        {{ replyError }}
-      </p>
+
       <ReplyComposer
         permission="discussion.reply"
         :reply-target="replyTarget"

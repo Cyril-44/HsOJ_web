@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { useI18n } from 'vue-i18n'
 import { onMounted, ref } from 'vue'
 import { getApiErrorMessage } from '../shared/api/http'
@@ -12,7 +13,7 @@ const translations = ref<unknown>(null)
 const locale = ref(navigator.language.startsWith('en') ? 'en-US' : 'zh-CN')
 const isLoading = ref(true)
 const isacting = ref(false)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 
 async function load() {
   isLoading.value = true
@@ -73,12 +74,7 @@ onMounted(load)
         </button>
       </div>
     </div>
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
+
     <div
       v-if="isLoading"
       class="card status-card"

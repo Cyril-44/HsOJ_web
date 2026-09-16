@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { notify, useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { driveApi } from '../features/drive/api'
@@ -19,8 +20,8 @@ const { t } = useI18n()
 const driveName = ref('')
 const nodes = ref<DriveNode[]>([])
 const isLoading = ref(true)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success')
 
 const showDeleted = ref(false)
 const visibleNodes = computed(() =>
@@ -35,7 +36,7 @@ const isUploadOpen = ref(false)
 const uploadName = ref('')
 const uploadContent = ref('')
 const isUploading = ref(false)
-const uploadError = ref('')
+const uploadError = useNotificationMessage('error')
 const uploadTargetId = ref('')
 
 function beginUpload(target?: DriveNode) {
@@ -74,8 +75,6 @@ async function upload() {
 
 /* ------------------------------ 下载 ------------------------------ */
 
-const downloadErrors = ref<Record<string, string>>({})
-
 async function download(node: DriveNode) {
   try {
     const result = await driveApi.downloadUrl(node.fileId)
@@ -83,9 +82,9 @@ async function download(node: DriveNode) {
       window.open(result.url, '_blank', 'noopener')
       return
     }
-    downloadErrors.value[node.id] = t('submission.artifact.emptyUrl')
+    notify(t('submission.artifact.emptyUrl'), 'error')
   } catch (error: unknown) {
-    downloadErrors.value[node.id] = getApiErrorMessage(error)
+    notify(getApiErrorMessage(error), 'error')
   }
 }
 
@@ -178,19 +177,6 @@ onMounted(load)
       </button>
     </div>
 
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-    <p
-      v-if="actionMessage"
-      class="success-message card"
-    >
-      {{ actionMessage }}
-    </p>
-
     <!-- 上传 / 新版本 -->
     <form
       v-if="isUploadOpen"
@@ -221,12 +207,7 @@ onMounted(load)
           required
         />
       </label>
-      <p
-        v-if="uploadError"
-        class="error-message"
-      >
-        {{ uploadError }}
-      </p>
+
       <div class="button-row">
         <button
           class="primary"
@@ -316,12 +297,6 @@ onMounted(load)
               />
             </span>
           </div>
-          <p
-            v-if="downloadErrors[node.id]"
-            class="error-message drive-download-error"
-          >
-            {{ downloadErrors[node.id] }}
-          </p>
 
           <!-- 版本历史 + 恢复 -->
           <div

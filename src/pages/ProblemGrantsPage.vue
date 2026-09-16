@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -28,8 +29,8 @@ const editingId = ref('')
 const deleteReason = ref('')
 const isLoading = ref(true)
 const isacting = ref(false)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success')
 
 function payload(): ProblemGrantInput | null {
   if (!subjectId.value.trim() || !reason.value.trim()) {
@@ -141,18 +142,6 @@ onMounted(load)
         <h1>{{ slug }} · {{ $t('grants.title') }}</h1>
       </div>
     </div>
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-    <p
-      v-if="actionMessage"
-      class="success-message card"
-    >
-      {{ actionMessage }}
-    </p>
 
     <form
       class="card form-grid"

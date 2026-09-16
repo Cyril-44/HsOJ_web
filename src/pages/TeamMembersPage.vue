@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { teamApi } from '../features/team/api'
@@ -29,8 +30,8 @@ const { domainId, role } = useDomain()
 const members = ref<TeamMember[]>([])
 const blacklist = ref<BlacklistEntry[]>([])
 const isLoading = ref(true)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success', true)
 
 const isMatrixOpen = ref(false)
 const matrixTarget = ref<TeamMember | null>(null)
@@ -177,19 +178,6 @@ onMounted(load)
         + {{ $t('team.addMember') }}
       </button>
     </div>
-
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-    <p
-      v-if="actionMessage"
-      class="success-message card"
-    >
-      {{ $t(actionMessage) }}
-    </p>
 
     <!-- 添加成员 -->
     <form
@@ -365,7 +353,7 @@ onMounted(load)
       "
       :domain-id="domainId"
       :current-role="role"
-      @applied="actionMessage = 'permissions.dialog.appliedGeneric'"
+      @applied="load"
     />
   </section>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { problemApi } from '../features/problem/api'
@@ -16,7 +17,7 @@ const { domainPath, profile, kind, domainId } = useDomain()
 const problems = ref<ProblemSummary[]>([])
 const isLoading = ref(true)
 const hasError = ref(false)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 const keyword = ref('')
 const visibility = ref<ProblemVisibility | 'all'>('all')
 
@@ -158,9 +159,6 @@ onMounted(loadProblems)
       v-else-if="hasError"
       class="card status-card"
     >
-      <p class="error-message">
-        {{ errorMessage }}
-      </p>
       <button
         class="primary"
         type="button"

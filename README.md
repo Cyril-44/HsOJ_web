@@ -156,3 +156,9 @@ node scripts/recaptcha-smoke.mjs
 脚本覆盖登录 checkbox、失败后重新验证、SPA 页面切换、v2/v3 共存、并发提交 action 与 token 隔离、过期回调和非 auth 操作静默验证。真实站点仍需使用允许当前域名的 site-key 与后端 secret 完成 Google 联调。
 
 后端配套要求：`/admin` 与 `/domains` 必须使用 v3 secret，分别验证 `admin` / `domain_admin` action；旧 OpenAPI 中的 `v2_checkbox` 策略需同步调整。
+
+## 全局操作消息
+
+成功、失败和表单操作提示统一显示在右上角 `NotificationCenter`，支持滑入/淡出、最多 5 张卡片、手动关闭、悬停/键盘聚焦暂停及减少动画偏好。成功提示停留 4.5 秒，错误提示停留 8 秒；导航不会清除未到期的消息。持续性的权限状态与字段校验说明仍保留在对应控件附近。
+
+新操作调用 `shared/notifications/notifications.ts` 的 `notify(message, kind)`；需要保留页面错误状态时使用 `useNotificationMessage(kind)`。浏览器回归：启动 5175 端口开发服务后运行 `node scripts/notifications-smoke.mjs`。

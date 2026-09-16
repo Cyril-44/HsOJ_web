@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { useI18n } from 'vue-i18n'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -19,7 +20,7 @@ const displayName = ref('')
 const email = ref('')
 const password = ref('')
 const confirmPassword = ref('')
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 
 async function register() {
   if (auth.isLoading || !captchaReady.value) return
@@ -60,13 +61,7 @@ async function register() {
       </p>
       <h1>{{ $t('auth.registerTitle') }}</h1>
     </div>
-    <p
-      v-if="errorMessage"
-      class="error-message"
-      role="alert"
-    >
-      {{ errorMessage }}
-    </p>
+
     <form @submit.prevent="register">
       <label>
         {{ $t('auth.displayName') }}

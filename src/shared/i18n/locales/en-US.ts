@@ -433,6 +433,14 @@ export default {
     penalty: 'Penalty',
     totalScore: 'Total',
   },
+  toast: {
+    region: 'Notifications',
+    success: 'Success',
+    error: 'Error',
+    info: 'Information',
+    warning: 'Warning',
+    close: 'Dismiss notification',
+  },
   captcha: {
     title: 'Human verification',
     retry: 'Retry',

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -26,7 +27,7 @@ const items = ref<PostListItem[]>([])
 const nextCursor = ref('')
 const isLoading = ref(true)
 const isLoadingMore = ref(false)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 
 const keyword = ref('')
 const sort = ref<'createdAt' | 'updatedAt' | 'title'>('createdAt')
@@ -39,16 +40,13 @@ const title = ref('')
 const body = ref('')
 const formVisibility = computed(() => visibilityConcept.value.postVisibility)
 const isCreating = ref(false)
-const createError = ref('')
+const createError = useNotificationMessage('error')
 
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{1,127}$/
 
 const hasMore = computed(() => nextCursor.value !== '')
 
 const { t: i18nT } = useI18n()
-function displayError(value: string): string {
-  return value.startsWith('blog.') ? i18nT(value) : value
-}
 
 const visibilityLabels: Record<PostVisibility, string> = {
   public: 'blog.visibilityPublic',
@@ -99,11 +97,11 @@ async function loadMore() {
 
 async function createPost() {
   if (!SLUG_PATTERN.test(slug.value.trim())) {
-    createError.value = 'blog.slugInvalid'
+    createError.value = i18nT('blog.slugInvalid')
     return
   }
   if (!title.value.trim() || !body.value.trim()) {
-    createError.value = 'blog.formRequired'
+    createError.value = i18nT('blog.formRequired')
     return
   }
   isCreating.value = true
@@ -154,13 +152,6 @@ onMounted(load)
       </PermissionGuard>
     </div>
 
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-
     <!-- 发布博客 -->
     <form
       v-if="isFormOpen"
@@ -198,12 +189,7 @@ onMounted(load)
         </div>
         <MarkdownEditor v-model="body" />
       </div>
-      <p
-        v-if="createError"
-        class="error-message"
-      >
-        {{ displayError(createError) }}
-      </p>
+
       <div class="button-row">
         <button
           class="primary"

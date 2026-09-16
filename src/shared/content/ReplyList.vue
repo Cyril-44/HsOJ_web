@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import MarkdownRenderer from '../components/MarkdownRenderer.vue'
 import MarkdownEditor from '../components/MarkdownEditor.vue'
@@ -39,13 +40,13 @@ const items = ref<Reply[]>([])
 const nextCursor = ref('')
 const isLoading = ref(true)
 const isLoadingMore = ref(false)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 
 const editingId = ref('')
 const editBody = ref('')
-const editingError = ref('')
+const editingError = useNotificationMessage('error', true)
 const revisionsOf = ref<Record<string, ReplyRevision[]>>({})
-const actionError = ref('')
+const actionError = useNotificationMessage('error')
 
 const hasMore = computed(() => nextCursor.value !== '')
 
@@ -180,19 +181,6 @@ defineExpose({ reload: load })
 
 <template>
   <div class="reply-list">
-    <p
-      v-if="errorMessage"
-      class="error-message"
-    >
-      {{ errorMessage }}
-    </p>
-    <p
-      v-if="actionError"
-      class="error-message"
-    >
-      {{ actionError }}
-    </p>
-
     <div
       v-if="isLoading"
       class="card status-card"
@@ -277,12 +265,7 @@ defineExpose({ reload: load })
             height="160px"
             :editor-id="`reply-edit-${reply.id}`"
           />
-          <p
-            v-if="editingError"
-            class="error-message"
-          >
-            {{ $t(editingError) }}
-          </p>
+
           <div class="reply-edit-actions">
             <ReasonAction
               :action-label="$t('common.save')"

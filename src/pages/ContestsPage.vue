@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -24,7 +25,7 @@ const items = ref<ContestRules[]>([])
 const nextCursor = ref('')
 const isLoading = ref(true)
 const isLoadingMore = ref(false)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 
 const keyword = ref('')
 const sort = ref<'createdAt' | 'startsAt'>('startsAt')
@@ -32,7 +33,7 @@ const order = ref<'asc' | 'desc'>('asc')
 
 const isCreateOpen = ref(false)
 const isCreating = ref(false)
-const createError = ref('')
+const createError = useNotificationMessage('error')
 const form = ref({
   name: '',
   format: 'fully_open' as ContestFormat,
@@ -170,13 +171,6 @@ onMounted(load)
       </button>
     </div>
 
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-
     <!-- 创建比赛 -->
     <form
       v-if="isCreateOpen"
@@ -246,12 +240,7 @@ onMounted(load)
           :placeholder="$t('contest.problemsPlaceholder')"
         />
       </label>
-      <p
-        v-if="createError"
-        class="error-message"
-      >
-        {{ createError }}
-      </p>
+
       <button
         class="primary"
         type="submit"

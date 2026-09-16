@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { notify } from '../../../shared/notifications/notifications'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import axios from 'axios'
@@ -32,7 +33,6 @@ const { t: i18nT } = useI18n()
 function formatScore(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(2)
 }
-const downloadErrors = ref<Record<string, string>>({})
 
 type Group = {
   name: string
@@ -109,23 +109,22 @@ function artifactsOf(item: SubmissionCaseResult) {
   )
 }
 
-async function download(caseId: string, artifact: SubmissionArtifact, label: string) {
+async function download(artifact: SubmissionArtifact) {
   if (!artifact.fileId) return
-  const key = `${caseId}:${label}`
   try {
     const result = await platformApi.downloadUrl(artifact.fileId)
     if (result.url) {
       window.open(result.url, '_blank', 'noopener')
       return
     }
-    downloadErrors.value[key] = i18nT('submission.artifact.emptyUrl')
+    notify(i18nT('submission.artifact.emptyUrl'), 'error')
   } catch (error: unknown) {
     // 后端约定：闭源提交对无权者返回 403，按「无权下载」渲染而非重试。
     if (axios.isAxiosError(error) && error.response?.status === 403) {
-      downloadErrors.value[key] = i18nT('submission.artifact.forbidden')
+      notify(i18nT('submission.artifact.forbidden'), 'error')
       return
     }
-    downloadErrors.value[key] = getApiErrorMessage(error)
+    notify(getApiErrorMessage(error), 'error')
   }
 }
 
@@ -235,7 +234,7 @@ function formatBytes(bytes?: number): string {
                   v-if="item.artifacts?.[field.key]?.fileId"
                   class="secondary-action"
                   type="button"
-                  @click="download(item.caseId, item.artifacts![field.key]!, field.key)"
+                  @click="download(item.artifacts![field.key]!)"
                 >
                   {{ $t('submission.artifact.download') }}
                 </button>
@@ -243,12 +242,6 @@ function formatBytes(bytes?: number): string {
               <pre class="mono case-artifact-preview">{{
                 item.artifacts?.[field.key]?.preview ?? $t('submission.artifact.noPreview')
               }}</pre>
-              <p
-                v-if="downloadErrors[`${item.caseId}:${field.key}`]"
-                class="error-message"
-              >
-                {{ downloadErrors[`${item.caseId}:${field.key}`] }}
-              </p>
             </div>
           </div>
         </div>

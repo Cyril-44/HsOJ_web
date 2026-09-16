@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -28,8 +29,8 @@ const contestId = computed(() => String(route.params.contestId ?? ''))
 
 const contest = ref<ContestRules | null>(null)
 const isLoading = ref(true)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success')
 
 const isRegistering = ref(false)
 
@@ -37,7 +38,7 @@ const submitLabel = ref('')
 const submitLanguage = ref<'python3' | 'go' | 'cpp17'>('python3')
 const submitSource = ref('')
 const isSubmitting = ref(false)
-const submitError = ref('')
+const submitError = useNotificationMessage('error')
 
 const monacoLanguage = computed(() =>
   submitLanguage.value === 'python3'
@@ -163,19 +164,6 @@ onMounted(load)
       ← {{ $t('contest.list') }}
     </RouterLink>
 
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-    <p
-      v-if="actionMessage"
-      class="success-message card"
-    >
-      {{ actionMessage }}
-    </p>
-
     <div
       v-if="isLoading"
       class="card status-card"
@@ -296,12 +284,7 @@ onMounted(load)
             :language="monacoLanguage"
           />
         </div>
-        <p
-          v-if="submitError"
-          class="error-message"
-        >
-          {{ submitError }}
-        </p>
+
         <button
           class="primary"
           type="button"

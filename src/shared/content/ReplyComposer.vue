@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../notifications/notifications'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDomain } from '../domain/useDomain'
@@ -57,7 +58,7 @@ const needJoinOrLogin = computed(
 )
 
 const body = ref('')
-const localError = ref('')
+const localError = useNotificationMessage('error', true)
 /** 最近一次预填的引用脚手架，用于取消回复时按需清空。 */
 let lastScaffold = ''
 
@@ -140,12 +141,7 @@ async function submit() {
           :editor-id="`reply-composer-${permission}`"
         />
       </div>
-      <p
-        v-if="localError"
-        class="error-message"
-      >
-        {{ $t(localError) }}
-      </p>
+
       <div class="reply-actions">
         <button
           class="primary"

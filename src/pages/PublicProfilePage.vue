@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { useI18n } from 'vue-i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -11,7 +12,7 @@ const route = useRoute()
 const userId = computed(() => String(route.params.id ?? ''))
 const profile = ref<PublicProfile | null>(null)
 const isLoading = ref(true)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 
 async function load() {
   isLoading.value = true
@@ -40,9 +41,6 @@ onMounted(load)
       v-else-if="errorMessage"
       class="card status-card"
     >
-      <p class="error-message">
-        {{ errorMessage }}
-      </p>
       <button
         class="primary"
         type="button"

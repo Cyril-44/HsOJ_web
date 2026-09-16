@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
@@ -12,7 +13,7 @@ import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
 const auth = useAuthStore()
 const domainStore = useDomainStore()
 const health = ref<unknown>(null)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 const isLoading = ref(true)
 
 /* ---- 站点主页 Markdown 简介（根域档案 description，管理员可编辑） ---- */
@@ -21,7 +22,7 @@ const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
 const isEditingIntro = ref(false)
 const introDraft = ref('')
 const isSavingIntro = ref(false)
-const introError = ref('')
+const introError = useNotificationMessage('error')
 
 function beginEditIntro() {
   introDraft.value = intro.value
@@ -135,12 +136,7 @@ onMounted(() => {
         class="home-intro-editor"
       >
         <MarkdownEditor v-model="introDraft" />
-        <p
-          v-if="introError"
-          class="error-message"
-        >
-          {{ introError }}
-        </p>
+
         <div class="button-row">
           <button
             class="primary"

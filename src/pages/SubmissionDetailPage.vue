@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -26,8 +27,8 @@ const submission = ref<SubmissionView | null>(null)
 const view = ref<'cases' | 'source' | 'revisions'>('cases')
 const isLoading = ref(true)
 const hasError = ref(false)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success')
 const eventMessage = ref('')
 const isacting = ref(false)
 let eventController: AbortController | null = null
@@ -77,7 +78,7 @@ async function rejudge(reason: string) {
     )
     actionMessage.value = t('submission.rejudgeCreated')
   } catch (error: unknown) {
-    actionMessage.value = getApiErrorMessage(error)
+    errorMessage.value = getApiErrorMessage(error)
   } finally {
     isacting.value = false
   }
@@ -195,9 +196,6 @@ onUnmounted(() => {
       v-else-if="hasError"
       class="card status-card"
     >
-      <p class="error-message">
-        {{ errorMessage }}
-      </p>
       <button
         class="primary"
         type="button"
@@ -285,16 +283,6 @@ onUnmounted(() => {
 
       <p class="muted">
         {{ $t('submission.liveUpdate') }}：{{ eventMessage || t('submission.connecting') }}
-      </p>
-      <p
-        v-if="actionMessage"
-        :class="
-          actionMessage === t('submission.rejudgeCreated')
-            ? 'success-message'
-            : 'error-message'
-        "
-      >
-        {{ actionMessage }}
       </p>
 
       <div class="tabs">

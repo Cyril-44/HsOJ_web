@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { useI18n } from 'vue-i18n'
 import { onMounted, ref } from 'vue'
 import { problemApi } from '../features/problem/api'
@@ -27,8 +28,8 @@ const isEnabled = ref(true)
 const configJson = ref('{}')
 const isLoading = ref(true)
 const isacting = ref(false)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success')
 
 function parseConfig(): Record<string, unknown> {
   const parsed = JSON.parse(configJson.value || '{}') as unknown
@@ -110,18 +111,7 @@ onMounted(load)
         {{ $t('common.retry') }}
       </button>
     </div>
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-    <p
-      v-if="actionMessage"
-      class="success-message card"
-    >
-      {{ actionMessage }}
-    </p>
+
     <div
       v-if="isLoading"
       class="card status-card"

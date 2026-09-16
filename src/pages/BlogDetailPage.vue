@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { postApi, commentsApi } from '../features/article/api'
@@ -28,18 +29,18 @@ const comments = computed(() => commentsApi(slug.value))
 const post = ref<Post | null>(null)
 const revisions = ref<PostRevision[]>([])
 const isLoading = ref(true)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success', true)
 
 const isEditing = ref(false)
 const editTitle = ref('')
 const editBody = ref('')
 const isSaving = ref(false)
-const editError = ref('')
+const editError = useNotificationMessage('error', true)
 
 const commentTarget = ref<Reply | null>(null)
 const isCommenting = ref(false)
-const commentError = ref('')
+const commentError = useNotificationMessage('error')
 const commentListRef = ref<InstanceType<typeof ReplyList> | null>(null)
 
 const canModerate = computed(() => can('blog.moderate'))
@@ -170,19 +171,6 @@ onMounted(load)
       ← {{ $t('blog.title') }}
     </RouterLink>
 
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-    <p
-      v-if="actionMessage"
-      class="success-message card"
-    >
-      {{ $t(actionMessage) }}
-    </p>
-
     <div
       v-if="isLoading"
       class="card status-card"
@@ -260,12 +248,7 @@ onMounted(load)
             </div>
             <MarkdownEditor v-model="editBody" />
           </div>
-          <p
-            v-if="editError"
-            class="error-message"
-          >
-            {{ editError.startsWith('blog.') ? $t(editError) : editError }}
-          </p>
+
           <div class="button-row">
             <ReasonAction
               :action-label="$t('common.save')"
@@ -351,12 +334,6 @@ onMounted(load)
         @reply-to="(reply) => (commentTarget = reply)"
       />
 
-      <p
-        v-if="commentError"
-        class="error-message"
-      >
-        {{ commentError }}
-      </p>
       <ReplyComposer
         permission="blog.comment"
         :reply-target="commentTarget"

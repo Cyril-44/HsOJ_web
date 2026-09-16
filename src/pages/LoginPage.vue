@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { useI18n } from 'vue-i18n'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -18,7 +19,7 @@ const route = useRoute()
 const auth = useAuthStore()
 const email = ref('')
 const password = ref('')
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 
 async function login() {
   if (auth.isLoading || !captchaReady.value) return
@@ -52,13 +53,7 @@ async function login() {
       </p>
       <h1>{{ $t('auth.loginTitle') }}</h1>
     </div>
-    <p
-      v-if="errorMessage"
-      class="error-message"
-      role="alert"
-    >
-      {{ errorMessage }}
-    </p>
+
     <form @submit.prevent="login">
       <label>
         {{ $t('auth.email') }}

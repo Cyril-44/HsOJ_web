@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { siteAdminApi } from '../features/admin/api'
@@ -18,8 +19,8 @@ const auth = useAuthStore()
 
 const users = ref<SiteAdminUser[]>([])
 const isLoading = ref(false)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success')
 
 /* --------------------------- 读取（静默 v3） --------------------------- */
 
@@ -60,7 +61,7 @@ const dialog = ref<{
 } | null>(null)
 const reason = ref('')
 const isSubmitting = ref(false)
-const dialogError = ref('')
+const dialogError = useNotificationMessage('error')
 
 const isSelf = (user: SiteAdminUser) => user.id === auth.user?.id
 
@@ -135,19 +136,6 @@ onMounted(() => {
         <h1>{{ $t('adminUsers.title') }}</h1>
       </div>
     </div>
-
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-    <p
-      v-if="actionMessage"
-      class="success-message card"
-    >
-      {{ actionMessage }}
-    </p>
 
     <!-- 筛选 -->
     <form
@@ -283,12 +271,7 @@ onMounted(() => {
             maxlength="2048"
           />
         </label>
-        <p
-          v-if="dialogError"
-          class="error-message"
-        >
-          {{ dialogError }}
-        </p>
+
         <div class="button-row">
           <button
             class="primary"

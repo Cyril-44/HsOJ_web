@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -26,7 +27,7 @@ const items = ref<DiscussionListItem[]>([])
 const nextCursor = ref('')
 const isLoading = ref(true)
 const isLoadingMore = ref(false)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 
 const keyword = ref('')
 const sort = ref<'createdAt' | 'updatedAt' | 'floorCount'>('createdAt')
@@ -36,7 +37,7 @@ const isNewThreadOpen = ref(false)
 const newTitle = ref('')
 const newBody = ref('')
 const isCreating = ref(false)
-const createError = ref('')
+const createError = useNotificationMessage('error')
 
 const hasMore = computed(() => nextCursor.value !== '')
 
@@ -81,7 +82,7 @@ async function loadMore() {
 
 async function createThread() {
   if (!newTitle.value.trim() || !newBody.value.trim()) {
-    createError.value = 'discussion.formRequired'
+    createError.value = i18nT('discussion.formRequired')
     return
   }
   isCreating.value = true
@@ -107,9 +108,6 @@ function formatTime(iso: string): string {
 const { t: i18nT } = useI18n()
 
 /** 错误可能是 i18n key（表单校验）或后端原文，按前缀区分展示。 */
-function displayError(value: string): string {
-  return value.startsWith('discussion.') ? i18nT(value) : value
-}
 
 onMounted(load)
 </script>
@@ -133,13 +131,6 @@ onMounted(load)
       </button>
     </div>
 
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
-
     <!-- 发新帖 -->
     <form
       v-if="isNewThreadOpen"
@@ -161,12 +152,7 @@ onMounted(load)
         </div>
         <MarkdownEditor v-model="newBody" />
       </div>
-      <p
-        v-if="createError"
-        class="error-message"
-      >
-        {{ displayError(createError) }}
-      </p>
+
       <div class="button-row">
         <button
           class="primary"

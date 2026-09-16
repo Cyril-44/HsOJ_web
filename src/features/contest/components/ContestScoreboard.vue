@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../../../shared/notifications/notifications'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useLocale } from '../../../shared/i18n/useLocale'
 import { getApiErrorMessage } from '../../../shared/api/http'
@@ -50,7 +51,7 @@ const { locale } = useLocale()
 
 const board = ref<Scoreboard | null>(null)
 const isLoading = ref(true)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 const hiddenCode = ref('') // 403 scoreboard_hidden 等服务端策略码
 const now = ref(new Date())
 let pollTimer: ReturnType<typeof setInterval> | null = null
@@ -281,9 +282,6 @@ onBeforeUnmount(() => {
       v-else-if="errorMessage"
       class="status-card scoreboard-notice"
     >
-      <p class="error-message">
-        {{ errorMessage }}
-      </p>
       <button
         class="secondary"
         type="button"

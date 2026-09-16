@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { useI18n } from 'vue-i18n'
 import { computed, onMounted, ref } from 'vue'
 import UserPermissionManagement from '../features/admin/components/UserPermissionManagement.vue'
@@ -21,7 +22,7 @@ const { domainId, isGlobal, profile, role } = useDomain()
 
 const rows = ref<AdminUserRow[]>([])
 const isLoading = ref(true)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 const notice = ref('')
 
 const currentRole = computed(() => role.value)
@@ -80,12 +81,7 @@ onMounted(loadUsers)
     >
       {{ notice }}
     </p>
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
+
     <div
       v-if="isLoading"
       class="card status-card"

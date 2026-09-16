@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -24,8 +25,8 @@ const selectedLocale = ref('')
 const view = ref<'statement' | 'revisions' | 'grants'>('statement')
 const isLoading = ref(true)
 const hasError = ref(false)
-const errorMessage = ref('')
-const actionMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const actionMessage = useNotificationMessage('success')
 const restoringRevisionId = ref('')
 
 const currentRevision = computed(() => problem.value?.currentRevision)
@@ -75,7 +76,7 @@ async function exposeProblem(reason: string) {
       ? t('problem.exposeUpdated.exposed')
       : t('problem.exposeUpdated.unexposed')
   } catch (error: unknown) {
-    actionMessage.value = getApiErrorMessage(error)
+    errorMessage.value = getApiErrorMessage(error)
   } finally {
     isExposing.value = false
   }
@@ -122,7 +123,7 @@ async function restoreRevision(revision: ProblemRevision, reason: string) {
     syncSelectedLocale()
     actionMessage.value = t('problem.revisionRestored')
   } catch (error: unknown) {
-    actionMessage.value = getApiErrorMessage(error)
+    errorMessage.value = getApiErrorMessage(error)
   } finally {
     restoringRevisionId.value = ''
   }
@@ -137,7 +138,7 @@ async function retractProblem(reason: string) {
     await loadProblem()
     actionMessage.value = t('problem.retracted')
   } catch (error: unknown) {
-    actionMessage.value = getApiErrorMessage(error)
+    errorMessage.value = getApiErrorMessage(error)
   }
 }
 
@@ -150,7 +151,7 @@ async function restoreProblem(reason: string) {
     syncSelectedLocale()
     actionMessage.value = t('problem.restored')
   } catch (error: unknown) {
-    actionMessage.value = getApiErrorMessage(error)
+    errorMessage.value = getApiErrorMessage(error)
   }
 }
 
@@ -192,9 +193,6 @@ onMounted(loadProblem)
       v-else-if="hasError"
       class="card status-card"
     >
-      <p class="error-message">
-        {{ errorMessage }}
-      </p>
       <button
         class="primary"
         type="button"
@@ -317,13 +315,6 @@ onMounted(loadProblem)
           <strong>{{ formatDateTime(problem.updatedAt) }}</strong>
         </div>
       </div>
-
-      <p
-        v-if="actionMessage"
-        class="success-message"
-      >
-        {{ actionMessage }}
-      </p>
 
       <div class="tabs">
         <button

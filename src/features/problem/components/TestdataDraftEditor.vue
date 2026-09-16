@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../../../shared/notifications/notifications'
 import { computed, ref } from 'vue'
 import {
   assetSummary,
@@ -111,7 +112,7 @@ type CaseForm = {
 const editingKey = ref<string | null>(null)
 const editingGroupKey = ref<string | null>(null)
 const caseForm = ref<CaseForm | null>(null)
-const caseFormError = ref('')
+const caseFormError = useNotificationMessage('error', true)
 
 function emptyForm(): CaseForm {
   return {
@@ -532,12 +533,7 @@ const totalWeight = computed(() =>
                 placeholder="{}"
               />
             </details>
-            <p
-              v-if="caseFormError"
-              class="error-message"
-            >
-              {{ $t(caseFormError) }}
-            </p>
+
             <div class="testdata-case-form-actions">
               <button
                 class="primary"
@@ -622,12 +618,7 @@ const totalWeight = computed(() =>
             placeholder="{}"
           />
         </details>
-        <p
-          v-if="caseFormError"
-          class="error-message"
-        >
-          {{ $t(caseFormError) }}
-        </p>
+
         <div class="testdata-case-form-actions">
           <button
             class="primary"

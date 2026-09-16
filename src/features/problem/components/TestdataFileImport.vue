@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { notify } from '../../../shared/notifications/notifications'
+import { useI18n } from 'vue-i18n'
+const { t } = useI18n()
 import { computed, ref } from 'vue'
 import {
   detectTestCasePairs,
@@ -22,7 +25,6 @@ const emit = defineEmits<{
 const MAX_TEXT_BYTES = 2 * 1024 * 1024
 
 const files = ref<ImportedFile[]>([])
-const invalidFiles = ref<{ name: string; reason: string }[]>([])
 const isReading = ref(false)
 const isDragOver = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -90,10 +92,7 @@ async function ingestFiles(incoming: File[]) {
   try {
     for (const file of incoming) {
       if (file.size > MAX_TEXT_BYTES) {
-        invalidFiles.value.push({
-          name: file.name,
-          reason: 'tooLarge',
-        })
+        notify(t('testdata.importTooLarge', { name: file.name }), 'error')
         continue
       }
       try {
@@ -103,7 +102,7 @@ async function ingestFiles(incoming: File[]) {
           text: await readFileAsText(file),
         })
       } catch {
-        invalidFiles.value.push({ name: file.name, reason: 'unreadable' })
+        notify(t('testdata.importUnreadable', { name: file.name }), 'error')
       }
     }
   } finally {
@@ -134,7 +133,6 @@ function removeFile(name: string) {
 
 function clearAll() {
   files.value = []
-  invalidFiles.value = []
 }
 
 function applyImport() {
@@ -175,18 +173,6 @@ function formatSize(size: number): string {
         @change="onPick"
       >
     </div>
-
-    <p
-      v-for="item in invalidFiles"
-      :key="item.name"
-      class="error-message"
-    >
-      {{
-        item.reason === 'tooLarge'
-          ? $t('testdata.importTooLarge', { name: item.name })
-          : $t('testdata.importUnreadable', { name: item.name })
-      }}
-    </p>
 
     <template v-if="files.length > 0">
       <div class="import-pairs">

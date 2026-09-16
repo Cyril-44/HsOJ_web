@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -30,8 +31,8 @@ const disableAdvancedEditor = ref(
 const cppFileInput = ref<HTMLInputElement | null>(null)
 const isLoading = ref(true)
 const isSubmitting = ref(false)
-const errorMessage = ref('')
-const fileMessage = ref('')
+const errorMessage = useNotificationMessage('error')
+const fileMessage = useNotificationMessage('success')
 
 const maxCppUploadBytes = 100 * 1024
 
@@ -179,18 +180,6 @@ onMounted(load)
           {{ isSubmitting ? $t('common.loading') : $t('common.submit') }}
         </button>
       </div>
-      <p
-        v-if="errorMessage"
-        class="error-message card"
-      >
-        {{ errorMessage }}
-      </p>
-      <p
-        v-if="fileMessage"
-        class="success-message"
-      >
-        {{ fileMessage }}
-      </p>
 
       <form
         class="card submit-options"

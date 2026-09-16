@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { notify, useNotificationMessage } from '../../../shared/notifications/notifications'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -67,8 +68,7 @@ const allowSet = ref<Set<PermissionCode>>(new Set())
 const denySet = ref<Set<PermissionCode>>(new Set())
 const reason = ref('')
 const isSubmitting = ref(false)
-const dialogError = ref('')
-const successCount = ref<number | null>(null)
+const dialogError = useNotificationMessage('error')
 
 // 打开时初始化草稿：单目标回填其当前覆盖；批量默认空（可带 Preset）。
 watch(
@@ -84,7 +84,6 @@ watch(
     if (props.preset === 'shutdown-discussion') applyPresetShutdown()
     reason.value = ''
     dialogError.value = ''
-    successCount.value = null
   },
 )
 
@@ -169,7 +168,7 @@ async function submitChanges() {
       props.domainId,
       { updates, reason: reason.value.trim(), scope: 'domain' },
     )
-    successCount.value = result.items.length
+    notify(t('permissions.dialog.applied', { count: result.items.length }), 'success')
     for (const item of result.items) {
       domainStore.patchMembershipOverrides(
         props.domainId,
@@ -290,19 +289,6 @@ const canManageTargets = computed(() =>
     >
       {{ t('permissions.dialog.conflict') }}
     </NAlert>
-    <NAlert
-      v-if="successCount !== null"
-      type="success"
-      class="permission-alert"
-    >
-      {{ t('permissions.dialog.applied', { count: successCount }) }}
-    </NAlert>
-    <p
-      v-if="dialogError"
-      class="error-message"
-    >
-      {{ dialogError }}
-    </p>
 
     <label class="permission-reason">
       {{ t('permissions.dialog.reason') }}

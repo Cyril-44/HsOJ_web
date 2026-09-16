@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
 import { useDomain } from '../shared/domain/useDomain'
 import { getApiErrorMessage } from '../shared/api/http'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
-
 
 /**
  * 团队提交记录页（团队页「提交记录」选项卡）：
@@ -17,7 +17,7 @@ const { domainId, role } = useDomain()
 
 const submissions = ref<SubmissionView[]>([])
 const isLoading = ref(true)
-const errorMessage = ref('')
+const errorMessage = useNotificationMessage('error')
 const subjectFilter = ref<'all' | 'personal' | 'team'>('all')
 
 const FILTERS: Array<{ value: 'all' | 'personal' | 'team'; labelKey: string }> = [
@@ -83,13 +83,6 @@ onMounted(() => {
         {{ $t('common.retry') }}
       </button>
     </div>
-
-    <p
-      v-if="errorMessage"
-      class="error-message card"
-    >
-      {{ errorMessage }}
-    </p>
 
     <div
       v-if="!canView"
