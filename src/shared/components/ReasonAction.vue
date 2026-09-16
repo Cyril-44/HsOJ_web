@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, useId, watch, watchEffect } from 'vue'
 import type { CSSProperties } from 'vue'
 
 const props = withDefaults(
@@ -23,28 +23,85 @@ const isReasonPanelOpen = ref(false)
 const useManualReason = ref(false)
 const manualReason = ref('')
 const panelStyle = ref<CSSProperties>({})
+const root = ref<HTMLElement | null>(null)
+const trigger = ref<HTMLButtonElement | null>(null)
+const panel = ref<HTMLElement | null>(null)
+const panelId = useId()
 
 const selectedReason = computed(() =>
   useManualReason.value ? manualReason.value.trim() : props.autoReason,
 )
 
-function toggleReasonPanel(event: MouseEvent) {
-  isReasonPanelOpen.value = !isReasonPanelOpen.value
-  if (isReasonPanelOpen.value) {
-    const rectangle = (
-      event.currentTarget as HTMLElement
-    ).getBoundingClientRect()
-    const width = Math.min(430, window.innerWidth - 24)
-    panelStyle.value = {
-      position: 'fixed',
-      top: `${Math.min(rectangle.bottom + 8, window.innerHeight - 260)}px`,
-      left: `${Math.max(12, Math.min(rectangle.right - width, window.innerWidth - width - 12))}px`,
-      width: `${width}px`,
+function updatePosition() {
+  if (!trigger.value) return
+  const rectangle = trigger.value.getBoundingClientRect()
+  const width = Math.min(430, document.documentElement.clientWidth - 24)
+  panelStyle.value = {
+    position: 'absolute',
+    top: `${rectangle.bottom + window.scrollY + 8}px`,
+    left: `${window.scrollX + Math.max(12, Math.min(rectangle.right - width, document.documentElement.clientWidth - width - 12))}px`,
+    width: `${width}px`,
+  }
+}
+
+function closePanel(restoreFocus = false) {
+  isReasonPanelOpen.value = false
+  if (restoreFocus) trigger.value?.focus()
+}
+
+function toggleReasonPanel() {
+  if (isReasonPanelOpen.value) return closePanel()
+  if (!manualReason.value) manualReason.value = props.autoReason
+  updatePosition()
+  isReasonPanelOpen.value = true
+  void nextTick(() => {
+    if (isReasonPanelOpen.value) panel.value?.focus({ preventScroll: true })
+  })
+}
+
+function isInside(target: EventTarget | null) {
+  return target instanceof Node && (root.value?.contains(target) || panel.value?.contains(target))
+}
+
+watchEffect((onCleanup) => {
+  if (!isReasonPanelOpen.value) return
+  let frame = 0
+  const reposition = () => {
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(updatePosition)
+  }
+  const dismissOutside = (event: Event) => {
+    if (!isInside(event.target)) closePanel()
+  }
+  const dismissOnBlur = (event: FocusEvent) => {
+    if (event.relatedTarget && isInside(event.target) && !isInside(event.relatedTarget)) closePanel()
+  }
+  const onKeydown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closePanel(true)
     }
   }
-  if (isReasonPanelOpen.value && !manualReason.value)
-    manualReason.value = props.autoReason
-}
+  const onWindowBlur = () => closePanel()
+  window.addEventListener('blur', onWindowBlur)
+  document.addEventListener('pointerdown', dismissOutside, true)
+  document.addEventListener('focusin', dismissOutside, true)
+  document.addEventListener('focusout', dismissOnBlur, true)
+  document.addEventListener('keydown', onKeydown)
+  window.addEventListener('scroll', reposition, true)
+  window.addEventListener('resize', reposition)
+  onCleanup(() => {
+    cancelAnimationFrame(frame)
+    window.removeEventListener('blur', onWindowBlur)
+    document.removeEventListener('pointerdown', dismissOutside, true)
+    document.removeEventListener('focusin', dismissOutside, true)
+    document.removeEventListener('focusout', dismissOnBlur, true)
+    document.removeEventListener('keydown', onKeydown)
+    window.removeEventListener('scroll', reposition, true)
+    window.removeEventListener('resize', reposition)
+  })
+})
+watch(() => props.disabled, (disabled) => { if (disabled) closePanel() })
 
 function handleManualReasonChange(event: Event) {
   if ((event.target as HTMLInputElement).checked && !manualReason.value)
@@ -52,12 +109,18 @@ function handleManualReasonChange(event: Event) {
 }
 
 function run() {
-  if (!props.disabled) emit('run', selectedReason.value || props.autoReason)
+  if (!props.disabled) {
+    closePanel()
+    emit('run', selectedReason.value || props.autoReason)
+  }
 }
 </script>
 
 <template>
-  <div class="reason-action">
+  <div
+    ref="root"
+    class="reason-action"
+  >
     <div class="split-button-group">
       <button
         :class="buttonClass"
@@ -68,10 +131,13 @@ function run() {
         {{ actionLabel }}
       </button>
       <button
+        ref="trigger"
         :class="[buttonClass, 'reason-caret']"
         type="button"
         :disabled="disabled"
         :aria-expanded="isReasonPanelOpen"
+        :aria-controls="panelId"
+        aria-haspopup="dialog"
         :aria-label="$t('reasonAction.configureReason')"
         @click="toggleReasonPanel"
       >
@@ -82,6 +148,11 @@ function run() {
     <Teleport to="body">
       <div
         v-if="isReasonPanelOpen"
+        :id="panelId"
+        ref="panel"
+        role="dialog"
+        :aria-label="$t('reasonAction.title')"
+        tabindex="-1"
         class="reason-panel card"
         :style="panelStyle"
       >
@@ -110,7 +181,7 @@ function run() {
           <button
             class="secondary"
             type="button"
-            @click="isReasonPanelOpen = false"
+            @click="closePanel(true)"
           >
             {{ $t('common.confirm') }}
           </button>
@@ -119,3 +190,10 @@ function run() {
     </Teleport>
   </div>
 </template>
+
+<style scoped>
+.reason-panel {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+</style>
