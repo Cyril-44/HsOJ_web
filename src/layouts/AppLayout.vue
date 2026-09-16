@@ -734,7 +734,7 @@ async function logout() {
   width: 32px;
   height: 32px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--button-radius);
   background: transparent;
   color: var(--color-text-primary);
   cursor: pointer;
@@ -752,7 +752,7 @@ async function logout() {
   white-space: nowrap;
   min-width: 64px;
   padding: 0.35rem 0.85rem;
-  border-radius: 6px;
+  border-radius: var(--button-radius);
   border: 1px solid var(--color-border);
   color: var(--color-text-primary);
   text-decoration: none;
@@ -801,7 +801,7 @@ async function logout() {
 
 .logout-button {
   padding: 0.3rem 0.6rem;
-  border-radius: 6px;
+  border-radius: var(--button-radius);
   border: 1px solid var(--color-border);
   background: transparent;
   color: var(--color-text-secondary);
