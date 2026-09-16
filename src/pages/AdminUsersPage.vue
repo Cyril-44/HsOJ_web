@@ -3,8 +3,6 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { siteAdminApi } from '../features/admin/api'
 import type { SiteAdminUser } from '../features/admin/types'
-import RecaptchaV2 from '../shared/components/RecaptchaV2.vue'
-import { isRecaptchaV2Configured } from '../shared/domain/useRecaptcha'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
 
@@ -12,7 +10,7 @@ import { getApiErrorMessage } from '../shared/api/http'
  * 管理后台 · 站点用户管理（/admin/users）：
  * - 筛选：关键词（邮箱/昵称）、角色、启用状态；
  * - 操作：调整角色 或 封禁/解封——每次只能改其一，原因必填，
- *   写操作走 reCAPTCHA v2 Checkbox（openapi: v2_checkbox）；
+ *   写操作走 reCAPTCHA v3 静默验证；
  * - 封禁立即踢下线；管理员不能修改自己的账号（按钮禁用 + 提示）。
  */
 const { t } = useI18n()
@@ -23,21 +21,14 @@ const isLoading = ref(false)
 const errorMessage = ref('')
 const actionMessage = ref('')
 
-/* --------------------------- 读取（也要 v2） --------------------------- */
-
-const listCaptchaToken = ref('')
-const listCaptchaRef = ref<InstanceType<typeof RecaptchaV2> | null>(null)
-const patchCaptchaRef = ref<InstanceType<typeof RecaptchaV2> | null>(null)
-const listCaptchaReady = computed(
-  () => !isRecaptchaV2Configured() || listCaptchaToken.value.length > 0,
-)
+/* --------------------------- 读取（静默 v3） --------------------------- */
 
 const keyword = ref('')
 const roleFilter = ref<'all' | 'user' | 'moderator' | 'admin'>('all')
 const activeFilter = ref<'all' | 'active' | 'suspended'>('all')
 
 async function load() {
-  if (isLoading.value || !listCaptchaReady.value) return
+  if (isLoading.value) return
   isLoading.value = true
   errorMessage.value = ''
   try {
@@ -50,14 +41,11 @@ async function load() {
             ? undefined
             : activeFilter.value === 'active',
       },
-      listCaptchaToken.value,
     )
     users.value = result.items
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
-    listCaptchaRef.value?.reset()
-    listCaptchaToken.value = ''
     isLoading.value = false
   }
 }
@@ -71,7 +59,6 @@ const dialog = ref<{
   nextActive?: boolean
 } | null>(null)
 const reason = ref('')
-const patchCaptchaToken = ref('')
 const isSubmitting = ref(false)
 const dialogError = ref('')
 
@@ -81,7 +68,6 @@ function changeRole(user: SiteAdminUser, nextRole: 'user' | 'moderator' | 'admin
   if (isSelf(user) || nextRole === user.role) return
   dialog.value = { user, kind: 'role', nextRole }
   reason.value = ''
-  patchCaptchaToken.value = ''
   dialogError.value = ''
 }
 
@@ -89,15 +75,11 @@ function toggleActive(user: SiteAdminUser) {
   if (isSelf(user)) return
   dialog.value = { user, kind: 'isActive', nextActive: !user.isActive }
   reason.value = ''
-  patchCaptchaToken.value = ''
   dialogError.value = ''
 }
 
 const canSubmit = computed(
-  () =>
-    !isSubmitting.value &&
-    reason.value.trim().length > 0 &&
-    (!isRecaptchaV2Configured() || patchCaptchaToken.value.length > 0),
+  () => !isSubmitting.value && reason.value.trim().length > 0,
 )
 
 async function submitPatch() {
@@ -112,7 +94,6 @@ async function submitPatch() {
     const updated = await siteAdminApi.patchUser(
       dialog.value.user.id,
       payload,
-      patchCaptchaToken.value,
     )
     const index = users.value.findIndex((item) => item.id === updated.id)
     if (index >= 0) users.value[index] = updated
@@ -126,8 +107,6 @@ async function submitPatch() {
   } catch (error: unknown) {
     dialogError.value = getApiErrorMessage(error)
   } finally {
-    patchCaptchaRef.value?.reset()
-    patchCaptchaToken.value = ''
     isSubmitting.value = false
   }
 }
@@ -141,8 +120,8 @@ function formatTime(iso: string): string {
 }
 
 onMounted(() => {
-  // 未配置验证码（开发环境）时直接拉取。
-  if (!isRecaptchaV2Configured()) void load()
+  // 列表由请求层自动获取静默 v3 token。
+  void load()
 })
 </script>
 
@@ -204,27 +183,14 @@ onMounted(() => {
       <button
         class="secondary"
         type="submit"
-        :disabled="!listCaptchaReady"
+        :disabled="isLoading"
       >
         {{ $t('common.search') }}
       </button>
     </form>
 
-    <!-- 列表读取也需要 v2 验证码 -->
     <div
-      v-if="isRecaptchaV2Configured()"
-      class="card status-card"
-    >
-      <p>{{ $t('adminUsers.listCaptchaHint') }}</p>
-      <RecaptchaV2
-        ref="listCaptchaRef"
-        @expired="listCaptchaToken = ''"
-        @verified="(token) => { listCaptchaToken = token; load() }"
-      />
-    </div>
-
-    <div
-      v-else-if="isLoading"
+      v-if="isLoading"
       class="card status-card"
     >
       {{ $t('common.loading') }}
@@ -289,7 +255,7 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 修改弹窗：role / isActive 二选一 + 原因 + v2 -->
+    <!-- 修改弹窗：role / isActive 二选一 + 原因（请求层静默 v3） -->
     <div
       v-if="dialog"
       class="admin-dialog-overlay"
@@ -317,11 +283,6 @@ onMounted(() => {
             maxlength="2048"
           />
         </label>
-        <RecaptchaV2
-          ref="patchCaptchaRef"
-          @verified="(token) => (patchCaptchaToken = token)"
-          @expired="() => (patchCaptchaToken = '')"
-        />
         <p
           v-if="dialogError"
           class="error-message"

@@ -27,8 +27,6 @@ import type {
   DomainRole,
   PermissionCode,
 } from '../../../shared/domain/types'
-import RecaptchaV2 from '../../../shared/components/RecaptchaV2.vue'
-import { isRecaptchaV2Configured } from '../../../shared/domain/useRecaptcha'
 import { useDomainStore } from '../../../shared/domain/stores/domain'
 import { getApiErrorMessage } from '../../../shared/api/http'
 
@@ -36,7 +34,7 @@ import { getApiErrorMessage } from '../../../shared/api/http'
  * 权限分组矩阵弹窗（后台批量面板与团队用户管理共用）：
  * 按【题目/比赛/讨论/博客/其他】分组呈现「允许 / 禁止」双 CheckboxGroup，
  * 未勾选 = 继承，映射后端 BatchPermissionsRequest 的 allow/deny/clear；
- * 提交需审计原因 + reCAPTCHA v2 Checkbox（openapi: v2_checkbox）。
+ * 提交需审计原因 + reCAPTCHA v3 静默验证。
  */
 export type PermissionTargetRow = {
   userId: string
@@ -68,8 +66,6 @@ const domainStore = useDomainStore()
 const allowSet = ref<Set<PermissionCode>>(new Set())
 const denySet = ref<Set<PermissionCode>>(new Set())
 const reason = ref('')
-const captchaToken = ref('')
-const captchaRef = ref<InstanceType<typeof RecaptchaV2> | null>(null)
 const isSubmitting = ref(false)
 const dialogError = ref('')
 const successCount = ref<number | null>(null)
@@ -87,8 +83,6 @@ watch(
     }
     if (props.preset === 'shutdown-discussion') applyPresetShutdown()
     reason.value = ''
-    captchaToken.value = ''
-    captchaRef.value?.reset()
     dialogError.value = ''
     successCount.value = null
   },
@@ -156,8 +150,7 @@ const canSubmit = computed(
     !isSubmitting.value &&
     reason.value.trim().length > 0 &&
     conflictCodes.value.length === 0 &&
-    hasAnyChange.value &&
-    (!isRecaptchaV2Configured() || captchaToken.value.length > 0),
+    hasAnyChange.value,
 )
 
 async function submitChanges() {
@@ -175,7 +168,6 @@ async function submitChanges() {
     const result = await adminApi.batchUpdatePermissions(
       props.domainId,
       { updates, reason: reason.value.trim(), scope: 'domain' },
-      captchaToken.value,
     )
     successCount.value = result.items.length
     for (const item of result.items) {
@@ -190,8 +182,6 @@ async function submitChanges() {
   } catch (error: unknown) {
     dialogError.value = getApiErrorMessage(error)
   } finally {
-    captchaRef.value?.reset()
-    captchaToken.value = ''
     isSubmitting.value = false
   }
 }
@@ -324,11 +314,6 @@ const canManageTargets = computed(() =>
         :placeholder="t('permissions.dialog.reasonPlaceholder')"
       />
     </label>
-    <RecaptchaV2
-      ref="captchaRef"
-      @verified="(token) => (captchaToken = token)"
-      @expired="() => (captchaToken = '')"
-    />
 
     <template #footer>
       <div class="permission-dialog-footer">

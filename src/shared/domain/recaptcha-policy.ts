@@ -1,16 +1,16 @@
 export type RecaptchaPolicy = { version: 'v2' | 'v3'; action: string }
 
-/** Mirrors OpenAPI and the inherited policies documented by the Go API. */
+/** Frontend policy: only auth writes use v2; other protected operations use v3. */
 export function recaptchaPolicy(
   path: string,
   method: string,
 ): RecaptchaPolicy | null {
   const root = path.split('/')[1]
-  if (root === 'admin') return { version: 'v2', action: 'admin' }
+  if (root === 'admin') return { version: 'v3', action: 'admin' }
   if (!['post', 'put', 'patch', 'delete'].includes(method.toLowerCase()))
     return null
-  if (root === 'auth' || root === 'domains') {
-    return { version: 'v2', action: root === 'auth' ? 'auth' : 'domain_admin' }
+  if (root === 'auth') {
+    return { version: 'v2', action: 'auth' }
   }
   if (/^\/posts\/[^/]+\/comments(?:\/|$)/.test(path)) {
     return { version: 'v3', action: 'comment_publish' }
@@ -18,6 +18,7 @@ export function recaptchaPolicy(
   if (path.startsWith('/teams/join'))
     return { version: 'v3', action: 'team_join' }
   const actions: Record<string, string> = {
+    domains: 'domain_admin',
     problems: 'problem_write',
     testcases: 'problem_write',
     submissions: 'submission',

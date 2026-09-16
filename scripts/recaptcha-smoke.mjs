@@ -101,25 +101,17 @@ try {
     window.widgets.at(-1).options['expired-callback']()
   })
   assert(await submit.isDisabled())
-  // Sensitive operations without an inline widget use the global challenge.
-  await page.evaluate(() => {
-    import('/src/shared/api/http.ts').then(({ http }) => {
-      window.pendingCaptchaRequest = http.patch('/domains/0/profile', {}).then(
-        () => 'ok',
-        () => 'cancelled',
-      )
-    })
+  // Non-auth operations must complete silently without a checkbox dialog.
+  await page.evaluate(async () => {
+    const { http } = await import('/src/shared/api/http.ts')
+    await http.patch('/domains/0/profile', {})
+    await http.get('/admin/users')
   })
-  const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: 'Mock checkbox' }).click()
-  assert.equal(await page.evaluate(() => window.pendingCaptchaRequest), 'ok')
-  assert(
-    requests
-      .find((r) => r.path.endsWith('/domains/0/profile'))
-      .token.startsWith('v2-'),
-  )
+  assert.equal(await page.getByRole('dialog').count(), 0)
+  assert(requests.find(r => r.path.endsWith('/domains/0/profile')).token.startsWith('domain_admin-'))
+  assert(requests.find(r => r.path.endsWith('/admin/users')).token.startsWith('admin-'))
   console.log(
-    'PASS: login gating/retry, no refresh on invalid credentials, SPA remount, shared v2/v3 loader, unique concurrent tokens/actions, expiry, global v2 challenge',
+    'PASS: login gating/retry, no refresh on invalid credentials, SPA remount, shared v2/v3 loader, unique concurrent tokens/actions, expiry, silent non-auth verification',
   )
 } finally {
   await browser.close()

@@ -115,7 +115,7 @@ src/
 - 域内题目可被平台管理员「提升为全站公开」（`/problems/{slug}/expose`，ProblemDetailPage 提供开关与 🌐 徽标）。
 - 后台批量权限面板（`src/features/admin/components/UserPermissionManagement.vue`）按题目/比赛/讨论/博客分组呈现允许/禁止双 CheckboxGroup 矩阵，支持一键关停讨论、重置默认权限 Preset，并带 Admin 无法管理 SuperAdmin 的等级禁用逻辑。
 - 比赛榜单 `ContestScoreboard.vue` 按 `fully_open | csp | noi | acm` 赛制与封榜状态切换视图；赛制策略为纯函数（`scoreboard-policy.ts`，含单测）。
-- reCAPTCHA：`shared/domain/recaptcha-policy.ts` 按 OpenAPI 与后端继承策略匹配请求。HTTP 层在每次请求前获取独立 v3 token，使用对应 action（普通提交 `submission`、评论 `comment_publish` 等），不缓存、不复用 token；登录/注册内嵌 `<RecaptchaV2>`，账户设置、域管理等其他 v2 操作由全局验证弹窗处理。Checkbox 过期、错误或请求结束后清空，401 重放重新验证。两种版本共用脚本加载器，客户端统一从 `https://www.recaptcha.net/recaptcha/api.js` 加载，加载失败可重试。站点密钥经 `VITE_RECAPTCHA_V3_SITE_KEY` / `VITE_RECAPTCHA_V2_SITE_KEY` 配置；未配置对应版本时不发送 token，由后端决定是否放行。v2 与 v3 密钥不可相互替代，部署应同时配置并保持前后端策略一致。
+- reCAPTCHA：`shared/domain/recaptcha-policy.ts` 按前端验证策略匹配请求。HTTP 层在每次请求前获取独立 v3 token，使用对应 action（普通提交 `submission`、评论 `comment_publish` 等），不缓存、不复用 token；登录/注册内嵌 `<RecaptchaV2>`，只有 `/auth/` 写操作使用 v2（账户设置等通过全局验证弹窗处理）；后台用户目录、后台管理和域管理均使用静默 v3，普通读取不额外要求验证。Checkbox 过期、错误或请求结束后清空，401 重放重新验证。两种版本共用脚本加载器，客户端统一从 `https://www.recaptcha.net/recaptcha/api.js` 加载，加载失败可重试。站点密钥经 `VITE_RECAPTCHA_V3_SITE_KEY` / `VITE_RECAPTCHA_V2_SITE_KEY` 配置；未配置对应版本时不发送 token，由后端决定是否放行。v2 与 v3 密钥不可相互替代，部署应同时配置并保持前后端策略一致。
 
 ## 阶段状态
 
@@ -126,7 +126,7 @@ src/
 - [x] Python3/Go/C++17 提交、评测结果、测试点、修订历史、重测与 SSE
 - [x] 团队、Workspace、文件下载 URL、题库/题型与平台信息
 - [x] 域抽象层：`useDomain`、角色等级、个人权限覆盖、`v-permission` 与域感知路由工厂
-- [x] 后台用户权限批量管理面板（allow/deny/clear 三态 + Preset + v2 人机验证）
+- [x] 后台用户权限批量管理面板（allow/deny/clear 三态 + Preset + 静默 v3 人机验证）
 - [x] 赛制感知比赛榜单组件（fully_open/csp/noi/acm + ACM 封榜）
 - [x] 讨论区与博客（域感知列表/详情、贴吧楼层评论、锁定/置顶/审核、修订恢复）
 - [x] 比赛模块（域感知列表/创建、规则详情、报名、赛内提交、赛制感知榜单、expose）
@@ -135,7 +135,7 @@ src/
 - [x] 提交结果界面重构：判定徽标（图标+颜色）、总分/总耗时/总内存摘要、按子任务分组的测试点列表（每点得分、下拉展开持久化工件——输入/选手输出/标准错误/答案文件/Checker/交互输入，1KiB 截断预览 + 完整文件下载）、编译输出、修订历史
 - [x] 个人主页重构：结构对齐团队页（主页/我出的题目/我发布的讨论/我的比赛（放出的+参加的）/我写的博客），「我的创作」导航项已并入
 - [x] 题目列表域过滤：服务端 domainId 参数（designed）+ 客户端按归属域/映像兜底；题目可见性以人话标签展示（公开/域内可见/全站可见·映像）
-- [x] 管理后台站点用户管理（/admin/users：筛选/角色调整/封禁踢下线，v2 Checkbox 验证码，禁改自己）
+- [x] 管理后台站点用户管理（/admin/users：筛选/角色调整/封禁踢下线，静默 v3 验证，禁改自己）
 - [x] 个人云盘（/drive：UTF-8 文本上传、版本历史 + 恢复、软删、MinIO 预签名下载；Workspace 页有入口）
 - [x] 首用户开站引导提示（登录页；首个注册账号自动成为站点管理员）
 - [x] 提交记录页重构：公开广场（全域题 + 公开榜&成绩比赛的提交，scope=public designed）/ 我的 / 团队三视图；题目提交记录页 `/problems/:slug/submissions`（域感知，团队域含本团队过滤）
@@ -153,4 +153,6 @@ VITE_RECAPTCHA_V2_SITE_KEY=test-v2 VITE_RECAPTCHA_V3_SITE_KEY=test-v3 VITE_API_B
 node scripts/recaptcha-smoke.mjs
 ```
 
-脚本覆盖登录 checkbox、失败后重新验证、SPA 页面切换、v2/v3 共存、并发提交 action 与 token 隔离、过期回调和全局敏感操作验证。真实站点仍需使用允许当前域名的 site-key 与后端 secret 完成 Google 联调。
+脚本覆盖登录 checkbox、失败后重新验证、SPA 页面切换、v2/v3 共存、并发提交 action 与 token 隔离、过期回调和非 auth 操作静默验证。真实站点仍需使用允许当前域名的 site-key 与后端 secret 完成 Google 联调。
+
+后端配套要求：`/admin` 与 `/domains` 必须使用 v3 secret，分别验证 `admin` / `domain_admin` action；旧 OpenAPI 中的 `v2_checkbox` 策略需同步调整。
