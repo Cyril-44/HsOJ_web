@@ -14,7 +14,16 @@ import type {
 } from '../features/problem/types'
 import { getApiErrorMessage } from '../shared/api/http'
 import JsonEditorField from '../shared/components/JsonEditorField.vue'
-import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
+import StatementEditor from '../features/problem/components/StatementEditor.vue'
+import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
+import {
+  createLocaleDraft,
+  serializeLocales,
+  serializeDraft,
+  selectContent,
+  supportedLocales,
+  type LocaleDraft,
+} from '../features/problem/statement'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import { useAuthStore } from '../features/auth/stores/auth'
 import type { Locale } from '../shared/i18n/types'
@@ -62,7 +71,7 @@ const memoryLimitKb = ref(262144)
 const typeConfigJson = ref(typeConfigSample('traditional'))
 const isTypeConfigEditorVisible = ref(false)
 const isResetTypeConfigConfirmVisible = ref(false)
-const localeForms = ref<LocalizedContent[]>([])
+const localeForms = ref<LocaleDraft[]>([])
 const selectedLocale = ref<Locale>(locale.value)
 
 const isLoading = ref(true)
@@ -71,15 +80,11 @@ const restoringRevisionId = ref('')
 const errorMessage = useNotificationMessage('error')
 const successMessage = useNotificationMessage('success')
 
-const supportedLocales: Locale[] = ['zh-CN', 'en-US']
-const normalizedLocales = computed(() =>
-  localeForms.value.map((item) => ({
-    locale: canonicalLocale(item.locale),
-    title: item.title.trim(),
-    statement: item.statement ?? '',
-    inputSpec: item.inputSpec ?? '',
-    outputSpec: item.outputSpec ?? '',
-  })),
+const normalizedLocales = computed(() => serializeLocales(localeForms.value))
+const previewRevision = ref<ProblemRevision | null>(null)
+const historyLocale = ref<Locale>(locale.value)
+const historyContent = computed(() =>
+  selectContent(previewRevision.value?.locales ?? [], historyLocale.value),
 )
 const selectedForm = computed(
   () =>
@@ -160,43 +165,37 @@ function sameJson(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right)
 }
 
-function normalizeLocales(locales: LocalizedContent[]) {
-  return locales.map((item) => ({
-    locale: canonicalLocale(item.locale),
-    title: item.title.trim(),
-    statement: item.statement ?? '',
-    inputSpec: item.inputSpec ?? '',
-    outputSpec: item.outputSpec ?? '',
-  }))
-}
-
 function withDefaultLocales(locales: LocalizedContent[]) {
-  return supportedLocales.map((supportedLocale) => {
-    const existing = locales.find(
-      (item) => canonicalLocale(item.locale) === supportedLocale,
-    )
-    return {
-      locale: supportedLocale,
-      title: existing?.title ?? '',
-      statement: existing?.statement ?? '',
-      inputSpec: existing?.inputSpec ?? '',
-      outputSpec: existing?.outputSpec ?? '',
-    }
-  })
+  return supportedLocales.map((code) =>
+    createLocaleDraft(
+      code,
+      locales.find((item) => item.locale === code),
+    ),
+  )
 }
-
-function canonicalLocale(value: string): Locale {
-  return value.toLowerCase() === 'en-us' ? 'en-US' : 'zh-CN'
-}
-
 function validateLocaleForms() {
-  const invalidLocale = localeForms.value.find((item) => !item.title.trim())
-  if (invalidLocale)
-    throw new Error(
-      t('problemEditor.errors.titleRequired', {
-        locale: invalidLocale.locale,
-      }),
+  if (!localeForms.value.some((item) => item.title.trim()))
+    throw new Error(t('statement.languageRequired'))
+  for (const content of normalizedLocales.value) {
+    if (content.statementMode === 'custom' && !content.sections?.length)
+      throw new Error(t('statement.sectionRequired'))
+    const ids =
+      content.statementMode === 'pdf'
+        ? [content.pdfFileId]
+        : (content.sections ?? []).flatMap((section) =>
+            section.type === 'pdf' ? [section.pdfFileId] : [],
+          )
+    if (
+      ids.some(
+        (id) =>
+          !id ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            id,
+          ),
+      )
     )
+      throw new Error(t('files.invalidId'))
+  }
 }
 
 function applyProblem(detail: ProblemDetail) {
@@ -216,11 +215,9 @@ function applyProblem(detail: ProblemDetail) {
     2,
   )
   localeForms.value = withDefaultLocales(revision.locales)
-  selectedLocale.value = localeForms.value.some(
-    (item) => item.locale === locale.value,
-  )
-    ? locale.value
-    : (localeForms.value[0]?.locale ?? locale.value)
+  selectedLocale.value =
+    selectContent(revision.locales, selectedLocale.value)?.locale ??
+    locale.value
 }
 
 async function loadReferenceData() {
@@ -277,7 +274,7 @@ function buildUpdatePayload(reason: string): ProblemUpdateRequest | null {
   if (
     !sameJson(
       nextLocales,
-      normalizeLocales(withDefaultLocales(revision.locales)),
+      serializeLocales(withDefaultLocales(revision.locales)),
     )
   )
     payload.locales = nextLocales
@@ -322,7 +319,6 @@ async function save(reason: string) {
   isSaving.value = true
   try {
     if (isNew.value) {
-      const primary = localeForms.value[0]
       const config = parseTypeConfig()
       const created = await problemApi.create({
         slug: slugValue.value.trim(),
@@ -333,22 +329,14 @@ async function save(reason: string) {
         // 公开性由归属域推导（全域=public、团队=域内 private、个人=private），
         // 创建者不可选择；跨域公开只能由管理员映像（expose）。
         visibility: visibilityConcept.value.problemVisibility,
-        locale: primary.locale,
-        title: primary.title.trim(),
-        statement: primary.statement || undefined,
-        inputSpec: primary.inputSpec || undefined,
-        outputSpec: primary.outputSpec || undefined,
+        locales: normalizedLocales.value,
         typeCode: typeCode.value,
         typeConfig: Object.keys(config).length > 0 ? config : undefined,
         timeLimitMs: Number(timeLimitMs.value),
         memoryLimitKb: Number(memoryLimitKb.value),
         reason: reason.trim() || automaticSaveReason(),
       })
-      const updated = await problemApi.update(created.slug, {
-        locales: normalizedLocales.value,
-        reason: reason.trim() || t('problemEditor.reasons.autoSave'),
-      })
-      applyProblem(await ensureCurrentRevisionIsPublished(updated))
+      applyProblem(await ensureCurrentRevisionIsPublished(created))
       await router.push(domainPath(`/problems/${created.slug}/edit`))
       return
     }
@@ -358,7 +346,23 @@ async function save(reason: string) {
       successMessage.value = t('problemEditor.noChanges')
       return
     }
-    const updated = await problemApi.update(slug.value, payload)
+    const before = withDefaultLocales(problem.value!.currentRevision.locales)
+    const changed = localeForms.value.filter(
+      (draft, index) =>
+        !sameJson(serializeDraft(draft), serializeDraft(before[index])),
+    )
+    let updated: ProblemDetail
+    if (
+      payload.locales &&
+      changed.length === 1 &&
+      Object.keys(payload).every((key) => key === 'locales' || key === 'reason')
+    ) {
+      const content = {
+        ...serializeDraft(changed[0]),
+        reason: reason.trim() || automaticSaveReason(),
+      }
+      updated = await problemApi.replaceLocale(slug.value, content)
+    } else updated = await problemApi.update(slug.value, payload)
     applyProblem(await ensureCurrentRevisionIsPublished(updated))
     successMessage.value = t('problemEditor.saved')
   } catch (error: unknown) {
@@ -648,45 +652,16 @@ onMounted(load)
           <input
             v-model="selectedForm.title"
             maxlength="255"
-            required
           >
         </label>
 
-        <div class="editor-field">
-          <div class="field-label">
-            {{ $t('problemEditor.fields.statement') }}
-          </div>
-          <MarkdownEditor
-            v-model="selectedForm.statement"
-            :editor-id="`statement-${selectedForm.locale}`"
-            height="360px"
-            :placeholder="$t('problemEditor.markdownPlaceholder')"
-          />
-        </div>
-
-        <div class="editor-field">
-          <div class="field-label">
-            {{ $t('problemEditor.fields.inputSpec') }}
-          </div>
-          <MarkdownEditor
-            v-model="selectedForm.inputSpec"
-            :editor-id="`input-${selectedForm.locale}`"
-            height="220px"
-            :placeholder="$t('problemEditor.markdownPlaceholder')"
-          />
-        </div>
-
-        <div class="editor-field">
-          <div class="field-label">
-            {{ $t('problemEditor.fields.outputSpec') }}
-          </div>
-          <MarkdownEditor
-            v-model="selectedForm.outputSpec"
-            :editor-id="`output-${selectedForm.locale}`"
-            height="220px"
-            :placeholder="$t('problemEditor.markdownPlaceholder')"
-          />
-        </div>
+        <p class="muted">
+          {{ $t('statement.languageHint') }}
+        </p>
+        <StatementEditor
+          :key="selectedForm.locale"
+          v-model="localeForms[localeForms.indexOf(selectedForm)]"
+        />
       </section>
 
       <section
@@ -721,6 +696,12 @@ onMounted(load)
           <span>{{ formatDateTime(revision.createdAt) }}</span>
           <span>{{ formatDateTime(revision.publishedAt) }}</span>
           <span class="table-actions">
+            <button
+              type="button"
+              @click="previewRevision = revision"
+            >
+              {{ $t('statement.preview') }}
+            </button>
             <ReasonAction
               :action-label="$t('common.restore')"
               :auto-reason="restoreReason(revision)"
@@ -733,6 +714,41 @@ onMounted(load)
             />
           </span>
         </div>
+      </section>
+      <section
+        v-if="previewRevision"
+        class="card"
+      >
+        <div class="inline-toolbar">
+          <h2>#{{ previewRevision.revisionNo }}</h2>
+          <button
+            type="button"
+            @click="previewRevision = null"
+          >
+            {{ $t('common.cancel') }}
+          </button>
+        </div>
+        <select
+          :value="historyContent?.locale"
+          @change="
+            historyLocale = ($event.target as HTMLSelectElement).value as Locale
+          "
+        >
+          <option
+            v-for="item in previewRevision.locales.filter((item) =>
+              item.title.trim(),
+            )"
+            :key="item.locale"
+            :value="item.locale"
+          >
+            {{ item.locale }}
+          </option>
+        </select>
+        <h2>{{ historyContent?.title }}</h2>
+        <StatementRenderer
+          v-if="historyContent"
+          :content="historyContent"
+        />
       </section>
     </template>
   </section>

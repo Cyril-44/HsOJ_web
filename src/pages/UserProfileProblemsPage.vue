@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { selectContent } from '../features/problem/statement'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -42,8 +43,7 @@ async function load() {
 
 function localized(revision: ProblemRevision) {
   return (
-    revision.locales.find((item) => item.locale === locale.value) ??
-    revision.locales[0]
+    selectContent(revision.locales, locale.value)
   )
 }
 

@@ -1,4 +1,42 @@
 export default {
+  statement: {
+    mode: 'Statement mode',
+    modes: {
+      standard: 'Standard template',
+      markdown: 'Full Markdown',
+      pdf: 'Complete PDF',
+      custom: 'Custom sections',
+    },
+    samples: 'Samples',
+    sampleInput: 'Sample input',
+    sampleOutput: 'Sample output',
+    explanation: 'Explanation (optional Markdown)',
+    sampleNumber: 'Sample {n}',
+    constraints: 'Constraints',
+    addSample: 'Add sample',
+    samplesNote:
+      'These samples are for the statement, not judge testcases. All input/output whitespace is preserved.',
+    sectionTitle: 'Section title (optional)',
+    insertType: 'Section type to insert',
+    insertAbove: 'Insert above',
+    insertBelow: 'Insert below',
+    remove: 'Remove',
+    drag: 'Drag to reorder',
+    convert: 'Convert current content to custom sections',
+    preview: 'Preview',
+    languageRequired: 'Keep at least one language with a non-blank title.',
+    languageHint:
+      'A blank title disables this language on save. Historical revisions are unchanged.',
+    sectionRequired: 'A custom statement needs at least one section.',
+    uploadPdf: 'Upload PDF',
+    pdfId: 'PDF file ID',
+    pdfOnly: 'Choose an application/pdf PDF file.',
+    pdfFailed:
+      'PDF preview failed. Check whether the file is valid or deleted.',
+    previous: 'Previous page',
+    next: 'Next page',
+    pdfPage: 'PDF page {page}',
+  },
   common: {
     appName: 'HsOJ',
     loading: 'Loading…',

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { selectContent } from '../features/problem/statement'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -51,11 +52,8 @@ const editorLanguage = computed(() =>
       ? 'python'
       : language.value,
 )
-const content = computed(
-  () =>
-    problem.value?.currentRevision.locales.find(
-      (item) => item.locale === locale.value,
-    ) ?? problem.value?.currentRevision.locales[0],
+const content = computed(() =>
+  selectContent(problem.value?.currentRevision.locales ?? [], locale.value),
 )
 
 function changeLanguage(value: 'python3' | 'go' | 'cpp17') {

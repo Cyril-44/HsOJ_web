@@ -6,7 +6,8 @@ import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
 import type { ProblemDetail, ProblemRevision } from '../features/problem/types'
 import { useAuthStore } from '../features/auth/stores/auth'
-import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
+import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
+import { availableContents, selectContent } from '../features/problem/statement'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
@@ -30,14 +31,13 @@ const actionMessage = useNotificationMessage('success')
 const restoringRevisionId = ref('')
 
 const currentRevision = computed(() => problem.value?.currentRevision)
-const content = computed(() => {
-  const locales = currentRevision.value?.locales ?? []
-  return (
-    locales.find((item) => item.locale === selectedLocale.value) ?? locales[0]
-  )
-})
-const availableLocales = computed(
-  () => currentRevision.value?.locales.map((item) => item.locale) ?? [],
+const content = computed(() =>
+  selectContent(currentRevision.value?.locales ?? [], selectedLocale.value),
+)
+const availableLocales = computed(() =>
+  availableContents(currentRevision.value?.locales ?? []).map(
+    (item) => item.locale,
+  ),
 )
 const isRetracted = computed(
   () =>
@@ -85,7 +85,8 @@ async function exposeProblem(reason: string) {
 function syncSelectedLocale() {
   if (!availableLocales.value.some((item) => item === selectedLocale.value))
     selectedLocale.value =
-      currentRevision.value?.locales[0]?.locale ?? locale.value
+      selectContent(currentRevision.value?.locales ?? [], locale.value)
+        ?.locale ?? ''
 }
 
 async function loadProblem() {
@@ -170,7 +171,11 @@ function formatDateTime(value: string | null) {
     : '—'
 }
 
-watch(locale, syncSelectedLocale)
+watch(locale, () => {
+  selectedLocale.value = locale.value
+  syncSelectedLocale()
+})
+watch(availableLocales, syncSelectedLocale, { flush: 'sync' })
 watch(slug, loadProblem)
 onMounted(loadProblem)
 </script>
@@ -358,28 +363,11 @@ onMounted(loadProblem)
             </select>
           </label>
         </div>
-        <MarkdownRenderer
-          :source="content?.statement || $t('problem.noStatement')"
+        <StatementRenderer
+          v-if="content"
+          :key="content.locale"
+          :content="content"
         />
-        <div
-          v-if="content?.inputSpec || content?.outputSpec"
-          class="problem-io"
-        >
-          <h2 v-if="content.inputSpec">
-            {{ $t('problem.input') }}
-          </h2>
-          <MarkdownRenderer
-            v-if="content.inputSpec"
-            :source="content.inputSpec"
-          />
-          <h2 v-if="content.outputSpec">
-            {{ $t('problem.output') }}
-          </h2>
-          <MarkdownRenderer
-            v-if="content.outputSpec"
-            :source="content.outputSpec"
-          />
-        </div>
       </article>
 
       <section

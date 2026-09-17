@@ -42,7 +42,23 @@ export type ProblemType = {
   isEnabled: boolean
 }
 
+export type StatementMode = 'standard' | 'markdown' | 'pdf' | 'custom'
+export type StatementSample = {
+  input: string
+  output: string
+  explanation?: string
+}
+export type StatementSection =
+  | { type: 'markdown'; title?: string; markdown?: string }
+  | { type: 'pdf'; title?: string; pdfFileId: string }
+  | { type: 'sample'; title?: string; sample: StatementSample }
+
 export type LocalizedContent = {
+  statementMode?: StatementMode
+  samples?: StatementSample[]
+  constraints?: string
+  pdfFileId?: string
+  sections?: StatementSection[]
   locale: Locale
   title: string
   statement?: string
@@ -112,18 +128,16 @@ export type ProblemCreateRequest = {
   bankId?: string
   /** 归属域：根域（主题库默认）/ 团队域 / 个人域；缺省为根域。 */
   domainId?: string
-  locale: Locale
-  title: string
-  statement?: string
-  inputSpec?: string
-  outputSpec?: string
   typeCode: string
   typeConfig?: Record<string, unknown>
   visibility?: ProblemVisibility
   timeLimitMs?: number
   memoryLimitKb?: number
   reason?: string
-}
+} & (
+  | { locales: LocalizedContent[]; locale?: never; title?: never }
+  | (LocalizedContent & { locales?: never })
+)
 
 export type ProblemUpdateRequest = {
   visibility?: ProblemVisibility
@@ -147,7 +161,8 @@ export type ProblemPublishRequest = PrivilegedReason & {
   revisionId: string
 }
 
-export type TestAsset = { text: string; fileId?: never } | { fileId: string; text?: never }
+export type TestAsset =
+  { text: string; fileId?: never } | { fileId: string; text?: never }
 
 export type TestCaseInput = {
   type: TestCaseType

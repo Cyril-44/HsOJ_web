@@ -13,7 +13,7 @@ HsOJ Web 是面向算法学习、在线评测、竞赛与团队协作的 Vue 3 �
 
 ## 快速开始
 
-环境要求：Node.js 20+、npm 10+。
+环境要求：Node.js 22.13+、npm 10+（PDF.js 需要 Node.js 22.13 或更新版本）。
 
 ```bash
 npm install
@@ -172,3 +172,13 @@ node scripts/recaptcha-smoke.mjs
 - 评测输入/答案不显示正文 preview，下载始终由后端检查当前策略；输出/日志和网盘历史版本按 userdata 所属用户检查权限。
 
 文件回归：`npm run test` 覆盖上传体积/编码、单次 token、错误分流与会话失效；启动带测试 v2/v3 site-key 的 5175 开发服务后运行 `node scripts/files-smoke.mjs`。浏览器回归使用模拟 API/Google，覆盖三类文件未登录拒绝、assets 无 CAPTCHA、userdata 跨用户拒绝/历史版本、testdata 默认拒绝/开启/撤回、策略控件和图片上传预览，以及退出登录清理。真实 Google 与后端权限策略需在部署环境联调。
+
+## 多语言题面
+
+- `features/problem/statement.ts` 统一题面草稿、有效语言筛选和按模式序列化。空标题语言不随整组保存提交；单语言清空标题使用 locale upsert 移除。至少保留一种语言，读者语言选择与实际正文一致。
+- 每种语言独立支持标准模板、整篇 Markdown、完整 PDF、自定义板块。模式草稿在切换时保留，仅发送当前模式字段；转换为自定义板块需主动点击，已有自定义草稿不被覆盖。
+- 题面样例独立于评测测试点：输入/输出按纯文本保存和展示，不裁剪空白；解释使用安全 Markdown。样例与自定义板块支持拖动和上下按钮排序，板块可在上方/下方插入。
+- PDF 通过 assets 上传并保存 UUID；鉴权读取 Blob 后由 PDF.js 在 Canvas 中逐页显示，不嵌入活动文档，不运行 PDF 脚本。解析器、字体、CMap 和解码器均随本站部署，不访问外部 CDN。文件替换、组件卸载和会话退出清理解析任务与 Blob URL。
+- 创建一次提交 locales；单语言题面修改使用 `/locales`，元数据或多语言联合修改使用整组 PATCH。历史预览共用题面渲染器，恢复调用原有 revision restore 并附带原因。
+
+题面回归：`npm run test` 覆盖模式字段隔离、空标题语言、旧数据兼容、空白样例、转换顺序与草稿保留。启动上述 5175 测试开发服务后运行 `node scripts/statements-smoke.mjs`，使用模拟 API/Google 和实际编辑页面、实际 PDF.js 验证上传、翻页、排序、语言移除、保存/重载、历史恢复和资源清理。真实后端及 Google 联调仍需部署环境。
