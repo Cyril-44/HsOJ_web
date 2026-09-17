@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import {
+  defaultSourceLanguage,
+  sourceTemplates,
+  languageForFile,
+  sourceForLanguage,
+  type SourceLanguage,
+} from '../features/submission/source-language'
 import { selectContent } from '../features/problem/statement'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
@@ -22,28 +29,20 @@ const { domainPath } = useDomain()
 const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
 const teams = ref<TeamProfile[]>([])
-const language = ref<'python3' | 'go' | 'cpp17'>('python3')
+const language = ref<SourceLanguage>(defaultSourceLanguage)
 const teamId = ref('')
 const openSource = ref<boolean | null>(null)
-const source = ref('')
+const source = ref(sourceTemplates[defaultSourceLanguage])
 const disableAdvancedEditor = ref(
   localStorage.getItem('oj.submission.disableAdvancedEditor') === 'true',
 )
-const cppFileInput = ref<HTMLInputElement | null>(null)
+const sourceFileInput = ref<HTMLInputElement | null>(null)
 const isLoading = ref(true)
 const isSubmitting = ref(false)
 const errorMessage = useNotificationMessage('error')
 const fileMessage = useNotificationMessage('success')
 
-const maxCppUploadBytes = 100 * 1024
-
-const templates = {
-  python3:
-    'import sys\n\ndef main():\n    pass\n\nif __name__ == "__main__":\n    main()\n',
-  go: 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("HsOJ")\n}\n',
-  cpp17:
-    '#include <bits/stdc++.h>\n\nint main() {\n    std::ios::sync_with_stdio(false);\n    std::cout << "HsOJ" << std::endl;\n}\n',
-}
+const maxSourceUploadBytes = 100 * 1024
 
 const editorLanguage = computed(() =>
   language.value === 'cpp17'
@@ -57,8 +56,8 @@ const content = computed(() =>
 )
 
 function changeLanguage(value: 'python3' | 'go' | 'cpp17') {
+  source.value = sourceForLanguage(source.value, language.value, value)
   language.value = value
-  if (!source.value.trim()) source.value = templates[value]
 }
 
 function persistEditorPreference() {
@@ -68,7 +67,7 @@ function persistEditorPreference() {
   )
 }
 
-async function uploadCppFile(event: Event) {
+async function uploadSourceFile(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
@@ -76,12 +75,8 @@ async function uploadCppFile(event: Event) {
   errorMessage.value = ''
 
   if (!file) return
-  if (!/\.cpp$/i.test(file.name)) {
-    errorMessage.value = t('problemSubmit.cppExtensionOnly')
-    return
-  }
-  if (file.size > maxCppUploadBytes) {
-    errorMessage.value = t('problemSubmit.cppTooLarge', {
+  if (file.size > maxSourceUploadBytes) {
+    errorMessage.value = t('problemSubmit.sourceTooLarge', {
       size: Math.ceil(file.size / 1024),
     })
     return
@@ -89,13 +84,13 @@ async function uploadCppFile(event: Event) {
 
   try {
     source.value = await file.text()
-    language.value = 'cpp17'
-    fileMessage.value = t('problemSubmit.cppRead', {
+    language.value = languageForFile(file.name, language.value)
+    fileMessage.value = t('problemSubmit.sourceRead', {
       name: file.name,
       size: file.size,
     })
   } catch {
-    errorMessage.value = t('problemSubmit.cppReadFailed')
+    errorMessage.value = t('problemSubmit.sourceReadFailed')
   }
 }
 
@@ -109,7 +104,6 @@ async function load() {
     ])
     problem.value = detail
     teams.value = teamResult.items
-    source.value = templates[language.value]
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -236,17 +230,16 @@ onMounted(load)
           <button
             class="secondary"
             type="button"
-            @click="cppFileInput?.click()"
+            @click="sourceFileInput?.click()"
           >
-            {{ $t('problemSubmit.uploadCpp') }}
+            {{ $t('problemSubmit.uploadSource') }}
           </button>
           <input
-            ref="cppFileInput"
+            ref="sourceFileInput"
             type="file"
-            accept=".cpp"
-            @change="uploadCppFile"
+            @change="uploadSourceFile"
           >
-          <small class="muted">{{ $t('problemSubmit.uploadCppHint') }}</small>
+          <small class="muted">{{ $t('problemSubmit.uploadSourceHint') }}</small>
         </div>
         <p class="muted">
           {{ $t('problemSubmit.openSourceHint') }}

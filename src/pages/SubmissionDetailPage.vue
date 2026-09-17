@@ -11,6 +11,7 @@ import type {
   SubmissionView,
 } from '../features/submission/types'
 import SubmissionCaseList from '../features/submission/components/SubmissionCaseList.vue'
+import SourceCode from '../shared/components/SourceCode.vue'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
 import { apiBaseUrl, getApiErrorMessage } from '../shared/api/http'
 import ReasonAction from '../shared/components/ReasonAction.vue'
@@ -343,10 +344,11 @@ async function downloadCompileOutput() {
         >
           {{ $t('submission.sourceUnavailable', { permission: submission.codePermission }) }}
         </p>
-        <pre
+        <SourceCode
           v-else
-          class="mono source-view"
-        >{{ submission.source }}</pre>
+          :source="submission.source ?? ''"
+          :language="submission.language"
+        />
       </div>
 
       <!-- 修订历史（持久化，含重测） -->
@@ -453,8 +455,4 @@ async function downloadCompileOutput() {
   grid-template-columns: 56px 90px 120px 1fr 150px 60px 170px 170px;
 }
 
-.source-view {
-  max-height: 480px;
-  overflow: auto;
-}
 </style>

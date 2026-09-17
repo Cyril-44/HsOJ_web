@@ -653,15 +653,14 @@ export default {
     openSource: 'Open-source this submission',
     openSourceHint: 'If unchecked, your account default will be used.',
     disableAdvancedEditor: 'Do not load the advanced editor',
-    uploadCpp: 'Upload .cpp file',
-    uploadCppHint: '.cpp only, maximum 100 KB',
+    uploadSource: 'Upload source file',
+    uploadSourceHint: 'Maximum 100 KB; C++, Python and Go are detected by extension. Other files use the selected language.',
     codeRequired: 'Code is required',
     submitFailed: 'Submission failed; the judge queue is unavailable',
-    cppExtensionOnly: 'Only .cpp files can be uploaded',
-    cppTooLarge:
-      'The C++ file must be no larger than 100 KB (current size: {size} KB)',
-    cppRead: 'Read {name} ({size} bytes)',
-    cppReadFailed: 'Failed to read the C++ file',
+    sourceTooLarge:
+      'The source file must be no larger than 100 KB (current size: {size} KB)',
+    sourceRead: 'Read {name} ({size} bytes)',
+    sourceReadFailed: 'Failed to read the source file',
   },
   testdata: {
     title: 'Test data',

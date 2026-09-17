@@ -45,6 +45,8 @@ for (const [name, language] of Object.entries({
 
 const languageAliases: Record<string, string> = {
   'c++': 'cpp',
+  cpp17: 'cpp',
+  python3: 'python',
   golang: 'go',
   js: 'javascript',
   py: 'python',
@@ -55,7 +57,7 @@ const languageAliases: Record<string, string> = {
   html: 'xml',
 }
 
-function highlightCode(source: string, rawLanguage: string) {
+export function highlightCode(source: string, rawLanguage: string) {
   const requested = rawLanguage.trim().split(/\s+/)[0]?.toLowerCase() ?? ''
   const language =
     languageAliases[requested] ?? (hljs.getLanguage(requested) ? requested : '')
