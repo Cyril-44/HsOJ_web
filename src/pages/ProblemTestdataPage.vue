@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { fileApi } from '../features/file/api'
+import TestdataFiles from '../features/file/TestdataFiles.vue'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
-import type { TestdataRevision } from '../features/problem/types'
+import type { ProblemDetail, TestdataRevision } from '../features/problem/types'
 import {
   draftFromRevision,
   draftSignature,
@@ -30,7 +32,9 @@ import { useAuthStore } from '../features/auth/stores/auth'
 const route = useRoute()
 const { t } = useI18n()
 const auth = useAuthStore()
-const { domainPath } = useDomain()
+const { domainPath, can } = useDomain()
+const managedProblem = ref<ProblemDetail | null>(null)
+const canManageFiles = computed(() => !!auth.user && (managedProblem.value?.ownerId === auth.user.id || can('problem.manage') || managedProblem.value?.grants.some(grant => grant.subjectKind === 'user' && grant.subjectId === auth.user?.id && grant.permission === 'manage' && grant.effect === 'allow' && (!grant.expiresAt || Date.parse(grant.expiresAt) > Date.now()))))
 
 const slug = computed(() => String(route.params.slug ?? ''))
 const revisions = ref<TestdataRevision[]>([])
@@ -57,6 +61,7 @@ const isDirty = computed(
     draftSignature(draftGroups.value) !== savedSignature.value,
 )
 const validationProblems = computed(() => validateDraft(draftGroups.value))
+const testdataFileIds = computed(() => draftGroups.value.flatMap(group => group.cases.flatMap(item => [item.input?.fileId, item.expectedOutput?.fileId].filter((id): id is string => !!id))))
 const canSave = computed(
   () =>
     !isacting.value &&
@@ -111,11 +116,28 @@ async function run(action: () => Promise<void>, success: string) {
   }
 }
 
+async function prepareGroups() {
+  const groups = serializeDraft(draftGroups.value)
+  const problemSlug = slug.value
+  for (const group of groups) {
+    for (const item of group.cases ?? []) {
+      for (const field of ['input', 'expectedOutput'] as const) {
+        const asset = item[field]
+        if (asset?.text !== undefined) {
+          const file = await fileApi.upload({ category: 'testdata', problemSlug, contentType: 'text/plain; charset=utf-8', content: asset.text })
+          item[field] = { fileId: file.id }
+        }
+      }
+    }
+  }
+  return groups
+}
+
 function saveNewRevision(reason: string) {
   if (!canSave.value) return
   void run(async () => {
     const created = await problemApi.createTestdataRevision(slug.value, {
-      groups: serializeDraft(draftGroups.value),
+      groups: await prepareGroups(),
       reason: reason.trim() || t('testdata.reasons.create'),
     })
     await loadRevisions(created.id)
@@ -130,7 +152,7 @@ function savePatchRevision(reason: string) {
       slug.value,
       revision.id,
       {
-        groups: serializeDraft(draftGroups.value),
+        groups: await prepareGroups(),
         reason: reason.trim() || t('testdata.reasons.patch'),
       },
     )
@@ -154,10 +176,12 @@ function publishRevision(reason: string) {
 }
 
 async function load() {
+  managedProblem.value = null
   isLoading.value = true
   errorMessage.value = ''
   try {
-    await loadRevisions()
+    const [detail] = await Promise.all([problemApi.detail(slug.value), loadRevisions()])
+    managedProblem.value = detail
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -266,6 +290,12 @@ onMounted(load)
           </span>
         </div>
         <TestdataDraftEditor v-model="draftGroups" />
+        <TestdataFiles
+          v-if="canManageFiles"
+          :key="slug"
+          :problem-slug="slug"
+          :file-ids="testdataFileIds"
+        />
 
         <div
           v-if="validationProblems.length > 0"

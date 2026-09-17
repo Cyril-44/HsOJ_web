@@ -3,6 +3,8 @@ import { recaptchaPolicy } from './recaptcha-policy'
 
 describe('request CAPTCHA policy', () => {
   it.each([
+    ['/drives/me/nodes', 'post', 'v3', 'file_write'],
+    ['/drives/me/nodes/1', 'delete', 'v3', 'file_write'],
     ['/auth/login', 'post', 'v2', 'auth'],
     ['/auth/password', 'patch', 'v2', 'auth'],
     ['/auth/refresh', 'post', 'v2', 'auth'],
@@ -33,6 +35,6 @@ describe('request CAPTCHA policy', () => {
     expect(recaptchaPolicy(path, 'get')).toBeNull()
   })
   it('does not assign policies to unrelated paths', () => {
-    expect(recaptchaPolicy('/drives/me/nodes', 'post')).toBeNull()
+    expect(recaptchaPolicy('/unknown', 'post')).toBeNull()
   })
 })

@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import { notify } from '../../../shared/notifications/notifications'
 import { computed, ref } from 'vue'
-import { useI18n } from 'vue-i18n'
-import axios from 'axios'
 import type {
   SubmissionArtifact,
   SubmissionCaseResult,
   SubmissionSubtaskResult,
 } from '../types'
 import VerdictBadge from '../../../shared/components/VerdictBadge.vue'
-import { platformApi } from '../../../shared/api/platform'
+import { downloadFile } from '../../file/api'
 import { getApiErrorMessage } from '../../../shared/api/http'
 
 /**
@@ -27,7 +25,6 @@ const props = defineProps<{
 }>()
 
 const expandedCaseIds = ref<Set<string>>(new Set())
-const { t: i18nT } = useI18n()
 
 /** 分数展示：去掉多余的尾零（点数制可能是 33.33 这类小数）。 */
 function formatScore(value: number): string {
@@ -109,23 +106,10 @@ function artifactsOf(item: SubmissionCaseResult) {
   )
 }
 
-async function download(artifact: SubmissionArtifact) {
+async function download(artifact: SubmissionArtifact, key: string) {
   if (!artifact.fileId) return
-  try {
-    const result = await platformApi.downloadUrl(artifact.fileId)
-    if (result.url) {
-      window.open(result.url, '_blank', 'noopener')
-      return
-    }
-    notify(i18nT('submission.artifact.emptyUrl'), 'error')
-  } catch (error: unknown) {
-    // 后端约定：闭源提交对无权者返回 403，按「无权下载」渲染而非重试。
-    if (axios.isAxiosError(error) && error.response?.status === 403) {
-      notify(i18nT('submission.artifact.forbidden'), 'error')
-      return
-    }
-    notify(getApiErrorMessage(error), 'error')
-  }
+  try { await downloadFile(artifact.fileId, `${key}.txt`, ['input', 'answer'].includes(key) ? 'testdata' : 'userdata') }
+  catch (error) { notify(getApiErrorMessage(error), 'error') }
 }
 
 function formatMemory(kb: number): string {
@@ -234,12 +218,15 @@ function formatBytes(bytes?: number): string {
                   v-if="item.artifacts?.[field.key]?.fileId"
                   class="secondary-action"
                   type="button"
-                  @click="download(item.artifacts![field.key]!)"
+                  @click="download(item.artifacts![field.key]!, field.key)"
                 >
-                  {{ $t('submission.artifact.download') }}
+                  {{ $t(['input', 'answer'].includes(field.key) ? 'files.downloadTestdata' : 'submission.artifact.download') }}
                 </button>
               </div>
-              <pre class="mono case-artifact-preview">{{
+              <pre
+                v-if="!['input', 'answer'].includes(field.key) && item.artifacts?.[field.key]?.preview !== undefined"
+                class="mono case-artifact-preview"
+              >{{
                 item.artifacts?.[field.key]?.preview ?? $t('submission.artifact.noPreview')
               }}</pre>
             </div>

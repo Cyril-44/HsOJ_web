@@ -506,6 +506,11 @@ const totalWeight = computed(() =>
             </p>
             <label class="testdata-asset-field">
               {{ $t('testdata.caseInput') }}
+              <input
+                v-model="caseForm.keepInputFileId"
+                :disabled="!!caseForm.inputText"
+                :placeholder="$t('files.existingId')"
+              >
               <textarea
                 v-model="caseForm.inputText"
                 rows="4"
@@ -516,6 +521,11 @@ const totalWeight = computed(() =>
             </label>
             <label class="testdata-asset-field">
               {{ $t('testdata.caseOutput') }}
+              <input
+                v-model="caseForm.keepOutputFileId"
+                :disabled="!!caseForm.outputText"
+                :placeholder="$t('files.existingId')"
+              >
               <textarea
                 v-model="caseForm.outputText"
                 rows="4"
@@ -591,6 +601,11 @@ const totalWeight = computed(() =>
         </div>
         <label class="testdata-asset-field">
           {{ $t('testdata.caseInput') }}
+          <input
+            v-model="caseForm.keepInputFileId"
+            :disabled="!!caseForm.inputText"
+            :placeholder="$t('files.existingId')"
+          >
           <textarea
             v-model="caseForm.inputText"
             rows="4"
@@ -601,6 +616,11 @@ const totalWeight = computed(() =>
         </label>
         <label class="testdata-asset-field">
           {{ $t('testdata.caseOutput') }}
+          <input
+            v-model="caseForm.keepOutputFileId"
+            :disabled="!!caseForm.outputText"
+            :placeholder="$t('files.existingId')"
+          >
           <textarea
             v-model="caseForm.outputText"
             rows="4"

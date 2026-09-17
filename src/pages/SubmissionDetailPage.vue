@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { downloadFile } from '../features/file/api'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -176,6 +177,11 @@ onUnmounted(() => {
   eventController?.abort()
   window.clearInterval(pollTimer)
 })
+async function downloadCompileOutput() {
+  if (!revision.value?.compileOutput?.fileId) return
+  try { await downloadFile(revision.value.compileOutput.fileId, 'compile-output.txt', 'userdata') }
+  catch (error) { errorMessage.value = getApiErrorMessage(error) }
+}
 </script>
 
 <template>
@@ -268,11 +274,22 @@ onUnmounted(() => {
 
       <!-- 编译输出（CE 时显示，1KiB 截断 + 下载） -->
       <div
-        v-if="revision?.compileOutput?.preview"
+        v-if="revision?.compileOutput"
         class="card compile-output"
       >
         <h2>{{ $t('submission.compileOutput') }}</h2>
-        <pre class="mono">{{ revision.compileOutput.preview }}</pre>
+        <pre
+          v-if="revision.compileOutput.preview !== undefined"
+          class="mono"
+        >{{ revision.compileOutput.preview }}</pre>
+        <button
+          v-if="revision.compileOutput.fileId"
+          type="button"
+          class="small-button"
+          @click="downloadCompileOutput"
+        >
+          {{ $t('drive.download') }}
+        </button>
         <p
           v-if="revision.compileOutput.truncated"
           class="muted"

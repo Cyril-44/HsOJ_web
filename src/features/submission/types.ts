@@ -15,8 +15,8 @@ export type SubmissionVerdict =
   | 'pending'
 
 /**
- * 持久化的测试点工件：preview 为前 1KiB 截断文本；fileId 指向持久化
- * 完整文件，经 /files/{id}/download-url 下载。
+ * 持久化评测产物：input/answer 仅提供 testdata 文件引用，不含 preview。
+ * 输出与日志可带截断 preview；完整 userdata 文件需通过鉴权 raw 请求下载。
  */
 export type SubmissionArtifact = {
   preview?: string

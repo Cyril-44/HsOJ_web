@@ -43,7 +43,7 @@ VITE_USE_MOCK=true
 
 - `VITE_API_BASE_URL`：Go API 的 origin，默认 `http://localhost:8080`。当前 OpenAPI 服务挂在 origin 根路径；如部署在 `/api/v1` 反向代理后，可显式配置完整前缀。
 - `VITE_USE_MOCK`：Mock 开关预留。当前页面按 `openapi.yaml` 直接请求 Go API；演示数据保留在 `src/mocks` 供后续本地适配器使用。
-- 不要把 MinIO 密钥放入前端。文件上传、下载必须使用后端返回的预签名 URL。
+- 不要把 MinIO 密钥放入前端。文件通过后端鉴权接口上传、下载，不直连 MinIO。
 
 ## 目录结构
 
@@ -91,7 +91,7 @@ src/
 - 测试数据：修订列表/读取/创建/修改/发布、分组与用例列表、添加分组/用例、更新/删除用例。
 - 授权：题目 grant 列表、新增、更新与删除。
 - 提交：Python3/Go/C++17 提交、提交列表、详情、测试点结果、修订历史、重测和 SSE 实时状态。
-- 平台：健康检查、服务端 i18n、Workspace 列表与文件预签名下载 URL。
+- 平台：健康检查、服务端 i18n、Workspace 列表与文件鉴权下载。
 - `/ws` 当前只定义升级协议，尚无业务事件负载；通用客户端保留在 `src/shared/realtime/ws-client.ts`。
 
 ## 接入 Go API
@@ -99,7 +99,7 @@ src/
 1. `src/features/*/types.ts` 目前手工维护与 `openapi.yaml` 对应的领域类型；后续可替换为生成类型。
 2. 请求与响应映射保持在 `src/features/*/api.ts` 与 `src/shared/api/platform.ts`。
 3. 页面只负责编排，不直接导入 Axios。
-4. 文件服务只消费后端返回的预签名 URL，不在前端保存对象存储密钥。
+4. 文件通过带 Bearer 的 fetch 获取 Blob，再生成临时 Blob URL；不保存对象存储密钥。
 5. 通用 WebSocket 订阅继续通过 `src/shared/realtime/ws-client.ts` 扩展；当前提交实时状态使用 OpenAPI 已定义的 SSE 端点。
 
 ## 域抽象与权限（Domain-Aware）
@@ -136,7 +136,7 @@ src/
 - [x] 个人主页重构：结构对齐团队页（主页/我出的题目/我发布的讨论/我的比赛（放出的+参加的）/我写的博客），「我的创作」导航项已并入
 - [x] 题目列表域过滤：服务端 domainId 参数（designed）+ 客户端按归属域/映像兜底；题目可见性以人话标签展示（公开/域内可见/全站可见·映像）
 - [x] 管理后台站点用户管理（/admin/users：筛选/角色调整/封禁踢下线，静默 v3 验证，禁改自己）
-- [x] 个人云盘（/drive：UTF-8 文本上传、版本历史 + 恢复、软删、MinIO 预签名下载；Workspace 页有入口）
+- [x] 个人云盘（/drive：文本/二进制上传、版本历史下载 + 恢复、软删、鉴权 Blob 下载；Workspace 页有入口）
 - [x] 首用户开站引导提示（登录页；首个注册账号自动成为站点管理员）
 - [x] 提交记录页重构：公开广场（全域题 + 公开榜&成绩比赛的提交，scope=public designed）/ 我的 / 团队三视图；题目提交记录页 `/problems/:slug/submissions`（域感知，团队域含本团队过滤）
 - [x] 修复两类页面卡死：`/api/v1` 开发代理缺失导致全站 404；md-editor-v3 编辑器 id 含点号在挂载钩子崩溃并中断同批次 mounted 队列（楼层永远 Loading）
@@ -162,3 +162,13 @@ node scripts/recaptcha-smoke.mjs
 成功、失败和表单操作提示统一显示在右上角 `NotificationCenter`，支持滑入/淡出、最多 5 张卡片、手动关闭、悬停/键盘聚焦暂停及减少动画偏好。成功提示停留 4.5 秒，错误提示停留 8 秒；导航不会清除未到期的消息。持续性的权限状态与字段校验说明仍保留在对应控件附近。
 
 新操作调用 `shared/notifications/notifications.ts` 的 `notify(message, kind)`；需要保留页面错误状态时使用 `useNotificationMessage(kind)`。浏览器回归：启动 5175 端口开发服务后运行 `node scripts/notifications-smoke.mjs`。
+
+## 文件接口（当前后端契约）
+
+- `features/file/api.ts` 统一鉴权 fetch、envelope 解包、文件 UUID 校验与 Blob 下载。所有分类都需登录，assets 免 CAPTCHA；userdata/testdata 的 raw 与 download-url 请求各自生成 `file_download` token。权限 403 不自动重试，仅明确的 `recaptcha_failed` / `recaptcha_required` 最多重试一次。401 清理会话资源并提示登录，503 提示服务不可用。
+- 上传由服务端生成 UUID，JSON 的文本/base64 二选一；按 UTF-8 序列化后验证 2 MiB 上限。重试保留原始 JSON 和 Idempotency-Key。测试数据关联 problemSlug，使用 `file_write`；网盘上传、删除和恢复也使用 `file_write`。
+- Markdown 的 `/files/<uuid>/raw` 图片/附件统一使用鉴权获取。光栅图片以内存 Blob URL 展示，SVG/HTML 作为附件；编辑器使用同一安全预览。Blob URL 在替换、卸载、退出登录和切换账号时释放，未完成请求在会话失效时取消。
+- 测试数据编辑页可上传文件、填写已有文件 UUID、查看/修改下载策略及历史。读取策略用 `file_read`，修改用 `file_write`；恢复旧 allowed 值仍需填写原因并提交新 PATCH。多测试点保存先上传文本文件，再提交 fileId，避免聚合 JSON 超限。
+- 评测输入/答案不显示正文 preview，下载始终由后端检查当前策略；输出/日志和网盘历史版本按 userdata 所属用户检查权限。
+
+文件回归：`npm run test` 覆盖上传体积/编码、单次 token、错误分流与会话失效；启动带测试 v2/v3 site-key 的 5175 开发服务后运行 `node scripts/files-smoke.mjs`。浏览器回归使用模拟 API/Google，覆盖三类文件未登录拒绝、assets 无 CAPTCHA、userdata 跨用户拒绝/历史版本、testdata 默认拒绝/开启/撤回、策略控件和图片上传预览，以及退出登录清理。真实 Google 与后端权限策略需在部署环境联调。

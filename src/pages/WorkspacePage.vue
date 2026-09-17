@@ -3,12 +3,14 @@ import { useNotificationMessage } from '../shared/notifications/notifications'
 import { useI18n } from 'vue-i18n'
 import { onMounted, ref } from 'vue'
 import { getApiErrorMessage } from '../shared/api/http'
+import type { FileCategory } from '../features/file/types'
+import { downloadFile } from '../features/file/api'
 import { platformApi } from '../shared/api/platform'
 
 const { t } = useI18n()
 const workspaces = ref<unknown>(null)
 const fileId = ref('')
-const downloadUrl = ref('')
+const category = ref<FileCategory>('userdata')
 const translations = ref<unknown>(null)
 const locale = ref(navigator.language.startsWith('en') ? 'en-US' : 'zh-CN')
 const isLoading = ref(true)
@@ -36,9 +38,7 @@ async function resolveDownloadUrl() {
   isacting.value = true
   errorMessage.value = ''
   try {
-    const result = await platformApi.downloadUrl(fileId.value.trim())
-    downloadUrl.value = result.url ?? ''
-    if (!downloadUrl.value) errorMessage.value = t('workspace.noUrl')
+    await downloadFile(fileId.value.trim(), fileId.value.trim(), category.value)
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -94,6 +94,20 @@ onMounted(load)
           @submit.prevent="resolveDownloadUrl"
         >
           <h2>{{ $t('workspace.fileDownload') }}</h2>
+          <select
+            v-model="category"
+            :aria-label="$t('files.category')"
+          >
+            <option value="userdata">
+              {{ $t('files.userdata') }}
+            </option>
+            <option value="assets">
+              {{ $t('files.assets') }}
+            </option>
+            <option value="testdata">
+              {{ $t('files.testdata') }}
+            </option>
+          </select>
           <label>
             {{ $t('workspace.fileId') }}
             <input
@@ -106,17 +120,10 @@ onMounted(load)
             type="submit"
             :disabled="isacting"
           >
-            {{ $t('workspace.getUrl') }}
+            {{ $t('drive.download') }}
           </button>
-          <a
-            v-if="downloadUrl"
-            class="primary link-button"
-            :href="downloadUrl"
-            target="_blank"
-            rel="noreferrer"
-          >{{ $t('workspace.downloadFile') }}</a>
           <p class="muted">
-            {{ $t('workspace.presignedNote') }}
+            {{ $t('files.downloadNote') }}
           </p>
         </form>
       </div>

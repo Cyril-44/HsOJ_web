@@ -1,4 +1,6 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios'
+import { assertUploadSize } from '../files/payload'
+import { clearFileResources } from '../files/resources'
 import { i18n } from '../i18n'
 import { ensureRecaptchaV3Token } from '../domain/useRecaptcha'
 import { recaptchaPolicy } from '../domain/recaptcha-policy'
@@ -72,6 +74,7 @@ http.interceptors.request.use(async (config) => {
     if (!config.headers['Idempotency-Key']) {
       config.headers['Idempotency-Key'] = createIdempotencyKey()
     }
+    if (config.data && typeof config.data === 'object') assertUploadSize(config.data)
   }
   const base = new URL(apiBaseUrl, window.location.origin)
   const target = new URL(http.getUri(config), window.location.origin)
@@ -149,6 +152,7 @@ http.interceptors.response.use(
       config.headers.delete('X-Recaptcha-Token')
       return http(config)
     } catch {
+      clearFileResources()
       localStorage.removeItem('oj.accessToken')
       return Promise.reject(error)
     }

@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { MdEditor } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
-import DOMPurify from 'dompurify'
+import { fileApi, binaryContent } from '../../features/file/api'
+import { getApiErrorMessage } from '../api/http'
+import { notify } from '../notifications/notifications'
+import MarkdownRenderer from './MarkdownRenderer.vue'
+import { sanitizedResourceHtml } from '../files/markdown-assets'
+import { useI18n } from 'vue-i18n'
 import { useTheme } from '../theme/useTheme'
 import { useLocale } from '../i18n/useLocale'
 
@@ -48,22 +53,84 @@ const resolvedId = computed(() => {
 
 /** 预览与题面渲染同一条净化管线（Markdown → DOMPurify）。 */
 function sanitizePreview(html: string): string {
-  return DOMPurify.sanitize(html)
+  return sanitizedResourceHtml(html)
+}
+const { t } = useI18n()
+const showPreview = ref(false)
+const isUploading = ref(false)
+async function uploadAttachment(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  isUploading.value = true
+  try {
+    const result = await fileApi.upload({
+      category: 'assets',
+      contentType: file.type || 'application/octet-stream',
+      ...(await binaryContent(file)),
+    })
+    const raster = [
+      'image/png',
+      'image/jpeg',
+      'image/gif',
+      'image/webp',
+      'image/avif',
+      'image/bmp',
+    ].includes(result.contentType)
+    const label = file.name.replace(/[\[\]\\]/g, '_')
+    emit(
+      'update:modelValue',
+      `${props.modelValue}\n${raster ? '!' : ''}[${label}](/files/${result.id}/raw)\n`,
+    )
+    showPreview.value = true
+  } catch (error) {
+    notify(getApiErrorMessage(error), 'error')
+  } finally {
+    isUploading.value = false
+    input.value = ''
+  }
 }
 </script>
 
 <template>
-  <MdEditor
-    :id="resolvedId"
-    :model-value="modelValue ?? ''"
-    :theme="editorTheme"
-    :language="editorLanguage"
-    :sanitize="sanitizePreview"
-    :no-prettier="true"
-    :no-upload-img="true"
-    :no-mermaid="true"
-    :placeholder="placeholder"
-    :style="{ height, width: '100%' }"
-    @update:model-value="(value: string) => emit('update:modelValue', value)"
-  />
+  <div class="markdown-editor-shell">
+    <div class="button-row">
+      <label class="secondary small-button">
+        {{ isUploading ? t('common.loading') : t('files.uploadAsset') }}
+        <input
+          type="file"
+          :disabled="isUploading"
+          class="sr-only"
+          @change="uploadAttachment"
+        >
+      </label>
+      <button
+        type="button"
+        class="small-button"
+        @click="showPreview = !showPreview"
+      >
+        {{ t('files.preview') }}
+      </button>
+    </div>
+    <MdEditor
+      :id="resolvedId"
+      :model-value="modelValue ?? ''"
+      :theme="editorTheme"
+      :language="editorLanguage"
+      :sanitize="sanitizePreview"
+      :no-prettier="true"
+      :no-upload-img="true"
+      :preview="false"
+      :toolbars-exclude="['preview', 'htmlPreview']"
+      :no-mermaid="true"
+      :placeholder="placeholder"
+      :style="{ height, width: '100%' }"
+      @update:model-value="(value: string) => emit('update:modelValue', value)"
+    />
+    <MarkdownRenderer
+      v-if="showPreview"
+      :source="modelValue ?? ''"
+      class="card"
+    />
+  </div>
 </template>

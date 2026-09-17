@@ -17,8 +17,4 @@ export const platformApi = {
     http
       .get('/workspaces')
       .then((response) => unwrapEnvelope<unknown>(response.data)),
-  downloadUrl: (fileId: string) =>
-    http
-      .get(`/files/${fileId}/download-url`)
-      .then((response) => unwrapEnvelope<{ url?: string }>(response.data)),
 }

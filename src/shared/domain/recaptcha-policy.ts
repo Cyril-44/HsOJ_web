@@ -18,6 +18,7 @@ export function recaptchaPolicy(
   if (path.startsWith('/teams/join'))
     return { version: 'v3', action: 'team_join' }
   const actions: Record<string, string> = {
+    drives: 'file_write',
     domains: 'domain_admin',
     problems: 'problem_write',
     testcases: 'problem_write',

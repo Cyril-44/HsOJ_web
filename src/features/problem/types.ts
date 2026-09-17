@@ -147,10 +147,7 @@ export type ProblemPublishRequest = PrivilegedReason & {
   revisionId: string
 }
 
-export type TestAsset = {
-  text?: string
-  fileId?: string
-}
+export type TestAsset = { text: string; fileId?: never } | { fileId: string; text?: never }
 
 export type TestCaseInput = {
   type: TestCaseType

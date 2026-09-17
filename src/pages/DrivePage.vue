@@ -2,6 +2,7 @@
 import { notify, useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { binaryContent, downloadFile } from '../features/file/api'
 import { driveApi } from '../features/drive/api'
 import type {
   DriveNode,
@@ -13,7 +14,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 /**
  * 个人云盘：文件列表（软删可见）、上传（UTF-8 文本，同名传新版本）、
  * 版本历史 + 一键恢复（产出新版本号）、软删（历史保留）、
- * 预签名下载（5 分钟有效）。字节在 MinIO，前端只经手文本与 fileId。
+ * 鉴权 Blob 下载，支持文本与二进制文件。
  */
 const { t } = useI18n()
 
@@ -38,6 +39,11 @@ const uploadContent = ref('')
 const isUploading = ref(false)
 const uploadError = useNotificationMessage('error')
 const uploadTargetId = ref('')
+const uploadFile = ref<File | null>(null)
+function pickUpload(event: Event) {
+  uploadFile.value = (event.target as HTMLInputElement).files?.[0] ?? null
+  if (uploadFile.value && !uploadTargetId.value) uploadName.value = uploadFile.value.name
+}
 
 function beginUpload(target?: DriveNode) {
   isUploadOpen.value = true
@@ -45,10 +51,11 @@ function beginUpload(target?: DriveNode) {
   uploadTargetId.value = target?.id ?? ''
   uploadName.value = target?.name ?? ''
   uploadContent.value = ''
+  uploadFile.value = null
 }
 
 async function upload() {
-  if (!uploadName.value.trim() || !uploadContent.value) {
+  if (!uploadName.value.trim()) {
     uploadError.value = t('drive.uploadRequired')
     return
   }
@@ -57,8 +64,8 @@ async function upload() {
   try {
     const node = await driveApi.upload({
       name: uploadName.value.trim(),
-      contentType: 'text/plain; charset=utf-8',
-      content: uploadContent.value,
+      contentType: uploadFile.value ? uploadFile.value.type || 'application/octet-stream' : 'text/plain; charset=utf-8',
+      ...(uploadFile.value ? await binaryContent(uploadFile.value) : { content: uploadContent.value }),
       nodeId: uploadTargetId.value || undefined,
     })
     actionMessage.value = uploadTargetId.value
@@ -77,12 +84,7 @@ async function upload() {
 
 async function download(node: DriveNode) {
   try {
-    const result = await driveApi.downloadUrl(node.fileId)
-    if (result.url) {
-      window.open(result.url, '_blank', 'noopener')
-      return
-    }
-    notify(t('submission.artifact.emptyUrl'), 'error')
+    await downloadFile(node.fileId, node.name, 'userdata')
   } catch (error: unknown) {
     notify(getApiErrorMessage(error), 'error')
   }
@@ -198,13 +200,16 @@ onMounted(load)
           required
         >
       </label>
-      <label>
+      <label>{{ $t('files.chooseFile') }}<input
+        type="file"
+        @change="pickUpload"
+      ></label>
+      <label v-if="!uploadFile">
         {{ $t('drive.content') }}
         <textarea
           v-model="uploadContent"
           rows="8"
           class="mono"
-          required
         />
       </label>
 
@@ -311,6 +316,13 @@ onMounted(load)
               <span class="mono">v{{ version.versionNo }}</span>
               <span class="muted">{{ formatSize(version.size) }}</span>
               <span class="muted">{{ formatTime(version.createdAt) }}</span>
+              <button
+                type="button"
+                class="small-button"
+                @click="download({ ...node, fileId: version.fileId })"
+              >
+                {{ $t('drive.download') }}
+              </button>
               <ReasonAction
                 v-if="version.versionNo !== node.version"
                 :action-label="$t('common.restore')"

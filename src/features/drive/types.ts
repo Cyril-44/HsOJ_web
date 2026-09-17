@@ -10,7 +10,7 @@ export type DriveNode = {
   id: string
   driveId: string
   name: string
-  /** MinIO 对象 UUID（数据库只存这个 id）。 */
+  /** 后端文件 UUID（下载用 fileId，节点操作用 id）。 */
   fileId: string
   version: number
   size: number
@@ -27,11 +27,8 @@ export type DriveVersion = {
   createdAt: string
 }
 
-export type DriveUploadRequest = {
-  name: string
+export type DriveUploadRequest = import('../file/types').FileContent & {
+  name?: string
   contentType?: string
-  /** UTF-8 文本内容（存 MinIO）。 */
-  content: string
-  /** 给定时上传该节点的新版本而非新建。 */
   nodeId?: string
 }

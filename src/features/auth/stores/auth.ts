@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
+import { clearFileResources } from '../../../shared/files/resources'
 import { authApi } from '../api'
 import type { AuthResponse, RegisterRequest, User } from '../types'
 
@@ -8,7 +9,10 @@ export const useAuthStore = defineStore('auth', () => {
   const isLoading = ref(false)
   const isAuthenticated = computed(() => user.value !== null)
 
+  window.addEventListener('oj:session-expired', () => { user.value = null })
+
   function applyAuth(response: AuthResponse) {
+    if (user.value?.id !== response.user.id) clearFileResources()
     localStorage.setItem('oj.accessToken', response.accessToken)
     user.value = response.user
   }
@@ -37,6 +41,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       user.value = await authApi.me()
     } catch {
+      clearFileResources()
       user.value = null
       localStorage.removeItem('oj.accessToken')
     } finally {
@@ -45,9 +50,11 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function logout() {
+    clearFileResources()
     try {
       await authApi.logout()
     } finally {
+      clearFileResources()
       user.value = null
       localStorage.removeItem('oj.accessToken')
     }
