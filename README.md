@@ -168,7 +168,7 @@ node scripts/recaptcha-smoke.mjs
 - `features/file/api.ts` 统一鉴权 fetch、envelope 解包、文件 UUID 校验与 Blob 下载。所有分类都需登录，assets 免 CAPTCHA；userdata/testdata 的 raw 与 download-url 请求各自生成 `file_download` token。权限 403 不自动重试，仅明确的 `recaptcha_failed` / `recaptcha_required` 最多重试一次。401 清理会话资源并提示登录，503 提示服务不可用。
 - 上传由服务端生成 UUID，JSON 的文本/base64 二选一；按 UTF-8 序列化后验证 2 MiB 上限。重试保留原始 JSON 和 Idempotency-Key。测试数据关联 problemSlug，使用 `file_write`；网盘上传、删除和恢复也使用 `file_write`。
 - Markdown 的 `/files/<uuid>/raw` 图片/附件统一使用鉴权获取。光栅图片以内存 Blob URL 展示，SVG/HTML 作为附件；编辑器使用同一安全预览。Blob URL 在替换、卸载、退出登录和切换账号时释放，未完成请求在会话失效时取消。
-- 测试数据编辑页可上传文件、填写已有文件 UUID、查看/修改下载策略及历史。读取策略用 `file_read`，修改用 `file_write`；恢复旧 allowed 值仍需填写原因并提交新 PATCH。多测试点保存先上传文本文件，再提交 fileId，避免聚合 JSON 超限。
+- 测试数据编辑页可上传文件、查看/修改下载策略及历史。读取策略用 `file_read`，修改用 `file_write`；恢复旧 allowed 值仍需填写原因并提交新 PATCH。小文本直接以 `{text}` 随草稿保存，由后端原子生成文件；这只需要 edit 权限，不再提前调用要求 manage 权限的 `/files`。显式文件上传仍要求 manage。全空的新测试点关闭窗口后丢弃，有内容才加入草稿；已存在的空测试点不受影响。
 - 评测输入/答案不显示正文 preview，下载始终由后端检查当前策略；输出/日志和网盘历史版本按 userdata 所属用户检查权限。
 
 文件回归：`npm run test` 覆盖上传体积/编码、单次 token、错误分流与会话失效；启动带测试 v2/v3 site-key 的 5175 开发服务后运行 `node scripts/files-smoke.mjs`。浏览器回归使用模拟 API/Google，覆盖三类文件未登录拒绝、assets 无 CAPTCHA、userdata 跨用户拒绝/历史版本、testdata 默认拒绝/开启/撤回、策略控件和图片上传预览，以及退出登录清理。真实 Google 与后端权限策略需在部署环境联调。
@@ -178,7 +178,7 @@ node scripts/recaptcha-smoke.mjs
 - `features/problem/statement.ts` 统一题面草稿、有效语言筛选和按模式序列化。空标题语言不随整组保存提交；单语言清空标题使用 locale upsert 移除。至少保留一种语言，读者语言选择与实际正文一致。
 - 每种语言独立支持标准模板、整篇 Markdown、完整 PDF、自定义板块。模式草稿在切换时保留，仅发送当前模式字段；转换为自定义板块需主动点击，已有自定义草稿不被覆盖。
 - 题面样例独立于评测测试点：输入/输出按纯文本保存和展示，不裁剪空白；解释使用安全 Markdown。样例与自定义板块支持拖动和上下按钮排序，板块可在上方/下方插入。
-- PDF 通过 assets 上传并保存 UUID；鉴权读取 Blob 后由 PDF.js 的 Canvas 与文字层逐页显示，读者可以选择题面文字，不嵌入活动文档，不运行 PDF 脚本。默认解析器、字体、CMap 和解码器随本站部署；也可设置 `VITE_PDFJS_CDN_BASE_URL`（例如与依赖版本一致的 jsDelivr `pdfjs-dist@6.3.289` 根地址）从 CDN 加载 worker 和配套资源。文件替换、组件卸载和会话退出清理解析任务与 Blob URL。
+- PDF 通过 assets 上传并保存 UUID；鉴权读取 Blob 后交给本站部署的 PDF.js 6.3.289 完整 Viewer，内含文字选择、搜索、缩放、页码导航、打印与下载工具栏，不再叠加自定义翻页器。Viewer 源文件和许可证位于 `vendor/pdfjs-viewer`，通过 Vite 插件同时支持开发与生产。PDF 脚本、XFA 和持久偏好已关闭，不向 Viewer 传递 Bearer 或后端 raw 地址。默认资源全部随本站部署；也可设置 `VITE_PDFJS_CDN_BASE_URL` 从同版本 CDN 加载 worker 和配套资源。替换、卸载和退出登录会关闭文档并释放 Blob URL。
 - 创建一次提交 locales；单语言题面修改使用 `/locales`，元数据或多语言联合修改使用整组 PATCH。历史预览共用题面渲染器，恢复调用原有 revision restore 并附带原因。
 
 题面回归：`npm run test` 覆盖模式字段隔离、空标题语言、旧数据兼容、空白样例、转换顺序与草稿保留。启动上述 5175 测试开发服务后运行 `node scripts/statements-smoke.mjs`，使用模拟 API/Google 和实际编辑页面、实际 PDF.js 验证上传、翻页、排序、语言移除、保存/重载、历史恢复和资源清理。真实后端及 Google 联调仍需部署环境。

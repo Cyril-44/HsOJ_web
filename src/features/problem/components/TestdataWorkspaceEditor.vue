@@ -28,6 +28,7 @@ const types: TestCaseType[] = [
   'output_only',
 ]
 const total = computed(() => countCases(model.value.groups))
+let pendingGroup: DraftGroup | undefined
 function toggleSubtasks() {
   if (!model.value.subtaskMode)
     model.value.groups = [
@@ -56,11 +57,23 @@ function addCase(group: DraftGroup) {
     input: { text: '' },
     expectedOutput: { text: '' },
   })
-  group.cases.push(item)
+  pendingGroup = group
   void open(item)
 }
 function close() {
-  if (!uploading.value) dialog.value?.close()
+  if (uploading.value) return
+  const item = selected.value
+  if (
+    pendingGroup &&
+    item &&
+    [item.input, item.expectedOutput].some(
+      (asset) => asset?.fileId || (asset?.text?.length ?? 0) > 0,
+    )
+  )
+    pendingGroup.cases.push(item)
+  pendingGroup = undefined
+  selected.value = undefined
+  dialog.value?.close()
 }
 function busy(value: boolean) {
   uploadCount = Math.max(0, uploadCount + (value ? 1 : -1))
@@ -68,6 +81,7 @@ function busy(value: boolean) {
   emit('busy', uploading.value)
 }
 function deleteCase() {
+  pendingGroup = undefined
   for (const group of model.value.groups)
     group.cases = group.cases.filter((item) => item.key !== selected.value?.key)
   close()
@@ -75,6 +89,7 @@ function deleteCase() {
 watch(
   () => model.value,
   () => {
+    pendingGroup = undefined
     selected.value = undefined
     dialog.value?.close()
   },
@@ -228,7 +243,7 @@ async function importFiles(event: Event, group: DraftGroup) {
     <dialog
       ref="dialog"
       class="case-dialog"
-      @cancel="uploading && $event.preventDefault()"
+      @cancel.prevent="close"
       @click="$event.target === dialog && close()"
     >
       <div

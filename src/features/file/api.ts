@@ -129,7 +129,9 @@ export async function fileRequest(
       throw new FileRequestError(
         response.status,
         code,
-        i18n.global.t(`files.${keys[response.status] ?? 'requestFailed'}`),
+        i18n.global.t(
+          `files.${['recaptcha_failed', 'recaptcha_required'].includes(code) ? 'captchaFailed' : (keys[response.status] ?? 'requestFailed')}`,
+        ),
       )
     }
   } finally {

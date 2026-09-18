@@ -13,7 +13,7 @@ import ReasonAction from '../shared/components/ReasonAction.vue'
 import TestdataWorkspaceEditor from '../features/problem/components/TestdataWorkspaceEditor.vue'
 import {
   emptyWorkspace,
-  prepareWorkspace,
+  workspacePayload,
   testdataWorkspaceApi,
   workspaceFromSnapshot,
   workspaceSignature,
@@ -129,7 +129,7 @@ async function save(reason: string, publish = false): Promise<boolean> {
   pending = (async () => {
     try {
       const payload = {
-        ...(await prepareWorkspace(snapshot, target)),
+        ...workspacePayload(snapshot),
         expectedVersion: version.value,
         reason,
       }

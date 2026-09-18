@@ -1,5 +1,5 @@
 import { http, unwrapResponse } from '../../shared/api/http'
-import { fileJson, fileApi } from '../file/api'
+import { fileJson } from '../file/api'
 import {
   createDraftGroup,
   draftFromRevision,
@@ -108,29 +108,4 @@ export function workspaceSignature(document: TestdataDocument) {
 }
 export function previewable(text: string) {
   return new TextEncoder().encode(text).byteLength < PREVIEW_LIMIT
-}
-/** Upload edited contents once per immutable snapshot; save requests carry only file references. */
-export async function prepareWorkspace(
-  document: TestdataDocument,
-  slug: string,
-) {
-  const payload = JSON.parse(
-    JSON.stringify(workspacePayload(document)),
-  ) as ReturnType<typeof workspacePayload>
-  for (const group of payload.groups)
-    for (const item of group.cases ?? []) {
-      for (const field of ['input', 'expectedOutput'] as const) {
-        const asset = item[field]
-        if (asset?.text !== undefined) {
-          const file = await fileApi.upload({
-            category: 'testdata',
-            problemSlug: slug,
-            content: asset.text,
-            contentType: 'text/plain; charset=utf-8',
-          })
-          item[field] = { fileId: file.id }
-        }
-      }
-    }
-  return payload
 }

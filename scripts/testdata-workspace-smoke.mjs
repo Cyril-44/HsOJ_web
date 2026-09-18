@@ -148,7 +148,21 @@ try {
   const go = async (path) =>
     page.evaluate((path) => window.router.push(path), path)
   await page.locator('.case-tile').first().waitFor()
-  await page.screenshot({path:'/tmp/hsoj-testdata-workspace.png',fullPage:true})
+  const beforeEmpty = calls.length
+  await page.locator('.case-tile').last().click()
+  await page.locator('dialog[open]').waitFor()
+  // Staying in an untouched new case must not trigger autosave or uploads.
+  await page.waitForTimeout(1900)
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('.case-tile').count(), 2)
+  assert.equal(
+    calls.slice(beforeEmpty).filter((c) => c.method !== 'GET').length,
+    0,
+  )
+  await page.screenshot({
+    path: '/tmp/hsoj-testdata-workspace.png',
+    fullPage: true,
+  })
   await page.locator('.case-tile').first().click()
   await page.locator('dialog[open] textarea').waitFor()
   assert.equal(await page.locator('dialog[open] textarea').count(), 1)
@@ -160,10 +174,8 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('.page-heading')?.textContent.includes('#2'),
   )
-  assert.equal(
-    calls.filter((c) => c.path === '/files').at(-1).body.content,
-    ' edited\n',
-  )
+  assert.equal(snapshot.groups[0].cases[0].input.text, ' edited\n')
+  assert.equal(calls.filter((c) => c.path === '/files').length, 0)
   assert.ok(snapshot.reason.startsWith('Autosave'))
   await page
     .locator('.workspace-editor select')
@@ -242,9 +254,13 @@ try {
       ),
     ),
   )
-  page.on('dialog', dialog => dialog.accept())
+  page.on('dialog', (dialog) => dialog.accept())
   await page.reload()
-  await page.waitForFunction(() => document.querySelector('.workspace-editor select')?.value === 'communication')
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.workspace-editor select')?.value ===
+      'communication',
+  )
   await go('/blogs')
   assert.equal(
     await page.evaluate(() => window.router.currentRoute.value.path),
@@ -258,6 +274,16 @@ try {
         key.startsWith('oj.testdata-draft:'),
       ),
   )
+  const caseCount = snapshot.groups.reduce((n, g) => n + g.cases.length, 0)
+  const currentVersion = snapshot.version
+  await page.locator('.case-tile').last().click()
+  await page.locator('dialog[open] textarea').first().fill(' 42\n')
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.waitForFunction(version => document.querySelector('.page-heading')?.textContent.includes('#' + (version + 1)), currentVersion)
+  assert.equal(snapshot.groups.reduce((n, g) => n + g.cases.length, 0), caseCount + 1)
+  assert.equal(snapshot.groups.at(-1).cases.at(-1).input.text, ' 42\n')
+  assert.equal(snapshot.groups.at(-1).cases.at(-1).expectedOutput.text, '')
+  assert.equal(calls.filter(c => c.path === '/files').length, 0)
   await page
     .locator('.workspace-editor select')
     .first()

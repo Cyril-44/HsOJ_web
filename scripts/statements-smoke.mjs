@@ -282,25 +282,29 @@ try {
     mimeType: 'application/pdf',
     buffer: pdf,
   })
-  await page.waitForFunction(
-    () => document.querySelector('.statement-pdf canvas')?.width > 0,
-  )
-  await page.locator('.statement-pdf .textLayer span').first().waitFor()
+  const pdfViewer = page.frameLocator('.statement-pdf iframe')
+  await pdfViewer.locator('.textLayer span').first().waitFor()
+  await pdfViewer.locator('#zoomInButton').waitFor()
+  await pdfViewer.locator('#viewFindButton').waitFor()
   assert.ok(
-    await page.locator('.statement-pdf .textLayer').evaluate((layer) => {
-      const selection = window.getSelection()
-      const range = document.createRange()
-      range.selectNodeContents(layer.querySelector('span'))
-      selection.removeAllRanges()
-      selection.addRange(range)
-      return selection.toString().trim().length > 0
-    }),
+    await pdfViewer
+      .locator('.textLayer')
+      .first()
+      .evaluate((layer) => {
+        const selection = window.getSelection()
+        const range = document.createRange()
+        range.selectNodeContents(layer.querySelector('span'))
+        selection.removeAllRanges()
+        selection.addRange(range)
+        return selection.toString().trim().length > 0
+      }),
   )
-  await page.getByRole('button', { name: 'Next page', exact: true }).click()
-  await page.waitForFunction(() =>
-    document
-      .querySelector('.statement-pdf .inline-toolbar')
-      ?.textContent.includes('2 / 2'),
+  await pdfViewer.locator('#zoomInButton').click()
+  await pdfViewer.locator('#next').click()
+  assert.equal(await pdfViewer.locator('#pageNumber').inputValue(), '2')
+  assert.equal(
+    await page.locator('.statement-pdf > .inline-toolbar').count(),
+    0,
   )
   await save()
   cn = detail.currentRevision.locales.find((l) => l.locale === 'zh-CN')
@@ -311,9 +315,7 @@ try {
   // Reload via actual page navigation, then remove current language by clearing its title.
   await page.evaluate(() => window.router.push('/problems/sum'))
   await page.locator('.problem-detail select').selectOption('zh-CN')
-  await page.waitForFunction(
-    () => document.querySelector('.statement-pdf canvas')?.width > 0,
-  )
+  await pdfViewer.locator('.textLayer span').first().waitFor()
   await page.evaluate(() => window.router.push('/problems/sum/edit'))
   await title().waitFor()
   await language('zh-CN')
@@ -362,14 +364,12 @@ try {
     .fill('00000000-0000-4000-8000-000000000099')
   await page.locator('.statement-pdf [role="alert"]').waitFor()
   await page.locator('input[placeholder="UUID"]').fill(pdfId)
-  await page.waitForFunction(
-    () => document.querySelector('.statement-pdf canvas')?.width > 0,
-  )
+  await pdfViewer.locator('.textLayer span').first().waitFor()
   await page.evaluate(() => {
     localStorage.removeItem('oj.accessToken')
     window.clearResources()
   })
-  assert.equal(await page.locator('.statement-pdf canvas').count(), 0)
+  assert.equal(await page.locator('.statement-pdf iframe').count(), 0)
   assert.ok(await page.evaluate(() => window.revoked.length > 0))
   const writes = calls.filter(
     (c) => c.path.startsWith('/problems') && c.method !== 'GET',

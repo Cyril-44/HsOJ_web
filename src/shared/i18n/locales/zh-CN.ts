@@ -576,7 +576,8 @@ export default {
     testdata: '测试数据',
 
     loginRequired: '登录已失效，请重新登录后访问文件',
-    forbidden: '无权下载或操作此文件，或人机验证未通过',
+    forbidden: '无权下载或操作此文件，请检查题目管理权限或下载策略',
+    captchaFailed: '文件操作的人机验证未通过，请重试；持续失败请检查后端验证配置',
     notFound: '文件不存在或已删除',
     unavailable: '人机验证服务暂不可用，请稍后重试',
     requestFailed: '文件请求失败',

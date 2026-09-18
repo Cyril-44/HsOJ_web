@@ -594,7 +594,8 @@ export default {
     testdata: 'Testdata',
 
     loginRequired: 'Please sign in again to access files',
-    forbidden: 'File access denied or CAPTCHA verification failed',
+    forbidden: 'File access denied. Check problem management permissions or the download policy.',
+    captchaFailed: 'CAPTCHA verification failed for this file operation. Retry; if it persists, check backend verification settings.',
     notFound: 'File does not exist or has been deleted',
     unavailable: 'CAPTCHA verification is unavailable. Please try later',
     requestFailed: 'File request failed',
