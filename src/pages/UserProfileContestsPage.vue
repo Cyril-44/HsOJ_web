@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAuthStore } from '../features/auth/stores/auth'
+const auth = useAuthStore()
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -63,6 +65,13 @@ onMounted(load)
   <section class="page profile-contests">
     <div class="page-heading">
       <h1>{{ $t('profile.tabs.contests') }}</h1>
+      <RouterLink
+        v-if="auth.user?.id === userId"
+        class="primary"
+        to="/personal/contests/new"
+      >
+        {{ $t('contest.create') }}
+      </RouterLink>
     </div>
 
     <div

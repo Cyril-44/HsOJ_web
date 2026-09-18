@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAuthStore } from '../features/auth/stores/auth'
+const auth = useAuthStore()
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -37,6 +39,13 @@ onMounted(load)
   <section class="page">
     <div class="page-heading">
       <h1>{{ $t('profile.tabs.discussions') }}</h1>
+      <RouterLink
+        v-if="auth.user?.id === userId"
+        class="primary"
+        to="/discussions/new"
+      >
+        {{ $t('discussion.newThread') }}
+      </RouterLink>
     </div>
 
     <div

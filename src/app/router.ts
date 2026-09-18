@@ -1,3 +1,4 @@
+import TeamCreatePage from '../pages/TeamCreatePage.vue'
 import type { RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHistory } from 'vue-router'
 import { i18n } from '../shared/i18n'
@@ -42,6 +43,8 @@ const routes: RouteRecordRaw[] = [
       { path: 'home', component: HomePage, meta: { title: 'nav.home' } },
       // 全局域题目区（/problems…）：与团队域共享同一套页面组件。
       ...createDomainRoutes('global'),
+      { path: 'personal', children: createDomainRoutes('personal') },
+      { path: 'teams/new', component: TeamCreatePage, meta: { title: 'team.add', authRequired: true } },
       {
         path: 'submissions',
         component: SubmissionsPage,

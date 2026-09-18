@@ -1,3 +1,6 @@
+import DiscussionCreatePage from '../pages/DiscussionCreatePage.vue'
+import ContestCreatePage from '../pages/ContestCreatePage.vue'
+import BlogCreatePage from '../pages/BlogCreatePage.vue'
 import type { RouteRecordRaw } from 'vue-router'
 import BlogDetailPage from '../pages/BlogDetailPage.vue'
 import BlogsPage from '../pages/BlogsPage.vue'
@@ -79,6 +82,11 @@ export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
       meta: { title: 'blog.title', authRequired: true, domainKind },
     },
     {
+      path: 'blogs/new',
+      component: BlogCreatePage,
+      meta: { title: 'blog.newPost', authRequired: true, domainKind },
+    },
+    {
       path: 'blogs/:slug',
       component: BlogDetailPage,
       meta: { title: 'blog.title', authRequired: true, domainKind },
@@ -88,6 +96,11 @@ export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
       name: `${scope}-contests`,
       component: ContestsPage,
       meta: { title: 'contest.list', authRequired: true, domainKind },
+    },
+    {
+      path: 'contests/new',
+      component: ContestCreatePage,
+      meta: { title: 'contest.create', authRequired: true, domainKind },
     },
     {
       path: 'contests/:contestId',
@@ -104,6 +117,11 @@ export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
         name: scope === 'team' ? 'team-discussions' : 'global-discussions',
         component: DiscussionsPage,
         meta: { title: 'discussion.title', authRequired: true, domainKind },
+      },
+      {
+        path: 'discussions/new',
+        component: DiscussionCreatePage,
+        meta: { title: 'discussion.newThread', authRequired: true, domainKind },
       },
       {
         path: 'discussions/:id',

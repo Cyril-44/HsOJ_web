@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import { useRouter } from 'vue-router'
+const router = useRouter()
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { useI18n } from 'vue-i18n'
 import { teamApi } from '../features/team/api'
 import type {
   TeamListScope,
@@ -18,8 +18,6 @@ import { getApiErrorMessage } from '../shared/api/http'
  * scope 筛选为 designed 契约：后端参数上线前由前端兜底过滤
  * （owned 按 ownerId 精确判断；joined 优先用 isMember 标志）。
  */
-const router = useRouter()
-const { t: t_display } = useI18n()
 const auth = useAuthStore()
 const domainStore = useDomainStore()
 
@@ -28,14 +26,6 @@ const scope = ref<TeamListScope>('all')
 const keyword = ref('')
 const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
-const actionMessage = useNotificationMessage('success')
-
-const isCreateOpen = ref(false)
-const newName = ref('')
-const newDescription = ref('')
-const newIsPublic = ref(true)
-const isCreating = ref(false)
-const createError = useNotificationMessage('error')
 
 const SCOPES: Array<{ value: TeamListScope; labelKey: string }> = [
   { value: 'all', labelKey: 'team.scope.all' },
@@ -83,29 +73,6 @@ async function loadTeams() {
   }
 }
 
-async function createTeam() {
-  if (!newName.value.trim()) {
-    createError.value = String(t_display('team.nameRequired'))
-    return
-  }
-  isCreating.value = true
-  createError.value = ''
-  try {
-    const team = await teamApi.create(newName.value.trim(), {
-      description: newDescription.value.trim() || undefined,
-      isPublic: newIsPublic.value,
-    })
-    actionMessage.value = String(t_display('team.created'))
-    isCreateOpen.value = false
-    newName.value = ''
-    newDescription.value = ''
-    await router.push(`/team/${team.id}/home`)
-  } catch (error: unknown) {
-    createError.value = getApiErrorMessage(error)
-  } finally {
-    isCreating.value = false
-  }
-}
 
 function initials(name: string): string {
   return name.slice(0, 1).toUpperCase()
@@ -123,53 +90,17 @@ onMounted(loadTeams)
         </p>
         <h1>{{ $t('team.title') }}</h1>
       </div>
-      <button
+      <RouterLink
         class="primary"
-        type="button"
-        @click="isCreateOpen = !isCreateOpen"
+
+        :to="'/teams/new'"
       >
         + {{ $t('team.add') }}
-      </button>
+      </RouterLink>
     </div>
 
     <!-- 创建团队 -->
-    <form
-      v-if="isCreateOpen"
-      class="card team-create-form"
-      @submit.prevent="createTeam"
-    >
-      <label>
-        {{ $t('team.name') }}
-        <input
-          v-model="newName"
-          maxlength="128"
-          required
-        >
-      </label>
-      <label>
-        {{ $t('team.signature') }}
-        <input
-          v-model="newDescription"
-          maxlength="2048"
-          :placeholder="$t('team.signaturePlaceholder')"
-        >
-      </label>
-      <label class="checkbox-label">
-        <input
-          v-model="newIsPublic"
-          type="checkbox"
-        >
-        {{ $t('team.isPublic') }}
-      </label>
 
-      <button
-        class="primary"
-        type="submit"
-        :disabled="isCreating"
-      >
-        {{ $t('common.create') }}
-      </button>
-    </form>
 
     <!-- 显示范围：一行三块，圆形勾选框 -->
     <div class="card team-scope-bar">

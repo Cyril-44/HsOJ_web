@@ -1,4 +1,6 @@
 export default {
+  sourceCopy: {"copy": "复制代码", "copied": "代码已复制", "failed": "复制失败，请检查浏览器剪贴板权限。"},
+  testdataWorkspace: {"subtasks": "启用 Subtask 模式", "count": "{n} 个测试点", "score": "分值", "scoring": "计分方式", "allOrNothing": "全部通过才得分", "sum": "按测试点累加", "openCase": "查看 / 编辑", "caseDetails": "测试点", "close": "完成", "deleteCase": "删除测试点", "smallOnly": "仅小于 1 KiB 的 UTF-8 文本可预览和编辑；其他文件请直接替换。", "replaceFile": "上传 / 替换文件", "importPairs": "批量导入 .in 与同名 .out / .ans", "selectPairs": "请选择 .in 文件和同名的 .out 或 .ans 文件。", "missingOutput": "{name} 缺少对应输出文件。", "save": "保存草稿", "restore": "恢复草稿", "publish": "发布", "saving": "正在保存…", "saved": "草稿已保存", "unsaved": "有未保存的修改", "published": "草稿已保存并发布", "restored": "历史草稿已恢复", "waitUpload": "请等待文件上传完成后再离开。", "savePaused": "自动保存已暂停。请检查网络后保存草稿，或从历史恢复；版本冲突不会覆盖其他修改。", "recoveredLocal": "已找回上次离开时未保存的本地草稿。", "recoveryConflict": "本地恢复草稿与服务端版本冲突；请从历史恢复需要的版本，避免覆盖其他修改。", "recoveryStorageFailed": "无法保留本地恢复副本，请保持页面打开并保存草稿。", "types": {"traditional": "传统题", "interactive": "交互题", "communication": "通信题", "output_only": "提交答案题"}, "reasons": {"manual": "手动保存测试数据草稿", "auto": "自动保存：测试数据编辑内容发生变化", "leave": "自动保存：离开测试数据编辑页面", "recoverLocal": "恢复上次退出时未保存的测试数据编辑内容", "publish": "保存当前测试数据草稿并发布", "restore": "恢复测试数据草稿历史版本 #{n}", "beforeRestore": "恢复历史前自动保存当前测试数据草稿"}},
   statement: {
     mode: '题面模式',
     modes: {

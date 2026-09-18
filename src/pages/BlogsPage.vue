@@ -1,27 +1,22 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
-import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 import { postApi } from '../features/article/api'
 import type {
   PostListItem,
   PostVisibility,
 } from '../features/article/types'
-import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
 import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
-import { visibilityConceptFor } from '../shared/domain/object-visibility'
 
 /**
  * 博客列表（域感知）：全域 /blogs 与团队 /team/:uuid/blogs 复用。
  * 支持 markdown 关键词搜索、排序、可见性筛选与游标分页。
  */
-const router = useRouter()
-const { domainId, apiDomainId, domainPath, isGlobal, profile, kind } = useDomain()
+const { domainId, domainPath, isGlobal, profile } = useDomain()
 /** 公开性由归属域推导（全域=public、团队=domain、个人=private），不可选择。 */
-const visibilityConcept = computed(() => visibilityConceptFor(kind.value))
 
 const items = ref<PostListItem[]>([])
 const nextCursor = ref('')
@@ -34,19 +29,8 @@ const sort = ref<'createdAt' | 'updatedAt' | 'title'>('createdAt')
 const order = ref<'asc' | 'desc'>('desc')
 const visibility = ref<PostVisibility | 'all'>('all')
 
-const isFormOpen = ref(false)
-const slug = ref('')
-const title = ref('')
-const body = ref('')
-const formVisibility = computed(() => visibilityConcept.value.postVisibility)
-const isCreating = ref(false)
-const createError = useNotificationMessage('error')
-
-const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{1,127}$/
-
 const hasMore = computed(() => nextCursor.value !== '')
 
-const { t: i18nT } = useI18n()
 
 const visibilityLabels: Record<PostVisibility, string> = {
   public: 'blog.visibilityPublic',
@@ -95,32 +79,6 @@ async function loadMore() {
   }
 }
 
-async function createPost() {
-  if (!SLUG_PATTERN.test(slug.value.trim())) {
-    createError.value = i18nT('blog.slugInvalid')
-    return
-  }
-  if (!title.value.trim() || !body.value.trim()) {
-    createError.value = i18nT('blog.formRequired')
-    return
-  }
-  isCreating.value = true
-  createError.value = ''
-  try {
-    const result = await postApi.create({
-      domainId: apiDomainId.value,
-      slug: slug.value.trim(),
-      title: title.value.trim(),
-      body: body.value,
-      visibility: formVisibility.value,
-    })
-    await router.push(domainPath(`/blogs/${result.post.slug}`))
-  } catch (error: unknown) {
-    createError.value = getApiErrorMessage(error)
-  } finally {
-    isCreating.value = false
-  }
-}
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleDateString()
@@ -139,13 +97,13 @@ onMounted(load)
         <h1>{{ $t('blog.title') }}</h1>
       </div>
       <PermissionGuard permission="blog.create">
-        <button
+        <RouterLink
           class="primary"
-          type="button"
-          @click="isFormOpen = !isFormOpen"
+
+          :to="domainPath('/blogs/new')"
         >
           {{ $t('blog.newPost') }}
-        </button>
+        </RouterLink>
         <template #fallback>
           <span />
         </template>
@@ -153,53 +111,7 @@ onMounted(load)
     </div>
 
     <!-- 发布博客 -->
-    <form
-      v-if="isFormOpen"
-      class="card blog-new-form"
-      @submit.prevent="createPost"
-    >
-      <h2>{{ $t('blog.newPost') }}</h2>
-      <!-- 归属说明：可见性由创建上下文的域决定，不可选择 -->
-      <p class="blog-ownership-notice">
-        {{ $t(visibilityConcept.noticeKey) }}
-        <span class="mono">({{ visibilityConcept.postVisibility }})</span>
-      </p>
-      <div class="blog-form-grid">
-        <label>
-          {{ $t('blog.slug') }}
-          <input
-            v-model="slug"
-            required
-            pattern="[a-z0-9][a-z0-9_-]{1,127}"
-            placeholder="my-first-blog"
-          >
-        </label>
-      </div>
-      <label>
-        {{ $t('blog.postTitle') }}
-        <input
-          v-model="title"
-          maxlength="200"
-          required
-        >
-      </label>
-      <div class="editor-field">
-        <div class="field-label">
-          {{ $t('blog.postBody') }}
-        </div>
-        <MarkdownEditor v-model="body" />
-      </div>
 
-      <div class="button-row">
-        <button
-          class="primary"
-          type="submit"
-          :disabled="isCreating"
-        >
-          {{ $t('blog.publishPost') }}
-        </button>
-      </div>
-    </form>
 
     <!-- 筛选 -->
     <form
