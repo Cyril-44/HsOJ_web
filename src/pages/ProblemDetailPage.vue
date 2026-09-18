@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import JudgeConfigNotice from '../features/problem/components/JudgeConfigNotice.vue'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -321,6 +322,10 @@ onMounted(loadProblem)
         </div>
       </div>
 
+      <JudgeConfigNotice
+        :type="problem.currentRevision.typeCode"
+        :config="problem.currentRevision.typeConfig ?? {}"
+      />
       <div class="tabs">
         <button
           :class="{ active: view === 'statement' }"

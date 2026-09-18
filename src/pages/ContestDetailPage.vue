@@ -1,6 +1,19 @@
 <script setup lang="ts">
+import { problemApi } from '../features/problem/api'
+import type { ProblemDetail } from '../features/problem/types'
+import {
+  isDualSource,
+  submissionSources,
+} from '../features/problem/judge-config'
+import { submissionSourceError } from '../features/submission/source-errors'
+import {
+  sourceTemplates,
+  sourceForLanguage,
+} from '../features/submission/source-language'
+import JudgeConfigNotice from '../features/problem/components/JudgeConfigNotice.vue'
+
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { contestApi } from '../features/contest/api'
@@ -35,8 +48,50 @@ const actionMessage = useNotificationMessage('success')
 const isRegistering = ref(false)
 
 const submitLabel = ref('')
-const submitLanguage = ref<'python3' | 'go' | 'cpp17'>('python3')
-const submitSource = ref('')
+const submitLanguage = ref<'python3' | 'go' | 'cpp17'>('cpp17')
+const submitSource = ref(sourceTemplates.cpp17)
+const partnerSource = ref(sourceTemplates.cpp17)
+const selectedProblem = ref<ProblemDetail | null>(null)
+const configLoading = ref(false)
+const configError = ref('')
+const plainEditor = ref(
+  localStorage.getItem('oj.submission.disableAdvancedEditor') === 'true',
+)
+const selectedProblemSlug = computed(
+  () =>
+    contest.value?.problems.find((item) => item.label === submitLabel.value)
+      ?.problemSlug ?? '',
+)
+const dualSource = computed(() =>
+  isDualSource(
+    selectedProblem.value?.currentRevision.typeCode ?? '',
+    selectedProblem.value?.currentRevision.typeConfig,
+  ),
+)
+let configRequest = 0
+async function loadProblemConfig() {
+  const run = ++configRequest
+  selectedProblem.value = null
+  configError.value = ''
+  if (!selectedProblemSlug.value) {
+    configLoading.value = false
+    return
+  }
+  configLoading.value = true
+  try {
+    const detail = await problemApi.detail(selectedProblemSlug.value)
+    if (run === configRequest) selectedProblem.value = detail
+  } catch (error) {
+    if (run === configRequest) configError.value = getApiErrorMessage(error)
+  } finally {
+    if (run === configRequest) configLoading.value = false
+  }
+}
+watch(selectedProblemSlug, loadProblemConfig)
+watch(submitLanguage, (value, previous) => {
+  submitSource.value = sourceForLanguage(submitSource.value, previous, value)
+  partnerSource.value = sourceForLanguage(partnerSource.value, previous, value)
+})
 const isSubmitting = ref(false)
 const submitError = useNotificationMessage('error')
 
@@ -102,19 +157,38 @@ async function submitCode() {
     submitError.value = t('problemSubmit.codeRequired')
     return
   }
+  if (!selectedProblem.value || configLoading.value) return
+  let sources: { source: string; partnerSource?: string }
+  try {
+    sources = submissionSources(
+      selectedProblem.value.currentRevision.typeCode,
+      selectedProblem.value.currentRevision.typeConfig ?? {},
+      submitSource.value,
+      partnerSource.value,
+    )
+  } catch (error) {
+    submitError.value = t(
+      error instanceof Error ? error.message : 'judgeConfig.sourceSize',
+    )
+    return
+  }
   isSubmitting.value = true
   submitError.value = ''
   try {
     const result = await contestApi.submit(contestId.value, {
       problemLabel: submitLabel.value,
       language: submitLanguage.value,
-      source: submitSource.value,
+      ...sources,
     })
     submitSource.value = ''
     actionMessage.value = t('contest.submitted')
     await router.push(`/submissions/${result.id}`)
   } catch (error: unknown) {
-    submitError.value = getApiErrorMessage(error)
+    submitError.value = submissionSourceError(
+      error,
+      sources.partnerSource !== undefined,
+      t,
+    )
   } finally {
     isSubmitting.value = false
   }
@@ -214,13 +288,16 @@ onMounted(load)
 
         <div class="contest-overview-grid">
           <span class="muted">{{ $t('contest.formatLabel') }}</span>
-          <strong>{{ contest.format }} · {{ $t(`contest.format.${contest.format}`) }}</strong>
+          <strong>{{ contest.format }} ·
+            {{ $t(`contest.format.${contest.format}`) }}</strong>
           <span class="muted">{{ $t('contest.startsAt') }}</span>
           <strong>{{ formatTime(contest.startsAt) }}</strong>
           <span class="muted">{{ $t('contest.endsAt') }}</span>
           <strong>{{ formatTime(contest.endsAt) }}</strong>
           <span class="muted">{{ $t('contest.participationLabel') }}</span>
-          <strong>{{ $t(`contest.participation.${contest.participation}`) }}</strong>
+          <strong>{{
+            $t(`contest.participation.${contest.participation}`)
+          }}</strong>
           <span class="muted">{{ $t('contest.scoreBasisLabel') }}</span>
           <strong>{{ $t(`contest.scoreBasis.${contest.scoreBasis}`) }}</strong>
           <span class="muted">{{ $t('contest.freezeMinutes') }}</span>
@@ -242,7 +319,9 @@ onMounted(load)
           <span class="contest-problem-slug">{{ problem.problemSlug }}</span>
           <span class="muted">
             {{ problem.points !== undefined ? `${problem.points} pts` : '' }}
-            <template v-if="problem.maxSubmissions ?? contest.maxSubmissionsPerProblem">
+            <template
+              v-if="problem.maxSubmissions ?? contest.maxSubmissionsPerProblem"
+            >
               · {{ $t('contest.maxSubmissions') }}:
               {{ problem.maxSubmissions ?? contest.maxSubmissionsPerProblem }}
             </template>
@@ -278,17 +357,80 @@ onMounted(load)
             </select>
           </label>
         </div>
-        <div class="contest-editor">
-          <CodeEditor
-            v-model="submitSource"
-            :language="monacoLanguage"
-          />
+        <p v-if="configLoading">
+          {{ $t('common.loading') }}
+        </p>
+        <p
+          v-else-if="configError"
+          role="alert"
+        >
+          {{ configError }}
+          <button
+            type="button"
+            @click="loadProblemConfig"
+          >
+            {{ $t('common.retry') }}
+          </button>
+        </p>
+        <JudgeConfigNotice
+          v-if="selectedProblem"
+          :type="selectedProblem.currentRevision.typeCode"
+          :config="selectedProblem.currentRevision.typeConfig ?? {}"
+        />
+        <label class="checkbox-label"><input
+          v-model="plainEditor"
+          type="checkbox"
+        >{{
+          $t('problemSubmit.disableAdvancedEditor')
+        }}</label>
+        <div
+          class="contest-editors"
+          :class="{ dual: dualSource }"
+        >
+          <section class="contest-editor">
+            <h3 v-if="dualSource">
+              {{ $t('judgeConfig.mainProgram') }}
+            </h3>
+            <CodeEditor
+              v-if="!plainEditor"
+              v-model="submitSource"
+              :language="monacoLanguage"
+            /><textarea
+              v-else
+              v-model="submitSource"
+              class="plain-code-editor"
+              :aria-label="$t('judgeConfig.mainProgram')"
+              spellcheck="false"
+            />
+          </section>
+          <section
+            v-if="dualSource"
+            class="contest-editor"
+          >
+            <h3>{{ $t('judgeConfig.partnerProgram') }}</h3>
+            <CodeEditor
+              v-if="!plainEditor"
+              v-model="partnerSource"
+              :language="monacoLanguage"
+            /><textarea
+              v-else
+              v-model="partnerSource"
+              class="plain-code-editor"
+              :aria-label="$t('judgeConfig.partnerProgram')"
+              spellcheck="false"
+            />
+          </section>
         </div>
 
         <button
           class="primary"
           type="button"
-          :disabled="isSubmitting || contestState !== 'running'"
+          :disabled="
+            isSubmitting ||
+              configLoading ||
+              !selectedProblem ||
+              contestState !== 'running'
+          "
           @click="submitCode"
         >
           {{ $t('common.submit') }}
@@ -313,6 +455,22 @@ onMounted(load)
 </template>
 
 <style scoped>
+.contest-editors {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.contest-editors.dual {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.contest-editor {
+  min-width: 0;
+}
+@media (max-width: 800px) {
+  .contest-editors.dual {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .contest-detail {
   display: flex;
   flex-direction: column;

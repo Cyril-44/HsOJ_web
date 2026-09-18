@@ -1,3 +1,4 @@
+import type { JudgeConfig } from './judge-config'
 import type { Locale } from '../../shared/i18n/types'
 
 export type ProblemVisibility = 'public' | 'unlisted' | 'private' | 'archived'
@@ -73,7 +74,7 @@ export type ProblemRevision = {
   revisionNo: number
   visibility: ProblemVisibility
   typeCode: string
-  typeConfig: Record<string, unknown>
+  typeConfig: JudgeConfig
   timeLimitMs: number
   memoryLimitKb: number
   locales: LocalizedContent[]
@@ -129,7 +130,7 @@ export type ProblemCreateRequest = {
   /** 归属域：根域（主题库默认）/ 团队域 / 个人域；缺省为根域。 */
   domainId?: string
   typeCode: string
-  typeConfig?: Record<string, unknown>
+  typeConfig?: JudgeConfig
   visibility?: ProblemVisibility
   timeLimitMs?: number
   memoryLimitKb?: number
@@ -142,7 +143,7 @@ export type ProblemCreateRequest = {
 export type ProblemUpdateRequest = {
   visibility?: ProblemVisibility
   typeCode?: string
-  typeConfig?: Record<string, unknown>
+  typeConfig?: JudgeConfig
   timeLimitMs?: number
   memoryLimitKb?: number
   locales?: LocalizedContent[]

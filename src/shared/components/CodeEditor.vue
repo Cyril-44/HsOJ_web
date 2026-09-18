@@ -21,6 +21,7 @@ let monacoApi: Awaited<ReturnType<typeof loader.init>> | null = null
 onMounted(async () => {
   if (!container.value) return
   const monaco = await loader.init()
+  if (!container.value) return
   monacoApi = monaco
   const instance = monaco.editor.create(container.value, {
     value: props.modelValue,

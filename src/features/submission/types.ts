@@ -40,6 +40,7 @@ export type SubmissionCreateRequest = {
   teamId?: string | null
   language: 'python3' | 'go' | 'cpp17'
   source: string
+  partnerSource?: string
   openSource?: boolean | null
   reason?: string
 }

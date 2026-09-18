@@ -1,5 +1,12 @@
 <script setup lang="ts">
 import {
+  SOURCE_LIMIT,
+  isDualSource,
+  submissionSources,
+} from '../features/problem/judge-config'
+import { submissionSourceError } from '../features/submission/source-errors'
+import JudgeConfigNotice from '../features/problem/components/JudgeConfigNotice.vue'
+import {
   defaultSourceLanguage,
   sourceTemplates,
   languageForFile,
@@ -8,7 +15,7 @@ import {
 } from '../features/submission/source-language'
 import { selectContent } from '../features/problem/statement'
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
@@ -33,6 +40,13 @@ const language = ref<SourceLanguage>(defaultSourceLanguage)
 const teamId = ref('')
 const openSource = ref<boolean | null>(null)
 const source = ref(sourceTemplates[defaultSourceLanguage])
+const partnerSource = ref(sourceTemplates[defaultSourceLanguage])
+const dualSource = computed(() =>
+  isDualSource(
+    problem.value?.currentRevision.typeCode ?? '',
+    problem.value?.currentRevision.typeConfig,
+  ),
+)
 const disableAdvancedEditor = ref(
   localStorage.getItem('oj.submission.disableAdvancedEditor') === 'true',
 )
@@ -42,7 +56,7 @@ const isSubmitting = ref(false)
 const errorMessage = useNotificationMessage('error')
 const fileMessage = useNotificationMessage('success')
 
-const maxSourceUploadBytes = 100 * 1024
+const maxSourceUploadBytes = SOURCE_LIMIT
 
 const editorLanguage = computed(() =>
   language.value === 'cpp17'
@@ -56,6 +70,11 @@ const content = computed(() =>
 )
 
 function changeLanguage(value: 'python3' | 'go' | 'cpp17') {
+  partnerSource.value = sourceForLanguage(
+    partnerSource.value,
+    language.value,
+    value,
+  )
   source.value = sourceForLanguage(source.value, language.value, value)
   language.value = value
 }
@@ -67,7 +86,7 @@ function persistEditorPreference() {
   )
 }
 
-async function uploadSourceFile(event: Event) {
+async function uploadSourceFile(event: Event, partner = false) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
@@ -83,8 +102,10 @@ async function uploadSourceFile(event: Event) {
   }
 
   try {
-    source.value = await file.text()
-    language.value = languageForFile(file.name, language.value)
+    const uploaded = await file.text()
+    changeLanguage(languageForFile(file.name, language.value))
+    if (partner) partnerSource.value = uploaded
+    else source.value = uploaded
     fileMessage.value = t('problemSubmit.sourceRead', {
       name: file.name,
       size: file.size,
@@ -94,20 +115,24 @@ async function uploadSourceFile(event: Event) {
   }
 }
 
+let loadRequest = 0
 async function load() {
+  const request = ++loadRequest
   isLoading.value = true
+  problem.value = null
   errorMessage.value = ''
   try {
     const [detail, teamResult] = await Promise.all([
       problemApi.detail(slug.value),
       teamApi.list(),
     ])
+    if (request !== loadRequest) return
     problem.value = detail
     teams.value = teamResult.items
   } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
+    if (request === loadRequest) errorMessage.value = getApiErrorMessage(error)
   } finally {
-    isLoading.value = false
+    if (request === loadRequest) isLoading.value = false
   }
 }
 
@@ -116,28 +141,45 @@ async function submit() {
     errorMessage.value = t('problemSubmit.codeRequired')
     return
   }
+  if (!problem.value || isLoading.value) return
+  let sources: { source: string; partnerSource?: string }
+  try {
+    sources = submissionSources(
+      problem.value.currentRevision.typeCode,
+      problem.value.currentRevision.typeConfig ?? {},
+      source.value,
+      partnerSource.value,
+    )
+  } catch (error) {
+    errorMessage.value = t(
+      error instanceof Error ? error.message : 'judgeConfig.sourceSize',
+    )
+    return
+  }
   isSubmitting.value = true
   errorMessage.value = ''
   try {
     const submission = await submissionApi.create({
       problemSlug: slug.value,
       language: language.value,
-      source: source.value,
+      ...sources,
       teamId: teamId.value || null,
       openSource: openSource.value,
       reason: t('submission.reasons.submit'),
     })
     await router.push(`/submissions/${submission.id}`)
   } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(
+    errorMessage.value = submissionSourceError(
       error,
-      t('problemSubmit.submitFailed'),
+      sources.partnerSource !== undefined,
+      t,
     )
   } finally {
     isSubmitting.value = false
   }
 }
 
+watch(slug, load)
 onMounted(load)
 </script>
 
@@ -237,28 +279,89 @@ onMounted(load)
           <input
             ref="sourceFileInput"
             type="file"
-            @change="uploadSourceFile"
+            @change="uploadSourceFile($event)"
           >
-          <small class="muted">{{ $t('problemSubmit.uploadSourceHint') }}</small>
+          <small class="muted">{{
+            $t('problemSubmit.uploadSourceHint')
+          }}</small>
         </div>
         <p class="muted">
           {{ $t('problemSubmit.openSourceHint') }}
         </p>
       </form>
-      <div class="card editor-card">
-        <CodeEditor
-          v-if="!disableAdvancedEditor"
-          v-model="source"
-          :language="editorLanguage"
-        />
-        <textarea
-          v-else
-          v-model="source"
-          class="plain-code-editor"
-          spellcheck="false"
-          :aria-label="$t('problem.submitCode')"
-        />
+      <JudgeConfigNotice
+        v-if="problem"
+        :type="problem.currentRevision.typeCode"
+        :config="problem.currentRevision.typeConfig ?? {}"
+      />
+      <div
+        class="submission-editors"
+        :class="{ dual: dualSource }"
+      >
+        <section class="card editor-card">
+          <h2 v-if="dualSource">
+            {{ $t('judgeConfig.mainProgram') }}
+          </h2>
+          <CodeEditor
+            v-if="!disableAdvancedEditor"
+            v-model="source"
+            :language="editorLanguage"
+          />
+          <textarea
+            v-else
+            v-model="source"
+            class="plain-code-editor"
+            spellcheck="false"
+            :aria-label="
+              dualSource
+                ? $t('judgeConfig.mainProgram')
+                : $t('problem.submitCode')
+            "
+          />
+        </section>
+        <section
+          v-if="dualSource"
+          class="card editor-card"
+        >
+          <h2>{{ $t('judgeConfig.partnerProgram') }}</h2>
+          <label>{{ $t('problemSubmit.uploadSource')
+          }}<input
+            type="file"
+            @change="uploadSourceFile($event, true)"
+          ></label>
+          <CodeEditor
+            v-if="!disableAdvancedEditor"
+            v-model="partnerSource"
+            :language="editorLanguage"
+          />
+          <textarea
+            v-else
+            v-model="partnerSource"
+            class="plain-code-editor"
+            spellcheck="false"
+            :aria-label="$t('judgeConfig.partnerProgram')"
+          />
+        </section>
       </div>
     </template>
   </section>
 </template>
+
+<style scoped>
+.submission-editors {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.submission-editors.dual {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.editor-card {
+  min-width: 0;
+}
+@media (max-width: 800px) {
+  .submission-editors.dual {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

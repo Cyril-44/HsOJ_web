@@ -88,6 +88,7 @@ export type ContestSubmitRequest = {
   problemLabel: string
   language: string
   source: string
+  partnerSource?: string
   openSource?: boolean
   teamId?: string
   reason?: string

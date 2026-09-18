@@ -192,3 +192,11 @@ node scripts/recaptcha-smoke.mjs
 全局动作只有保存草稿、恢复历史草稿和原子保存并发布。编辑后延迟自动保存，站内离开等待保存；失败保留修改并阻止离开。刷新/关闭浏览器无法可靠等待异步验证，因此保留当前账号和题目隔离的本地草稿恢复副本，退出登录时清除。仅保存用户编辑草稿和文件引用，不缓存管理预览正文；版本冲突不会自动覆盖新内容。每次自动保存、恢复和发布都有明确原因。
 
 回归：`npm run test`；启动带测试 CAPTCHA key 的 5175 开发服务后运行 `node scripts/testdata-workspace-smoke.mjs`。该脚本使用模拟的新后端 API，验证独立新建路由、域归属、复制代码、小文件边界、自动保存、发布、历史恢复、离开失败保护和退出清理。
+
+## 类型化评测配置与通信提交
+
+题目编辑使用按题型展开的评测配置表单，支持 checker、interactor、单源通信 harness、头文件及编译前后片段。保存只发送当前题型/模式的字段，代码资产严格采用 text/fileId 二选一；文件上传使用关联题目的受限 testdata 和 v3 `file_write`。新题尚无关联题目时，选择文件先作为内联源码读取。
+
+普通提交和比赛提交根据题目通信模式显示主程序/伙伴程序，只有 `communication + dual_source` 发送 partnerSource。默认 C++17 与模板同步，题面只显示提交和编译提示。后端联调中发现的 wrap 校验、机密字段过滤、比赛私有题配置读取问题见 [修复说明](docs/judge-config-backend-notes.md)。
+
+浏览器回归脚本：以测试 reCAPTCHA key 和 `VITE_API_BASE_URL=/api/v1` 在 5175 启动开发服务后，运行 `node scripts/judge-config-smoke.mjs`。该脚本使用真实 Vue 页面和模拟 API/CAPTCHA，检查双源提交、普通题字段省略、上传语言识别、配置模式切换以及机密代码文件上传请求。

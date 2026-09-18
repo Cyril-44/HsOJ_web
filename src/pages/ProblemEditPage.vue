@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
@@ -13,7 +13,12 @@ import type {
   ProblemUpdateRequest,
 } from '../features/problem/types'
 import { getApiErrorMessage } from '../shared/api/http'
-import JsonEditorField from '../shared/components/JsonEditorField.vue'
+import JudgeConfigEditor from '../features/problem/components/JudgeConfigEditor.vue'
+import {
+  defaultJudgeConfig,
+  serializeJudgeConfig,
+  type JudgeConfig,
+} from '../features/problem/judge-config'
 import StatementEditor from '../features/problem/components/StatementEditor.vue'
 import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
 import {
@@ -68,9 +73,24 @@ const bankId = ref('')
 const typeCode = ref('traditional')
 const timeLimitMs = ref(1000)
 const memoryLimitKb = ref(262144)
-const typeConfigJson = ref(typeConfigSample('traditional'))
-const isTypeConfigEditorVisible = ref(false)
-const isResetTypeConfigConfirmVisible = ref(false)
+const configDrafts = ref<Record<string, JudgeConfig>>({ traditional: {} })
+watch(
+  typeCode,
+  (code) => {
+    configDrafts.value[code] ??= defaultJudgeConfig(code)
+  },
+  { flush: 'sync', immediate: true },
+)
+const typeConfig = computed({
+  get: () => configDrafts.value[typeCode.value],
+  set: (value: JudgeConfig) => {
+    configDrafts.value[typeCode.value] = value
+  },
+})
+const configUploads = ref(0)
+function configBusy(busy: boolean) {
+  configUploads.value = Math.max(0, configUploads.value + (busy ? 1 : -1))
+}
 const localeForms = ref<LocaleDraft[]>([])
 const selectedLocale = ref<Locale>(locale.value)
 
@@ -91,73 +111,13 @@ const selectedForm = computed(
     localeForms.value.find((item) => item.locale === selectedLocale.value) ??
     localeForms.value[0],
 )
-const typeConfigSampleText = computed(() => typeConfigSample(typeCode.value))
-const typeConfigDocs = computed(() => {
-  const docs = [
-    {
-      name: t('problemEditor.typeConfigPanel.rootName'),
-      range: t('problemEditor.typeConfigPanel.rootRange'),
-      description: t('problemEditor.typeConfigPanel.rootDescription'),
-    },
-  ]
-
-  if (typeCode.value === 'interactive') {
-    docs.push(
-      {
-        name: t('problemEditor.typeConfigPanel.interactorName'),
-        range: t('problemEditor.typeConfigPanel.interactorRange'),
-        description: t('problemEditor.typeConfigPanel.interactorDescription'),
-      },
-      {
-        name: t('problemEditor.typeConfigPanel.entrypointName'),
-        range: t('problemEditor.typeConfigPanel.entrypointRange'),
-        description: t('problemEditor.typeConfigPanel.entrypointDescription'),
-      },
-    )
-  }
-  if (typeCode.value === 'communication') {
-    docs.push({
-      name: t('problemEditor.typeConfigPanel.participantsName'),
-      range: t('problemEditor.typeConfigPanel.participantsRange'),
-      description: t('problemEditor.typeConfigPanel.participantsDescription'),
-    })
-  }
-  return docs
-})
-
-function typeConfigSample(code: string) {
-  const sample: Record<string, unknown> =
-    code === 'interactive'
-      ? { interactor: { entrypoint: 'interactor' } }
-      : code === 'communication'
-        ? { participants: 2 }
-        : {}
-  return JSON.stringify(sample, null, 2)
-}
-
-function resetTypeConfigForSelectedType() {
-  typeConfigJson.value = typeConfigSample(typeCode.value)
-}
-
-function showTypeConfigEditor() {
-  if (!typeConfigJson.value.trim())
-    typeConfigJson.value = typeConfigSample(typeCode.value)
-}
-
-function confirmResetTypeConfig() {
-  resetTypeConfigForSelectedType()
-  isResetTypeConfigConfirmVisible.value = false
-}
-
-function parseTypeConfig(): Record<string, unknown> {
-  if (!typeConfigJson.value.trim()) return {}
+function parseTypeConfig(): JudgeConfig {
   try {
-    const parsed = JSON.parse(typeConfigJson.value) as unknown
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-      throw new Error('invalid object')
-    return parsed as Record<string, unknown>
-  } catch {
-    throw new Error(t('problemEditor.errors.typeConfig'))
+    return serializeJudgeConfig(typeCode.value, typeConfig.value)
+  } catch (error) {
+    throw new Error(
+      t(error instanceof Error ? error.message : 'judgeConfig.invalid'),
+    )
   }
 }
 
@@ -206,14 +166,12 @@ function applyProblem(detail: ProblemDetail) {
   typeCode.value = revision.typeCode
   timeLimitMs.value = revision.timeLimitMs
   memoryLimitKb.value = revision.memoryLimitKb
-  const currentTypeConfig = revision.typeConfig ?? {}
-  typeConfigJson.value = JSON.stringify(
-    Object.keys(currentTypeConfig).length > 0
-      ? currentTypeConfig
-      : JSON.parse(typeConfigSample(revision.typeCode)),
-    null,
-    2,
-  )
+  configDrafts.value = {
+    [revision.typeCode]: {
+      ...defaultJudgeConfig(revision.typeCode),
+      ...JSON.parse(JSON.stringify(revision.typeConfig ?? {})),
+    },
+  }
   localeForms.value = withDefaultLocales(revision.locales)
   selectedLocale.value =
     selectContent(revision.locales, selectedLocale.value)?.locale ??
@@ -304,6 +262,7 @@ function automaticSaveReason() {
 }
 
 async function save(reason: string) {
+  if (configUploads.value || isSaving.value) return
   errorMessage.value = ''
   successMessage.value = ''
   try {
@@ -442,7 +401,7 @@ onMounted(load)
         :action-label="isSaving ? $t('common.loading') : $t('common.save')"
         :auto-reason="automaticSaveReason()"
         button-class="primary"
-        :disabled="isLoading || isSaving"
+        :disabled="isLoading || isSaving || configUploads > 0"
         @run="save"
       />
     </div>
@@ -495,10 +454,7 @@ onMounted(load)
             </label>
             <label>
               {{ $t('problemEditor.fields.type') }}
-              <select
-                v-model="typeCode"
-                @change="resetTypeConfigForSelectedType"
-              >
+              <select v-model="typeCode">
                 <option
                   v-for="type in types"
                   :key="type.code"
@@ -531,96 +487,17 @@ onMounted(load)
               >
             </label>
           </div>
-          <label class="checkbox-label show-json-toggle">
-            <input
-              v-model="isTypeConfigEditorVisible"
-              type="checkbox"
-              @change="showTypeConfigEditor"
-            >
-            {{ $t('problemEditor.typeConfigPanel.showJson') }}
-          </label>
         </div>
-        <div
-          v-if="isTypeConfigEditorVisible"
-          class="span-2 type-config-panel"
-        >
-          <div class="type-config-panel__header">
-            <div class="field-label">
-              {{ $t('problemEditor.fields.typeConfig') }}
-            </div>
-            <button
-              class="secondary"
-              type="button"
-              @click="isResetTypeConfigConfirmVisible = true"
-            >
-              {{ $t('problemEditor.typeConfigPanel.setDefault') }}
-            </button>
-          </div>
-
-          <p class="type-config-warning">
-            {{ $t('problemEditor.typeConfigPanel.jsonNoComments') }}
-          </p>
-
-          <JsonEditorField
-            v-if="isTypeConfigEditorVisible"
-            v-model="typeConfigJson"
-            height="500px"
+        <div class="span-2">
+          <JudgeConfigEditor
+            :key="typeCode"
+            v-model="typeConfig"
+            :type="typeCode"
+            :slug="isNew ? undefined : slug"
+            @busy="configBusy"
           />
-
-          <div class="type-config-notes">
-            <span class="field-label">
-              {{ $t('problemEditor.typeConfigPanel.notesTitle') }}
-            </span>
-            <ul v-if="typeConfigDocs.length > 1">
-              <li
-                v-for="item in typeConfigDocs"
-                :key="item.name"
-              >
-                <code>{{ item.name }}</code>
-                <strong>{{ item.range }}</strong>
-                <span>{{ item.description }}</span>
-              </li>
-            </ul>
-            <p v-else>
-              {{ $t('problemEditor.typeConfigPanel.noFields') }}
-            </p>
-          </div>
         </div>
       </form>
-
-      <div
-        v-if="isResetTypeConfigConfirmVisible"
-        class="modal-backdrop"
-      >
-        <div
-          class="card modal-card"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="$t('problemEditor.typeConfigPanel.setDefaultTitle')"
-        >
-          <h2>{{ $t('problemEditor.typeConfigPanel.setDefaultTitle') }}</h2>
-          <p>{{ $t('problemEditor.typeConfigPanel.setDefaultDescription') }}</p>
-          <pre class="mono type-config-confirm-sample">{{
-            typeConfigSampleText
-          }}</pre>
-          <div class="button-row">
-            <button
-              class="secondary"
-              type="button"
-              @click="isResetTypeConfigConfirmVisible = false"
-            >
-              {{ $t('common.cancel') }}
-            </button>
-            <button
-              class="primary"
-              type="button"
-              @click="confirmResetTypeConfig"
-            >
-              {{ $t('problemEditor.typeConfigPanel.setDefault') }}
-            </button>
-          </div>
-        </div>
-      </div>
 
       <div class="tabs language-tabs">
         <button
