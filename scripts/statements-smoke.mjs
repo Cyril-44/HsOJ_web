@@ -181,6 +181,8 @@ try {
     }),
   )
   await page.goto('http://localhost:5175/statements-test')
+  await page.locator('input[pattern]').fill('sum')
+  await page.getByRole('tab', { name: 'Statement', exact: true }).click()
   const title = () =>
     page.locator('.locale-editor input[maxlength="255"]').first()
   const mode = () => page.locator('.statement-editor select').first()
@@ -206,7 +208,6 @@ try {
   const language = (name) =>
     page.locator('.language-tabs button').filter({ hasText: name }).click()
   await title().waitFor()
-  await page.locator('input[pattern]').fill('sum')
   await language('zh-CN')
   await title().fill('中文标准')
   await page.getByRole('button', { name: 'Add sample', exact: true }).click()
@@ -284,6 +285,17 @@ try {
   await page.waitForFunction(
     () => document.querySelector('.statement-pdf canvas')?.width > 0,
   )
+  await page.locator('.statement-pdf .textLayer span').first().waitFor()
+  assert.ok(
+    await page.locator('.statement-pdf .textLayer').evaluate((layer) => {
+      const selection = window.getSelection()
+      const range = document.createRange()
+      range.selectNodeContents(layer.querySelector('span'))
+      selection.removeAllRanges()
+      selection.addRange(range)
+      return selection.toString().trim().length > 0
+    }),
+  )
   await page.getByRole('button', { name: 'Next page', exact: true }).click()
   await page.waitForFunction(() =>
     document
@@ -328,10 +340,14 @@ try {
   await page.evaluate(() => window.router.push('/problems/sum/edit'))
   await title().waitFor()
   await page
+    .getByRole('tab', { name: 'Problem configuration', exact: true })
+    .click()
+  await page
     .locator('.revision-history .data-row')
     .filter({ hasText: '#' + original.revisionNo })
     .getByRole('button', { name: 'Restore', exact: true })
     .click()
+  await page.getByRole('tab', { name: 'Statement', exact: true }).click()
   await page.waitForFunction(() =>
     document
       .querySelector('.language-tabs .active')
@@ -353,10 +369,7 @@ try {
     localStorage.removeItem('oj.accessToken')
     window.clearResources()
   })
-  assert.equal(
-    await page.locator('.statement-pdf canvas').evaluate((c) => c.width),
-    0,
-  )
+  assert.equal(await page.locator('.statement-pdf canvas').count(), 0)
   assert.ok(await page.evaluate(() => window.revoked.length > 0))
   const writes = calls.filter(
     (c) => c.path.startsWith('/problems') && c.method !== 'GET',
@@ -375,7 +388,7 @@ try {
   )
   assert.deepEqual(errors, [])
   console.log(
-    'Statement acceptance passed: creation, locales/removal, all modes, samples, sections/drag, PDF upload/pages/errors/cleanup, history restore, auth/CAPTCHA.',
+    'Statement acceptance passed: creation, locales/removal, all modes, samples, sections/drag, selectable PDF text/pages/errors/cleanup, history restore, auth/CAPTCHA.',
   )
 } finally {
   await browser.close()

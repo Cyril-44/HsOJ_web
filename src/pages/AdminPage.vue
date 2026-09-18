@@ -12,6 +12,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 import JsonEditorField from '../shared/components/JsonEditorField.vue'
 import { platformApi } from '../shared/api/platform'
 import { useAuthStore } from '../features/auth/stores/auth'
+import AdminTabs from '../features/admin/components/AdminTabs.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -99,7 +100,9 @@ onMounted(load)
     <div class="page-heading">
       <div>
         <p class="eyebrow">
-          {{ $t('adminBank.currentRole', { role: auth.user?.role ?? 'unknown' }) }}
+          {{
+            $t('adminBank.currentRole', { role: auth.user?.role ?? 'unknown' })
+          }}
         </p>
         <h1>{{ $t('nav.admin') }}</h1>
       </div>
@@ -111,6 +114,8 @@ onMounted(load)
         {{ $t('common.retry') }}
       </button>
     </div>
+
+    <AdminTabs />
 
     <div
       v-if="isLoading"
@@ -128,14 +133,16 @@ onMounted(load)
           <h2 class="span-2">
             {{ $t('adminBank.createTitle') }}
           </h2>
-          <label>{{ $t('adminBank.col.slug') }}<input
+          <label>{{ $t('adminBank.col.slug')
+          }}<input
             v-model="slug"
             required
             pattern="[a-z0-9][a-z0-9_-]+"
             minlength="2"
             maxlength="128"
           ></label>
-          <label>{{ $t('adminBank.displayName') }}<input
+          <label>{{ $t('adminBank.displayName')
+          }}<input
             v-model="displayName"
             required
             maxlength="128"
@@ -147,7 +154,8 @@ onMounted(load)
               <option value="remote">remote</option>
             </select>
           </label>
-          <label>{{ $t('adminBank.adapter') }}<input
+          <label>{{ $t('adminBank.adapter')
+          }}<input
             v-model="adapter"
             placeholder="local"
           ></label>
@@ -158,7 +166,9 @@ onMounted(load)
           <label class="checkbox-label span-2"><input
             v-model="isEnabled"
             type="checkbox"
-          >{{ $t('adminBank.enabled') }}</label>
+          >{{
+            $t('adminBank.enabled')
+          }}</label>
           <div class="span-2 editor-field">
             <div class="field-label">
               {{ $t('adminBank.configJson') }}

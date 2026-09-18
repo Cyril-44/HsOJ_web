@@ -22,7 +22,8 @@ const signature = ref('')
 const avatarUrl = ref('')
 const profileVisibility = ref<ProfileVisibility>('public')
 const defaultCodeOpen = ref(false)
-const currentPassword = ref('')
+const emailCurrentPassword = ref('')
+const passwordCurrentPassword = ref('')
 const newEmail = ref('')
 const newPassword = ref('')
 const confirmNewPassword = ref('')
@@ -106,18 +107,18 @@ function savePreferences() {
 }
 
 function changeEmail() {
-  if (!currentPassword.value || !newEmail.value) {
+  if (!emailCurrentPassword.value || !newEmail.value) {
     errorMessage.value = t('settings.messages.emailRequired')
     return
   }
   void run(async () => {
     await auth.applyAuth(
       await authApi.changeEmail({
-        currentPassword: currentPassword.value,
+        currentPassword: emailCurrentPassword.value,
         newEmail: newEmail.value,
       }),
     )
-    currentPassword.value = ''
+    emailCurrentPassword.value = ''
     newEmail.value = ''
   }, t('settings.messages.emailSaved'))
 }
@@ -133,10 +134,10 @@ function changePassword() {
   }
   void run(async () => {
     await authApi.changePassword({
-      currentPassword: currentPassword.value,
+      currentPassword: passwordCurrentPassword.value,
       newPassword: newPassword.value,
     })
-    currentPassword.value = ''
+    passwordCurrentPassword.value = ''
     newPassword.value = ''
     confirmNewPassword.value = ''
   }, t('settings.messages.passwordSaved'))
@@ -299,95 +300,94 @@ onMounted(loadSettings)
 
       <div
         v-else-if="view === 'security'"
-        class="two-column"
+        class="security-grid"
       >
         <form
-          class="card form-grid"
+          class="card security-card"
           @submit.prevent="changeEmail"
         >
-          <h2 class="span-2">
-            <h2 class="span-2">
-              {{ $t('settings.emailTitle') }}
-            </h2>
-            <label>
-              {{ $t('settings.currentPassword') }}
-              <input
-                v-model="currentPassword"
-                type="password"
-                autocomplete="current-password"
-                required
-              >
-            </label>
-            <label>
-              {{ $t('settings.newEmail') }}
-              <input
-                v-model="newEmail"
-                type="email"
-                autocomplete="email"
-                required
-                maxlength="320"
-              >
-            </label>
-            <button
-              class="primary"
-              type="submit"
-              :disabled="isacting"
+          <div class="security-card__heading">
+            <h2>{{ $t('settings.emailTitle') }}</h2>
+            <p class="muted">
+              {{ $t('settings.emailHint') }}
+            </p>
+          </div>
+          <label>
+            {{ $t('settings.currentPassword') }}
+            <input
+              v-model="emailCurrentPassword"
+              type="password"
+              autocomplete="current-password"
+              required
             >
-              <h2 class="span-2">
-                {{ $t('settings.emailTitle') }}
-              </h2>
-            </button>
-          </h2>
+          </label>
+          <label>
+            {{ $t('settings.newEmail') }}
+            <input
+              v-model="newEmail"
+              type="email"
+              autocomplete="email"
+              required
+              maxlength="320"
+            >
+          </label>
+          <button
+            class="primary security-submit"
+            type="submit"
+            :disabled="isacting"
+          >
+            {{ $t('settings.updateEmail') }}
+          </button>
         </form>
 
         <form
-          class="card form-grid"
+          class="card security-card"
           @submit.prevent="changePassword"
         >
-          <h2 class="span-2">
-            <h2 class="span-2">
-              {{ $t('settings.passwordTitle') }}
-            </h2>
-            <label>
-              {{ $t('settings.currentPassword') }}
-              <input
-                v-model="currentPassword"
-                type="password"
-                autocomplete="current-password"
-                required
-              >
-            </label>
-            <label>
-              {{ $t('settings.newPassword') }}
-              <input
-                v-model="newPassword"
-                type="password"
-                autocomplete="new-password"
-                minlength="12"
-                maxlength="72"
-                required
-              >
-            </label>
-            <label>
-              {{ $t('settings.confirmNewPassword') }}
-              <input
-                v-model="confirmNewPassword"
-                type="password"
-                autocomplete="new-password"
-                minlength="12"
-                required
-              >
-            </label>
-            <button
-              class="danger"
-              type="submit"
-              :disabled="isacting"
+          <div class="security-card__heading">
+            <h2>{{ $t('settings.passwordTitle') }}</h2>
+            <p class="muted">
+              {{ $t('settings.passwordHint') }}
+            </p>
+          </div>
+          <label>
+            {{ $t('settings.currentPassword') }}
+            <input
+              v-model="passwordCurrentPassword"
+              type="password"
+              autocomplete="current-password"
+              required
             >
-              <h2 class="span-2">
-                {{ $t('settings.passwordTitle') }}
-              </h2>
-            </button>
-          </h2>
+          </label>
+          <label>
+            {{ $t('settings.newPassword') }}
+            <input
+              v-model="newPassword"
+              type="password"
+              autocomplete="new-password"
+              minlength="12"
+              maxlength="72"
+              required
+            >
+          </label>
+          <label>
+            {{ $t('settings.confirmNewPassword') }}
+            <input
+              v-model="confirmNewPassword"
+              type="password"
+              autocomplete="new-password"
+              minlength="12"
+              maxlength="72"
+              required
+            >
+          </label>
+          <button
+            class="primary security-submit"
+            type="submit"
+            :disabled="isacting"
+          >
+            {{ $t('settings.updatePassword') }}
+          </button>
         </form>
       </div>
 
@@ -433,3 +433,32 @@ onMounted(loadSettings)
     </template>
   </section>
 </template>
+
+<style scoped>
+.security-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 18px;
+}
+.security-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.security-card__heading {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.security-card__heading h2,
+.security-card__heading p {
+  margin: 0;
+}
+.security-card__heading p {
+  margin-top: 6px;
+}
+.security-submit {
+  align-self: flex-start;
+  min-width: 132px;
+}
+</style>

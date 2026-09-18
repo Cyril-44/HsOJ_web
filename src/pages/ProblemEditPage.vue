@@ -61,6 +61,12 @@ const slug = computed(() =>
   route.params.slug ? String(route.params.slug) : '',
 )
 const isNew = computed(() => route.path.endsWith('/new'))
+const editorPanel = ref<'statement' | 'config'>(
+  isNew.value ? 'config' : 'statement',
+)
+watch(isNew, (value) => {
+  editorPanel.value = value ? 'config' : 'statement'
+})
 const backTarget = computed(() =>
   isNew.value ? domainPath('/problems') : domainPath(`/problems/${slug.value}`),
 )
@@ -382,7 +388,7 @@ onMounted(load)
 <template>
   <section class="page problem-editor-page">
     <RouterLink
-      class="back-link"
+      class="back-link editor-back"
       :to="backTarget"
     >
       ← {{ isNew ? $t('problem.list') : $t('problem.detail') }}
@@ -413,7 +419,33 @@ onMounted(load)
       {{ $t('common.loading') }}
     </div>
     <template v-else>
+      <div
+        class="tabs editor-tabs"
+        role="tablist"
+        :aria-label="$t('problemEditor.editorTabs.label')"
+      >
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="editorPanel === 'statement'"
+          :class="{ active: editorPanel === 'statement' }"
+          @click="editorPanel = 'statement'"
+        >
+          {{ $t('problemEditor.editorTabs.statement') }}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="editorPanel === 'config'"
+          :class="{ active: editorPanel === 'config' }"
+          @click="editorPanel = 'config'"
+        >
+          {{ $t('problemEditor.editorTabs.config') }}
+        </button>
+      </div>
+
       <form
+        v-if="editorPanel === 'config'"
         class="card form-grid"
         @submit.prevent="save(automaticSaveReason())"
       >
@@ -499,50 +531,52 @@ onMounted(load)
         </div>
       </form>
 
-      <div class="tabs language-tabs">
-        <button
-          v-for="form in localeForms"
-          :key="form.locale"
-          :class="{ active: selectedLocale === form.locale }"
-          type="button"
-          @click="selectedLocale = form.locale"
-        >
-          {{ form.locale }}
-        </button>
-      </div>
-
-      <section
-        v-if="selectedForm"
-        class="card locale-editor"
-      >
-        <div class="section-heading">
-          <h2>{{ selectedForm.locale }}</h2>
-          <span class="muted">
-            {{ $t('problemEditor.currentRevision') }}: #{{
-              problem?.currentRevision.revisionNo ?? '—'
-            }}
-          </span>
+      <template v-if="editorPanel === 'statement'">
+        <div class="tabs language-tabs">
+          <button
+            v-for="form in localeForms"
+            :key="form.locale"
+            :class="{ active: selectedLocale === form.locale }"
+            type="button"
+            @click="selectedLocale = form.locale"
+          >
+            {{ form.locale }}
+          </button>
         </div>
 
-        <label>
-          {{ $t('problemEditor.fields.title') }}
-          <input
-            v-model="selectedForm.title"
-            maxlength="255"
-          >
-        </label>
+        <section
+          v-if="selectedForm"
+          class="card locale-editor"
+        >
+          <div class="section-heading">
+            <h2>{{ selectedForm.locale }}</h2>
+            <span class="muted">
+              {{ $t('problemEditor.currentRevision') }}: #{{
+                problem?.currentRevision.revisionNo ?? '—'
+              }}
+            </span>
+          </div>
 
-        <p class="muted">
-          {{ $t('statement.languageHint') }}
-        </p>
-        <StatementEditor
-          :key="selectedForm.locale"
-          v-model="localeForms[localeForms.indexOf(selectedForm)]"
-        />
-      </section>
+          <label>
+            {{ $t('problemEditor.fields.title') }}
+            <input
+              v-model="selectedForm.title"
+              maxlength="255"
+            >
+          </label>
+
+          <p class="muted">
+            {{ $t('statement.languageHint') }}
+          </p>
+          <StatementEditor
+            :key="selectedForm.locale"
+            v-model="localeForms[localeForms.indexOf(selectedForm)]"
+          />
+        </section>
+      </template>
 
       <section
-        v-if="problem"
+        v-if="problem && editorPanel === 'config'"
         class="card data-table revision-history"
       >
         <h2>{{ $t('problemEditor.revisionHistory') }}</h2>
@@ -593,7 +627,7 @@ onMounted(load)
         </div>
       </section>
       <section
-        v-if="previewRevision"
+        v-if="previewRevision && editorPanel === 'config'"
         class="card"
       >
         <div class="inline-toolbar">
@@ -632,6 +666,32 @@ onMounted(load)
 </template>
 
 <style scoped>
+.editor-back {
+  min-width: min(360px, 100%);
+  padding: 10px 18px;
+  border-radius: var(--button-radius);
+  background: var(--primary);
+  color: white;
+  text-align: center;
+  text-decoration: none;
+}
+.editor-back:hover {
+  background: color-mix(in srgb, var(--primary) 84%, white);
+  color: white;
+}
+.editor-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 0;
+}
+.editor-tabs button {
+  padding: 10px 16px;
+  font-weight: 700;
+}
+.editor-tabs button.active {
+  background: var(--primary);
+  color: white;
+}
 .domain-ownership-notice {
   font-size: 13px;
   padding: 10px 14px;

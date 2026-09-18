@@ -1,42 +1,104 @@
 export default {
   judgeConfig: {
-  "title": "Judge configuration",
-  "privateHint": "Judge source is for problem management. Readers see only compilation and submission requirements.",
-  "checker": "Answer checker",
-  "default": "Built-in comparison",
-  "token": "Ignore whitespace",
-  "communication": "Communication mode",
-  "dual": "Two source files: two programs with main",
-  "single": "One source file: two functions joined by a harness",
-  "headers": "Provided headers",
-  "headerName": "File name (no paths or ..)",
-  "addHeader": "Add header",
-  "wrap": "Compilation wrappers",
-  "prepend": "Prepend source fragment",
-  "append": "Append source fragment",
-  "inline": "Inline source",
-  "file": "File reference",
-  "upload": "Upload {name}",
-  "readFile": "Read {name}",
-  "createFileHint": "Before the problem is created, selected files are read as inline source. After creation they can be uploaded as restricted file references.",
-  "assetInvalid": "Provide non-empty source (at most 1 MiB) or a valid file UUID, never both.",
-  "modeRequired": "Select the single-source or dual-source communication mode.",
-  "headerInvalid": "Use a unique plain file name of at most 128 letters, digits, underscores, dots or hyphens; no paths or .. sequences.",
-  "wrapRequired": "Provide at least one prepend or append fragment.",
-  "invalid": "Check the required judge source, communication mode, file names and code asset format.",
-  "sourceSize": "The main program must be non-empty and no larger than 1 MiB in UTF-8.",
-  "partnerRequired": "Dual-source communication requires a partner program of 1 byte to 1 MiB in UTF-8.",
-  "partnerRejected": "Check that this is a dual-source communication problem and provide two valid programs: main and partner.",
-  "noPartner": "This problem does not require two programs. Check the submission requirements.",
-  "mainProgram": "Main program",
-  "partnerProgram": "Partner program",
-  "orchestrated": "This is an interactive/communication problem, orchestrated by an interactor.",
-  "dualHint": "Submit two programs: main and partner.",
-  "includeHint": "Available #include files:",
-  "wrapHint": "Your source will be wrapped before compilation."
-},
-  sourceCopy: {"copy": "Copy code", "copied": "Code copied", "failed": "Could not copy. Check browser clipboard permissions."},
-  testdataWorkspace: {"subtasks": "Enable subtasks", "count": "{n} test cases", "score": "Score", "scoring": "Scoring", "allOrNothing": "All cases must pass", "sum": "Sum case scores", "openCase": "View / edit", "caseDetails": "Test case", "close": "Done", "deleteCase": "Delete test case", "smallOnly": "Only UTF-8 text smaller than 1 KiB can be previewed and edited. Replace other files by uploading.", "replaceFile": "Upload / replace file", "importPairs": "Import .in files with matching .out / .ans", "selectPairs": "Select .in files and matching .out or .ans files.", "missingOutput": "Missing output for {name}.", "save": "Save draft", "restore": "Restore draft", "publish": "Publish", "saving": "Saving…", "saved": "Draft saved", "unsaved": "Unsaved changes", "published": "Draft saved and published", "restored": "Historical draft restored", "waitUpload": "Wait for file uploads before leaving.", "savePaused": "Autosave paused. Check your connection and save, or restore from history. Version conflicts never overwrite other edits.", "recoveredLocal": "Recovered edits left unsaved on your last visit.", "recoveryConflict": "The recovered local draft conflicts with the server version. Restore a version from history to avoid overwriting other edits.", "recoveryStorageFailed": "Could not retain a recovery copy. Keep this page open and save your draft.", "types": {"traditional": "Traditional", "interactive": "Interactive", "communication": "Communication", "output_only": "Output only"}, "reasons": {"manual": "Manually save testdata draft", "auto": "Autosave: testdata edits changed", "leave": "Autosave: leaving testdata editor", "recoverLocal": "Recover unsaved testdata edits from the previous visit", "publish": "Save current testdata draft and publish", "restore": "Restore testdata draft version #{n}", "beforeRestore": "Autosave current testdata before restoring history"}},
+    title: 'Judge configuration',
+    privateHint:
+      'Judge source is for problem management. Readers see only compilation and submission requirements.',
+    checker: 'Answer checker',
+    default: 'Built-in comparison',
+    token: 'Ignore whitespace',
+    communication: 'Communication mode',
+    dual: 'Two source files: two programs with main',
+    single: 'One source file: two functions joined by a harness',
+    headers: 'Provided headers',
+    headerName: 'File name (no paths or ..)',
+    addHeader: 'Add header',
+    wrap: 'Compilation wrappers',
+    prepend: 'Prepend source fragment',
+    append: 'Append source fragment',
+    inline: 'Inline source',
+    file: 'File reference',
+    upload: 'Upload {name}',
+    readFile: 'Read {name}',
+    createFileHint:
+      'Before the problem is created, selected files are read as inline source. After creation they can be uploaded as restricted file references.',
+    assetInvalid:
+      'Provide non-empty source (at most 1 MiB) or a valid file UUID, never both.',
+    modeRequired: 'Select the single-source or dual-source communication mode.',
+    headerInvalid:
+      'Use a unique plain file name of at most 128 letters, digits, underscores, dots or hyphens; no paths or .. sequences.',
+    wrapRequired: 'Provide at least one prepend or append fragment.',
+    invalid:
+      'Check the required judge source, communication mode, file names and code asset format.',
+    sourceSize:
+      'The main program must be non-empty and no larger than 1 MiB in UTF-8.',
+    partnerRequired:
+      'Dual-source communication requires a partner program of 1 byte to 1 MiB in UTF-8.',
+    partnerRejected:
+      'Check that this is a dual-source communication problem and provide two valid programs: main and partner.',
+    noPartner:
+      'This problem does not require two programs. Check the submission requirements.',
+    mainProgram: 'Main program',
+    partnerProgram: 'Partner program',
+    orchestrated:
+      'This is an interactive/communication problem, orchestrated by an interactor.',
+    dualHint: 'Submit two programs: main and partner.',
+    includeHint: 'Available #include files:',
+    wrapHint: 'Your source will be wrapped before compilation.',
+  },
+  sourceCopy: {
+    copy: 'Copy code',
+    copied: 'Code copied',
+    failed: 'Could not copy. Check browser clipboard permissions.',
+  },
+  testdataWorkspace: {
+    subtasks: 'Enable subtasks',
+    count: '{n} test cases',
+    score: 'Score',
+    scoring: 'Scoring',
+    allOrNothing: 'All cases must pass',
+    sum: 'Sum case scores',
+    openCase: 'View / edit',
+    caseDetails: 'Test case',
+    close: 'Done',
+    deleteCase: 'Delete test case',
+    smallOnly:
+      'Only UTF-8 text smaller than 1 KiB can be previewed and edited. Replace other files by uploading.',
+    replaceFile: 'Upload / replace file',
+    importPairs: 'Import .in files with matching .out / .ans',
+    selectPairs: 'Select .in files and matching .out or .ans files.',
+    missingOutput: 'Missing output for {name}.',
+    save: 'Save draft',
+    restore: 'Restore draft',
+    publish: 'Publish',
+    saving: 'Saving…',
+    saved: 'Draft saved',
+    unsaved: 'Unsaved changes',
+    published: 'Draft saved and published',
+    restored: 'Historical draft restored',
+    waitUpload: 'Wait for file uploads before leaving.',
+    savePaused:
+      'Autosave paused. Check your connection and save, or restore from history. Version conflicts never overwrite other edits.',
+    recoveredLocal: 'Recovered edits left unsaved on your last visit.',
+    recoveryConflict:
+      'The recovered local draft conflicts with the server version. Restore a version from history to avoid overwriting other edits.',
+    recoveryStorageFailed:
+      'Could not retain a recovery copy. Keep this page open and save your draft.',
+    types: {
+      traditional: 'Traditional',
+      interactive: 'Interactive',
+      communication: 'Communication',
+      output_only: 'Output only',
+    },
+    reasons: {
+      manual: 'Manually save testdata draft',
+      auto: 'Autosave: testdata edits changed',
+      leave: 'Autosave: leaving testdata editor',
+      recoverLocal: 'Recover unsaved testdata edits from the previous visit',
+      publish: 'Save current testdata draft and publish',
+      restore: 'Restore testdata draft version #{n}',
+      beforeRestore: 'Autosave current testdata before restoring history',
+    },
+  },
   statement: {
     mode: 'Statement mode',
     modes: {
@@ -74,6 +136,7 @@ export default {
     previous: 'Previous page',
     next: 'Next page',
     pdfPage: 'PDF page {page}',
+    pdfSelectableText: 'Selectable PDF text layer',
   },
   common: {
     appName: 'HsOJ',
@@ -147,7 +210,8 @@ export default {
     confirmPassword: 'Confirm password',
     register: 'Register',
     backToLogin: 'Back to login',
-    firstUserHint: 'Fresh deployment? The first registered account automatically becomes the site administrator.',
+    firstUserHint:
+      'Fresh deployment? The first registered account automatically becomes the site administrator.',
     loginSuccess: 'Logged in',
     invalid: 'Invalid email or password',
     emailExists: 'This email is already registered',
@@ -200,7 +264,8 @@ export default {
     retracted: 'The problem was retracted; revision history remains immutable',
     restored: 'The problem was restored with a new current revision',
     domainOwned: 'Domain-owned problem (team / personal domain)',
-    isGloballyExposed: 'Promoted to site-wide visibility by a platform administrator',
+    isGloballyExposed:
+      'Promoted to site-wide visibility by a platform administrator',
     expose: 'Expose site-wide',
     revokeExpose: 'Restore domain boundary',
     exposeUpdated: {
@@ -232,8 +297,10 @@ export default {
     startsAt: 'Starts at',
     endsAt: 'Ends at',
     problems: 'Problems',
-    problemsPlaceholder: 'One per line: label problem-slug, e.g.\nA two-sum\nB graph-walk',
-    problemsRequired: 'At least one problem is required (label + slug per line)',
+    problemsPlaceholder:
+      'One per line: label problem-slug, e.g.\nA two-sum\nB graph-walk',
+    problemsRequired:
+      'At least one problem is required (label + slug per line)',
     formRequired: 'Name, start and end times are required',
     problemCount: '{n} problem(s)',
     globalVisibility: 'Exposed site-wide',
@@ -246,7 +313,8 @@ export default {
     registered: 'Registered',
     withdrawn: 'Registration withdrawn',
     inContestSubmit: 'Submit in contest',
-    submitHint: 'Registered participants may submit during the contest; team-private problems gain temporary in-contest access.',
+    submitHint:
+      'Registered participants may submit during the contest; team-private problems gain temporary in-contest access.',
     problemLabel: 'Problem',
     maxSubmissions: 'Submission cap',
     submitted: 'Submitted; judging',
@@ -287,9 +355,11 @@ export default {
     introTitle: 'Site intro',
     introEmpty: 'The administrators have not written a site intro yet.',
     notice: {
-      global: 'Created in the global domain: visible site-wide. Visibility follows the owning domain and cannot be chosen.',
+      global:
+        'Created in the global domain: visible site-wide. Visibility follows the owning domain and cannot be chosen.',
       team: 'Created in a team domain: visible inside the team only. Going site-wide requires an administrator to expose it (the object still belongs to this team).',
-      personal: 'Created in your personal domain: visible to you only. Going site-wide requires an administrator to expose it (the object stays in your creation center).',
+      personal:
+        'Created in your personal domain: visible to you only. Going site-wide requires an administrator to expose it (the object stays in your creation center).',
     },
   },
   verdict: {
@@ -428,10 +498,13 @@ export default {
   },
   permissions: {
     panelTitle: 'User permissions',
-    globalNotice: 'The global user-search endpoint is not live yet; member permissions can be managed inside team domains for now.',
-    panelLocked: 'Your role ({role}) is below the admin threshold and cannot manage permissions',
+    globalNotice:
+      'The global user-search endpoint is not live yet; member permissions can be managed inside team domains for now.',
+    panelLocked:
+      'Your role ({role}) is below the admin threshold and cannot manage permissions',
     deniedTooltip: 'Insufficient permission, action disabled',
-    suspendedByAdmin: 'Your "{label}" permission has been suspended by an administrator',
+    suspendedByAdmin:
+      'Your "{label}" permission has been suspended by an administrator',
     cannotManageSelf: 'You cannot change your own permissions',
     rankInsufficient: 'Your role is below this user and cannot manage them',
     inherit: 'Inherits default',
@@ -465,7 +538,8 @@ export default {
       triStateHint: 'Unchecked = inherit role defaults',
       conflict: 'A permission cannot be both allowed and denied',
       reason: 'Reason (audited)',
-      reasonPlaceholder: 'Describe why (1-2048 chars); recorded in the admin audit log',
+      reasonPlaceholder:
+        'Describe why (1-2048 chars); recorded in the admin audit log',
       applied: 'Applied to {count} user(s)',
     },
     group: {
@@ -500,8 +574,10 @@ export default {
     generatedAt: 'Generated at',
     frozen: 'Frozen · live updates paused until the contest ends',
     frozenBypassed: 'Manager view: live board (freeze not masked)',
-    cspHidden: 'Results will be announced after the contest; only your last submission counts',
-    noiHidden: 'NOI format: the ranking is hidden; check per-problem scores on the problem pages',
+    cspHidden:
+      'Results will be announced after the contest; only your last submission counts',
+    noiHidden:
+      'NOI format: the ranking is hidden; check per-problem scores on the problem pages',
     ownScores: 'My per-problem scores',
     noiQuota: 'Submission quota',
     participant: 'Participant',
@@ -510,7 +586,8 @@ export default {
     totalScore: 'Total',
   },
   files: {
-    invalidBase64: 'Binary content must be standard base64 without a data URL prefix',
+    invalidBase64:
+      'Binary content must be standard base64 without a data URL prefix',
     category: 'File category',
     userdata: 'User files',
     assets: 'Images and attachments',
@@ -528,11 +605,13 @@ export default {
     uploadAsset: 'Upload image / attachment',
     preview: 'Preview',
     chooseFile: 'Choose a file (or enter text below)',
-    downloadNote: 'Downloads require login and are subject to ownership or testdata policy.',
+    downloadNote:
+      'Downloads require login and are subject to ownership or testdata policy.',
     downloadTestdata: 'Download testdata',
     policy: 'Download policy and history',
     policySaved: 'A new download policy revision was created',
-    policyNote: 'This policy does not affect judging. Restoring a setting creates a new revision.',
+    policyNote:
+      'This policy does not affect judging. Restoring a setting creates a new revision.',
     allowDownload: 'Allow downloads',
     reason: 'Change / restore reason',
     defaultDenied: 'No policy history. Downloads are denied by default.',
@@ -541,12 +620,14 @@ export default {
     restoreReason: 'Restore download policy revision {n}',
     restoreSetting: 'Select setting and enter a restore reason',
     uploadedReference: 'Uploaded. Use this UUID in a test case: {id}',
-    referenceHint: 'After uploading, use its UUID in the input or answer file reference. Files must belong to this problem.',
+    referenceHint:
+      'After uploading, use its UUID in the input or answer file reference. Files must belong to this problem.',
     existingId: 'Existing testdata UUID (this problem)',
     uploadTestdata: 'Upload testdata file',
     testdataFiles: 'Testdata files and download permissions',
     uploadMissingName: 'A name is required for a new drive file',
-    tooLarge: 'Upload JSON, including base64, must not exceed 2 MiB. Chunked uploads are not supported.',
+    tooLarge:
+      'Upload JSON, including base64, must not exceed 2 MiB. Chunked uploads are not supported.',
   },
   toast: {
     region: 'Notifications',
@@ -578,7 +659,8 @@ export default {
     newVersion: 'New version',
     versions: 'Versions',
     currentVersion: 'Current',
-    versionRestored: 'Restored as v{version} (history kept, new version produced)',
+    versionRestored:
+      'Restored as v{version} (history kept, new version produced)',
     deleted: 'File deleted (history kept)',
     deletedTag: 'deleted',
     showDeleted: 'Show deleted files',
@@ -597,7 +679,8 @@ export default {
     suspendHint: 'Suspending revokes all of the user sessions immediately.',
     user: 'User',
     searchPlaceholder: 'Email / display name…',
-    listCaptchaHint: 'Reading the user directory also requires the checkbox captcha (openapi: v2_checkbox).',
+    listCaptchaHint:
+      'Reading the user directory also requires the checkbox captcha (openapi: v2_checkbox).',
     cannotModifySelf: 'Administrators cannot modify their own account',
     changeRole: 'Change role to {role}',
     roleUpdated: "Updated {name}'s role",
@@ -612,6 +695,11 @@ export default {
     publish: 'Publish',
   },
   problemEditor: {
+    editorTabs: {
+      label: 'Problem editor sections',
+      statement: 'Statement',
+      config: 'Problem configuration',
+    },
     currentRevision: 'Current revision',
     revisionHistory: 'Revision history',
     revision: 'Revision',
@@ -692,7 +780,8 @@ export default {
     openSourceHint: 'If unchecked, your account default will be used.',
     disableAdvancedEditor: 'Do not load the advanced editor',
     uploadSource: 'Upload source file',
-    uploadSourceHint: 'Maximum 1 MiB; C++, Python and Go are detected by extension. Other files use the selected language.',
+    uploadSourceHint:
+      'Maximum 1 MiB; C++, Python and Go are detected by extension. Other files use the selected language.',
     codeRequired: 'Code is required',
     submitFailed: 'Submission failed; the judge queue is unavailable',
     sourceTooLarge:
@@ -744,20 +833,23 @@ export default {
     id: 'ID',
     changedBy: 'Created by',
     revisionHistory: 'Revision history',
-    noRevisions: 'No revisions yet — create the first test-data set in the draft editor below',
+    noRevisions:
+      'No revisions yet — create the first test-data set in the draft editor below',
     state: 'State',
     publishedState: 'Published',
     draftState: 'Draft',
     summary: 'Summary',
     revisionSummary: '{groups} group(s) / {cases} case(s)',
     loadToDraft: 'Load to draft',
-    discardDraftConfirm: 'The draft has unsaved changes. Switching revisions will discard them. Continue?',
+    discardDraftConfirm:
+      'The draft has unsaved changes. Switching revisions will discard them. Continue?',
     draftTitle: 'Test-data draft',
     draftDirty: 'Unsaved changes',
     draftClean: 'In sync with the selected revision',
     draftStats: '{groups} group(s) · {cases} test case(s)',
     totalWeight: 'Total group weight',
-    emptyDraft: 'The draft is empty: add a group, or drop test-data files to generate cases automatically.',
+    emptyDraft:
+      'The draft is empty: add a group, or drop test-data files to generate cases automatically.',
     emptyGroupHint: 'This group has no test cases yet.',
     unnamedGroup: '(unnamed group)',
     groupNamePlaceholder: 'Group name, e.g. samples / full',
@@ -769,19 +861,23 @@ export default {
     caseOutput: 'Expected output',
     charCount: '{n} chars',
     assetPlaceholder: 'Paste text directly, or import from files above',
-    fileIdHint: 'This asset currently references an uploaded file (fileId): leaving the text empty keeps the file reference; entering text converts it to a text asset.',
+    fileIdHint:
+      'This asset currently references an uploaded file (fileId): leaving the text empty keeps the file reference; entering text converts it to a text asset.',
     advancedConfig: 'Advanced config JSON (optional)',
     checkerConfig: 'Checker config JSON (optional)',
     importFiles: 'Import test-data files',
     importTarget: 'Import into',
     importToNewGroup: 'New group',
-    importHint: 'Drop files here, or click to choose (multi-select and folder drop supported)',
-    importFormats: 'Pairs by filename: 1.in ↔ 1.out / 1.ans; each file up to 2 MB',
+    importHint:
+      'Drop files here, or click to choose (multi-select and folder drop supported)',
+    importFormats:
+      'Pairs by filename: 1.in ↔ 1.out / 1.ans; each file up to 2 MB',
     importPreview: 'Pairing preview',
     importPairCount: '{count} pair(s)',
     importNoOutput: '(no output file)',
     importUnmatched: 'Unmatched files (not imported)',
-    importTooLarge: 'File exceeds 2 MB, skipped: {name} (text cases are not meant for large files)',
+    importTooLarge:
+      'File exceeds 2 MB, skipped: {name} (text cases are not meant for large files)',
     importUnreadable: 'Failed to read file: {name}',
     importApply: 'Import {count} test case(s)',
     importClear: 'Clear',
@@ -791,7 +887,8 @@ export default {
       groupNameEmpty: 'A group is missing its name',
       groupNameDuplicate: 'Duplicate group names found',
       emptyGroup: 'A group has no test cases',
-      dependencyMissing: 'A dependency group name does not exist (update dependencies after renaming a group)',
+      dependencyMissing:
+        'A dependency group name does not exist (update dependencies after renaming a group)',
       caseWeight: 'Test-case weights must be positive',
     },
     reasons: {
@@ -870,7 +967,8 @@ export default {
       truncated: 'truncated (first 1 KiB)',
       download: 'Download full',
       noPreview: '(no preview)',
-      forbidden: 'Download forbidden: this submission is not open-source; only the submitter/team/admins may fetch the full file',
+      forbidden:
+        'Download forbidden: this submission is not open-source; only the submitter/team/admins may fetch the full file',
       emptyUrl: 'Empty download URL',
     },
     reasons: {
@@ -879,7 +977,8 @@ export default {
     },
   },
   home: {
-    heroSubtitle: 'A workbench for algorithm learning and online judging: problem revisions, test data, grants, submissions, live verdicts and teamwork.',
+    heroSubtitle:
+      'A workbench for algorithm learning and online judging: problem revisions, test data, grants, submissions, live verdicts and teamwork.',
     apiHealth: 'API health',
     apiOk: 'OK',
     loginState: 'Sign-in state',
@@ -888,8 +987,14 @@ export default {
     revisionModel: 'Revision model',
     revisionModelItems: 'Problems / test data / submissions',
     quick: {
-      problems: { title: 'Problems', desc: 'Browse, create and revise problems' },
-      submissions: { title: 'Submissions', desc: 'Case results and live status' },
+      problems: {
+        title: 'Problems',
+        desc: 'Browse, create and revise problems',
+      },
+      submissions: {
+        title: 'Submissions',
+        desc: 'Case results and live status',
+      },
       teams: { title: 'Teams', desc: 'Create teams and add members' },
       workspace: { title: 'Workspace', desc: 'Workspace and safe downloads' },
     },
@@ -901,7 +1006,8 @@ export default {
     fileIdRequired: 'Enter a file ID',
     getUrl: 'Get presigned URL',
     downloadFile: 'Download file',
-    presignedNote: 'The frontend only consumes short-lived URLs returned by the backend; object-storage keys never live here.',
+    presignedNote:
+      'The frontend only consumes short-lived URLs returned by the backend; object-storage keys never live here.',
     noUrl: 'The API returned no download URL',
     serverTranslations: 'Server translations',
   },
@@ -923,8 +1029,18 @@ export default {
     workspaces: 'Workspaces',
     serverLocales: 'Server locales',
   },
+  adminTabs: {
+    label: 'Administration navigation',
+    platform: 'Platform & banks',
+    users: 'Users',
+    permissions: 'Permissions',
+  },
   settings: {
-    tabs: { profile: 'Profile & preferences', security: 'Security', history: 'Profile history' },
+    tabs: {
+      profile: 'Profile & preferences',
+      security: 'Security',
+      history: 'Profile history',
+    },
     profileTitle: 'Profile',
     displayName: 'Display name',
     visibility: 'Visibility',
@@ -935,11 +1051,17 @@ export default {
     language: 'UI / account language',
     defaultCodeOpen: 'Open-source new submissions by default',
     emailTitle: 'Change email',
+    emailHint:
+      'Verify your current password before updating your sign-in email.',
     currentPassword: 'Current password',
     newEmail: 'New email',
+    updateEmail: 'Update email',
     passwordTitle: 'Change password',
+    passwordHint:
+      'Use at least 12 characters. Updating rotates your sign-in sessions.',
     newPassword: 'New password',
     confirmNewPassword: 'Confirm new password',
+    updatePassword: 'Update password',
     messages: {
       displayNameRequired: 'Display name cannot be empty',
       profileSaved: 'Profile revision created',
@@ -981,7 +1103,8 @@ export default {
     contests: {
       created: 'Hosted',
       participating: 'Participating',
-      participatingPending: 'The "participating" filter needs the backend participantId parameter (designed); not live yet',
+      participatingPending:
+        'The "participating" filter needs the backend participantId parameter (designed); not live yet',
     },
   },
   visibility: {
@@ -1055,7 +1178,8 @@ export default {
     blacklistEmpty: 'Blacklist is empty',
     unblacklist: 'Remove from blacklist',
     subjectTeam: 'Team subject',
-    submissionsHint: 'Members personal submissions plus team-subject submissions of this team only',
+    submissionsHint:
+      'Members personal submissions plus team-subject submissions of this team only',
     unblacklisted: 'Removed from blacklist',
     reasons: {
       changeRole: 'Change member role',

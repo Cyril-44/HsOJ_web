@@ -6,6 +6,7 @@ import { siteAdminApi } from '../features/admin/api'
 import type { SiteAdminUser } from '../features/admin/types'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
+import AdminTabs from '../features/admin/components/AdminTabs.vue'
 
 /**
  * 管理后台 · 站点用户管理（/admin/users）：
@@ -33,16 +34,14 @@ async function load() {
   isLoading.value = true
   errorMessage.value = ''
   try {
-    const result = await siteAdminApi.users(
-      {
-        q: keyword.value.trim() || undefined,
-        role: roleFilter.value === 'all' ? undefined : roleFilter.value,
-        active:
-          activeFilter.value === 'all'
-            ? undefined
-            : activeFilter.value === 'active',
-      },
-    )
+    const result = await siteAdminApi.users({
+      q: keyword.value.trim() || undefined,
+      role: roleFilter.value === 'all' ? undefined : roleFilter.value,
+      active:
+        activeFilter.value === 'all'
+          ? undefined
+          : activeFilter.value === 'active',
+    })
     users.value = result.items
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
@@ -65,7 +64,10 @@ const dialogError = useNotificationMessage('error')
 
 const isSelf = (user: SiteAdminUser) => user.id === auth.user?.id
 
-function changeRole(user: SiteAdminUser, nextRole: 'user' | 'moderator' | 'admin') {
+function changeRole(
+  user: SiteAdminUser,
+  nextRole: 'user' | 'moderator' | 'admin',
+) {
   if (isSelf(user) || nextRole === user.role) return
   dialog.value = { user, kind: 'role', nextRole }
   reason.value = ''
@@ -92,10 +94,7 @@ async function submitPatch() {
       dialog.value.kind === 'role'
         ? { role: dialog.value.nextRole, reason: reason.value.trim() }
         : { isActive: dialog.value.nextActive, reason: reason.value.trim() }
-    const updated = await siteAdminApi.patchUser(
-      dialog.value.user.id,
-      payload,
-    )
+    const updated = await siteAdminApi.patchUser(dialog.value.user.id, payload)
     const index = users.value.findIndex((item) => item.id === updated.id)
     if (index >= 0) users.value[index] = updated
     actionMessage.value =
@@ -137,6 +136,8 @@ onMounted(() => {
       </div>
     </div>
 
+    <AdminTabs />
+
     <!-- 筛选 -->
     <form
       class="filter-bar card"
@@ -163,7 +164,9 @@ onMounted(() => {
       <label>
         {{ $t('adminUsers.status') }}
         <select v-model="activeFilter">
-          <option value="all">{{ $t('permissions.filter.allStatuses') }}</option>
+          <option value="all">
+            {{ $t('permissions.filter.allStatuses') }}
+          </option>
           <option value="active">{{ $t('adminUsers.active') }}</option>
           <option value="suspended">{{ $t('adminUsers.suspendedTag') }}</option>
         </select>
@@ -207,10 +210,16 @@ onMounted(() => {
         <span
           class="admin-role"
           :class="roleTagClass(user.role)"
-        >{{ user.role }}</span>
+        >{{
+          user.role
+        }}</span>
         <span>
           <span :class="user.isActive ? 'admin-active' : 'admin-suspended'">
-            {{ user.isActive ? $t('adminUsers.active') : $t('adminUsers.suspendedTag') }}
+            {{
+              user.isActive
+                ? $t('adminUsers.active')
+                : $t('adminUsers.suspendedTag')
+            }}
           </span>
         </span>
         <span>{{ formatTime(user.createdAt) }}</span>
@@ -222,7 +231,11 @@ onMounted(() => {
             :value="user.role"
             :disabled="isSelf(user)"
             @change="
-              changeRole(user, ($event.target as HTMLSelectElement).value as 'user' | 'moderator' | 'admin')
+              changeRole(
+                user,
+                ($event.target as HTMLSelectElement).value as
+                  'user' | 'moderator' | 'admin',
+              )
             "
           >
             <option value="user">user</option>
@@ -236,7 +249,9 @@ onMounted(() => {
             @click="toggleActive(user)"
           >
             {{
-              user.isActive ? $t('adminUsers.suspend') : $t('adminUsers.activate')
+              user.isActive
+                ? $t('adminUsers.suspend')
+                : $t('adminUsers.activate')
             }}
           </button>
         </span>
@@ -261,7 +276,11 @@ onMounted(() => {
           · {{ dialog.user.displayName }}
         </h2>
         <p class="muted">
-          {{ dialog.kind === 'isActive' && dialog.nextActive === false ? $t('adminUsers.suspendHint') : '' }}
+          {{
+            dialog.kind === 'isActive' && dialog.nextActive === false
+              ? $t('adminUsers.suspendHint')
+              : ''
+          }}
         </p>
         <label class="admin-reason">
           {{ $t('permissions.dialog.reason') }}
@@ -302,7 +321,10 @@ onMounted(() => {
 }
 
 .admin-user-grid {
-  grid-template-columns: minmax(200px, 1.4fr) 110px 90px 170px minmax(240px, auto);
+  grid-template-columns: minmax(200px, 1.4fr) 110px 90px 170px minmax(
+      240px,
+      auto
+    );
 }
 
 .admin-user-cell {

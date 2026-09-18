@@ -8,6 +8,7 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import { teamApi } from '../features/team/api'
 import { useDomain } from '../shared/domain/useDomain'
 import { getApiErrorMessage } from '../shared/api/http'
+import AdminTabs from '../features/admin/components/AdminTabs.vue'
 
 /**
  * 后台「用户权限集中管理」页面：承载 UserPermissionManagement。
@@ -62,7 +63,8 @@ onMounted(loadUsers)
     <div class="page-heading">
       <div>
         <p class="eyebrow">
-          {{ isGlobal ? $t('domain.global') : $t('domain.team') }}{{ profile ? ` · ${profile.name}` : '' }}
+          {{ isGlobal ? $t('domain.global') : $t('domain.team')
+          }}{{ profile ? ` · ${profile.name}` : '' }}
         </p>
         <h1>{{ $t('permissions.panelTitle') }}</h1>
       </div>
@@ -74,6 +76,8 @@ onMounted(loadUsers)
         {{ $t('common.retry') }}
       </button>
     </div>
+
+    <AdminTabs v-if="isGlobal" />
 
     <p
       v-if="notice"
