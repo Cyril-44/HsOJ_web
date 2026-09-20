@@ -897,13 +897,13 @@ select {
 }
 .problem-list-row {
   display: grid;
-  grid-template-columns: minmax(160px, 0.8fr) minmax(260px, 2fr) minmax(
-      180px,
+  grid-template-columns: 44px minmax(130px, 0.8fr) minmax(220px, 2fr) minmax(
+      170px,
       1.2fr
-    );
+    ) 88px 88px 88px;
   gap: 16px;
   align-items: center;
-  min-width: 680px;
+  min-width: 1000px;
   padding: 12px 10px;
   border-bottom: 1px solid var(--border);
   color: inherit;
@@ -922,6 +922,32 @@ select {
 }
 .problem-list-row:not(.problem-list-head):hover {
   background: var(--surface-muted);
+}
+/* 我的通过状态列：✓ 已通过 / ✗ 提交未过 / 留空未提交。 */
+.problem-status-col {
+  text-align: center;
+}
+.problem-status {
+  font-size: 1.02rem;
+  font-weight: 800;
+}
+.problem-status--solved {
+  color: #2f9e6e;
+}
+.problem-status--attempted {
+  color: #e5484d;
+}
+/* 右侧统计三列（难度 / 提交次数 / 通过率）。 */
+.problem-stat-col {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.problem-tag--filter {
+  cursor: pointer;
+}
+.problem-tag--filter:hover {
+  text-decoration: underline;
 }
 .problem-name {
   min-width: 0;

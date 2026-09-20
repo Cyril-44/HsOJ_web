@@ -40,6 +40,15 @@ export type PublicProfile = {
   updatedAt: string
 }
 
+/** 用户目录条目（GET /users，designed）：公开只读的最小字段集。 */
+export type PublicUserSummary = {
+  id: string
+  displayName: string
+  signature?: string
+  role?: UserRole
+  createdAt?: string
+}
+
 export type ProfileUpdate = Partial<
   Pick<
     PublicProfile,

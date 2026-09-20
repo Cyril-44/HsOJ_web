@@ -332,6 +332,8 @@ async function downloadCompileOutput() {
         v-if="view === 'cases' && revision"
         :cases="revision.cases"
         :subtask-results="revision.subtaskResults"
+        :problem-slug="submission.problemSlug"
+        :submission-id="submission.id"
       />
 
       <div

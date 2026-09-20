@@ -10,11 +10,14 @@ import type {
 } from '../features/drive/types'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import { getApiErrorMessage } from '../shared/api/http'
+import { PAGE_SIZES } from '../shared/pagination'
+import { usePagination } from '../shared/composables/usePagination'
+import PaginationBar from '../shared/components/PaginationBar.vue'
 
 /**
  * 个人云盘：文件列表（软删可见）、上传（UTF-8 文本，同名传新版本）、
  * 版本历史 + 一键恢复（产出新版本号）、软删（历史保留）、
- * 鉴权 Blob 下载，支持文本与二进制文件。
+ * 鉴权 Blob 下载，支持文本与二进制文件；列表客户端分页（30 个/页）。
  */
 const { t } = useI18n()
 
@@ -29,6 +32,10 @@ const visibleNodes = computed(() =>
   showDeleted.value
     ? nodes.value
     : nodes.value.filter((node) => !node.deletedAt),
+)
+const { page, pageCount, paged } = usePagination(
+  visibleNodes,
+  PAGE_SIZES.driveFiles,
 )
 
 /* ------------------------------- 上传 ------------------------------- */
@@ -256,7 +263,7 @@ onMounted(load)
           <span>{{ $t('common.actions') }}</span>
         </div>
         <template
-          v-for="node in visibleNodes"
+          v-for="node in paged"
           :key="node.id"
         >
           <div class="data-row drive-grid">
@@ -338,6 +345,12 @@ onMounted(load)
           </div>
         </template>
       </div>
+
+      <PaginationBar
+        v-model:page="page"
+        :pages="pageCount"
+        :total="visibleNodes.length"
+      />
     </template>
   </section>
 </template>

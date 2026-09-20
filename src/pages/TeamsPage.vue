@@ -11,6 +11,9 @@ import type {
 import { useAuthStore } from '../features/auth/stores/auth'
 import { useDomainStore } from '../shared/domain/stores/domain'
 import { getApiErrorMessage } from '../shared/api/http'
+import { PAGE_SIZES } from '../shared/pagination'
+import { usePagination } from '../shared/composables/usePagination'
+import PaginationBar from '../shared/components/PaginationBar.vue'
 
 /**
  * 团队列表页：全宽团队卡片（名称 / 图标 / 签名 / 灰色 UUID），
@@ -35,8 +38,7 @@ const SCOPES: Array<{ value: TeamListScope; labelKey: string }> = [
 
 const myUserId = computed(() => auth.user?.id ?? '')
 
-const filteredTeams = computed(() => {
-  let list = teams.value
+const filteredTeams = computed(() => {  let list = teams.value
   if (scope.value === 'owned') {
     list = list.filter(
       (team) => team.isOwner || team.ownerId === myUserId.value,
@@ -60,6 +62,11 @@ const filteredTeams = computed(() => {
   }
   return list
 })
+
+const { page, pageCount, paged } = usePagination(
+  filteredTeams,
+  PAGE_SIZES.teams,
+)
 
 async function loadTeams() {
   isLoading.value = true
@@ -148,7 +155,7 @@ onMounted(loadTeams)
       class="team-card-list"
     >
       <button
-        v-for="team in filteredTeams"
+        v-for="team in paged"
         :key="team.id"
         type="button"
         class="card team-card"
@@ -185,6 +192,12 @@ onMounted(loadTeams)
         </span>
       </button>
     </div>
+
+    <PaginationBar
+      v-model:page="page"
+      :pages="pageCount"
+      :total="filteredTeams.length"
+    />
   </section>
 </template>
 

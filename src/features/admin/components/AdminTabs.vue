@@ -12,6 +12,9 @@
     <RouterLink to="/admin/permissions">
       {{ $t('adminTabs.permissions') }}
     </RouterLink>
+    <RouterLink to="/admin/problems/trash">
+      {{ $t('adminTabs.trash') }}
+    </RouterLink>
   </nav>
 </template>
 

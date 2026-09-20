@@ -140,6 +140,7 @@ src/
 - [x] 首用户开站引导提示（登录页；首个注册账号自动成为站点管理员）
 - [x] 提交记录页重构：公开广场（全域题 + 公开榜&成绩比赛的提交，scope=public designed）/ 我的 / 团队三视图；题目提交记录页 `/problems/:slug/submissions`（域感知，团队域含本团队过滤）
 - [x] 修复两类页面卡死：`/api/v1` 开发代理缺失导致全站 404；md-editor-v3 编辑器 id 含点号在挂载钩子崩溃并中断同批次 mounted 队列（楼层永远 Loading）
+- [x] 测试数据工作台：Subtask 组头单行排布（名称/分值/策略/多依赖 chips/删除），依赖支持多选（dependencyGroupNames，designed 契约）
 - [ ] 通知、Chat、上传队列等 OpenAPI 后续提升模块
 
 ## reCAPTCHA 回归检查

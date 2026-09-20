@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { postApi } from '../features/article/api'
 import type {
@@ -9,19 +9,22 @@ import type {
 } from '../features/article/types'
 import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import { getApiErrorMessage } from '../shared/api/http'
+import { fetchAllPages } from '../shared/api/fetch-all'
 import { useDomain } from '../shared/domain/useDomain'
+import { PAGE_SIZES } from '../shared/pagination'
+import { usePagination } from '../shared/composables/usePagination'
+import PaginationBar from '../shared/components/PaginationBar.vue'
 
 /**
  * 博客列表（域感知）：全域 /blogs 与团队 /team/:uuid/blogs 复用。
- * 支持 markdown 关键词搜索、排序、可见性筛选与游标分页。
+ * 支持 markdown 关键词搜索、排序与可见性筛选；服务端游标分页被
+ * fetchAllPages 拉全后转为客户端数字分页（20 篇/页）。
  */
 const { domainId, domainPath, isGlobal, profile } = useDomain()
 /** 公开性由归属域推导（全域=public、团队=domain、个人=private），不可选择。 */
 
 const items = ref<PostListItem[]>([])
-const nextCursor = ref('')
 const isLoading = ref(true)
-const isLoadingMore = ref(false)
 const errorMessage = useNotificationMessage('error')
 
 const keyword = ref('')
@@ -29,8 +32,7 @@ const sort = ref<'createdAt' | 'updatedAt' | 'title'>('createdAt')
 const order = ref<'asc' | 'desc'>('desc')
 const visibility = ref<PostVisibility | 'all'>('all')
 
-const hasMore = computed(() => nextCursor.value !== '')
-
+const { page, pageCount, paged } = usePagination(items, PAGE_SIZES.blogs)
 
 const visibilityLabels: Record<PostVisibility, string> = {
   public: 'blog.visibilityPublic',
@@ -42,40 +44,20 @@ async function load() {
   isLoading.value = true
   errorMessage.value = ''
   try {
-    const result = await postApi.list({
-      q: keyword.value.trim() || undefined,
-      sort: sort.value,
-      order: order.value,
-      domainId: domainId.value,
-      visibility: visibility.value === 'all' ? undefined : visibility.value,
-    })
-    items.value = result.items
-    nextCursor.value = result.nextCursor ?? ''
+    items.value = await fetchAllPages((cursor) =>
+      postApi.list({
+        q: keyword.value.trim() || undefined,
+        sort: sort.value,
+        order: order.value,
+        domainId: domainId.value,
+        visibility: visibility.value === 'all' ? undefined : visibility.value,
+        cursor,
+      }),
+    )
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
     isLoading.value = false
-  }
-}
-
-async function loadMore() {
-  if (!nextCursor.value) return
-  isLoadingMore.value = true
-  try {
-    const result = await postApi.list({
-      q: keyword.value.trim() || undefined,
-      sort: sort.value,
-      order: order.value,
-      domainId: domainId.value,
-      visibility: visibility.value === 'all' ? undefined : visibility.value,
-      cursor: nextCursor.value,
-    })
-    items.value = [...items.value, ...result.items]
-    nextCursor.value = result.nextCursor ?? ''
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoadingMore.value = false
   }
 }
 
@@ -177,7 +159,7 @@ onMounted(load)
       class="card blog-list"
     >
       <RouterLink
-        v-for="item in items"
+        v-for="item in paged"
         :key="item.id"
         class="blog-row"
         :to="domainPath(`/blogs/${item.slug}`)"
@@ -204,15 +186,11 @@ onMounted(load)
       </RouterLink>
     </div>
 
-    <button
-      v-if="hasMore && !isLoading"
-      class="secondary load-more"
-      type="button"
-      :disabled="isLoadingMore"
-      @click="loadMore"
-    >
-      {{ $t('common.loadMore') }}
-    </button>
+    <PaginationBar
+      v-model:page="page"
+      :pages="pageCount"
+      :total="items.length"
+    />
   </section>
 </template>
 
@@ -300,10 +278,5 @@ onMounted(load)
 
 .blog-slug {
   opacity: 0.6;
-}
-
-.load-more {
-  align-self: center;
-  margin-top: 8px;
 }
 </style>

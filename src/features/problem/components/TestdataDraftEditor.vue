@@ -159,6 +159,17 @@ const groupOfEditing = computed(() =>
   props.modelValue.find((group) => group.key === editingGroupKey.value),
 )
 
+/** 弹窗标题的测试点序号：编辑取原序号，新建取组内末尾 +1。 */
+const caseNo = computed(() => {
+  const group = groupOfEditing.value
+  if (!group) return 1
+  if (editingKey.value) {
+    const index = group.cases.findIndex((item) => item.key === editingKey.value)
+    return index >= 0 ? index + 1 : group.cases.length + 1
+  }
+  return group.cases.length + 1
+})
+
 function applyCaseForm() {
   const group = groupOfEditing.value
   const form = caseForm.value
@@ -470,97 +481,7 @@ const totalWeight = computed(() =>
             </span>
           </div>
 
-          <!-- 用例编辑表单（行内展开） -->
-          <div
-            v-if="editingKey === item.key && editingGroupKey === group.key && caseForm"
-            class="testdata-case-form"
-          >
-            <div class="testdata-case-form-grid">
-              <label>
-                {{ $t('testdata.type') }}
-                <select v-model="caseForm.type">
-                  <option
-                    v-for="type in CASE_TYPES"
-                    :key="type"
-                    :value="type"
-                  >
-                    {{ type }}
-                  </option>
-                </select>
-              </label>
-              <label>
-                {{ $t('testdata.weight') }}
-                <input
-                  v-model.number="caseForm.weight"
-                  type="number"
-                  min="0"
-                  step="any"
-                >
-              </label>
-            </div>
-            <p
-              v-if="caseForm.keepInputFileId || caseForm.keepOutputFileId"
-              class="muted testdata-file-hint"
-            >
-              {{ $t('testdata.fileIdHint') }}
-            </p>
-            <label class="testdata-asset-field">
-              {{ $t('testdata.caseInput') }}
-              <input
-                v-model="caseForm.keepInputFileId"
-                :disabled="!!caseForm.inputText"
-                :placeholder="$t('files.existingId')"
-              >
-              <textarea
-                v-model="caseForm.inputText"
-                rows="4"
-                class="mono"
-                :placeholder="$t('testdata.assetPlaceholder')"
-              />
-              <span class="muted">{{ $t('testdata.charCount', { n: caseForm.inputText.length }) }}</span>
-            </label>
-            <label class="testdata-asset-field">
-              {{ $t('testdata.caseOutput') }}
-              <input
-                v-model="caseForm.keepOutputFileId"
-                :disabled="!!caseForm.outputText"
-                :placeholder="$t('files.existingId')"
-              >
-              <textarea
-                v-model="caseForm.outputText"
-                rows="4"
-                class="mono"
-                :placeholder="$t('testdata.assetPlaceholder')"
-              />
-              <span class="muted">{{ $t('testdata.charCount', { n: caseForm.outputText.length }) }}</span>
-            </label>
-            <details>
-              <summary>{{ $t('testdata.advancedConfig') }}</summary>
-              <textarea
-                v-model="caseForm.configJson"
-                rows="4"
-                class="mono"
-                placeholder="{}"
-              />
-            </details>
-
-            <div class="testdata-case-form-actions">
-              <button
-                class="primary"
-                type="button"
-                @click="applyCaseForm"
-              >
-                {{ $t('common.confirm') }}
-              </button>
-              <button
-                class="secondary"
-                type="button"
-                @click="closeForm"
-              >
-                {{ $t('common.cancel') }}
-              </button>
-            </div>
-          </div>
+          <!-- 用例编辑改在共享弹窗中进行（见组件尾部） -->
         </template>
       </div>
       <p
@@ -570,95 +491,7 @@ const totalWeight = computed(() =>
         {{ $t('testdata.emptyGroupHint') }}
       </p>
 
-      <!-- 新建用例表单 -->
-      <div
-        v-if="editingGroupKey === group.key && !editingKey && caseForm"
-        class="testdata-case-form testdata-case-form--new"
-      >
-        <h4>{{ $t('testdata.addCase') }}</h4>
-        <div class="testdata-case-form-grid">
-          <label>
-            {{ $t('testdata.type') }}
-            <select v-model="caseForm.type">
-              <option
-                v-for="type in CASE_TYPES"
-                :key="type"
-                :value="type"
-              >
-                {{ type }}
-              </option>
-            </select>
-          </label>
-          <label>
-            {{ $t('testdata.weight') }}
-            <input
-              v-model.number="caseForm.weight"
-              type="number"
-              min="0"
-              step="any"
-            >
-          </label>
-        </div>
-        <label class="testdata-asset-field">
-          {{ $t('testdata.caseInput') }}
-          <input
-            v-model="caseForm.keepInputFileId"
-            :disabled="!!caseForm.inputText"
-            :placeholder="$t('files.existingId')"
-          >
-          <textarea
-            v-model="caseForm.inputText"
-            rows="4"
-            class="mono"
-            :placeholder="$t('testdata.assetPlaceholder')"
-          />
-          <span class="muted">{{ $t('testdata.charCount', { n: caseForm.inputText.length }) }}</span>
-        </label>
-        <label class="testdata-asset-field">
-          {{ $t('testdata.caseOutput') }}
-          <input
-            v-model="caseForm.keepOutputFileId"
-            :disabled="!!caseForm.outputText"
-            :placeholder="$t('files.existingId')"
-          >
-          <textarea
-            v-model="caseForm.outputText"
-            rows="4"
-            class="mono"
-            :placeholder="$t('testdata.assetPlaceholder')"
-          />
-          <span class="muted">{{ $t('testdata.charCount', { n: caseForm.outputText.length }) }}</span>
-        </label>
-        <details>
-          <summary>{{ $t('testdata.advancedConfig') }}</summary>
-          <textarea
-            v-model="caseForm.configJson"
-            rows="4"
-            class="mono"
-            placeholder="{}"
-          />
-        </details>
-
-        <div class="testdata-case-form-actions">
-          <button
-            class="primary"
-            type="button"
-            @click="applyCaseForm"
-          >
-            {{ $t('testdata.addCase') }}
-          </button>
-          <button
-            class="secondary"
-            type="button"
-            @click="closeForm"
-          >
-            {{ $t('common.cancel') }}
-          </button>
-        </div>
-      </div>
-
       <button
-        v-else
         class="secondary testdata-add-case"
         type="button"
         @click="beginCreate(group.key)"
@@ -666,10 +499,206 @@ const totalWeight = computed(() =>
         + {{ $t('testdata.addCase') }}
       </button>
     </div>
+
+    <!-- 测试点编辑弹窗：左上序号，右上 放弃/完成 -->
+    <Teleport to="body">
+      <div
+        v-if="caseForm"
+        class="testdata-case-dialog-overlay"
+        @click.self="closeForm"
+      >
+        <div class="testdata-case-dialog card">
+          <header class="testdata-case-dialog-head">
+            <strong class="mono">{{ $t('testdata.caseNoTitle', { n: caseNo }) }}</strong>
+            <span class="testdata-case-dialog-actions">
+              <button
+                class="testdata-dialog-btn testdata-dialog-btn--discard"
+                type="button"
+                @click="closeForm"
+              >
+                {{ $t('testdata.discard') }}
+              </button>
+              <button
+                class="testdata-dialog-btn testdata-dialog-btn--done"
+                type="button"
+                @click="applyCaseForm"
+              >
+                {{ $t('testdata.done') }}
+              </button>
+            </span>
+          </header>
+
+          <div class="testdata-case-form-grid">
+            <label>
+              {{ $t('testdata.type') }}
+              <select v-model="caseForm.type">
+                <option
+                  v-for="type in CASE_TYPES"
+                  :key="type"
+                  :value="type"
+                >
+                  {{ type }}
+                </option>
+              </select>
+            </label>
+            <label>
+              {{ $t('testdata.weight') }}
+              <input
+                v-model.number="caseForm.weight"
+                type="number"
+                min="0"
+                step="any"
+              >
+            </label>
+          </div>
+          <p
+            v-if="caseForm.keepInputFileId || caseForm.keepOutputFileId"
+            class="muted testdata-file-hint"
+          >
+            {{ $t('testdata.fileIdHint') }}
+          </p>
+          <label class="testdata-asset-field">
+            {{ $t('testdata.caseInput') }}
+            <input
+              v-model="caseForm.keepInputFileId"
+              :disabled="!!caseForm.inputText"
+              :placeholder="$t('files.existingId')"
+            >
+            <textarea
+              v-model="caseForm.inputText"
+              rows="4"
+              class="mono"
+              :placeholder="$t('testdata.assetPlaceholder')"
+            />
+            <span class="muted">{{ $t('testdata.charCount', { n: caseForm.inputText.length }) }}</span>
+          </label>
+          <label class="testdata-asset-field">
+            {{ $t('testdata.caseOutput') }}
+            <input
+              v-model="caseForm.keepOutputFileId"
+              :disabled="!!caseForm.outputText"
+              :placeholder="$t('files.existingId')"
+            >
+            <textarea
+              v-model="caseForm.outputText"
+              rows="4"
+              class="mono"
+              :placeholder="$t('testdata.assetPlaceholder')"
+            />
+            <span class="muted">{{ $t('testdata.charCount', { n: caseForm.outputText.length }) }}</span>
+          </label>
+          <details>
+            <summary>{{ $t('testdata.advancedConfig') }}</summary>
+            <textarea
+              v-model="caseForm.configJson"
+              rows="4"
+              class="mono"
+              placeholder="{}"
+            />
+          </details>
+          <p
+            v-if="caseFormError"
+            class="error-message"
+          >
+            {{ $t(caseFormError) }}
+          </p>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
+/* 测试点编辑弹窗 */
+.testdata-case-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.testdata-case-dialog {
+  width: min(720px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0;
+}
+
+.testdata-case-dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  background: inherit;
+  backdrop-filter: blur(6px);
+}
+
+.testdata-case-dialog-head > strong {
+  font-size: 15px;
+}
+
+.testdata-case-dialog-actions {
+  display: inline-flex;
+  gap: 8px;
+}
+
+/* 紧凑按钮：显式 width auto，避免被全局 form 按钮拉成通栏 */
+.testdata-dialog-btn {
+  width: auto;
+  flex: none;
+  padding: 6px 18px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.testdata-dialog-btn--discard {
+  background: none;
+  color: inherit;
+  opacity: 0.75;
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.testdata-dialog-btn--discard:hover {
+  opacity: 1;
+}
+
+.testdata-dialog-btn--done {
+  color: #fff;
+  background: #4c6ef5;
+}
+
+.testdata-dialog-btn--done:hover {
+  background: #3b5bdb;
+}
+
+.testdata-case-dialog .testdata-case-form-grid,
+.testdata-case-dialog .testdata-asset-field,
+.testdata-case-dialog details,
+.testdata-case-dialog .testdata-file-hint,
+.testdata-case-dialog .error-message {
+  margin: 0 20px 0;
+}
+
+.testdata-case-dialog .testdata-asset-field:last-of-type,
+.testdata-case-dialog details {
+  margin-bottom: 16px;
+}
+
 .testdata-editor {
   display: flex;
   flex-direction: column;

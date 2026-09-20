@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createIdempotencyKey } from './http'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { AxiosError, AxiosHeaders, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
+import { createIdempotencyKey, http } from './http'
 
 const originalCryptoDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto')
 const uuidPattern =
@@ -29,8 +30,193 @@ describe('createIdempotencyKey', () => {
     replaceCrypto(undefined)
 
     const keys = Array.from({ length: 100 }, () => createIdempotencyKey())
-
     expect(keys[0]).toMatch(uuidPattern)
     expect(new Set(keys).size).toBe(keys.length)
+  })
+})
+
+/* ---------------------------------------------------------------------------
+ * 401 → refresh → retry 流程：单飞轮换 + 会话保留语义。
+ * ------------------------------------------------------------------------- */
+
+type RecordedCall = { path: string; config: InternalAxiosRequestConfig }
+
+function stubStorage() {
+  const store = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+      clear: () => store.clear(),
+    },
+    configurable: true,
+  })
+  return store
+}
+
+function installAdapter(handler: (call: RecordedCall) => { status: number; body: unknown }) {
+  const calls: RecordedCall[] = []
+  const adapter: AxiosAdapter = async (config) => {
+    const url = String(config.url ?? '')
+    calls.push({ path: url, config: config as InternalAxiosRequestConfig })
+    const reply = handler({ path: url, config: config as InternalAxiosRequestConfig })
+    const response = {
+      status: reply.status,
+      data: reply.body,
+      statusText: '',
+      headers: new AxiosHeaders(),
+      config,
+      request: {},
+    } as unknown as import('axios').AxiosResponse
+    // 自定义适配器需自行执行 settle 语义：非 2xx 以 AxiosError 拒绝，
+    // 否则 axios 会把 401 当成已解决的响应，拦截器不会触发。
+    if (reply.status < 200 || reply.status >= 300) {
+      throw new AxiosError(
+        'Request failed with status code ' + reply.status,
+        String(reply.status),
+        config,
+        {},
+        response,
+      )
+    }
+    return response
+  }
+  http.defaults.adapter = adapter
+  return calls
+}
+
+describe('401 refresh retry', () => {
+  let storage: Map<string, string>
+  const originalAdapter = http.defaults.adapter
+
+  beforeEach(() => {
+    storage = stubStorage()
+    storage.set('oj.accessToken', 'stale-token')
+    // 请求拦截器用 window.location.origin 解析相对 baseURL（node 测试环境没有）。
+    Object.defineProperty(globalThis, 'window', {
+      value: { location: { origin: 'http://localhost:5173' } },
+      configurable: true,
+    })
+  })
+
+  afterEach(() => {
+    http.defaults.adapter = originalAdapter
+    // @ts-expect-error 恢复被 stub 的全局（node 环境原本没有）。
+    delete globalThis.localStorage
+    // @ts-expect-error 同上。
+    delete globalThis.window
+  })
+
+  it('并发 401 只触发一次 refresh（单飞轮换）并重放成功', async () => {
+    const calls = installAdapter(({ path }) => {
+      if (path === '/auth/refresh')
+        return { status: 200, body: { data: { accessToken: 'fresh-token' } } }
+      // 带 stale token 的请求 401，fresh token 的 200。
+      const auth = lastAuthorization(calls, path)
+      return auth === 'Bearer fresh-token'
+        ? { status: 200, body: { data: { items: [] } } }
+        : { status: 401, body: { error: { code: 'unauthorized' } } }
+    })
+
+    const [a, b] = await Promise.all([
+      http.get('/submissions'),
+      http.get('/teams'),
+    ])
+    expect(a.status).toBe(200)
+    expect(b.status).toBe(200)
+    expect(calls.filter((c) => c.path === '/auth/refresh')).toHaveLength(1)
+    expect(storage.get('oj.accessToken')).toBe('fresh-token')
+  })
+
+  it('refresh 被拒（401）才清除会话', async () => {
+    const calls = installAdapter(({ path }) => {
+      if (path === '/auth/refresh')
+        return { status: 401, body: { error: { code: 'unauthorized' } } }
+      return { status: 401, body: { error: { code: 'unauthorized' } } }
+    })
+    void calls
+
+    await expect(http.get('/submissions')).rejects.toMatchObject({
+      response: { status: 401 },
+    })
+    expect(storage.has('oj.accessToken')).toBe(false)
+  })
+
+  it('refresh 瞬时失败（网络错误）保留会话，不清 token', async () => {
+    const calls = installAdapter(({ path }) => {
+      if (path === '/auth/refresh') throw new Error('network down')
+      return { status: 401, body: { error: { code: 'unauthorized' } } }
+    })
+    void calls
+
+    await expect(http.get('/submissions')).rejects.toBeTruthy()
+    expect(storage.get('oj.accessToken')).toBe('stale-token')
+  })
+})
+
+/** 找到同路径最近一次请求的 Authorization 头。 */
+function lastAuthorization(calls: RecordedCall[], path: string): string | undefined {
+  for (let i = calls.length - 1; i >= 0; i -= 1) {
+    if (calls[i].path === path) {
+      const value = calls[i].config.headers?.Authorization
+      return typeof value === 'string' ? value : undefined
+    }
+  }
+  return undefined
+}
+
+/* ---------------------------------------------------------------------------
+ * getApiErrorMessage：错误码本地化目录 + details 定位 + 未知码回退。
+ * ------------------------------------------------------------------------- */
+
+function axiosErrorWith(status: number, body: unknown): AxiosError {
+  const config = { headers: new AxiosHeaders() } as InternalAxiosRequestConfig
+  return new AxiosError('Request failed', 'ERR', config, {}, {
+    status,
+    data: body,
+    statusText: '',
+    headers: new AxiosHeaders(),
+    config,
+  } as unknown as import('axios').AxiosResponse)
+}
+
+describe('getApiErrorMessage 错误码目录', () => {
+  it('已知错误码走本地化目录，不展示后端英文 message', async () => {
+    const { getApiErrorMessage } = await import('./http')
+    const error = axiosErrorWith(409, {
+      error: { code: 'slug_exists', message: 'slug already exists' },
+    })
+    const message = getApiErrorMessage(error)
+    expect(message).not.toContain('already exists')
+    expect(message.length).toBeGreaterThan(0)
+  })
+
+  it('details.field / fields / reason 追加定位信息', async () => {
+    const { getApiErrorMessage } = await import('./http')
+    const single = getApiErrorMessage(
+      axiosErrorWith(400, {
+        error: { code: 'invalid_input', message: 'bad', details: { field: 'slug', reason: 'pattern' } },
+      }),
+    )
+    expect(single).toContain('slug')
+    const multi = getApiErrorMessage(
+      axiosErrorWith(400, {
+        error: { code: 'invalid_input', message: 'bad', details: { fields: ['email', 'password'] } },
+      }),
+    )
+    expect(multi).toContain('email')
+    expect(multi).toContain('password')
+  })
+
+  it('未知错误码展示通用文案 + 机器码，不展示英文 message', async () => {
+    const { getApiErrorMessage } = await import('./http')
+    const message = getApiErrorMessage(
+      axiosErrorWith(418, {
+        error: { code: 'some_future_code', message: 'developer prose' },
+      }),
+    )
+    expect(message).toContain('some_future_code')
+    expect(message).not.toContain('developer prose')
   })
 })

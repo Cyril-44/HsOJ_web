@@ -22,6 +22,10 @@ import { getApiErrorMessage } from '../../../shared/api/http'
 const props = defineProps<{
   cases: SubmissionCaseResult[]
   subtaskResults?: SubmissionSubtaskResult[]
+  /** 下载文件名用：题号（problem slug）。 */
+  problemSlug: string
+  /** 下载文件名用：选手输出文件以提交 UUID 命名。 */
+  submissionId: string
 }>()
 
 const expandedCaseIds = ref<Set<string>>(new Set())
@@ -106,9 +110,43 @@ function artifactsOf(item: SubmissionCaseResult) {
   )
 }
 
-async function download(artifact: SubmissionArtifact, key: string) {
+/** 文件名安全化：路径分隔符、空白与控制字符压成下划线。 */
+function filenameSafe(value: string): string {
+  return value.replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^[_.-]+|[_.-]+$/g, '') || 'x'
+}
+
+/**
+ * 下载命名规则（统一约定）：
+ * - 测试数据（输入/答案）：`题号_组名_测试点号.in` / `.ans`；
+ * - 选手输出：`提交UUID.out`；
+ * - 其余（stderr/checker）：`题号_组名_测试点号.stderr.txt` / `.checker.txt`。
+ */
+function downloadName(
+  item: SubmissionCaseResult,
+  key: string,
+): string {
+  if (key === 'output') return `${filenameSafe(props.submissionId)}.out`
+  const base = [
+    filenameSafe(props.problemSlug),
+    filenameSafe(item.groupName ?? 'case'),
+    item.caseNo,
+  ].join('_')
+  switch (key) {
+    case 'input':
+    case 'feed': // 交互题的交互输入流，同样按输入命名
+      return `${base}.in`
+    case 'answer':
+      return `${base}.ans`
+    case 'stderr':
+      return `${base}.stderr.txt`
+    default:
+      return `${base}.checker.txt`
+  }
+}
+
+async function download(artifact: SubmissionArtifact, item: SubmissionCaseResult, key: string) {
   if (!artifact.fileId) return
-  try { await downloadFile(artifact.fileId, `${key}.txt`, ['input', 'answer'].includes(key) ? 'testdata' : 'userdata') }
+  try { await downloadFile(artifact.fileId, downloadName(item, key), ['input', 'answer', 'feed'].includes(key) ? 'testdata' : 'userdata') }
   catch (error) { notify(getApiErrorMessage(error), 'error') }
 }
 
@@ -218,13 +256,12 @@ function formatBytes(bytes?: number): string {
                   v-if="item.artifacts?.[field.key]?.fileId"
                   class="secondary-action"
                   type="button"
-                  @click="download(item.artifacts![field.key]!, field.key)"
+                  @click="download(item.artifacts![field.key]!, item, field.key)"
                 >
                   {{ $t(['input', 'answer'].includes(field.key) ? 'files.downloadTestdata' : 'submission.artifact.download') }}
                 </button>
               </div>
               <pre
-                v-if="!['input', 'answer'].includes(field.key) && item.artifacts?.[field.key]?.preview !== undefined"
                 class="mono case-artifact-preview"
               >{{
                 item.artifacts?.[field.key]?.preview ?? $t('submission.artifact.noPreview')

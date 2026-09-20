@@ -8,10 +8,16 @@ import type {
   LocalizedContent,
   ProblemBank,
   ProblemDetail,
+  ProblemDifficulty,
   ProblemRevision,
   ProblemType,
   ProblemUpdateRequest,
 } from '../features/problem/types'
+import {
+  difficultyLabelKey,
+  PROBLEM_DIFFICULTIES,
+} from '../features/problem/problem-meta'
+import { validateSlug } from '../shared/forms/validation'
 import { getApiErrorMessage } from '../shared/api/http'
 import JudgeConfigEditor from '../features/problem/components/JudgeConfigEditor.vue'
 import {
@@ -21,6 +27,7 @@ import {
 } from '../features/problem/judge-config'
 import StatementEditor from '../features/problem/components/StatementEditor.vue'
 import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
+import TagInput from '../features/problem/components/TagInput.vue'
 import {
   createLocaleDraft,
   serializeLocales,
@@ -97,6 +104,32 @@ const configUploads = ref(0)
 function configBusy(busy: boolean) {
   configUploads.value = Math.max(0, configUploads.value + (busy ? 1 : -1))
 }
+/**
+ * 标签与难度是可变元数据（不进修订历史）：编辑页本地暂存，
+ * 保存时与题目当前值比对，走独立的 /problems/{slug}/meta 端点。
+ */
+const tagDraft = ref<string[]>([])
+const difficulty = ref<ProblemDifficulty>('unrated')
+
+function metaChanged(): boolean {
+  if (!problem.value)
+    return tagDraft.value.length > 0 || difficulty.value !== 'unrated'
+  return (
+    !sameJson(tagDraft.value, problem.value.tags ?? []) ||
+    difficulty.value !== (problem.value.difficulty ?? 'unrated')
+  )
+}
+
+async function persistMeta() {
+  if (!metaChanged()) return
+  applyProblem(
+    await problemApi.updateMeta(slug.value || problem.value!.slug, {
+      tags: tagDraft.value,
+      difficulty: difficulty.value,
+    }),
+  )
+}
+
 const localeForms = ref<LocaleDraft[]>([])
 const selectedLocale = ref<Locale>(locale.value)
 
@@ -172,6 +205,8 @@ function applyProblem(detail: ProblemDetail) {
   typeCode.value = revision.typeCode
   timeLimitMs.value = revision.timeLimitMs
   memoryLimitKb.value = revision.memoryLimitKb
+  tagDraft.value = [...(detail.tags ?? [])]
+  difficulty.value = detail.difficulty ?? 'unrated'
   configDrafts.value = {
     [revision.typeCode]: {
       ...defaultJudgeConfig(revision.typeCode),
@@ -206,6 +241,8 @@ async function load() {
         ''
       typeCode.value = types.value[0]?.code ?? 'traditional'
       localeForms.value = withDefaultLocales([])
+      tagDraft.value = []
+      difficulty.value = 'unrated'
     } else {
       applyProblem(await problemApi.detail(slug.value))
     }
@@ -284,6 +321,9 @@ async function save(reason: string) {
   isSaving.value = true
   try {
     if (isNew.value) {
+      // 前端核验 slug（与 openapi pattern 一致），不合法不发起创建请求。
+      const slugIssue = validateSlug(slugValue.value)
+      if (slugIssue) throw new Error(slugIssue)
       const config = parseTypeConfig()
       const created = await problemApi.create({
         slug: slugValue.value.trim(),
@@ -302,34 +342,59 @@ async function save(reason: string) {
         reason: reason.trim() || automaticSaveReason(),
       })
       applyProblem(await ensureCurrentRevisionIsPublished(created))
+      // 标签/难度不进 create body（后端 decode 严格拒绝未知字段），创建成功后
+      // 立即写入元数据；该端点未上线时报错但题目本体已创建成功。
+      try {
+        await persistMeta()
+      } catch (metaError) {
+        errorMessage.value = getApiErrorMessage(
+          metaError,
+          t('problemEditor.errors.metaSaveFailed'),
+        )
+      }
       await router.push(domainPath(`/problems/${created.slug}/edit`))
       return
     }
 
     const payload = buildUpdatePayload(reason)
-    if (!payload) {
+    if (!payload && !metaChanged()) {
       successMessage.value = t('problemEditor.noChanges')
       return
     }
-    const before = withDefaultLocales(problem.value!.currentRevision.locales)
-    const changed = localeForms.value.filter(
-      (draft, index) =>
-        !sameJson(serializeDraft(draft), serializeDraft(before[index])),
-    )
-    let updated: ProblemDetail
-    if (
-      payload.locales &&
-      changed.length === 1 &&
-      Object.keys(payload).every((key) => key === 'locales' || key === 'reason')
-    ) {
-      const content = {
-        ...serializeDraft(changed[0]),
-        reason: reason.trim() || automaticSaveReason(),
-      }
-      updated = await problemApi.replaceLocale(slug.value, content)
-    } else updated = await problemApi.update(slug.value, payload)
-    applyProblem(await ensureCurrentRevisionIsPublished(updated))
-    successMessage.value = t('problemEditor.saved')
+    if (payload) {
+      const before = withDefaultLocales(problem.value!.currentRevision.locales)
+      const changed = localeForms.value.filter(
+        (draft, index) =>
+          !sameJson(serializeDraft(draft), serializeDraft(before[index])),
+      )
+      let updated: ProblemDetail
+      if (
+        payload.locales &&
+        changed.length === 1 &&
+        Object.keys(payload).every(
+          (key) => key === 'locales' || key === 'reason',
+        )
+      ) {
+        const content = {
+          ...serializeDraft(changed[0]),
+          reason: reason.trim() || automaticSaveReason(),
+        }
+        updated = await problemApi.replaceLocale(slug.value, content)
+      } else updated = await problemApi.update(slug.value, payload)
+      applyProblem(await ensureCurrentRevisionIsPublished(updated))
+    }
+    try {
+      await persistMeta()
+    } catch (metaError) {
+      errorMessage.value = getApiErrorMessage(
+        metaError,
+        t('problemEditor.errors.metaSaveFailed'),
+      )
+      return
+    }
+    successMessage.value = payload
+      ? t('problemEditor.saved')
+      : t('problemEditor.metaSaved')
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(
       error,
@@ -518,7 +583,26 @@ onMounted(load)
                 required
               >
             </label>
+            <label>
+              {{ $t('problemEditor.fields.difficulty') }}
+              <select v-model="difficulty">
+                <option
+                  v-for="value in PROBLEM_DIFFICULTIES"
+                  :key="value"
+                  :value="value"
+                >
+                  {{ $t(difficultyLabelKey(value)) }}
+                </option>
+              </select>
+            </label>
           </div>
+        </div>
+        <div class="editor-field span-2">
+          <span class="field-label">{{ $t('problemEditor.fields.tags') }}</span>
+          <TagInput v-model="tagDraft" />
+          <p class="muted field-hint">
+            {{ $t('tag.hint') }}
+          </p>
         </div>
         <div class="span-2">
           <JudgeConfigEditor
@@ -698,5 +782,8 @@ onMounted(load)
   border-radius: 8px;
   background: color-mix(in srgb, #4c6ef5 8%, transparent);
   border: 1px dashed color-mix(in srgb, #4c6ef5 35%, transparent);
+}
+.field-hint {
+  font-size: 0.78rem;
 }
 </style>

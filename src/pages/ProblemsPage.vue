@@ -12,6 +12,13 @@ import type {
 import { useLocale } from '../shared/i18n/useLocale'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
+import {
+  acceptancePercent,
+  difficultyLabelKey,
+} from '../features/problem/problem-meta'
+import { PAGE_SIZES } from '../shared/pagination'
+import { usePagination } from '../shared/composables/usePagination'
+import PaginationBar from '../shared/components/PaginationBar.vue'
 
 const { locale } = useLocale()
 const { domainPath, profile, kind, domainId } = useDomain()
@@ -62,6 +69,11 @@ const filtered = computed(() => {
     )
   })
 })
+
+const { page, pageCount, paged } = usePagination(
+  filtered,
+  PAGE_SIZES.problems,
+)
 
 function localized(revision: ProblemRevision) {
   return (
@@ -173,43 +185,71 @@ onMounted(loadProblems)
     >
       {{ $t('problem.noProblems') }}
     </div>
-    <div
-      v-else
-      class="card problem-list-table"
-    >
-      <div class="problem-list-row problem-list-head">
-        <span>{{ $t('problem.slug') }}</span>
-        <span>{{ $t('problem.name') }}</span>
-        <span>{{ $t('problem.tags') }}</span>
-      </div>
-      <RouterLink
-        v-for="problem in filtered"
-        :key="problem.id"
-        class="problem-list-row"
-        :to="domainPath(`/problems/${problem.slug}`)"
-      >
-        <span class="mono">{{ problem.slug }}</span>
-        <span class="problem-name">
+    <template v-else>
+      <div class="card problem-list-table">
+        <div class="problem-list-row problem-list-head">
+          <span class="problem-status-col">{{ $t('problem.state') }}</span>
+          <span>{{ $t('problem.slug') }}</span>
+          <span>{{ $t('problem.name') }}</span>
+          <span>{{ $t('problem.tags') }}</span>
+          <span class="problem-stat-col">{{ $t('problem.difficulty') }}</span>
+          <span class="problem-stat-col">{{ $t('problem.stats.submissions') }}</span>
+          <span class="problem-stat-col">{{ $t('problem.stats.acceptanceRate') }}</span>
+        </div>
+        <RouterLink
+          v-for="problem in paged"
+          :key="problem.id"
+          class="problem-list-row"
+          :to="domainPath(`/problems/${problem.slug}`)"
+        >
           <span
-            v-if="problem.isGloballyExposed"
-            :title="$t('problem.isGloballyExposed')"
-          >🌐</span>
-          {{ localized(problem.currentRevision)?.title ?? problem.slug }}
-        </span>
-        <span class="problem-tags">
-          <span
-            v-for="tag in tags(problem)"
-            :key="tag"
-            class="problem-tag"
+            class="problem-status-col problem-status"
+            :class="problem.myStatus ? `problem-status--${problem.myStatus}` : ''"
+            :title="problem.myStatus ? $t(`problem.myStatus.${problem.myStatus}`) : undefined"
           >
-            {{ tag }}
+            <template v-if="problem.myStatus === 'solved'">✓</template>
+            <template v-else-if="problem.myStatus === 'attempted'">✗</template>
           </span>
-          <span
-            v-if="tags(problem).length === 0"
-            class="muted"
-          >—</span>
-        </span>
-      </RouterLink>
-    </div>
+          <span class="mono">{{ problem.slug }}</span>
+          <span class="problem-name">
+            <span
+              v-if="problem.isGloballyExposed"
+              :title="$t('problem.isGloballyExposed')"
+            >🌐</span>
+            {{ localized(problem.currentRevision)?.title ?? problem.slug }}
+          </span>
+          <span class="problem-tags">
+            <span
+              v-for="tag in tags(problem)"
+              :key="tag"
+              class="problem-tag problem-tag--filter"
+              role="button"
+              tabindex="0"
+              :title="$t('problem.filterByTag')"
+              @click.stop.prevent="keyword = tag"
+              @keydown.enter.prevent="keyword = tag"
+            >
+              {{ tag }}
+            </span>
+            <span
+              v-if="tags(problem).length === 0"
+              class="muted"
+            >—</span>
+          </span>
+          <span class="problem-stat-col">
+            {{ problem.difficulty ? $t(difficultyLabelKey(problem.difficulty)) : '—' }}
+          </span>
+          <span class="problem-stat-col">
+            {{ problem.stats?.submissionCount ?? '—' }}
+          </span>
+          <span class="problem-stat-col">{{ acceptancePercent(problem.stats) }}</span>
+        </RouterLink>
+      </div>
+      <PaginationBar
+        v-model:page="page"
+        :pages="pageCount"
+        :total="filtered.length"
+      />
+    </template>
   </section>
 </template>

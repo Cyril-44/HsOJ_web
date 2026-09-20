@@ -6,6 +6,11 @@ import { authApi } from '../features/auth/api'
 import { useAuthStore } from '../features/auth/stores/auth'
 import type { ProfileRevision, ProfileVisibility } from '../features/auth/types'
 import { getApiErrorMessage } from '../shared/api/http'
+import {
+  validateConfirmed,
+  validateEmail,
+  validatePassword,
+} from '../shared/forms/validation'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import type { Locale } from '../shared/i18n/types'
 import { useLocale } from '../shared/i18n/useLocale'
@@ -107,8 +112,14 @@ function savePreferences() {
 }
 
 function changeEmail() {
-  if (!emailCurrentPassword.value || !newEmail.value) {
-    errorMessage.value = t('settings.messages.emailRequired')
+  // 前端核验：邮箱格式/长度先查，再补当前密码必填。
+  const issue =
+    validateEmail(newEmail.value) ??
+    (emailCurrentPassword.value
+      ? null
+      : t('settings.messages.emailRequired'))
+  if (issue) {
+    errorMessage.value = issue
     return
   }
   void run(async () => {
@@ -124,12 +135,14 @@ function changeEmail() {
 }
 
 function changePassword() {
-  if (newPassword.value.length < 12) {
-    errorMessage.value = t('settings.messages.passwordMin')
-    return
-  }
-  if (newPassword.value !== confirmNewPassword.value) {
-    errorMessage.value = t('settings.messages.passwordMismatch')
+  const issue =
+    validatePassword(newPassword.value) ??
+    validateConfirmed(newPassword.value, confirmNewPassword.value) ??
+    (passwordCurrentPassword.value
+      ? null
+      : t('settings.messages.passwordRequired'))
+  if (issue) {
+    errorMessage.value = issue
     return
   }
   void run(async () => {

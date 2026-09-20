@@ -8,6 +8,12 @@ import { getApiErrorMessage } from '../shared/api/http'
 
 import RecaptchaV2 from '../shared/components/RecaptchaV2.vue'
 import { isRecaptchaV2Configured } from '../shared/domain/useRecaptcha'
+import {
+  validateConfirmed,
+  validateDisplayName,
+  validateEmail,
+  validatePassword,
+} from '../shared/forms/validation'
 
 const captchaToken = ref('')
 const captchaRef = ref<InstanceType<typeof RecaptchaV2> | null>(null)
@@ -25,16 +31,15 @@ const errorMessage = useNotificationMessage('error')
 async function register() {
   if (auth.isLoading || !captchaReady.value) return
   errorMessage.value = ''
-  if (!displayName.value.trim() || !email.value || !password.value) {
-    errorMessage.value = t('auth.registerFieldsRequired')
-    return
-  }
-  if (password.value.length < 12) {
-    errorMessage.value = t('auth.passwordMin')
-    return
-  }
-  if (password.value !== confirmPassword.value) {
-    errorMessage.value = t('auth.passwordMismatch')
+  // UI 层数据审计：先前端核验（规则与 openapi RegisterRequest 对齐），
+  // 不合法不发起请求，错误信息具体到字段。
+  const issue =
+    validateDisplayName(displayName.value) ??
+    validateEmail(email.value) ??
+    validatePassword(password.value) ??
+    validateConfirmed(password.value, confirmPassword.value)
+  if (issue) {
+    errorMessage.value = issue
     return
   }
   try {

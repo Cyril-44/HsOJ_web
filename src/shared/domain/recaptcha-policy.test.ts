@@ -7,7 +7,6 @@ describe('request CAPTCHA policy', () => {
     ['/drives/me/nodes/1', 'delete', 'v3', 'file_write'],
     ['/auth/login', 'post', 'v2', 'auth'],
     ['/auth/password', 'patch', 'v2', 'auth'],
-    ['/auth/refresh', 'post', 'v2', 'auth'],
     ['/domains/0/profile', 'patch', 'v3', 'domain_admin'],
     ['/admin/users', 'get', 'v3', 'admin'],
     ['/submissions', 'post', 'v3', 'submission'],
@@ -37,4 +36,10 @@ describe('request CAPTCHA policy', () => {
   it('does not assign policies to unrelated paths', () => {
     expect(recaptchaPolicy('/unknown', 'post')).toBeNull()
   })
+  it.each(['/auth/refresh', '/auth/logout'])(
+    'never demands an interactive checkbox for session management: %s',
+    (path) => {
+      expect(recaptchaPolicy(path, 'post')).toBeNull()
+    },
+  )
 })

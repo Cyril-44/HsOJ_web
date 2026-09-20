@@ -8,6 +8,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 
 import RecaptchaV2 from '../shared/components/RecaptchaV2.vue'
 import { isRecaptchaV2Configured } from '../shared/domain/useRecaptcha'
+import { validateEmail } from '../shared/forms/validation'
 
 const captchaToken = ref('')
 const captchaRef = ref<InstanceType<typeof RecaptchaV2> | null>(null)
@@ -24,8 +25,12 @@ const errorMessage = useNotificationMessage('error')
 async function login() {
   if (auth.isLoading || !captchaReady.value) return
   errorMessage.value = ''
-  if (!email.value || !password.value) {
-    errorMessage.value = t('auth.emailPasswordRequired')
+  // 前端核验邮箱格式；密码只查非空（规则核验属注册/改密场景）。
+  const issue =
+    validateEmail(email.value) ??
+    (password.value ? null : t('auth.emailPasswordRequired'))
+  if (issue) {
+    errorMessage.value = issue
     return
   }
   try {

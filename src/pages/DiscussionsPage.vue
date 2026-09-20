@@ -5,13 +5,18 @@ import { RouterLink } from 'vue-router'
 import { discussionApi } from '../features/discussion/api'
 import type { DiscussionListItem } from '../features/discussion/types'
 import { getApiErrorMessage } from '../shared/api/http'
+import { fetchAllPages } from '../shared/api/fetch-all'
 import { useDomain } from '../shared/domain/useDomain'
 import { canCreateInDomainKind } from '../shared/domain/role-catalog'
+import { PAGE_SIZES } from '../shared/pagination'
+import { usePagination } from '../shared/composables/usePagination'
+import PaginationBar from '../shared/components/PaginationBar.vue'
 
 /**
  * 讨论区列表（域感知）：全域 /discussions 与团队 /team/:uuid/discussions
  * 复用同一页面，domainId 从 useDomain() 解构并作为列表过滤条件。
- * 置顶帖由服务端浮动到顶部，前端只渲染 📌 标记。
+ * 置顶帖由服务端浮动到顶部，前端只渲染 📌 标记；游标分页被拉全后
+ * 转为客户端数字分页（25 则/页）。
  */
 const { domainId, domainPath, isGlobal, profile, kind, can } = useDomain()
 
@@ -21,53 +26,32 @@ const canCreateThread = computed(
 )
 
 const items = ref<DiscussionListItem[]>([])
-const nextCursor = ref('')
 const isLoading = ref(true)
-const isLoadingMore = ref(false)
 const errorMessage = useNotificationMessage('error')
 
 const keyword = ref('')
 const sort = ref<'createdAt' | 'updatedAt' | 'floorCount'>('createdAt')
 const order = ref<'asc' | 'desc'>('desc')
 
-const hasMore = computed(() => nextCursor.value !== '')
+const { page, pageCount, paged } = usePagination(items, PAGE_SIZES.discussions)
 
 async function load() {
   isLoading.value = true
   errorMessage.value = ''
   try {
-    const result = await discussionApi.list({
-      q: keyword.value.trim() || undefined,
-      sort: sort.value,
-      order: order.value,
-      domainId: domainId.value,
-    })
-    items.value = result.items
-    nextCursor.value = result.nextCursor ?? ''
+    items.value = await fetchAllPages((cursor) =>
+      discussionApi.list({
+        q: keyword.value.trim() || undefined,
+        sort: sort.value,
+        order: order.value,
+        domainId: domainId.value,
+        cursor,
+      }),
+    )
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
     isLoading.value = false
-  }
-}
-
-async function loadMore() {
-  if (!nextCursor.value) return
-  isLoadingMore.value = true
-  try {
-    const result = await discussionApi.list({
-      q: keyword.value.trim() || undefined,
-      sort: sort.value,
-      order: order.value,
-      domainId: domainId.value,
-      cursor: nextCursor.value,
-    })
-    items.value = [...items.value, ...result.items]
-    nextCursor.value = result.nextCursor ?? ''
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoadingMore.value = false
   }
 }
 
@@ -159,7 +143,7 @@ onMounted(load)
       class="card discussion-list"
     >
       <RouterLink
-        v-for="item in items"
+        v-for="item in paged"
         :key="item.id"
         class="discussion-row"
         :to="domainPath(`/discussions/${item.id}`)"
@@ -189,15 +173,11 @@ onMounted(load)
       </RouterLink>
     </div>
 
-    <button
-      v-if="hasMore && !isLoading"
-      class="secondary load-more"
-      type="button"
-      :disabled="isLoadingMore"
-      @click="loadMore"
-    >
-      {{ $t('common.loadMore') }}
-    </button>
+    <PaginationBar
+      v-model:page="page"
+      :pages="pageCount"
+      :total="items.length"
+    />
   </section>
 </template>
 
@@ -253,10 +233,5 @@ onMounted(load)
 .discussion-meta {
   font-size: 13px;
   white-space: nowrap;
-}
-
-.load-more {
-  align-self: center;
-  margin-top: 8px;
 }
 </style>

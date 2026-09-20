@@ -6,7 +6,8 @@ const props = withDefaults(
   defineProps<{
     actionLabel: string
     autoReason: string
-    buttonClass?: 'primary' | 'secondary' | 'danger' | 'small-button'
+    /** 附加到按钮的样式类（primary/secondary/danger/small-button/side-action…）。 */
+    buttonClass?: string
     disabled?: boolean
   }>(),
   {

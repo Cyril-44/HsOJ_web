@@ -17,6 +17,7 @@ function makeGroup(overrides: Partial<DraftGroup> = {}): DraftGroup {
     key: overrides.key ?? 'g1',
     name: overrides.name ?? 'default',
     scoreWeight: overrides.scoreWeight ?? 100,
+    dependencyGroupNames: overrides.dependencyGroupNames ?? [],
     cases: overrides.cases ?? [],
     ...overrides,
   }
@@ -108,7 +109,7 @@ describe('serializeDraft / validateDraft', () => {
     expect(
       validateDraft([
         makeGroup({ name: 'a' }),
-        makeGroup({ name: 'b', dependencyGroupName: 'nope', cases: [{ key: 'c', type: 'traditional' }] }),
+        makeGroup({ name: 'b', dependencyGroupNames: ['nope'], cases: [{ key: 'c', type: 'traditional' }] }),
       ]),
     ).toContain('testdata.validation.dependencyMissing')
   })

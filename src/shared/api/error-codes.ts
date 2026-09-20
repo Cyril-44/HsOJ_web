@@ -1,0 +1,58 @@
+/**
+ * 后端错误码目录（与后端权威错误码表一一对应）：error.code → i18n 词条
+ * （apiError.*）。code 是给前端做本地化的键；message 是给开发者的英文
+ * 说明，不直接展示；details 携带定位信息（field / fields / reason 等）。
+ * 未收录的新码回退「操作失败（错误码 x）」，不展示英文原文。
+ * 与 reference-audit 的 DYNAMIC_PREFIXES 保持同步。
+ */
+export const API_ERROR_KEYS: Record<string, string> = {
+  invalid_input: 'apiError.invalid_input',
+  unauthorized: 'apiError.unauthorized',
+  forbidden: 'apiError.forbidden',
+  not_found: 'apiError.not_found',
+  internal_error: 'apiError.internal_error',
+  storage_error: 'apiError.storage_error',
+  rate_limited: 'apiError.rate_limited',
+  request_too_large: 'apiError.request_too_large',
+  reason_required: 'apiError.reason_required',
+  slug_exists: 'apiError.slug_exists',
+  email_exists: 'apiError.email_exists',
+  already_registered: 'apiError.already_registered',
+  draft_conflict: 'apiError.draft_conflict',
+  invalid_idempotency_key: 'apiError.invalid_idempotency_key',
+  idempotency_key_reused: 'apiError.idempotency_key_reused',
+  idempotency_in_progress: 'apiError.idempotency_in_progress',
+  recaptcha_required: 'apiError.recaptcha_required',
+  recaptcha_failed: 'apiError.recaptcha_failed',
+  recaptcha_unavailable: 'apiError.recaptcha_unavailable',
+  recaptcha_unconfigured: 'apiError.recaptcha_unconfigured',
+  judge_unavailable: 'apiError.judge_unavailable',
+  submission_limit_exceeded: 'apiError.submission_limit_exceeded',
+  scoreboard_hidden: 'apiError.scoreboard_hidden',
+  contest_not_running: 'apiError.contest_not_running',
+  not_registered: 'apiError.not_registered',
+  discussion_locked: 'apiError.discussion_locked',
+  join_closed: 'apiError.join_closed',
+  domain_blacklisted: 'apiError.domain_blacklisted',
+  owner_immovable: 'apiError.owner_immovable',
+  rank_insufficient: 'apiError.rank_insufficient',
+  promotion_requires_super_admin: 'apiError.promotion_requires_super_admin',
+  permission_hierarchy_violation: 'apiError.permission_hierarchy_violation',
+  conflicting_masks: 'apiError.conflicting_masks',
+  invalid_problem_revision_state: 'apiError.invalid_problem_revision_state',
+  remote_bank_unavailable: 'apiError.remote_bank_unavailable',
+}
+
+/** 已收录的错误码返回 i18n 键，否则 null（调用方按未知码处理）。 */
+export function apiErrorMessageKey(code: string | undefined): string | null {
+  if (!code) return null
+  return API_ERROR_KEYS[code] ?? null
+}
+
+/** invalid_input 的 reason 细分 → 本地化说明（apiError.reason.*）。 */
+export const API_ERROR_REASON_KEYS: Record<string, string> = {
+  pattern: 'apiError.reason.pattern',
+  length: 'apiError.reason.length',
+  range: 'apiError.reason.range',
+  format: 'apiError.reason.format',
+}

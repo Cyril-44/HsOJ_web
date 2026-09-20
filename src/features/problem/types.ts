@@ -10,6 +10,10 @@ export type GrantSubjectKind =
   'user' | 'team' | 'workspace_role' | 'system_role'
 export type ProblemGrantPermission = 'view' | 'edit' | 'manage'
 export type GrantEffect = 'allow' | 'deny'
+/** 出题人指定的难度（openapi designed 契约；缺省视为未评定）。 */
+export type ProblemDifficulty = 'unrated' | 'easy' | 'medium' | 'hard'
+/** 当前用户对题目的通过状态：solved=至少一次 AC，attempted=提交过但未 AC。 */
+export type ProblemMyStatus = 'solved' | 'attempted'
 
 export type ProblemBank = {
   id: string
@@ -103,8 +107,24 @@ export type ProblemBase = {
 export type ProblemSummary = ProblemBase & {
   bank: ProblemBank
   currentRevision: ProblemRevision
-  /** Optional extension field; the current bootstrap API contract has no tags. */
+  /** 标签字典中的标签名（designed；可变元数据，不进修订历史）。 */
   tags?: string[]
+  difficulty?: ProblemDifficulty
+  /** 评测统计（designed）；仅统计已判定的提交。 */
+  stats?: ProblemStats
+  /** 当前用户的通过状态（designed）；未登录或从未提交时缺省。 */
+  myStatus?: ProblemMyStatus
+}
+
+export type ProblemStats = {
+  submissionCount: number
+  acceptedCount: number
+}
+
+export type ProblemTag = {
+  id?: string
+  name: string
+  usageCount: number
 }
 
 export type ProblemGrant = {
@@ -150,6 +170,15 @@ export type ProblemUpdateRequest = {
   reason?: string
 }
 
+/**
+ * 可变元数据（标签/难度）更新：不产生题目修订，tags 为全量替换；
+ * 字典中不存在的标签名由后端即时创建（designed 契约）。
+ */
+export type ProblemMetaUpdateRequest = {
+  tags?: string[]
+  difficulty?: ProblemDifficulty
+}
+
 export type RevisionReason = {
   reason?: string
 }
@@ -186,6 +215,8 @@ export type TestCaseGroupInput = {
   /** 子任务聚合方式（openapi scoringType，默认 sum）。 */
   scoringType?: 'sum' | 'group_min'
   name: string
+  /** 依赖的子任务名列表（designed；空 = 无依赖）。 */
+  dependencyGroupNames?: string[]
   ordinal?: number
   scoreWeight?: number
   dependencyGroupName?: string
@@ -232,4 +263,14 @@ export type ProblemGrantInput = {
   effect: GrantEffect
   reason: string
   expiresAt?: string | null
+}
+
+/** 回收站条目（GET /admin/problems/trash，designed）：已删除（retracted）题目。 */
+export type DeletedProblemSummary = {
+  slug: string
+  title?: string
+  domainId?: string
+  deletedAt?: string
+  deletedBy?: string
+  reason?: string
 }

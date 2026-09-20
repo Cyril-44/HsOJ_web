@@ -7,8 +7,9 @@ import { useAuthStore } from '../features/auth/stores/auth'
 
 /**
  * 个人主页布局：结构对齐团队页——顶栏下方横栏导航
- * （主页 / 我出的题目 / 我发布的讨论 / 我的比赛 / 我写的博客）。
- * 「我的创作」导航项已移除，统一收口到这里；查看他人主页时同样可用，
+ * （主页 / 我出的题目 / 我发布的讨论 / 我的比赛 / 我写的博客 / 云盘）。
+ * 「我的创作」「个人空间」导航项已移除，统一收口到这里；云盘是私密
+ * 空间，只在看本人主页时出现；查看他人主页时其余页签同样可用，
  * 数据可见性由后端裁决。
  */
 const route = useRoute()
@@ -19,13 +20,17 @@ const isSelf = computed(() => auth.user?.id === userId.value)
 
 const profile = ref<PublicProfile | null>(null)
 
-const tabs = [
-  { labelKey: 'profile.tabs.home', path: 'profile' },
-  { labelKey: 'profile.tabs.problems', path: 'problems' },
-  { labelKey: 'profile.tabs.discussions', path: 'discussions' },
-  { labelKey: 'profile.tabs.contests', path: 'contests' },
-  { labelKey: 'profile.tabs.blogs', path: 'blogs' },
-]
+const tabs = computed(() => {
+  const list = [
+    { labelKey: 'profile.tabs.home', path: 'profile' },
+    { labelKey: 'profile.tabs.problems', path: 'problems' },
+    { labelKey: 'profile.tabs.discussions', path: 'discussions' },
+    { labelKey: 'profile.tabs.contests', path: 'contests' },
+    { labelKey: 'profile.tabs.blogs', path: 'blogs' },
+  ]
+  if (isSelf.value) list.push({ labelKey: 'profile.tabs.drive', path: 'drive' })
+  return list
+})
 
 function tabTo(path: string): string {
   return `/users/${userId.value}/${path}`

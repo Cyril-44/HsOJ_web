@@ -8,10 +8,13 @@ import type {
   ProblemDetail,
   ProblemGrant,
   ProblemGrantInput,
+  ProblemMetaUpdateRequest,
   ProblemPublishRequest,
   ProblemRevision,
   ProblemSummary,
+  ProblemTag,
   ProblemType,
+  DeletedProblemSummary,
   ProblemUpdateRequest,
   RevisionReason,
   TestCase,
@@ -31,6 +34,12 @@ export const problemApi = {
     unwrapResponse<ProblemBank>(http.post('/problem-banks', payload)),
   types: () => unwrapResponse<List<ProblemType>>(http.get('/problem-types')),
   /**
+   * 标签字典（designed）：q 为大小写不敏感子串匹配，缺省返回最常用标签，
+   * 供标签选择器自动补全。后端未上线时调用方需自行兜底（仅显示“新建”）。
+   */
+  tags: (query: { q?: string; limit?: number } = {}) =>
+    unwrapResponse<List<ProblemTag>>(http.get('/tags', { params: query })),
+  /**
    * 题目列表。domainId 为归属域过滤（designed 契约）：`0` = 根域题目
    * + 经 expose 映像到全站的域内题目；团队/个人传对应 UUID。
    * 后端参数未上线时前端按 domainId/isGloballyExposed 客户端兜底。
@@ -43,11 +52,25 @@ export const problemApi = {
     unwrapResponse<ProblemDetail>(http.get(`/problems/${slug}`)),
   update: (slug: string, payload: ProblemUpdateRequest) =>
     unwrapResponse<ProblemDetail>(http.patch(`/problems/${slug}`, payload)),
+  /**
+   * 可变元数据更新（标签/难度，designed）：不产生题目修订，
+   * tags 全量替换、未知标签名即时入字典。
+   */
+  updateMeta: (slug: string, payload: ProblemMetaUpdateRequest) =>
+    unwrapResponse<ProblemDetail>(http.patch(`/problems/${slug}/meta`, payload)),
   retract: (slug: string, payload: PrivilegedReason) =>
     http.delete(`/problems/${slug}`, { data: payload }).then(() => undefined),
   restore: (slug: string, payload: PrivilegedReason) =>
     unwrapResponse<ProblemDetail>(
       http.post(`/problems/${slug}/restore`, payload),
+    ),
+  /**
+   * 题目回收站（designed 契约）：全部已删除（retracted）题目，
+   * 管理员专用；恢复复用 restore。端点未上线时页面显示可重试错误。
+   */
+  trash: (query: { q?: string } = {}) =>
+    unwrapResponse<List<DeletedProblemSummary>>(
+      http.get('/admin/problems/trash', { params: query }),
     ),
   revisions: (slug: string) =>
     unwrapResponse<List<ProblemRevision>>(

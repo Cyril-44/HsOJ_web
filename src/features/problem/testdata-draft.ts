@@ -15,8 +15,10 @@ import type {
 
 /** 草稿里的分组/用例带本地 key，用于列表渲染与编辑状态跟踪。 */
 export type DraftCase = TestCaseInput & { key: string }
-export type DraftGroup = Omit<TestCaseGroupInput, 'cases'> & {
+export type DraftGroup = Omit<TestCaseGroupInput, 'cases' | 'dependencyGroupNames'> & {
   key: string
+  /** 依赖的子任务名（编辑期恒为数组；序列化时空数组省略）。 */
+  dependencyGroupNames: string[]
   cases: DraftCase[]
 }
 let keyCounter = 0
@@ -34,7 +36,7 @@ export function createDraftGroup(
     name: partial.name ?? '',
     ordinal: partial.ordinal,
     scoreWeight: partial.scoreWeight ?? 100,
-    dependencyGroupName: partial.dependencyGroupName,
+    dependencyGroupNames: partial.dependencyGroupNames ?? [],
     checkerConfig: partial.checkerConfig,
     cases: partial.cases ?? [],
   }
@@ -64,7 +66,7 @@ export function draftFromRevision(
       name: group.name,
       ordinal: group.ordinal,
       scoreWeight: group.scoreWeight,
-      dependencyGroupName: group.dependencyGroupName,
+      dependencyGroupNames: group.dependencyGroupNames,
       checkerConfig: group.checkerConfig,
       cases: (group.cases ?? []).map((item) =>
         createDraftCase({
@@ -97,7 +99,10 @@ export function serializeDraft(groups: DraftGroup[]): TestCaseGroupInput[] {
     ordinal: index + 1,
     scoringType: group.scoringType ?? 'sum',
     scoreWeight: positiveOrUndefined(group.scoreWeight),
-    dependencyGroupName: group.dependencyGroupName || undefined,
+    dependencyGroupNames:
+      group.dependencyGroupNames && group.dependencyGroupNames.length > 0
+        ? group.dependencyGroupNames
+        : undefined,
     checkerConfig: group.checkerConfig,
     cases: group.cases.map((item) => ({
       type: item.type,
@@ -128,13 +133,12 @@ export function validateDraft(groups: DraftGroup[]): string[] {
     }
     names.add(group.name.trim())
     if (group.cases.length === 0) problems.push('testdata.validation.emptyGroup')
-    if (
-      group.dependencyGroupName &&
-      !groups.some(
-        (other) => other !== group && other.name.trim() === group.dependencyGroupName,
-      )
-    ) {
-      problems.push('testdata.validation.dependencyMissing')
+    for (const dep of group.dependencyGroupNames ?? []) {
+      if (
+        !groups.some((other) => other !== group && other.name.trim() === dep)
+      ) {
+        problems.push('testdata.validation.dependencyMissing')
+      }
     }
     for (const item of group.cases) {
       if (item.weight !== undefined && !(item.weight > 0)) {

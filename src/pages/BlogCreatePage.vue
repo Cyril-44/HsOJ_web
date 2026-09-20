@@ -14,21 +14,21 @@ const createError = useNotificationMessage('error')
 import { postApi } from '../features/article/api'
 import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
 import { visibilityConceptFor } from '../shared/domain/object-visibility'
+import { validateSlug } from '../shared/forms/validation'
 const visibilityConcept = computed(() => visibilityConceptFor(kind.value))
 const slug = ref('')
 const title = ref('')
 const body = ref('')
 const formVisibility = computed(() => visibilityConcept.value.postVisibility)
 
-const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{1,127}$/
-
 async function createPost() {
-  if (!SLUG_PATTERN.test(slug.value.trim())) {
-    createError.value = i18nT('blog.slugInvalid')
-    return
-  }
-  if (!title.value.trim() || !body.value.trim()) {
-    createError.value = i18nT('blog.formRequired')
+  const issue =
+    validateSlug(slug.value) ??
+    (title.value.trim() && body.value.trim()
+      ? null
+      : i18nT('blog.formRequired'))
+  if (issue) {
+    createError.value = issue
     return
   }
   isCreating.value = true

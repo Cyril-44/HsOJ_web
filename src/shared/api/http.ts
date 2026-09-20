@@ -5,6 +5,7 @@ import { i18n } from '../i18n'
 import { ensureRecaptchaV3Token } from '../domain/useRecaptcha'
 import { recaptchaPolicy } from '../domain/recaptcha-policy'
 import { requestRecaptchaV2Token } from '../domain/recaptcha-challenge'
+import { API_ERROR_REASON_KEYS, apiErrorMessageKey } from './error-codes'
 
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
 
@@ -92,6 +93,33 @@ http.interceptors.request.use(async (config) => {
 })
 
 type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean }
+
+/**
+ * Single-flight refresh: the backend rotates the refresh cookie on every
+ * call (single-use), so two concurrent 401 retries would race — the loser
+ * re-posts an already-rotated cookie, gets a real 401 and would otherwise
+ * wipe the session. All concurrent retries share one refresh promise.
+ */
+let refreshInFlight: Promise<string> | null = null
+
+function refreshAccessToken(): Promise<string> {
+  if (!refreshInFlight) {
+    refreshInFlight = http
+      .post<unknown>('/auth/refresh')
+      .then((response) => {
+        const payload = unwrapEnvelope<{ accessToken?: string }>(response.data)
+        const accessToken = payload?.accessToken
+        if (!accessToken)
+          throw new Error('Refresh response did not include an access token')
+        localStorage.setItem('oj.accessToken', accessToken)
+        return accessToken
+      })
+      .finally(() => {
+        refreshInFlight = null
+      })
+  }
+  return refreshInFlight
+}
 export type Envelope<T> = {
   data: T
   meta?: { requestId?: string }
@@ -112,6 +140,27 @@ export async function unwrapResponse<T>(
   return unwrapEnvelope<T>(response.data)
 }
 
+/** details 定位信息 → 追加在文案后的括注（字段名/多字段/原因细分）。 */
+function detailsSuffix(details: unknown): string {
+  if (typeof details !== 'object' || details === null) return ''
+  const shape = details as {
+    field?: unknown
+    fields?: unknown
+    reason?: unknown
+  }
+  const parts: string[] = []
+  if (typeof shape.field === 'string' && shape.field) parts.push(shape.field)
+  if (Array.isArray(shape.fields))
+    parts.push(
+      shape.fields.filter((f): f is string => typeof f === 'string').join(', '),
+    )
+  if (typeof shape.reason === 'string' && shape.reason) {
+    const key = API_ERROR_REASON_KEYS[shape.reason]
+    if (key) parts.push(i18n.global.t(key) as string)
+  }
+  return parts.length ? `（${parts.join(' · ')}）` : ''
+}
+
 export function getApiErrorMessage(
   error: unknown,
   fallback: string = i18n.global.t('errors.requestFailed') as string,
@@ -120,12 +169,20 @@ export function getApiErrorMessage(
     return error instanceof Error ? error.message : fallback
   const payload = error.response?.data
   if (typeof payload === 'object' && payload !== null && 'error' in payload) {
-    const message = (payload as { error?: { message?: string } }).error?.message
-    if (message) return message
-  }
-  if (typeof payload === 'object' && payload !== null && 'message' in payload) {
-    const message = (payload as { message?: unknown }).message
-    if (typeof message === 'string' && message) return message
+    const apiError = (payload as {
+      error?: { code?: string; message?: string; details?: unknown }
+    }).error
+    // message 是给开发者的英文说明，不直接展示：已知错误码走本地化目录
+    // （details.field/fields/reason 附加定位），未知码展示通用文案+错误码。
+    const key = apiErrorMessageKey(apiError?.code)
+    if (key) {
+      const message = i18n.global.t(key) as string
+      return message + detailsSuffix(apiError?.details)
+    }
+    if (apiError?.code)
+      return i18n.global.t('apiError.unknown', {
+        code: apiError.code,
+      }) as string
   }
   if (!error.response) return i18n.global.t('errors.network') as string
   return (i18n.global.t('errors.httpStatus', { status: error.response.status }) as string)
@@ -142,18 +199,23 @@ http.interceptors.response.use(
     }
     config._retry = true
     try {
-      const response = await http.post<unknown>('/auth/refresh')
-      const payload = unwrapEnvelope<{ accessToken?: string }>(response.data)
-      const accessToken = payload?.accessToken
-      if (!accessToken)
-        throw new Error('Refresh response did not include an access token')
-      localStorage.setItem('oj.accessToken', accessToken)
+      const accessToken = await refreshAccessToken()
       config.headers.Authorization = `Bearer ${accessToken}`
       config.headers.delete('X-Recaptcha-Token')
       return http(config)
-    } catch {
-      clearFileResources()
-      localStorage.removeItem('oj.accessToken')
+    } catch (refreshError) {
+      // Only tear the session down when the refresh cookie itself is
+      // rejected (401). Transient failures — network blips, a racing
+      // retry that lost the single-use rotation — keep the stored token
+      // so a later request can try refreshing again instead of logging
+      // the user out.
+      if (
+        axios.isAxiosError(refreshError) &&
+        refreshError.response?.status === 401
+      ) {
+        clearFileResources()
+        localStorage.removeItem('oj.accessToken')
+      }
       return Promise.reject(error)
     }
   },

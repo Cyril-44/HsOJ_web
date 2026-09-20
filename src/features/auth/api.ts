@@ -10,6 +10,7 @@ import type {
   ProfileUpdate,
   PrivilegedReason,
   PublicProfile,
+  PublicUserSummary,
   RegisterRequest,
   User,
 } from './types'
@@ -42,4 +43,12 @@ export const authApi = {
     ),
   publicProfile: (userId: string) =>
     unwrapResponse<PublicProfile>(http.get(`/users/${userId}/profile`)),
+  /**
+   * 用户目录（designed 契约）：q 按昵称子串过滤；游标分页由
+   * fetchAllPages 拉全后客户端分页。端点未上线前页面显示可重试错误。
+   */
+  listUsers: (query: { q?: string; cursor?: string } = {}) =>
+    unwrapResponse<{ items: PublicUserSummary[]; nextCursor?: string }>(
+      http.get('/users', { params: query }),
+    ),
 }

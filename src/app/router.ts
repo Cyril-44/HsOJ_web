@@ -7,6 +7,7 @@ import AppLayout from '../layouts/AppLayout.vue'
 import AdminPage from '../pages/AdminPage.vue'
 import AdminPermissionsPage from '../pages/AdminPermissionsPage.vue'
 import AdminUsersPage from '../pages/AdminUsersPage.vue'
+import AdminTrashPage from '../pages/AdminTrashPage.vue'
 import DrivePage from '../pages/DrivePage.vue'
 import HomePage from '../pages/HomePage.vue'
 import LoginPage from '../pages/LoginPage.vue'
@@ -18,6 +19,7 @@ import TeamHomePage from '../pages/TeamHomePage.vue'
 import TeamMembersPage from '../pages/TeamMembersPage.vue'
 import TeamSubmissionsPage from '../pages/TeamSubmissionsPage.vue'
 import TeamsPage from '../pages/TeamsPage.vue'
+import UsersPage from '../pages/UsersPage.vue'
 import UserProfileBlogsPage from '../pages/UserProfileBlogsPage.vue'
 import UserProfileContestsPage from '../pages/UserProfileContestsPage.vue'
 import UserProfileDiscussionsPage from '../pages/UserProfileDiscussionsPage.vue'
@@ -60,6 +62,12 @@ const routes: RouteRecordRaw[] = [
         component: TeamsPage,
         meta: { title: 'team.title', authRequired: true },
       },
+      // 用户列表：全站用户目录（公开只读，细节可见性由后端裁决）。
+      {
+        path: 'users',
+        component: UsersPage,
+        meta: { title: 'users.title' },
+      },
       {
         path: 'workspace',
         component: WorkspacePage,
@@ -89,6 +97,12 @@ const routes: RouteRecordRaw[] = [
         path: 'admin/users',
         component: AdminUsersPage,
         meta: { title: 'adminUsers.title', authRequired: true },
+      },
+      // 题目回收站：已删除题目一览与恢复（管理员）。
+      {
+        path: 'admin/problems/trash',
+        component: AdminTrashPage,
+        meta: { title: 'trash.title', authRequired: true },
       },
       // 个人主页：结构对齐团队页（主页/我出的题目/我发布的讨论/我的比赛/我写的博客）。
       {
@@ -120,6 +134,12 @@ const routes: RouteRecordRaw[] = [
             path: 'blogs',
             component: UserProfileBlogsPage,
             meta: { title: 'profile.tabs.blogs', authRequired: true },
+          },
+          // 云盘整合为个人主页页签（仅本人可见入口；数据永远只属本人）。
+          {
+            path: 'drive',
+            component: DrivePage,
+            meta: { title: 'drive.title', authRequired: true },
           },
         ],
       },

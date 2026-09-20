@@ -1,6 +1,6 @@
 export type RecaptchaPolicy = { version: 'v2' | 'v3'; action: string }
 
-/** Frontend policy: only auth writes use v2; other protected operations use v3. */
+/** Frontend policy: only sensitive auth writes use v2; other protected operations use v3. */
 export function recaptchaPolicy(
   path: string,
   method: string,
@@ -10,6 +10,11 @@ export function recaptchaPolicy(
   if (!['post', 'put', 'patch', 'delete'].includes(method.toLowerCase()))
     return null
   if (root === 'auth') {
+    // Session management is cookie-bearer and runs in the background
+    // (the 401 retry fires refresh automatically): demanding an
+    // interactive checkbox here pops the fullscreen challenge modal at
+    // arbitrary times and any dismissal logs the user out.
+    if (/^\/auth\/(refresh|logout)(?:\/|$)/.test(path)) return null
     return { version: 'v2', action: 'auth' }
   }
   if (/^\/posts\/[^/]+\/comments(?:\/|$)/.test(path)) {

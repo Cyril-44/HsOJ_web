@@ -6,20 +6,23 @@ import type {
   ContestRules,
 } from '../features/contest/types'
 import { getApiErrorMessage } from '../shared/api/http'
+import { fetchAllPages } from '../shared/api/fetch-all'
 import { useDomain } from '../shared/domain/useDomain'
 import { canCreateInDomainKind } from '../shared/domain/role-catalog'
+import { PAGE_SIZES } from '../shared/pagination'
+import { usePagination } from '../shared/composables/usePagination'
+import PaginationBar from '../shared/components/PaginationBar.vue'
 
 /**
  * 比赛列表（域感知）：全域 /contests、团队 /team/:uuid/contests、
  * 个人 /personal/contests 复用同一页面。创建比赛 gated contest.create
- * + 域种类规则；比赛时间为本地时区展示。
+ * + 域种类规则；比赛时间为本地时区展示；游标分页被拉全后转为
+ * 客户端数字分页（50 个/页）。
  */
 const { domainId, domainPath, kind, profile, can } = useDomain()
 
 const items = ref<ContestRules[]>([])
-const nextCursor = ref('')
 const isLoading = ref(true)
-const isLoadingMore = ref(false)
 const errorMessage = useNotificationMessage('error')
 
 const keyword = ref('')
@@ -29,20 +32,20 @@ const order = ref<'asc' | 'desc'>('asc')
 const canCreateContest = computed(
   () => can('contest.create') && canCreateInDomainKind(kind.value, 'contest.create'),
 )
-const hasMore = computed(() => nextCursor.value !== '')
 
 async function load() {
   isLoading.value = true
   errorMessage.value = ''
   try {
-    const result = await contestApi.list({
-      q: keyword.value.trim() || undefined,
-      sort: sort.value,
-      order: order.value,
-      domainId: domainId.value,
-    })
-    items.value = result.items
-    nextCursor.value = result.nextCursor ?? ''
+    items.value = await fetchAllPages((cursor) =>
+      contestApi.list({
+        q: keyword.value.trim() || undefined,
+        sort: sort.value,
+        order: order.value,
+        domainId: domainId.value,
+        cursor,
+      }),
+    )
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -50,25 +53,7 @@ async function load() {
   }
 }
 
-async function loadMore() {
-  if (!nextCursor.value) return
-  isLoadingMore.value = true
-  try {
-    const result = await contestApi.list({
-      q: keyword.value.trim() || undefined,
-      sort: sort.value,
-      order: order.value,
-      domainId: domainId.value,
-      cursor: nextCursor.value,
-    })
-    items.value = [...items.value, ...result.items]
-    nextCursor.value = result.nextCursor ?? ''
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoadingMore.value = false
-  }
-}
+const { page, pageCount, paged } = usePagination(items, PAGE_SIZES.contests)
 
 function contestState(item: ContestRules): 'upcoming' | 'running' | 'ended' {
   const now = Date.now()
@@ -165,7 +150,7 @@ onMounted(load)
       class="contest-card-list"
     >
       <RouterLink
-        v-for="item in items"
+        v-for="item in paged"
         :key="item.id"
         class="card contest-card"
         :to="domainPath(`/contests/${item.id}`)"
@@ -193,15 +178,11 @@ onMounted(load)
       </RouterLink>
     </div>
 
-    <button
-      v-if="hasMore && !isLoading"
-      class="secondary load-more"
-      type="button"
-      :disabled="isLoadingMore"
-      @click="loadMore"
-    >
-      {{ $t('common.loadMore') }}
-    </button>
+    <PaginationBar
+      v-model:page="page"
+      :pages="pageCount"
+      :total="items.length"
+    />
   </section>
 </template>
 
@@ -299,9 +280,5 @@ onMounted(load)
   padding: 2px 10px;
   border-radius: 999px;
   background: color-mix(in srgb, currentColor 7%, transparent);
-}
-
-.load-more {
-  align-self: center;
 }
 </style>
