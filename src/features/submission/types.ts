@@ -38,7 +38,8 @@ export type SubmissionArtifacts = {
 export type SubmissionCreateRequest = {
   problemSlug: string
   teamId?: string | null
-  language: 'python3' | 'go' | 'cpp17'
+  /** 执行器引用：旧语义裸 slug（python3/go/cpp17）或 "language/version"（cpp/17…）。 */
+  language: string
   source: string
   partnerSource?: string
   openSource?: boolean | null

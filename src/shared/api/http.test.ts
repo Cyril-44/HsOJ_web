@@ -155,6 +155,96 @@ describe('401 refresh retry', () => {
   })
 })
 
+/* ---------------------------------------------------------------------------
+ * 懒刷新与跨标签协调。
+ * ------------------------------------------------------------------------- */
+
+const b64url = (value: object): string =>
+  btoa(JSON.stringify(value))
+    .replace(/=+$/, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+
+function jwtWithExp(expSeconds: number): string {
+  return `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({
+    exp: expSeconds,
+  })}.signature`
+}
+
+describe('懒刷新与跨标签协调', () => {
+  let storage: Map<string, string>
+  const originalAdapter = http.defaults.adapter
+
+  beforeEach(() => {
+    storage = stubStorage()
+    Object.defineProperty(globalThis, 'window', {
+      value: { location: { origin: 'http://localhost:5173' } },
+      configurable: true,
+    })
+  })
+
+  afterEach(() => {
+    http.defaults.adapter = originalAdapter
+    // @ts-expect-error 恢复被 stub 的全局（node 环境原本没有）。
+    delete globalThis.localStorage
+    // @ts-expect-error 同上。
+    delete globalThis.window
+  })
+
+  it('access 过期时请求前先懒刷新，不产生必败的 401 请求', async () => {
+    storage.set('oj.accessToken', jwtWithExp(Math.floor(Date.now() / 1000) - 60))
+    let refreshCalls = 0
+    const calls = installAdapter(({ path, config }) => {
+      if (path === '/auth/refresh') {
+        refreshCalls += 1
+        return { status: 200, body: { data: { accessToken: 'fresh-token' } } }
+      }
+      // 请求拦截器必须在发出前带上新 token；过期 token 一律拒绝。
+      const auth = config.headers?.Authorization
+      if (auth !== 'Bearer fresh-token')
+        return { status: 401, body: { error: { code: 'unauthorized' } } }
+      void path
+      return { status: 200, body: { data: { items: [] } } }
+    })
+
+    const response = await http.get('/submissions')
+    expect(response.status).toBe(200)
+    expect(refreshCalls).toBe(1)
+    // 只发出一次业务请求（无 401 后的重放）。
+    expect(calls.filter((c) => c.path === '/submissions')).toHaveLength(1)
+  })
+
+  it('其他标签持锁刷新时等待并直接采用新 token，不再消耗刷新 cookie', async () => {
+    storage.set('oj.accessToken', jwtWithExp(Math.floor(Date.now() / 1000) - 60))
+    storage.set(
+      'oj.refresh.lock',
+      JSON.stringify({ owner: 'other-tab', at: Date.now() }),
+    )
+    let refreshCalls = 0
+    installAdapter(({ path }) => {
+      if (path === '/auth/refresh') {
+        refreshCalls += 1
+        return { status: 200, body: { data: { accessToken: 'should-not-happen' } } }
+      }
+      return { status: 200, body: { data: { items: [] } } }
+    })
+    // 500ms 后模拟另一标签完成刷新：写入新 token 并释放锁。
+    const finisher = setTimeout(() => {
+      storage.set('oj.accessToken', 'fresh-token')
+      storage.delete('oj.refresh.lock')
+    }, 500)
+
+    try {
+      const response = await http.get('/submissions')
+      expect(response.status).toBe(200)
+      expect(refreshCalls).toBe(0)
+      expect(storage.get('oj.accessToken')).toBe('fresh-token')
+    } finally {
+      clearTimeout(finisher)
+    }
+  })
+})
+
 /** 找到同路径最近一次请求的 Authorization 头。 */
 function lastAuthorization(calls: RecordedCall[], path: string): string | undefined {
   for (let i = calls.length - 1; i >= 0; i -= 1) {
@@ -170,8 +260,8 @@ function lastAuthorization(calls: RecordedCall[], path: string): string | undefi
  * getApiErrorMessage：错误码本地化目录 + details 定位 + 未知码回退。
  * ------------------------------------------------------------------------- */
 
-function axiosErrorWith(status: number, body: unknown): AxiosError {
-  const config = { headers: new AxiosHeaders() } as InternalAxiosRequestConfig
+function axiosErrorWith(status: number, body: unknown, url = '/problems'): AxiosError {
+  const config = { headers: new AxiosHeaders(), url } as InternalAxiosRequestConfig
   return new AxiosError('Request failed', 'ERR', config, {}, {
     status,
     data: body,
@@ -207,6 +297,25 @@ describe('getApiErrorMessage 错误码目录', () => {
     )
     expect(multi).toContain('email')
     expect(multi).toContain('password')
+  })
+
+  it('鉴权端点上的 401 按语境显示凭据错误，而非会话过期', async () => {
+    const { getApiErrorMessage } = await import('./http')
+    const { i18n } = await import('../i18n')
+    const session = getApiErrorMessage(
+      axiosErrorWith(401, { error: { code: 'unauthorized', message: 'authentication required' } }),
+    )
+    const login = getApiErrorMessage(
+      axiosErrorWith(401, { error: { code: 'unauthorized', message: 'invalid credentials' } }, '/auth/login'),
+    )
+    const changePassword = getApiErrorMessage(
+      axiosErrorWith(401, { error: { code: 'unauthorized', message: 'current password is incorrect' } }, '/auth/password'),
+    )
+    // 登录/改密失败 ≠ 会话过期：各自落到专用词条，且与会话文案不同。
+    expect(login).toBe(String(i18n.global.t('auth.invalidCredentials')))
+    expect(changePassword).toBe(String(i18n.global.t('auth.currentPasswordIncorrect')))
+    expect(login).not.toBe(session)
+    expect(changePassword).not.toBe(session)
   })
 
   it('未知错误码展示通用文案 + 机器码，不展示英文 message', async () => {

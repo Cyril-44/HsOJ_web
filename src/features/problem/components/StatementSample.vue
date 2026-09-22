@@ -1,9 +1,29 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { StatementSample } from '../types'
 import MarkdownEditor from '../../../shared/components/MarkdownEditor.vue'
 import MarkdownRenderer from '../../../shared/components/MarkdownRenderer.vue'
+import { notify } from '../../../shared/notifications/notifications'
 defineProps<{ editing?: boolean }>()
 const sample = defineModel<StatementSample>('sample', { required: true })
+
+const { t } = useI18n()
+const copying = ref<'input' | 'output' | null>(null)
+
+async function copySample(kind: 'input' | 'output') {
+  copying.value = kind
+  try {
+    await navigator.clipboard.writeText(
+      (kind === 'input' ? sample.value.input : sample.value.output) ?? '',
+    )
+    notify(t('statement.copied'), 'success')
+  } catch {
+    notify(t('statement.copyFailed'), 'error')
+  } finally {
+    copying.value = null
+  }
+}
 </script>
 <template>
   <div class="statement-sample">
@@ -30,12 +50,32 @@ const sample = defineModel<StatementSample>('sample', { required: true })
       </div>
     </template>
     <template v-else>
-      <div>
+      <div class="sample-block">
         <h3>{{ $t('statement.sampleInput') }}</h3>
+        <button
+          type="button"
+          class="copy-sample small-button"
+          :disabled="copying !== null"
+          :title="$t('statement.copy')"
+          :aria-label="$t('statement.copy')"
+          @click="copySample('input')"
+        >
+          ⧉
+        </button>
         <pre>{{ sample.input }}</pre>
       </div>
-      <div>
+      <div class="sample-block">
         <h3>{{ $t('statement.sampleOutput') }}</h3>
+        <button
+          type="button"
+          class="copy-sample small-button"
+          :disabled="copying !== null"
+          :title="$t('statement.copy')"
+          :aria-label="$t('statement.copy')"
+          @click="copySample('output')"
+        >
+          ⧉
+        </button>
         <pre>{{ sample.output }}</pre>
       </div>
       <div
@@ -67,6 +107,19 @@ pre {
   min-height: 2.5em;
   padding: 0.75rem;
   background: var(--surface-muted, #8881);
+}
+.sample-block {
+  position: relative;
+  min-width: 0;
+}
+.sample-block h3 {
+  margin-right: 44px;
+}
+.copy-sample {
+  position: absolute;
+  top: -2px;
+  right: 0;
+  z-index: 1;
 }
 @media (max-width: 650px) {
   .statement-sample {

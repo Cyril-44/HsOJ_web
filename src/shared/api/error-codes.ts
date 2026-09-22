@@ -18,6 +18,7 @@ export const API_ERROR_KEYS: Record<string, string> = {
   slug_exists: 'apiError.slug_exists',
   email_exists: 'apiError.email_exists',
   already_registered: 'apiError.already_registered',
+  invalid_credentials: 'apiError.invalid_credentials',
   draft_conflict: 'apiError.draft_conflict',
   invalid_idempotency_key: 'apiError.invalid_idempotency_key',
   idempotency_key_reused: 'apiError.idempotency_key_reused',

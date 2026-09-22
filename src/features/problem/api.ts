@@ -14,6 +14,8 @@ import type {
   ProblemSummary,
   ProblemTag,
   ProblemType,
+  IdeRunResult,
+  LanguageCatalogEntry,
   DeletedProblemSummary,
   ProblemUpdateRequest,
   RevisionReason,
@@ -39,6 +41,9 @@ export const problemApi = {
    */
   tags: (query: { q?: string; limit?: number } = {}) =>
     unwrapResponse<List<ProblemTag>>(http.get('/tags', { params: query })),
+  /** 语言全集（designed）：两级选择器的可选项。端点未上线时前端用内置目录回退。 */
+  languageCatalog: () =>
+    unwrapResponse<List<LanguageCatalogEntry>>(http.get('/languages')),
   /**
    * 题目列表。domainId 为归属域过滤（designed 契约）：`0` = 根域题目
    * + 经 expose 映像到全站的域内题目；团队/个人传对应 UUID。
@@ -72,6 +77,9 @@ export const problemApi = {
     unwrapResponse<List<DeletedProblemSummary>>(
       http.get('/admin/problems/trash', { params: query }),
     ),
+  /** 在线 IDE：同步编译运行一个样例输入（后端最长等 60s）。 */
+  ideRun: (slug: string, payload: { language: string; source: string; input: string }) =>
+    unwrapResponse<IdeRunResult>(http.post(`/problems/${slug}/ide/run`, payload)),
   revisions: (slug: string) =>
     unwrapResponse<List<ProblemRevision>>(
       http.get(`/problems/${slug}/revisions`),

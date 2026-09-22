@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { selectContent } from '../features/problem/statement'
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { problemApi } from '../features/problem/api'
 import type {
+  ProblemBank,
   ProblemRevision,
   ProblemSummary,
   ProblemVisibility,
@@ -19,15 +20,50 @@ import {
 import { PAGE_SIZES } from '../shared/pagination'
 import { usePagination } from '../shared/composables/usePagination'
 import PaginationBar from '../shared/components/PaginationBar.vue'
+import TagSelectModal from '../features/problem/components/TagSelectModal.vue'
 
 const { locale } = useLocale()
 const { domainPath, profile, kind, domainId } = useDomain()
+const route = useRoute()
+const router = useRouter()
 const problems = ref<ProblemSummary[]>([])
 const isLoading = ref(true)
 const hasError = ref(false)
 const errorMessage = useNotificationMessage('error')
-const keyword = ref('')
-const visibility = ref<ProblemVisibility | 'all'>('all')
+/** 筛选状态与 URL 双向同步（?search=&visibility=&banks=&tags=），
+ * 从详情/编辑页返回时可完整追溯。 */
+const keyword = ref(typeof route.query.search === 'string' ? route.query.search : '')
+const visibility = ref<ProblemVisibility | 'all'>(
+  ['public', 'unlisted', 'private', 'archived'].includes(
+    String(route.query.visibility),
+  )
+    ? (route.query.visibility as ProblemVisibility)
+    : 'all',
+)
+function stringList(value: unknown): string[] {
+  return typeof value === 'string' && value
+    ? value.split(',').filter(Boolean)
+    : []
+}
+const selectedTags = ref<string[]>(stringList(route.query.tags))
+
+/**
+ * 题库多选筛选：默认只选主题库（isPrimary）；全部取消选择时视为
+ * 不限题库（显示当前作用域的全部题目）。
+ */
+const banks = ref<ProblemBank[]>([])
+/** banks 恢复：'all' = 显式不限；列表 = 钉死选择；缺省 = 默认仅主库。 */
+const selectedBankIds = ref<string[]>(
+  route.query.banks === 'all' ? [] : stringList(route.query.banks),
+)
+const bankFilterActive = computed(() => selectedBankIds.value.length > 0)
+/** 用户手动动过题库选择后，重试/重载不再回填默认值；URL 带了 banks 也算。 */
+const bankTouched = ref(Boolean(route.query.banks))
+
+function clearBankFilter() {
+  selectedBankIds.value = []
+  bankTouched.value = true
+}
 
 /** 归属域规范化：`0`、零 UUID 与缺省都视为根域。 */
 const ZERO_UUID = '00000000-0000-0000-0000-000000000000'
@@ -51,8 +87,15 @@ function belongsToScope(problem: ProblemSummary): boolean {
 
 const filtered = computed(() => {
   const text = keyword.value.trim().toLowerCase()
+  const selected = new Set(selectedBankIds.value)
   return problems.value.filter((problem) => {
     if (!belongsToScope(problem)) return false
+    if (bankFilterActive.value && !selected.has(problem.bank.id)) return false
+    if (
+      selectedTags.value.length > 0 &&
+      !selectedTags.value.every((tag) => tags(problem).includes(tag))
+    )
+      return false
     if (
       visibility.value !== 'all' &&
       problem.currentRevision.visibility !== visibility.value
@@ -75,6 +118,42 @@ const { page, pageCount, paged } = usePagination(
   PAGE_SIZES.problems,
 )
 
+/* ------------------ 筛选状态 ↔ URL（search/visibility/banks/tags） ------------------ */
+
+function syncQueryToUrl() {
+  const query: Record<string, string> = {}
+  const text = keyword.value.trim()
+  if (text) query.search = text
+  if (visibility.value !== 'all') query.visibility = visibility.value
+  // banks 三态：不出现 = 默认仅主库；all = 显式不限；否则为钉死列表。
+  if (bankTouched.value)
+    query.banks = selectedBankIds.value.length
+      ? selectedBankIds.value.join(',')
+      : 'all'
+  if (selectedTags.value.length) query.tags = selectedTags.value.join(',')
+  if (route.query.page) query.page = String(route.query.page)
+  const current = route.query
+  const same =
+    (current.search ?? '') === (query.search ?? '') &&
+    (current.visibility ?? '') === (query.visibility ?? '') &&
+    (current.banks ?? '') === (query.banks ?? '') &&
+    (current.tags ?? '') === (query.tags ?? '')
+  if (same) return
+  void router.replace({ query })
+}
+
+
+/** 任一筛选变化（深层）都会改变签名字符串。 */
+const filterSignature = computed(() =>
+  JSON.stringify([
+    keyword.value.trim(),
+    visibility.value,
+    selectedBankIds.value,
+    selectedTags.value,
+  ]),
+)
+watch(filterSignature, syncQueryToUrl)
+
 function localized(revision: ProblemRevision) {
   return (
     selectContent(revision.locales, locale.value)
@@ -90,18 +169,54 @@ async function loadProblems() {
   hasError.value = false
   errorMessage.value = ''
   try {
-    // 服务端过滤（designed）+ 客户端兜底过滤双保险。
-    problems.value = (
-      await problemApi.list(
-        kind.value === 'global' ? { domainId: '0' } : { domainId: domainId.value },
-      )
-    ).items
+    const [bankResult, listResult] = await Promise.all([
+      problemApi.banks(),
+      // 服务端过滤（designed）+ 客户端兜底过滤双保险。
+      problemApi.list(
+        kind.value === 'global'
+          ? { domainId: '0' }
+          : { domainId: domainId.value },
+      ),
+    ])
+    banks.value = bankResult.items.filter((bank) => bank.isEnabled)
+    // 默认只选主题库；无 isPrimary 标记时回退为全选（不限题库）。
+    if (selectedBankIds.value.length === 0 && !bankTouched.value) {
+      const primary = banks.value.filter((bank) => bank.isPrimary).map((bank) => bank.id)
+      selectedBankIds.value =
+        primary.length > 0 ? primary : banks.value.map((bank) => bank.id)
+    }
+    problems.value = listResult.items
   } catch (error: unknown) {
     hasError.value = true
     errorMessage.value = getApiErrorMessage(error)
   } finally {
     isLoading.value = false
   }
+}
+
+/** 标签候选：从当前列表聚合（含出现次数），保证候选都真实可筛。 */
+const tagCandidates = computed(() => {
+  const counts = new Map<string, number>()
+  for (const problem of problems.value) {
+    for (const tag of tags(problem)) {
+      counts.set(tag, (counts.get(tag) ?? 0) + 1)
+    }
+  }
+  for (const tag of selectedTags.value) {
+    if (!counts.has(tag)) counts.set(tag, 0)
+  }
+  return [...counts.entries()].map(([name, count]) => ({ name, count }))
+})
+
+const tagModal = ref<InstanceType<typeof TagSelectModal> | null>(null)
+function openTagModal() {
+  tagModal.value?.show()
+}
+function applyTagSelection(next: string[]) {
+  selectedTags.value = next
+}
+function removeTag(tag: string) {
+  selectedTags.value = selectedTags.value.filter((item) => item !== tag)
 }
 
 onMounted(loadProblems)
@@ -152,6 +267,72 @@ onMounted(loadProblems)
           <option value="archived">archived</option>
         </select>
       </label>
+      <div class="bank-filter">
+        <span class="bank-filter-label">{{ $t('problem.tags') }}</span>
+        <div class="bank-chips">
+          <button
+            type="button"
+            class="bank-chip"
+            :class="{ active: selectedTags.length === 0 }"
+            @click="selectedTags = []"
+          >
+            {{ $t('problem.all') }}
+          </button>
+          <label
+            v-for="tag in selectedTags"
+            :key="tag"
+            class="bank-chip active"
+          >
+            {{ tag }}
+            <span
+              class="tag-chip-remove"
+              role="button"
+              tabindex="0"
+              :aria-label="$t('problem.removeTag', { name: tag })"
+              @click.prevent="removeTag(tag)"
+              @keydown.enter.prevent="removeTag(tag)"
+            >×</span>
+          </label>
+          <button
+            type="button"
+            class="bank-chip"
+            @click="openTagModal"
+          >
+            ＋ {{ $t('problem.selectTags') }}
+          </button>
+        </div>
+      </div>
+      <div class="bank-filter">
+        <span class="bank-filter-label">{{ $t('problem.bankFilter') }}</span>
+        <div class="bank-chips">
+          <button
+            type="button"
+            class="bank-chip"
+            :class="{ active: !bankFilterActive }"
+            @click="clearBankFilter"
+          >
+            {{ $t('problem.all') }}
+          </button>
+          <label
+            v-for="bank in banks"
+            :key="bank.id"
+            class="bank-chip"
+            :class="{ active: selectedBankIds.includes(bank.id) }"
+          >
+            <input
+              v-model="selectedBankIds"
+              type="checkbox"
+              :value="bank.id"
+              @change="bankTouched = true"
+            >
+            {{ bank.displayName }}
+            <span
+              v-if="bank.isPrimary"
+              class="bank-chip-primary"
+            >{{ $t('problem.primaryBank') }}</span>
+          </label>
+        </div>
+      </div>
       <button
         class="secondary"
         type="button"
@@ -251,5 +432,85 @@ onMounted(loadProblems)
         :total="filtered.length"
       />
     </template>
+
+    <TagSelectModal
+      ref="tagModal"
+      :candidates="tagCandidates"
+      :selected="selectedTags"
+      @apply="applyTagSelection"
+    />
   </section>
 </template>
+
+<style scoped>
+/* 题库多选筛选：chips 横排，覆盖全局 label 的纵向网格样式 */
+.bank-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.bank-filter-label {
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+.bank-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bank-chip {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+  user-select: none;
+}
+.bank-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.bank-chip.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 650;
+}
+.bank-chip:has(input:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.bank-chip input {
+  margin: 0;
+  accent-color: var(--primary);
+}
+.tag-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3px;
+  margin-left: 2px;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.tag-chip-remove:hover {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+.bank-chip-primary {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+</style>

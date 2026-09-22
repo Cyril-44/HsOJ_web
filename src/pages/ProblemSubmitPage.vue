@@ -18,12 +18,23 @@ import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { isAxiosError } from 'axios'
 import { problemApi } from '../features/problem/api'
 import type { ProblemDetail } from '../features/problem/types'
 import { submissionApi } from '../features/submission/api'
 import { teamApi } from '../features/team/api'
 import type { TeamProfile } from '../features/team/types'
 import CodeEditor from '../shared/components/CodeEditor.vue'
+import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
+import LanguagePicker from '../features/problem/components/LanguagePicker.vue'
+import {
+  firstLanguageRef,
+  isRefAllowed,
+  pinnedLanguages,
+  refForFileName,
+  templateFor,
+} from '../features/problem/problem-languages'
+import { useLanguageTemplate } from '../features/problem/use-language-template'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
@@ -37,10 +48,14 @@ const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
 const teams = ref<TeamProfile[]>([])
 const language = ref<SourceLanguage>(defaultSourceLanguage)
+/** 语言引用（钉死列表 'cpp/17'；旧语义同步为 'cpp17' 等）。 */
+const languageRef = ref<string>(defaultSourceLanguage)
 const teamId = ref('')
 const openSource = ref<boolean | null>(null)
 const source = ref(sourceTemplates[defaultSourceLanguage])
 const partnerSource = ref(sourceTemplates[defaultSourceLanguage])
+const { confirmVisible, lastTemplate, switchTo, confirm, cancel, fallbackTo } =
+  useLanguageTemplate(() => problem.value, source, languageRef)
 const dualSource = computed(() =>
   isDualSource(
     problem.value?.currentRevision.typeCode ?? '',
@@ -58,13 +73,16 @@ const fileMessage = useNotificationMessage('success')
 
 const maxSourceUploadBytes = SOURCE_LIMIT
 
-const editorLanguage = computed(() =>
-  language.value === 'cpp17'
+/** 编辑器高亮语言：钉死语言直接映射；旧语义沿用既有映射。 */
+const editorLanguage = computed(() => {
+  if (isRefAllowed(problem.value, languageRef.value) && languageRef.value.includes('/'))
+    return languageRef.value.split('/')[0]
+  return language.value === 'cpp17'
     ? 'cpp'
     : language.value === 'python3'
       ? 'python'
-      : language.value,
-)
+      : language.value
+})
 const content = computed(() =>
   selectContent(problem.value?.currentRevision.locales ?? [], locale.value),
 )
@@ -77,6 +95,24 @@ function changeLanguage(value: 'python3' | 'go' | 'cpp17') {
   )
   source.value = sourceForLanguage(source.value, language.value, value)
   language.value = value
+  languageRef.value = value
+}
+
+/** 选择器变更：旧语义走 changeLanguage（含双源模板处理），钉死列表走模板裁决。 */
+function onLanguageRefChange(next: string) {
+  if (next === languageRef.value) return
+  if (!pinnedLanguages(problem.value)) {
+    changeLanguage(next as SourceLanguage)
+    languageRef.value = next
+    return
+  }
+  switchTo(next)
+}
+
+/** 上传文件：钉死列表按扩展名对齐语言引用（不覆盖刚上传的内容）。 */
+function alignLanguageToFile(name: string) {
+  const next = refForFileName(problem.value, name)
+  if (next && next !== languageRef.value) languageRef.value = next
 }
 
 function persistEditorPreference() {
@@ -103,9 +139,15 @@ async function uploadSourceFile(event: Event, partner = false) {
 
   try {
     const uploaded = await file.text()
-    changeLanguage(languageForFile(file.name, language.value))
-    if (partner) partnerSource.value = uploaded
-    else source.value = uploaded
+    if (pinnedLanguages(problem.value)) {
+      alignLanguageToFile(file.name)
+      if (partner) partnerSource.value = uploaded
+      else source.value = uploaded
+    } else {
+      changeLanguage(languageForFile(file.name, language.value))
+      if (partner) partnerSource.value = uploaded
+      else source.value = uploaded
+    }
     fileMessage.value = t('problemSubmit.sourceRead', {
       name: file.name,
       size: file.size,
@@ -129,6 +171,16 @@ async function load() {
     if (request !== loadRequest) return
     problem.value = detail
     teams.value = teamResult.items
+    // 钉死语言列表：初始选中第一项并回填其模板。
+    if (pinnedLanguages(detail)) {
+      const first = firstLanguageRef(detail) ?? languageRef.value
+      languageRef.value = first
+      const template = templateFor(detail, first)
+      if (template !== undefined) {
+        source.value = template
+        lastTemplate.value = template
+      }
+    }
   } catch (error: unknown) {
     if (request === loadRequest) errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -161,7 +213,7 @@ async function submit() {
   try {
     const submission = await submissionApi.create({
       problemSlug: slug.value,
-      language: language.value,
+      language: languageRef.value,
       ...sources,
       teamId: teamId.value || null,
       openSource: openSource.value,
@@ -169,14 +221,38 @@ async function submit() {
     })
     await router.push(`/submissions/${submission.id}`)
   } catch (error: unknown) {
-    errorMessage.value = submissionSourceError(
-      error,
-      sources.partnerSource !== undefined,
-      t,
-    )
+    // 语言门禁（400 invalid_input）：提示并回退到允许列表第一项。
+    if (
+      isAxiosError(error) &&
+      error.response?.status === 400 &&
+      (error.response.data as { error?: { code?: string } })?.error?.code ===
+        'invalid_input' &&
+      pinnedLanguages(problem.value)
+    ) {
+      errorMessage.value = t('problemSubmit.languageNotSupported')
+      const first = firstLanguageRef(problem.value)
+      if (first) fallbackTo(first)
+    } else {
+      errorMessage.value = submissionSourceError(
+        error,
+        sources.partnerSource !== undefined,
+        t,
+      )
+    }
   } finally {
     isSubmitting.value = false
   }
+}
+
+const confirmDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
+watch(confirmVisible, (visible) => {
+  if (visible) confirmDialog.value?.show()
+})
+
+const pickerRef = ref<InstanceType<typeof LanguagePicker> | null>(null)
+function onSwitchCancel() {
+  cancel()
+  pickerRef.value?.reset()
 }
 
 watch(slug, load)
@@ -219,22 +295,12 @@ onMounted(load)
         class="card submit-options"
         @submit.prevent="submit"
       >
-        <label>
-          {{ $t('problemSubmit.language') }}
-          <select
-            :value="language"
-            @change="
-              changeLanguage(
-                ($event.target as HTMLSelectElement).value as
-                  'python3' | 'go' | 'cpp17',
-              )
-            "
-          >
-            <option value="python3">Python 3</option>
-            <option value="go">Go</option>
-            <option value="cpp17">C++ 17</option>
-          </select>
-        </label>
+        <LanguagePicker
+          ref="pickerRef"
+          v-model="languageRef"
+          :problem="problem"
+          @change="onLanguageRefChange"
+        />
         <label>
           {{ $t('problemSubmit.team') }}
           <select v-model="teamId">
@@ -343,6 +409,17 @@ onMounted(load)
           />
         </section>
       </div>
+
+      <!-- 切换语言且已有修改：确认替换为对应模板 -->
+      <ConfirmDialog
+        ref="confirmDialog"
+        :title="$t('problemSubmit.switchTitle')"
+        :message="$t('problemSubmit.switchReplace')"
+        :confirm-label="$t('common.confirm')"
+        danger
+        @confirm="confirm"
+        @cancel="onSwitchCancel"
+      />
     </template>
   </section>
 </template>

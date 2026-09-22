@@ -2,7 +2,7 @@
 import JudgeConfigNotice from '../features/problem/components/JudgeConfigNotice.vue'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
 import type { ProblemDetail, ProblemRevision } from '../features/problem/types'
@@ -26,10 +26,17 @@ import { contestApi } from '../features/contest/api'
 import type { ContestRules } from '../features/contest/types'
 
 const route = useRoute()
+const router = useRouter()
 const { t } = useI18n()
 const { locale } = useLocale()
 const auth = useAuthStore()
 const { domainPath, domainId } = useDomain()
+
+/** 从列表进入时走历史返回（保留筛选状态）；直达时回退到列表。 */
+function goBackToProblems() {
+  if (window.history.state?.back != null) router.back()
+  else void router.push(domainPath('/problems'))
+}
 const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
 const selectedLocale = ref('')
@@ -265,12 +272,13 @@ onMounted(loadProblem)
 
 <template>
   <section class="page">
-    <RouterLink
+    <a
       class="back-link"
-      :to="domainPath('/problems')"
+      href="javascript:void(0)"
+      @click.prevent="goBackToProblems"
     >
       ← {{ $t('problem.list') }}
-    </RouterLink>
+    </a>
     <div
       v-if="isLoading"
       class="card status-card"
@@ -466,6 +474,12 @@ onMounted(loadProblem)
               :to="domainPath(`/problems/${problem.slug}/submissions`)"
             >
               {{ $t('problem.submissions') }}
+            </RouterLink>
+            <RouterLink
+              class="side-action side-action--ide"
+              :to="domainPath(`/problems/${problem.slug}/ide`)"
+            >
+              {{ $t('ide.title') }}
             </RouterLink>
             <RouterLink
               class="side-action side-action--edit"
@@ -740,6 +754,10 @@ onMounted(loadProblem)
 .side-action--submissions,
 .side-actions :deep(.side-action--submissions) {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='8' y1='6' x2='21' y2='6'/%3E%3Cline x1='8' y1='12' x2='21' y2='12'/%3E%3Cline x1='8' y1='18' x2='21' y2='18'/%3E%3Cline x1='3' y1='6' x2='3.01' y2='6'/%3E%3Cline x1='3' y1='12' x2='3.01' y2='12'/%3E%3Cline x1='3' y1='18' x2='3.01' y2='18'/%3E%3C/svg%3E");
+}
+.side-action--ide,
+.side-actions :deep(.side-action--ide) {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='4 17 10 11 4 5'/%3E%3Cline x1='12' y1='19' x2='20' y2='19'/%3E%3C/svg%3E");
 }
 .side-action--edit,
 .side-actions :deep(.side-action--edit) {

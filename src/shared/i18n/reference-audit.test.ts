@@ -130,6 +130,7 @@ const DYNAMIC_PREFIXES: Array<{ prefix: string; keys: string[] }> = [
       'slug_exists',
       'email_exists',
       'already_registered',
+      'invalid_credentials',
       'unknown',
       'draft_conflict',
       'invalid_idempotency_key',

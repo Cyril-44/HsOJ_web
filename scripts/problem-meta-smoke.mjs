@@ -38,7 +38,7 @@ function summary(overrides = {}) {
     currentRevisionId: 'revision-1',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
-    bank: { displayName: 'Local' },
+    bank: { id: 'bank', displayName: 'Local' },
     currentRevision: revision(),
     ...overrides,
   }
@@ -60,6 +60,14 @@ const summaries = [
     currentRevision: { ...revision(), locales: [{ locale: 'zh-CN', title: '无标签题' }] },
   }),
 ]
+summaries.push(
+  summary({
+    id: 'p4',
+    slug: 'remote-4',
+    bank: { id: 'bank-remote', displayName: 'Remote' },
+    currentRevision: { ...revision(), locales: [{ locale: 'zh-CN', title: '远程题库题' }] },
+  }),
+)
 summaries[0].tags = ['dp', '数据结构']
 summaries[0].difficulty = 'easy'
 summaries[0].stats = { submissionCount: 100, acceptedCount: 63 }
@@ -112,7 +120,10 @@ try {
       })
     if (path === '/problem-banks')
       return reply({
-        items: [{ id: 'bank', displayName: 'Local', isEnabled: true, isPrimary: true }],
+        items: [
+          { id: 'bank', displayName: 'Local', isEnabled: true, isPrimary: true },
+          { id: 'bank-remote', displayName: 'Remote', isEnabled: true, isPrimary: false },
+        ],
       })
     if (path === '/problem-types')
       return reply({
@@ -209,6 +220,21 @@ try {
     'dp',
   )
   await page.locator('input[type="search"]').fill('')
+  await page.waitForFunction(() => document.querySelectorAll('.problem-list-row:not(.problem-list-head)').length === 3)
+
+  // ── 题库多选筛选：默认仅主题库 → +Remote（并集）→ −Remote → 全部=不限 → 回默认 ──
+  assert.equal(await rows.count(), 3)
+  const rowCount = () =>
+    document.querySelectorAll('.problem-list-row:not(.problem-list-head)').length
+  await page.locator('.bank-chip', { hasText: 'Remote' }).click()
+  await page.waitForFunction(() => document.querySelectorAll('.problem-list-row:not(.problem-list-head)').length === 4)
+  assert.match(await page.evaluate(() => document.body.textContent), /远程题库题/)
+  await page.locator('.bank-chip', { hasText: 'Remote' }).click()
+  await page.waitForFunction(rowCount)
+  assert.equal(await page.evaluate(rowCount), 3)
+  await page.locator('.bank-chips button', { hasText: 'All' }).click()
+  await page.waitForFunction(() => document.querySelectorAll('.problem-list-row:not(.problem-list-head)').length === 4)
+  await page.locator('.bank-chip', { hasText: 'Local' }).click()
   await page.waitForFunction(() => document.querySelectorAll('.problem-list-row:not(.problem-list-head)').length === 3)
 
   // ── 编辑页：TagInput 自动补全 / 新建 / 去重，难度选择 ──

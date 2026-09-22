@@ -5,18 +5,22 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
 import type {
+  LanguageCatalogEntry,
   LocalizedContent,
   ProblemBank,
   ProblemDetail,
   ProblemDifficulty,
+  ProblemLanguage,
   ProblemRevision,
   ProblemType,
   ProblemUpdateRequest,
 } from '../features/problem/types'
+import LanguageManager from '../features/problem/components/LanguageManager.vue'
 import {
   difficultyLabelKey,
   PROBLEM_DIFFICULTIES,
 } from '../features/problem/problem-meta'
+import { LANGUAGE_CATALOG } from '../features/problem/problem-languages'
 import { validateSlug } from '../shared/forms/validation'
 import { getApiErrorMessage } from '../shared/api/http'
 import JudgeConfigEditor from '../features/problem/components/JudgeConfigEditor.vue'
@@ -77,6 +81,11 @@ watch(isNew, (value) => {
 const backTarget = computed(() =>
   isNew.value ? domainPath('/problems') : domainPath(`/problems/${slug.value}`),
 )
+/** 从列表/详情进入时走历史返回（保留列表筛选状态）。 */
+function goBack() {
+  if (window.history.state?.back != null) router.back()
+  else void router.push(backTarget.value)
+}
 
 const banks = ref<ProblemBank[]>([])
 const types = ref<ProblemType[]>([])
@@ -110,13 +119,21 @@ function configBusy(busy: boolean) {
  */
 const tagDraft = ref<string[]>([])
 const difficulty = ref<ProblemDifficulty>('unrated')
+/** 可用语言钉死列表草稿（meta 全量替换；空数组 = 回退旧语义）。 */
+const languageDraft = ref<ProblemLanguage[]>([])
+const languageCatalog = ref<LanguageCatalogEntry[]>([])
 
 function metaChanged(): boolean {
   if (!problem.value)
-    return tagDraft.value.length > 0 || difficulty.value !== 'unrated'
+    return (
+      tagDraft.value.length > 0 ||
+      difficulty.value !== 'unrated' ||
+      languageDraft.value.length > 0
+    )
   return (
     !sameJson(tagDraft.value, problem.value.tags ?? []) ||
-    difficulty.value !== (problem.value.difficulty ?? 'unrated')
+    difficulty.value !== (problem.value.difficulty ?? 'unrated') ||
+    !sameJson(languageDraft.value, problem.value.languages ?? [])
   )
 }
 
@@ -126,6 +143,7 @@ async function persistMeta() {
     await problemApi.updateMeta(slug.value || problem.value!.slug, {
       tags: tagDraft.value,
       difficulty: difficulty.value,
+      languages: languageDraft.value,
     }),
   )
 }
@@ -207,6 +225,7 @@ function applyProblem(detail: ProblemDetail) {
   memoryLimitKb.value = revision.memoryLimitKb
   tagDraft.value = [...(detail.tags ?? [])]
   difficulty.value = detail.difficulty ?? 'unrated'
+  languageDraft.value = (detail.languages ?? []).map((item) => ({ ...item }))
   configDrafts.value = {
     [revision.typeCode]: {
       ...defaultJudgeConfig(revision.typeCode),
@@ -226,6 +245,11 @@ async function loadReferenceData() {
   ])
   banks.value = bankResult.items.filter((item) => item.isEnabled)
   types.value = typeResult.items.filter((item) => item.isEnabled)
+  // 语言目录：后端端点未上线时回退内置目录。
+  languageCatalog.value = await problemApi
+    .languageCatalog()
+    .then((result) => result.items)
+    .catch(() => LANGUAGE_CATALOG)
 }
 
 async function load() {
@@ -243,6 +267,7 @@ async function load() {
       localeForms.value = withDefaultLocales([])
       tagDraft.value = []
       difficulty.value = 'unrated'
+      languageDraft.value = []
     } else {
       applyProblem(await problemApi.detail(slug.value))
     }
@@ -452,12 +477,13 @@ onMounted(load)
 
 <template>
   <section class="page problem-editor-page">
-    <RouterLink
+    <a
       class="back-link editor-back"
-      :to="backTarget"
+      href="javascript:void(0)"
+      @click.prevent="goBack"
     >
       ← {{ isNew ? $t('problem.list') : $t('problem.detail') }}
-    </RouterLink>
+    </a>
 
     <div class="page-heading">
       <div>
@@ -602,6 +628,16 @@ onMounted(load)
           <TagInput v-model="tagDraft" />
           <p class="muted field-hint">
             {{ $t('tag.hint') }}
+          </p>
+        </div>
+        <div class="editor-field span-2">
+          <span class="field-label">{{ $t('problemEditor.fields.languages') }}</span>
+          <LanguageManager
+            v-model="languageDraft"
+            :catalog="languageCatalog"
+          />
+          <p class="muted field-hint">
+            {{ $t('problemEditor.languagesHint') }}
           </p>
         </div>
         <div class="span-2">

@@ -15,6 +15,7 @@ import ProblemSubmitPage from '../pages/ProblemSubmitPage.vue'
 import ProblemSubmissionsPage from '../pages/ProblemSubmissionsPage.vue'
 import ProblemTestdataPage from '../pages/ProblemTestdataPage.vue'
 import ProblemsPage from '../pages/ProblemsPage.vue'
+import ProblemIdePage from '../pages/ProblemIdePage.vue'
 import type { DomainKind } from '../shared/domain/types'
 
 /**
@@ -59,6 +60,11 @@ export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
       path: 'problems/:slug/submit',
       component: ProblemSubmitPage,
       meta: { title: 'problem.submitCode', authRequired: true, domainKind },
+    },
+    {
+      path: 'problems/:slug/ide',
+      component: ProblemIdePage,
+      meta: { title: 'ide.title', authRequired: true, domainKind },
     },
     {
       path: 'problems/:slug/submissions',
