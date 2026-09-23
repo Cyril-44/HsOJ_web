@@ -135,16 +135,30 @@ async function loadProblem() {
 const mySubmissions = ref<SubmissionView[]>([])
 const relatedContests = ref<ContestRules[]>([])
 const translationTasks = ref<TranslationTask[]>([])
+/** 支持翻译的两种语言；任意方向（非空源 → 缺失目标）。 */
+const TRANSLATABLE_LOCALES = ['zh-CN', 'en-US'] as const
+const translateTargets = computed(() => {
+  const present = new Set(
+    availableContents(problem.value?.currentRevision.locales ?? []).map(
+      (item) => item.locale,
+    ),
+  )
+  return TRANSLATABLE_LOCALES.map((locale) => ({
+    locale,
+    exists: present.has(locale),
+  }))
+})
+/** 至少有一个非空标题的语言可作源，否则无从翻译。 */
+const hasTranslatableSource = computed(
+  () => availableContents(problem.value?.currentRevision.locales ?? []).length > 0,
+)
 const isTranslating = ref(false)
 const translateError = useNotificationMessage('error')
 const translateOk = useNotificationMessage('success')
 const overwriteDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 let pendingTranslateLocale = ''
 
-/** 翻译目标：另一语言（zh↔en）。 */
-const otherLocale = computed(() =>
-  locale.value === 'zh-CN' ? 'en-US' : 'zh-CN',
-)
+
 
 /**
  * 发起翻译。overwrite=true 仅用于重译已有语言（需确认）。
@@ -456,22 +470,6 @@ onMounted(loadProblem)
                   </option>
                 </select>
               </label>
-              <button
-                type="button"
-                class="secondary small-button translate-button"
-                :disabled="isTranslating"
-                @click="requestTranslate(otherLocale, availableLocales.includes(otherLocale))"
-              >
-                {{
-                  availableLocales.includes(otherLocale)
-                    ? $t('translation.retranslate', { locale: otherLocale })
-                    : $t('translation.translate', { locale: otherLocale })
-                }}
-              </button>
-              <span
-                v-if="isTranslating"
-                class="muted translation-status"
-              >{{ $t('translation.running') }}</span>
             </div>
             <StatementRenderer
               v-if="content"
@@ -641,6 +639,36 @@ onMounted(loadProblem)
               @run="exposeProblem"
             />
           </nav>
+
+          <!-- 翻译：任意方向（非空源 → 缺失目标）；已有语言走重译（overwrite） -->
+          <section
+            v-if="auth.user"
+            class="card side-info"
+          >
+            <h2>{{ $t('translation.title') }}</h2>
+            <div
+              v-for="target in translateTargets"
+              :key="target.locale"
+              class="translate-row"
+            >
+              <button
+                type="button"
+                class="secondary small-button"
+                :disabled="isTranslating || (target.exists && !hasTranslatableSource) || (!target.exists && !hasTranslatableSource)"
+                @click="requestTranslate(target.locale, target.exists)"
+              >
+                {{
+                  target.exists
+                    ? $t('translation.retranslate', { locale: target.locale })
+                    : $t('translation.translate', { locale: target.locale })
+                }}
+              </button>
+            </div>
+            <span
+              v-if="isTranslating"
+              class="muted translation-status"
+            >{{ $t('translation.running') }}</span>
+          </section>
 
           <!-- 下：题目信息 -->
           <section class="card side-info">
@@ -1056,8 +1084,11 @@ onMounted(loadProblem)
   text-decoration: underline;
 }
 
-.translate-button {
-  margin-left: auto;
+.translate-row + .translate-row {
+  margin-top: 8px;
+}
+.translate-row .small-button {
+  width: 100%;
 }
 .translation-status {
   font-size: 0.82rem;

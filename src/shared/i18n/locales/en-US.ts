@@ -929,6 +929,7 @@ export default {
     saved: 'Translation service configuration saved',
   },
   translation: {
+    title: 'Translation',
     translate: 'Translate {locale}',
     retranslate: 'AI re-translate {locale}',
     retranslateConfirm: 'Re-translate',

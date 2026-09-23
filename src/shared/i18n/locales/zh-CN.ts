@@ -905,6 +905,7 @@ export default {
     saved: '翻译服务配置已保存',
   },
   translation: {
+    title: '翻译',
     translate: '翻译 {locale} 语言',
     retranslate: 'AI 重译 {locale}',
     retranslateConfirm: 'AI 重译',
