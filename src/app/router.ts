@@ -62,11 +62,11 @@ const routes: RouteRecordRaw[] = [
         component: TeamsPage,
         meta: { title: 'team.title', authRequired: true },
       },
-      // 用户列表：全站用户目录（公开只读，细节可见性由后端裁决）。
+      // 用户列表：全站用户目录（匿名面收敛后需登录）。
       {
         path: 'users',
         component: UsersPage,
-        meta: { title: 'users.title' },
+        meta: { title: 'users.title', authRequired: true },
       },
       {
         path: 'workspace',
@@ -113,7 +113,7 @@ const routes: RouteRecordRaw[] = [
           {
             path: 'profile',
             component: PublicProfilePage,
-            meta: { title: 'profile.public' },
+            meta: { title: 'profile.public', authRequired: true },
           },
           {
             path: 'problems',

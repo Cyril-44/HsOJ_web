@@ -46,6 +46,14 @@ function stringList(value: unknown): string[] {
     : []
 }
 const selectedTags = ref<string[]>(stringList(route.query.tags))
+/** 高级搜索：难度精确过滤（all = 不过滤）。 */
+const VALID_DIFFICULTIES = ['unrated', 'easy', 'medium', 'hard']
+const difficulty = ref(
+  VALID_DIFFICULTIES.includes(String(route.query.difficulty))
+    ? (route.query.difficulty as string)
+    : 'all',
+)
+const showAdvanced = ref(false)
 
 /**
  * 题库多选筛选：默认只选主题库（isPrimary）；全部取消选择时视为
@@ -97,6 +105,11 @@ const filtered = computed(() => {
     )
       return false
     if (
+      difficulty.value !== 'all' &&
+      (problem.difficulty ?? 'unrated') !== difficulty.value
+    )
+      return false
+    if (
       visibility.value !== 'all' &&
       problem.currentRevision.visibility !== visibility.value
     )
@@ -131,6 +144,7 @@ function syncQueryToUrl() {
       ? selectedBankIds.value.join(',')
       : 'all'
   if (selectedTags.value.length) query.tags = selectedTags.value.join(',')
+  if (difficulty.value !== 'all') query.difficulty = difficulty.value
   if (route.query.page) query.page = String(route.query.page)
   const current = route.query
   const same =
@@ -150,6 +164,7 @@ const filterSignature = computed(() =>
     visibility.value,
     selectedBankIds.value,
     selectedTags.value,
+    difficulty.value,
   ]),
 )
 watch(filterSignature, syncQueryToUrl)
@@ -172,11 +187,18 @@ async function loadProblems() {
     const [bankResult, listResult] = await Promise.all([
       problemApi.banks(),
       // 服务端过滤（designed）+ 客户端兜底过滤双保险。
-      problemApi.list(
-        kind.value === 'global'
+      problemApi.list({
+        ...(kind.value === 'global'
           ? { domainId: '0' }
-          : { domainId: domainId.value },
-      ),
+          : { domainId: domainId.value }),
+        // 高级搜索参数（q/difficulty/tags）：后端支持时服务端过滤，
+        // 未上线时由下方客户端过滤兜底。
+        q: keyword.value.trim() || undefined,
+        difficulty: difficulty.value !== 'all' ? difficulty.value : undefined,
+        tags: selectedTags.value.length
+          ? selectedTags.value.join(',')
+          : undefined,
+      }),
     ])
     banks.value = bankResult.items.filter((bank) => bank.isEnabled)
     // 默认只选主题库；无 isPrimary 标记时回退为全选（不限题库）。
@@ -336,10 +358,39 @@ onMounted(loadProblems)
       <button
         class="secondary"
         type="button"
+        :class="{ 'advanced-toggle-open': showAdvanced }"
+        @click="showAdvanced = !showAdvanced"
+      >
+        {{ $t('problem.advancedSearch') }}
+      </button>
+      <button
+        class="secondary"
+        type="button"
         @click="loadProblems"
       >
         {{ $t('common.retry') }}
       </button>
+      <div
+        v-if="showAdvanced"
+        class="advanced-panel"
+      >
+        <label>
+          {{ $t('problem.difficulty') }}
+          <select v-model="difficulty">
+            <option value="all">{{ $t('problem.all') }}</option>
+            <option
+              v-for="value in VALID_DIFFICULTIES"
+              :key="value"
+              :value="value"
+            >
+              {{ $t(`problem.difficultyValue.${value}`) }}
+            </option>
+          </select>
+        </label>
+        <p class="muted advanced-hint">
+          {{ $t('problem.advancedHint') }}
+        </p>
+      </div>
     </form>
 
     <div
@@ -491,6 +542,29 @@ onMounted(loadProblems)
 .bank-chip input {
   margin: 0;
   accent-color: var(--primary);
+}
+.advanced-toggle-open {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.advanced-panel {
+  display: flex;
+  align-items: end;
+  gap: 16px;
+  grid-column: 1 / -1;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+.advanced-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 160px;
+}
+.advanced-hint {
+  font-size: 0.8rem;
 }
 .tag-chip-remove {
   display: inline-flex;

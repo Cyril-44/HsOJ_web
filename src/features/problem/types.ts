@@ -116,6 +116,9 @@ export type ProblemSummary = ProblemBase & {
    * （python3/go/cpp17）。
    */
   languages?: ProblemLanguage[]
+  /** 元数据（标签/难度/语言）最后操作主体与时间（不产生修订）。 */
+  metaUpdatedBy?: string
+  metaUpdatedAt?: string
   /** 评测统计（designed）；仅统计已判定的提交。 */
   stats?: ProblemStats
   /** 当前用户的通过状态（designed）；未登录或从未提交时缺省。 */
@@ -288,6 +291,26 @@ export type LanguageCatalogEntry = {
   language: ProblemLanguage['language']
   version: string
   displayName: string
+}
+
+/** LLM 翻译任务（openapi TranslationTask）。 */
+export type TranslationTask = {
+  id: string
+  problemSlug: string
+  targetLocale: Locale
+  actor: string
+  status: 'pending' | 'running' | 'done' | 'failed'
+  error?: string
+  createdAt: string
+  finishedAt?: string | null
+}
+
+/** 翻译服务配置（openapi LLMConfig；GET 返回脱敏 apiKey）。 */
+export type LLMConfig = {
+  provider: string
+  baseUrl: string
+  model: string
+  apiKey: string
 }
 
 /** 在线 IDE 单次样例运行结果（openapi IdeRunResult）。 */

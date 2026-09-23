@@ -45,3 +45,11 @@ export type SiteAdminUser = {
   isActive: boolean
   createdAt: string
 }
+
+/** LLM 翻译服务配置（openapi LLMConfig；GET 返回脱敏 apiKey）。 */
+export type LLMConfig = {
+  provider: string
+  baseUrl: string
+  model: string
+  apiKey: string
+}

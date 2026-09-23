@@ -16,6 +16,7 @@ import type {
   ProblemType,
   IdeRunResult,
   LanguageCatalogEntry,
+  TranslationTask,
   DeletedProblemSummary,
   ProblemUpdateRequest,
   RevisionReason,
@@ -49,8 +50,16 @@ export const problemApi = {
    * + 经 expose 映像到全站的域内题目；团队/个人传对应 UUID。
    * 后端参数未上线时前端按 domainId/isGloballyExposed 客户端兜底。
    */
-  list: (query: { domainId?: string; ownerId?: string } = {}) =>
-    unwrapResponse<List<ProblemSummary>>(http.get('/problems', { params: query })),
+  list: (
+    query: {
+      domainId?: string
+      ownerId?: string
+      bankId?: string
+      q?: string
+      difficulty?: string
+      tags?: string
+    } = {},
+  ) => unwrapResponse<List<ProblemSummary>>(http.get('/problems', { params: query })),
   create: (payload: ProblemCreateRequest) =>
     unwrapResponse<ProblemDetail>(http.post('/problems', payload)),
   detail: (slug: string) =>
@@ -77,6 +86,15 @@ export const problemApi = {
     unwrapResponse<List<DeletedProblemSummary>>(
       http.get('/admin/problems/trash', { params: query }),
     ),
+  /** 发起 LLM 翻译（202 任务；409 目标语言已存在；503 服务未配置）。 */
+  translate: (
+    slug: string,
+    payload: { targetLocale: string; overwrite?: boolean },
+  ) =>
+    unwrapResponse<TranslationTask>(http.post(`/problems/${slug}/translate`, payload)),
+  /** 轮询翻译任务直至 done/failed。 */
+  translateTask: (taskId: string) =>
+    unwrapResponse<TranslationTask>(http.get(`/translate/tasks/${taskId}`)),
   /** 在线 IDE：同步编译运行一个样例输入（后端最长等 60s）。 */
   ideRun: (slug: string, payload: { language: string; source: string; input: string }) =>
     unwrapResponse<IdeRunResult>(http.post(`/problems/${slug}/ide/run`, payload)),

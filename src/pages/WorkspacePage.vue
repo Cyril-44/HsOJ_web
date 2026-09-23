@@ -1,151 +1,129 @@
 <script setup lang="ts">
-import { useNotificationMessage } from '../shared/notifications/notifications'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { onMounted, ref } from 'vue'
-import { getApiErrorMessage } from '../shared/api/http'
+import DrivePage from './DrivePage.vue'
 import type { FileCategory } from '../features/file/types'
 import { downloadFile } from '../features/file/api'
-import { platformApi } from '../shared/api/platform'
+import { getApiErrorMessage } from '../shared/api/http'
+import { notify } from '../shared/notifications/notifications'
 
+/**
+ * 个人空间：两个选项卡——云盘（与个人主页的云盘页签共用同一组件）
+ * 与文件下载（按文件 UUID + 类别安全下载）。
+ */
 const { t } = useI18n()
-const workspaces = ref<unknown>(null)
+const tab = ref<'drive' | 'download'>('drive')
+
 const fileId = ref('')
 const category = ref<FileCategory>('userdata')
-const translations = ref<unknown>(null)
-const locale = ref(navigator.language.startsWith('en') ? 'en-US' : 'zh-CN')
-const isLoading = ref(true)
-const isacting = ref(false)
-const errorMessage = useNotificationMessage('error')
+const isDownloading = ref(false)
 
-async function load() {
-  isLoading.value = true
-  errorMessage.value = ''
-  try {
-    workspaces.value = await platformApi.workspaces()
-    translations.value = await platformApi.translations(locale.value)
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
-}
-
-async function resolveDownloadUrl() {
-  if (!fileId.value.trim()) {
-    errorMessage.value = t('workspace.fileIdRequired')
-    return
-  }
-  isacting.value = true
-  errorMessage.value = ''
+async function resolveDownload() {
+  if (!fileId.value.trim() || isDownloading.value) return
+  isDownloading.value = true
   try {
     await downloadFile(fileId.value.trim(), fileId.value.trim(), category.value)
+    notify(t('workspace.downloaded'), 'success')
   } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
+    notify(getApiErrorMessage(error), 'error')
   } finally {
-    isacting.value = false
+    isDownloading.value = false
   }
 }
-
-onMounted(load)
 </script>
 
 <template>
-  <section class="page">
+  <section class="page workspace-page">
     <div class="page-heading">
       <div>
         <p class="eyebrow">
           {{ $t('nav.workspace') }}
         </p>
-        <h1>{{ $t('nav.workspace') }}</h1>
-      </div>
-      <div class="heading-actions">
-        <RouterLink
-          class="primary"
-          to="/drive"
-        >
-          {{ $t('drive.title') }} →
-        </RouterLink>
-        <button
-          class="secondary"
-          type="button"
-          @click="load"
-        >
-          {{ $t('common.retry') }}
-        </button>
+        <h1>{{ $t('workspace.title') }}</h1>
       </div>
     </div>
 
     <div
-      v-if="isLoading"
-      class="card status-card"
+      class="tabs workspace-tabs"
+      role="tablist"
+      :aria-label="$t('nav.workspace')"
     >
-      {{ $t('common.loading') }}
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="tab === 'drive'"
+        :class="{ active: tab === 'drive' }"
+        @click="tab = 'drive'"
+      >
+        {{ $t('drive.title') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="tab === 'download'"
+        :class="{ active: tab === 'download' }"
+        @click="tab = 'download'"
+      >
+        {{ $t('workspace.fileDownload') }}
+      </button>
     </div>
-    <template v-else>
-      <div class="two-column">
-        <div class="card">
-          <h2>{{ $t('workspace.title') }}</h2>
-          <pre class="mono raw-json">{{
-            JSON.stringify(workspaces, null, 2)
-          }}</pre>
-        </div>
-        <form
-          class="card stack-form"
-          @submit.prevent="resolveDownloadUrl"
+
+    <DrivePage v-if="tab === 'drive'" />
+
+    <form
+      v-else
+      class="card stack-form workspace-download"
+      @submit.prevent="resolveDownload"
+    >
+      <h2>{{ $t('workspace.fileDownload') }}</h2>
+      <label>
+        {{ $t('files.category') }}
+        <select v-model="category">
+          <option value="userdata">
+            {{ $t('files.userdata') }}
+          </option>
+          <option value="assets">
+            {{ $t('files.assets') }}
+          </option>
+          <option value="testdata">
+            {{ $t('files.testdata') }}
+          </option>
+        </select>
+      </label>
+      <label>
+        {{ $t('workspace.fileId') }}
+        <input
+          v-model="fileId"
+          required
         >
-          <h2>{{ $t('workspace.fileDownload') }}</h2>
-          <select
-            v-model="category"
-            :aria-label="$t('files.category')"
-          >
-            <option value="userdata">
-              {{ $t('files.userdata') }}
-            </option>
-            <option value="assets">
-              {{ $t('files.assets') }}
-            </option>
-            <option value="testdata">
-              {{ $t('files.testdata') }}
-            </option>
-          </select>
-          <label>
-            {{ $t('workspace.fileId') }}
-            <input
-              v-model="fileId"
-              required
-            >
-          </label>
-          <button
-            class="primary"
-            type="submit"
-            :disabled="isacting"
-          >
-            {{ $t('drive.download') }}
-          </button>
-          <p class="muted">
-            {{ $t('files.downloadNote') }}
-          </p>
-        </form>
-      </div>
-      <div class="card">
-        <div class="section-heading">
-          <h2>{{ $t('workspace.serverTranslations') }}</h2>
-          <select
-            v-model="locale"
-            @change="load"
-          >
-            <option value="zh-CN">
-              zh-CN
-            </option>
-            <option value="en-US">
-              en-US
-            </option>
-          </select>
-        </div>
-        <pre class="mono raw-json">{{
-          JSON.stringify(translations, null, 2)
-        }}</pre>
-      </div>
-    </template>
+      </label>
+      <button
+        class="primary"
+        type="submit"
+        :disabled="isDownloading"
+      >
+        {{ isDownloading ? $t('common.loading') : $t('drive.download') }}
+      </button>
+      <p class="muted">
+        {{ $t('files.downloadNote') }}
+      </p>
+    </form>
   </section>
 </template>
+
+<style scoped>
+.workspace-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.workspace-tabs {
+  margin: 0;
+}
+.workspace-download {
+  max-width: 560px;
+}
+.workspace-download h2 {
+  margin: 0 0 6px;
+}
+</style>

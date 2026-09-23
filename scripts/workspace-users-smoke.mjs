@@ -77,17 +77,13 @@ try {
   await page.goto('http://localhost:5175/workspace-test')
 
   // ── 1. 个人空间导航 → 个人主页 ──
+  // 个人空间导航恢复指向 /workspace（云盘 + 文件下载）
   const link = page
     .locator('a.nav-item, a.side-nav-item')
     .filter({ hasText: 'Workspace' })
   await link.first().waitFor()
-  assert.equal(
-    await link.first().getAttribute('href'),
-    `/users/${ME.id}/profile`,
-  )
-  await page.evaluate((id) => window.router.push(`/users/${id}/profile`), ME.id)
-  await page.waitForFunction(() => document.querySelector('.profile-page'))
-  console.log('nav personal-space → /users/<me>/profile OK')
+  assert.equal(await link.first().getAttribute('href'), '/workspace')
+  console.log('nav personal-space → /workspace OK')
 
   // ── 2. 用户列表：3 人、角色徽标、搜索过滤、进入主页 ──
   await page.evaluate(() => window.router.push('/users'))

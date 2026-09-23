@@ -3,6 +3,7 @@ import type {
   BatchPermissionsRequest,
   BatchPermissionsResult,
   SiteAdminUser,
+  LLMConfig,
 } from './types'
 
 /** 站点用户目录与管理（openapi /admin/users，平台管理员 + 静默 v3 验证）。 */
@@ -44,4 +45,11 @@ export const adminApi = {
         payload,
       ),
     ),
+}
+
+/** LLM 翻译服务配置（openapi /admin/llm，平台管理员；GET 返回脱敏 apiKey）。 */
+export const llmAdminApi = {
+  get: () => unwrapResponse<LLMConfig>(http.get('/admin/llm')),
+  put: (payload: LLMConfig) =>
+    unwrapResponse<LLMConfig>(http.put('/admin/llm', payload)),
 }

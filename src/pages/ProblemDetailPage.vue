@@ -5,7 +5,11 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
-import type { ProblemDetail, ProblemRevision } from '../features/problem/types'
+import type {
+  ProblemDetail,
+  ProblemRevision,
+  TranslationTask,
+} from '../features/problem/types'
 import {
   acceptancePercent,
   difficultyLabelKey,
@@ -15,6 +19,7 @@ import StatementRenderer from '../features/problem/components/StatementRenderer.
 import { availableContents, selectContent } from '../features/problem/statement'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
+import { useUserNames } from '../shared/user-names/useUserNames'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
@@ -129,6 +134,75 @@ async function loadProblem() {
 
 const mySubmissions = ref<SubmissionView[]>([])
 const relatedContests = ref<ContestRules[]>([])
+const translationTasks = ref<TranslationTask[]>([])
+const isTranslating = ref(false)
+const translateError = useNotificationMessage('error')
+const translateOk = useNotificationMessage('success')
+const overwriteDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
+let pendingTranslateLocale = ''
+
+/** 翻译目标：另一语言（zh↔en）。 */
+const otherLocale = computed(() =>
+  locale.value === 'zh-CN' ? 'en-US' : 'zh-CN',
+)
+
+/**
+ * 发起翻译。overwrite=true 仅用于重译已有语言（需确认）。
+ * 任务后台执行：2s 轮询直至 done/failed；done 后刷新详情。
+ */
+async function startTranslate(targetLocale: string, overwrite: boolean) {
+  if (isTranslating.value || !problem.value) return
+  isTranslating.value = true
+  translateError.value = ''
+  try {
+    const task = await problemApi.translate(slug.value, {
+      targetLocale,
+      overwrite,
+    })
+    translateOk.value = t('translation.queued')
+    await pollTask(task.id)
+  } catch (error: unknown) {
+    translateError.value = getApiErrorMessage(error)
+  } finally {
+    isTranslating.value = false
+  }
+}
+
+async function pollTask(taskId: string) {
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    let task: TranslationTask
+    try {
+      task = await problemApi.translateTask(taskId)
+    } catch (error: unknown) {
+      translateError.value = getApiErrorMessage(error)
+      return
+    }
+    translationTasks.value.push(task)
+    if (task.status === 'done') {
+      translateOk.value = t('translation.done')
+      await loadProblem()
+      return
+    }
+    if (task.status === 'failed') {
+      translateError.value = t('translation.failed', {
+        error: task.error || t('translation.failedUnknown'),
+      })
+      return
+    }
+  }
+}
+
+function requestTranslate(targetLocale: string, exists: boolean) {
+  if (isTranslating.value) return
+  pendingTranslateLocale = targetLocale
+  if (exists) overwriteDialog.value?.show()
+  else void startTranslate(targetLocale, false)
+}
+
+function confirmOverwrite() {
+  void startTranslate(pendingTranslateLocale, true)
+}
 
 /** 分数展示：去掉多余尾零（点数制可能出现 33.33）。 */
 function formatScore(value: number): string {
@@ -246,11 +320,26 @@ async function restoreProblem(reason: string) {
   }
 }
 
-function actorLabel(actorId: string | undefined) {
+/** 操作主体：解析为显示名（缓存），自己显示"我"，未解析显示截断 id。 */
+const { names: userNames, resolve: resolveUserName } = useUserNames()
+function actorLabel(actorId: string | undefined): string {
   if (!actorId) return '—'
   if (actorId === auth.user?.id) return t('common.currentUser')
-  return `${actorId.slice(0, 8)}…`
+  return userNames.value.get(actorId) ?? `${actorId.slice(0, 8)}…`
 }
+function actorLink(actorId: string | undefined) {
+  return actorId ? `/users/${actorId}/profile` : ''
+}
+watch(
+  () =>
+    `${problem.value?.revisions?.map((r) => r.createdBy).join(',') ?? ''}|${problem.value?.metaUpdatedBy ?? ''}|${translationTasks.value.length}`,
+  () => {
+    for (const revision of problem.value?.revisions ?? [])
+      resolveUserName(revision.createdBy)
+    resolveUserName(problem.value?.metaUpdatedBy)
+    for (const task of translationTasks.value) resolveUserName(task.actor)
+  },
+)
 
 function formatDateTime(value: string | null) {
   return value
@@ -367,6 +456,22 @@ onMounted(loadProblem)
                   </option>
                 </select>
               </label>
+              <button
+                type="button"
+                class="secondary small-button translate-button"
+                :disabled="isTranslating"
+                @click="requestTranslate(otherLocale, availableLocales.includes(otherLocale))"
+              >
+                {{
+                  availableLocales.includes(otherLocale)
+                    ? $t('translation.retranslate', { locale: otherLocale })
+                    : $t('translation.translate', { locale: otherLocale })
+                }}
+              </button>
+              <span
+                v-if="isTranslating"
+                class="muted translation-status"
+              >{{ $t('translation.running') }}</span>
             </div>
             <StatementRenderer
               v-if="content"
@@ -397,9 +502,13 @@ onMounted(loadProblem)
               <span>#{{ revision.revisionNo }}</span>
               <span>{{ revision.state }}</span>
               <span>{{ revision.visibility }}</span>
-              <span :title="revision.createdBy">
+              <RouterLink
+                class="meta-actor"
+                :to="actorLink(revision.createdBy)"
+                :title="revision.createdBy"
+              >
                 {{ actorLabel(revision.createdBy) }}
-              </span>
+              </RouterLink>
               <span class="table-note">
                 {{ revision.reason || '—' }}
               </span>
@@ -628,6 +737,18 @@ onMounted(loadProblem)
                 <dt>{{ $t('problem.updatedAt') }}</dt>
                 <dd>{{ formatDateTime(problem.updatedAt) }}</dd>
               </div>
+              <div v-if="problem.metaUpdatedBy">
+                <dt>{{ $t('translation.metaUpdatedBy') }}</dt>
+                <dd>
+                  <RouterLink
+                    class="meta-actor"
+                    :to="`/users/${problem.metaUpdatedBy}/profile`"
+                  >{{ actorLabel(problem.metaUpdatedBy) }}</RouterLink>
+                  <span class="muted side-info-note">
+                    {{ formatDateTime(problem.metaUpdatedAt ?? null) }}
+                  </span>
+                </dd>
+              </div>
             </dl>
           </section>
 
@@ -668,6 +789,16 @@ onMounted(loadProblem)
         :confirm-label="$t('problem.delete')"
         danger
         @confirm="retractProblem('')"
+      />
+
+      <!-- 重译确认：覆盖已有语言内容（产生新修订，旧版本保留在历史） -->
+      <ConfirmDialog
+        ref="overwriteDialog"
+        :title="$t('translation.overwriteTitle')"
+        :message="$t('translation.overwriteMessage', { locale: pendingTranslateLocale })"
+        :confirm-label="$t('translation.retranslateConfirm')"
+        danger
+        @confirm="confirmOverwrite"
       />
     </template>
   </section>
@@ -925,6 +1056,19 @@ onMounted(loadProblem)
   text-decoration: underline;
 }
 
+.translate-button {
+  margin-left: auto;
+}
+.translation-status {
+  font-size: 0.82rem;
+}
+.meta-actor {
+  color: var(--primary);
+  text-decoration: none;
+}
+.meta-actor:hover {
+  text-decoration: underline;
+}
 @media (max-width: 960px) {
   .problem-detail-layout {
     grid-template-columns: 1fr;

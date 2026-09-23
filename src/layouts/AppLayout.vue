@@ -35,12 +35,7 @@ const navigationLinks = computed<NavItem[]>(() => {
     { label: 'nav.blogs', path: '/blogs', icon: 'blogs' },
     { label: 'nav.users', path: '/users', icon: 'personal' },
     { label: 'nav.teams', path: '/teams', icon: 'teams' },
-    // 个人空间直接打开个人主页（云盘/我的创作都在页签里）；未登录去登录页。
-    {
-      label: 'nav.workspace',
-      path: auth.user ? `/users/${auth.user.id}/profile` : '/login',
-      icon: 'workspace',
-    },
+    { label: 'nav.workspace', path: '/workspace', icon: 'workspace' },
     { label: 'nav.settings', path: '/settings', icon: 'settings' },
   ]
   return auth.user?.role === 'admin'
