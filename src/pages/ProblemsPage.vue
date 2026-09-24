@@ -15,7 +15,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
 import {
   acceptancePercent,
-  difficultyLabelKey,
+  difficultyBadge,
 } from '../features/problem/problem-meta'
 import { PAGE_SIZES } from '../shared/pagination'
 import { usePagination } from '../shared/composables/usePagination'
@@ -46,13 +46,12 @@ function stringList(value: unknown): string[] {
     : []
 }
 const selectedTags = ref<string[]>(stringList(route.query.tags))
-/** 高级搜索：难度精确过滤（all = 不过滤）。 */
-const VALID_DIFFICULTIES = ['unrated', 'easy', 'medium', 'hard']
-const difficulty = ref(
-  VALID_DIFFICULTIES.includes(String(route.query.difficulty))
-    ? (route.query.difficulty as string)
-    : 'all',
-)
+/** 高级搜索：难度整数精确过滤（空 = 不过滤；0 = 未评级；越大越难）。 */
+function nonNegativeInt(value: unknown): number | null {
+  const n = Number(value)
+  return Number.isInteger(n) && n >= 0 ? n : null
+}
+const difficulty = ref<number | null>(nonNegativeInt(route.query.difficulty))
 const showAdvanced = ref(false)
 
 /**
@@ -105,8 +104,8 @@ const filtered = computed(() => {
     )
       return false
     if (
-      difficulty.value !== 'all' &&
-      (problem.difficulty ?? 'unrated') !== difficulty.value
+      difficulty.value !== null &&
+      (problem.difficulty ?? 0) !== difficulty.value
     )
       return false
     if (
@@ -144,7 +143,7 @@ function syncQueryToUrl() {
       ? selectedBankIds.value.join(',')
       : 'all'
   if (selectedTags.value.length) query.tags = selectedTags.value.join(',')
-  if (difficulty.value !== 'all') query.difficulty = difficulty.value
+  if (difficulty.value !== null) query.difficulty = String(difficulty.value)
   if (route.query.page) query.page = String(route.query.page)
   const current = route.query
   const same =
@@ -164,7 +163,7 @@ const filterSignature = computed(() =>
     visibility.value,
     selectedBankIds.value,
     selectedTags.value,
-    difficulty.value,
+    difficulty.value ?? 'all',
   ]),
 )
 watch(filterSignature, syncQueryToUrl)
@@ -194,7 +193,7 @@ async function loadProblems() {
         // 高级搜索参数（q/difficulty/tags）：后端支持时服务端过滤，
         // 未上线时由下方客户端过滤兜底。
         q: keyword.value.trim() || undefined,
-        difficulty: difficulty.value !== 'all' ? difficulty.value : undefined,
+        difficulty: difficulty.value ?? undefined,
         tags: selectedTags.value.length
           ? selectedTags.value.join(',')
           : undefined,
@@ -376,16 +375,13 @@ onMounted(loadProblems)
       >
         <label>
           {{ $t('problem.difficulty') }}
-          <select v-model="difficulty">
-            <option value="all">{{ $t('problem.all') }}</option>
-            <option
-              v-for="value in VALID_DIFFICULTIES"
-              :key="value"
-              :value="value"
-            >
-              {{ $t(`problem.difficultyValue.${value}`) }}
-            </option>
-          </select>
+          <input
+            v-model.number="difficulty"
+            type="number"
+            min="0"
+            step="1"
+            :placeholder="$t('problem.difficultyUnrated')"
+          >
         </label>
         <p class="muted advanced-hint">
           {{ $t('problem.advancedHint') }}
@@ -469,7 +465,7 @@ onMounted(loadProblems)
             >—</span>
           </span>
           <span class="problem-stat-col">
-            {{ problem.difficulty ? $t(difficultyLabelKey(problem.difficulty)) : '—' }}
+            {{ difficultyBadge(problem.difficulty) || '—' }}
           </span>
           <span class="problem-stat-col">
             {{ problem.stats?.submissionCount ?? '—' }}

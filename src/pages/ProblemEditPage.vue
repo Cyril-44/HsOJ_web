@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
+  useRoute,
+  useRouter,
+} from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
 import type {
@@ -16,10 +21,7 @@ import type {
   ProblemUpdateRequest,
 } from '../features/problem/types'
 import LanguageManager from '../features/problem/components/LanguageManager.vue'
-import {
-  difficultyLabelKey,
-  PROBLEM_DIFFICULTIES,
-} from '../features/problem/problem-meta'
+import TestdataWorkspacePanel from '../features/problem/components/TestdataWorkspacePanel.vue'
 import { LANGUAGE_CATALOG } from '../features/problem/problem-languages'
 import { validateSlug } from '../shared/forms/validation'
 import { getApiErrorMessage } from '../shared/api/http'
@@ -38,6 +40,8 @@ import {
   serializeDraft,
   selectContent,
   supportedLocales,
+  activeDraft,
+  reconcileContent,
   type LocaleDraft,
 } from '../features/problem/statement'
 import ReasonAction from '../shared/components/ReasonAction.vue'
@@ -72,12 +76,27 @@ const slug = computed(() =>
   route.params.slug ? String(route.params.slug) : '',
 )
 const isNew = computed(() => route.path.endsWith('/new'))
-const editorPanel = ref<'statement' | 'config'>(
-  isNew.value ? 'config' : 'statement',
-)
+
+// ── 选项卡：题面 / 题目配置 / 测试数据 / 历史记录 ──
+// ?tab= 仅在进入页面时读取一次（/testdata 旧地址重定向会带上 tab=testdata）；
+// 切换选项卡纯组件内状态，不写 URL——编辑器内容不应随选项卡切换而重载。
+const EDITOR_TABS = ['statement', 'config', 'testdata', 'history'] as const
+type EditorPanel = (typeof EDITOR_TABS)[number]
+function initialPanel(): EditorPanel {
+  const tab = typeof route.query.tab === 'string' ? route.query.tab : ''
+  if (
+    (EDITOR_TABS as readonly string[]).includes(tab) &&
+    !(isNew.value && (tab === 'testdata' || tab === 'history'))
+  )
+    return tab as EditorPanel
+  return isNew.value ? 'config' : 'statement'
+}
+const editorPanel = ref<EditorPanel>(initialPanel())
 watch(isNew, (value) => {
+  // 新建态没有测试数据/历史；创建完成后跳回题面。
   editorPanel.value = value ? 'config' : 'statement'
 })
+
 const backTarget = computed(() =>
   isNew.value ? domainPath('/problems') : domainPath(`/problems/${slug.value}`),
 )
@@ -118,7 +137,7 @@ function configBusy(busy: boolean) {
  * 保存时与题目当前值比对，走独立的 /problems/{slug}/meta 端点。
  */
 const tagDraft = ref<string[]>([])
-const difficulty = ref<ProblemDifficulty>('unrated')
+const difficulty = ref<ProblemDifficulty>(0)
 /** 可用语言钉死列表草稿（meta 全量替换；空数组 = 回退旧语义）。 */
 const languageDraft = ref<ProblemLanguage[]>([])
 const languageCatalog = ref<LanguageCatalogEntry[]>([])
@@ -127,12 +146,12 @@ function metaChanged(): boolean {
   if (!problem.value)
     return (
       tagDraft.value.length > 0 ||
-      difficulty.value !== 'unrated' ||
+      difficulty.value !== 0 ||
       languageDraft.value.length > 0
     )
   return (
     !sameJson(tagDraft.value, problem.value.tags ?? []) ||
-    difficulty.value !== (problem.value.difficulty ?? 'unrated') ||
+    difficulty.value !== (problem.value.difficulty ?? 0) ||
     !sameJson(languageDraft.value, problem.value.languages ?? [])
   )
 }
@@ -215,6 +234,106 @@ function validateLocaleForms() {
   }
 }
 
+// ── 手稿自动保存：60s 一拍写入 localStorage，成功保存后清除 ──
+const DRAFT_INTERVAL_MS = 60_000
+const draftSavedAt = ref<number | null>(null)
+const restoredDraftAt = ref<number | null>(null)
+let draftBaseline = ''
+let draftSavedSnapshot = ''
+let draftTimer = 0
+const draftKey = computed(
+  () =>
+    `oj.problem-draft:${auth.user?.id ?? 'anonymous'}:${slug.value || problem.value?.slug || 'new'}`,
+)
+function serializeDraftState() {
+  return {
+    slugValue: slugValue.value,
+    bankId: bankId.value,
+    typeCode: typeCode.value,
+    timeLimitMs: timeLimitMs.value,
+    memoryLimitKb: memoryLimitKb.value,
+    configDrafts: configDrafts.value,
+    tagDraft: tagDraft.value,
+    difficulty: difficulty.value,
+    languageDraft: languageDraft.value,
+    localeForms: localeForms.value,
+  }
+}
+function resetDraftBaseline() {
+  draftBaseline = JSON.stringify(serializeDraftState())
+  draftSavedSnapshot = ''
+  draftSavedAt.value = null
+}
+function clearDraftStash() {
+  localStorage.removeItem(draftKey.value)
+  resetDraftBaseline()
+}
+function autosaveTick() {
+  if (
+    isLoading.value ||
+    isSaving.value ||
+    restoringRevisionId.value ||
+    configUploads.value > 0
+  )
+    return
+  const snapshot = JSON.stringify(serializeDraftState())
+  if (snapshot === draftBaseline || snapshot === draftSavedSnapshot) return
+  try {
+    localStorage.setItem(
+      draftKey.value,
+      JSON.stringify({ state: JSON.parse(snapshot), savedAt: Date.now() }),
+    )
+    draftSavedSnapshot = snapshot
+    draftSavedAt.value = Date.now()
+  } catch {
+    // 存储配额等异常不阻断编辑。
+  }
+}
+/** 恢复自动保存的手稿（与服务端内容一致时直接清掉）。 */
+function applyRestoredDraft(raw: string) {
+  try {
+    const parsed = JSON.parse(raw) as {
+      state?: Partial<ReturnType<typeof serializeDraftState>>
+      savedAt?: number
+    }
+    const state = parsed.state
+    if (!state || !Array.isArray(state.localeForms)) return
+    if (JSON.stringify(state) === JSON.stringify(serializeDraftState())) {
+      localStorage.removeItem(draftKey.value)
+      return
+    }
+    if (typeof state.slugValue === 'string') slugValue.value = state.slugValue
+    if (typeof state.bankId === 'string') bankId.value = state.bankId
+    if (typeof state.typeCode === 'string') typeCode.value = state.typeCode
+    if (state.configDrafts)
+      configDrafts.value = {
+        ...configDrafts.value,
+        ...(state.configDrafts as Record<string, JudgeConfig>),
+      }
+    if (typeof state.timeLimitMs === 'number')
+      timeLimitMs.value = state.timeLimitMs
+    if (typeof state.memoryLimitKb === 'number')
+      memoryLimitKb.value = state.memoryLimitKb
+    if (Array.isArray(state.tagDraft)) tagDraft.value = state.tagDraft
+    if (typeof state.difficulty === 'number')
+      difficulty.value = state.difficulty
+    if (Array.isArray(state.languageDraft))
+      languageDraft.value = state.languageDraft
+    localeForms.value = state.localeForms
+    restoredDraftAt.value = parsed.savedAt ?? Date.now()
+    draftSavedSnapshot = JSON.stringify(serializeDraftState())
+    draftSavedAt.value = restoredDraftAt.value
+  } catch {
+    localStorage.removeItem(draftKey.value)
+  }
+}
+async function discardDraft() {
+  restoredDraftAt.value = null
+  clearDraftStash()
+  isLoading.value = true
+  await load()
+}
+
 function applyProblem(detail: ProblemDetail) {
   problem.value = detail
   const revision = detail.currentRevision
@@ -224,7 +343,7 @@ function applyProblem(detail: ProblemDetail) {
   timeLimitMs.value = revision.timeLimitMs
   memoryLimitKb.value = revision.memoryLimitKb
   tagDraft.value = [...(detail.tags ?? [])]
-  difficulty.value = detail.difficulty ?? 'unrated'
+  difficulty.value = detail.difficulty ?? 0
   languageDraft.value = (detail.languages ?? []).map((item) => ({ ...item }))
   configDrafts.value = {
     [revision.typeCode]: {
@@ -232,10 +351,20 @@ function applyProblem(detail: ProblemDetail) {
       ...JSON.parse(JSON.stringify(revision.typeConfig ?? {})),
     },
   }
-  localeForms.value = withDefaultLocales(revision.locales)
+  const nextForms = withDefaultLocales(revision.locales)
+  for (const draft of nextForms) {
+    const previous = localeForms.value.find(
+      (item) => item.locale === draft.locale,
+    )
+    if (previous && previous.mode === draft.mode)
+      reconcileContent(activeDraft(previous), draft.drafts[draft.mode]!)
+  }
+  localeForms.value = nextForms
   selectedLocale.value =
     selectContent(revision.locales, selectedLocale.value)?.locale ??
     locale.value
+  // 服务端已确认的内容落地后，手稿即失效。
+  clearDraftStash()
 }
 
 async function loadReferenceData() {
@@ -255,6 +384,8 @@ async function loadReferenceData() {
 async function load() {
   isLoading.value = true
   errorMessage.value = ''
+  // applyProblem 会清掉手稿暂存，先取出原始手稿再加载。
+  const rawDraft = localStorage.getItem(draftKey.value)
   try {
     await loadReferenceData()
     if (isNew.value) {
@@ -266,11 +397,16 @@ async function load() {
       typeCode.value = types.value[0]?.code ?? 'traditional'
       localeForms.value = withDefaultLocales([])
       tagDraft.value = []
-      difficulty.value = 'unrated'
+      difficulty.value = 0
       languageDraft.value = []
     } else {
       applyProblem(await problemApi.detail(slug.value))
     }
+    // 基线 = 服务端内容；随后尝试恢复手稿（恢复态记入手稿快照，不立刻重存）。
+    draftBaseline = JSON.stringify(serializeDraftState())
+    draftSavedSnapshot = ''
+    draftSavedAt.value = null
+    if (rawDraft) applyRestoredDraft(rawDraft)
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(
       error,
@@ -472,13 +608,41 @@ function formatDateTime(value: string | null) {
     : '—'
 }
 
-onMounted(load)
+function formatMemoryKb(kb: number) {
+  return kb >= 1024 ? `${Math.round(kb / 1024)} MiB` : `${kb} KiB`
+}
+
+// ── 测试数据选项卡的离开守卫：由面板暴露的 leave() 负责落盘/阻止 ──
+const testdataPanel = ref<InstanceType<typeof TestdataWorkspacePanel> | null>(
+  null,
+)
+onBeforeRouteLeave(async () => {
+  if (editorPanel.value === 'testdata' && testdataPanel.value)
+    return await testdataPanel.value.leave()
+  return true
+})
+onBeforeRouteUpdate(async (to) => {
+  // 同一题目内仅测试数据面板需要离开前落盘；切题时同样先落盘。
+  if (
+    editorPanel.value === 'testdata' &&
+    testdataPanel.value &&
+    to.params.slug === route.params.slug
+  )
+    return await testdataPanel.value.leave()
+  return true
+})
+
+onMounted(() => {
+  void load()
+  draftTimer = window.setInterval(autosaveTick, DRAFT_INTERVAL_MS)
+})
+onBeforeUnmount(() => window.clearInterval(draftTimer))
 </script>
 
 <template>
   <section class="page problem-editor-page">
     <a
-      class="back-link editor-back"
+      class="back-link"
       href="javascript:void(0)"
       @click.prevent="goBack"
     >
@@ -493,6 +657,12 @@ onMounted(load)
         <h1>
           {{ isNew ? $t('personalProblem.new') : $t('personalProblem.edit') }}
         </h1>
+        <p
+          v-if="draftSavedAt"
+          class="muted draft-hint"
+        >
+          {{ $t('problemEditor.draft.savedAt', { time: formatDateTime(new Date(draftSavedAt).toISOString()) }) }}
+        </p>
       </div>
       <ReasonAction
         :action-label="isSaving ? $t('common.loading') : $t('common.save')"
@@ -501,6 +671,23 @@ onMounted(load)
         :disabled="isLoading || isSaving || configUploads > 0"
         @run="save"
       />
+    </div>
+
+    <div
+      v-if="restoredDraftAt"
+      class="card draft-restored"
+      role="status"
+    >
+      <span>
+        {{ $t('problemEditor.draft.restored', { time: formatDateTime(new Date(restoredDraftAt).toISOString()) }) }}
+      </span>
+      <button
+        type="button"
+        class="secondary"
+        @click="discardDraft"
+      >
+        {{ $t('problemEditor.draft.discard') }}
+      </button>
     </div>
 
     <div
@@ -532,6 +719,26 @@ onMounted(load)
           @click="editorPanel = 'config'"
         >
           {{ $t('problemEditor.editorTabs.config') }}
+        </button>
+        <button
+          v-if="!isNew"
+          type="button"
+          role="tab"
+          :aria-selected="editorPanel === 'testdata'"
+          :class="{ active: editorPanel === 'testdata' }"
+          @click="editorPanel = 'testdata'"
+        >
+          {{ $t('problemEditor.editorTabs.testdata') }}
+        </button>
+        <button
+          v-if="!isNew"
+          type="button"
+          role="tab"
+          :aria-selected="editorPanel === 'history'"
+          :class="{ active: editorPanel === 'history' }"
+          @click="editorPanel = 'history'"
+        >
+          {{ $t('problemEditor.editorTabs.history') }}
         </button>
       </div>
 
@@ -611,15 +818,12 @@ onMounted(load)
             </label>
             <label>
               {{ $t('problemEditor.fields.difficulty') }}
-              <select v-model="difficulty">
-                <option
-                  v-for="value in PROBLEM_DIFFICULTIES"
-                  :key="value"
-                  :value="value"
-                >
-                  {{ $t(difficultyLabelKey(value)) }}
-                </option>
-              </select>
+              <input
+                v-model.number="difficulty"
+                type="number"
+                min="0"
+                step="1"
+              >
             </label>
           </div>
         </div>
@@ -651,7 +855,13 @@ onMounted(load)
         </div>
       </form>
 
-      <template v-if="editorPanel === 'statement'">
+      <TestdataWorkspacePanel
+        v-else-if="editorPanel === 'testdata'"
+        ref="testdataPanel"
+        :slug="slug"
+      />
+
+      <template v-else-if="editorPanel === 'statement'">
         <div class="tabs language-tabs">
           <button
             v-for="form in localeForms"
@@ -695,113 +905,138 @@ onMounted(load)
         </section>
       </template>
 
-      <section
-        v-if="problem && editorPanel === 'config'"
-        class="card data-table revision-history"
-      >
-        <h2>{{ $t('problemEditor.revisionHistory') }}</h2>
-        <div class="data-row data-head revision-grid">
-          <span>{{ $t('problemEditor.revision') }}</span>
-          <span>{{ $t('problemEditor.state') }}</span>
-          <span>{{ $t('problemEditor.visibility') }}</span>
-          <span>{{ $t('problemEditor.changedBy') }}</span>
-          <span>{{ $t('problemEditor.reason') }}</span>
-          <span>{{ $t('problemEditor.createdAt') }}</span>
-          <span>{{ $t('problemEditor.publishedAt') }}</span>
-          <span>{{ $t('common.actions') }}</span>
-        </div>
-        <div
-          v-for="revision in problem.revisions"
-          :key="revision.id"
-          class="data-row revision-grid"
+      <!-- 历史记录：浏览修订 + 预览 + 恢复 -->
+      <template v-else-if="editorPanel === 'history' && problem">
+        <section class="card data-table revision-history">
+          <h2>{{ $t('problemEditor.revisionHistory') }}</h2>
+          <div class="data-row data-head revision-grid">
+            <span>{{ $t('problemEditor.revision') }}</span>
+            <span>{{ $t('problemEditor.state') }}</span>
+            <span>{{ $t('problemEditor.visibility') }}</span>
+            <span>{{ $t('problemEditor.changedBy') }}</span>
+            <span>{{ $t('problemEditor.reason') }}</span>
+            <span>{{ $t('problemEditor.createdAt') }}</span>
+            <span>{{ $t('problemEditor.publishedAt') }}</span>
+            <span>{{ $t('common.actions') }}</span>
+          </div>
+          <div
+            v-for="revision in problem.revisions"
+            :key="revision.id"
+            class="data-row revision-grid"
+          >
+            <span>#{{ revision.revisionNo }}</span>
+            <span>{{ revision.state }}</span>
+            <span>{{ revision.visibility }}</span>
+            <span :title="revision.createdBy">
+              {{ actorLabel(revision.createdBy) }}
+            </span>
+            <span class="table-note">
+              {{ revision.reason || '—' }}
+            </span>
+            <span>{{ formatDateTime(revision.createdAt) }}</span>
+            <span>{{ formatDateTime(revision.publishedAt) }}</span>
+            <span class="table-actions">
+              <button
+                type="button"
+                @click="previewRevision = revision"
+              >
+                {{ $t('statement.preview') }}
+              </button>
+              <ReasonAction
+                :action-label="$t('common.restore')"
+                :auto-reason="restoreReason(revision)"
+                button-class="small-button"
+                :disabled="
+                  restoringRevisionId === revision.id ||
+                    revision.id === problem.currentRevisionId
+                "
+                @run="(reason: string) => restoreRevision(revision, reason)"
+              />
+            </span>
+          </div>
+        </section>
+        <section
+          v-if="previewRevision"
+          class="card"
         >
-          <span>#{{ revision.revisionNo }}</span>
-          <span>{{ revision.state }}</span>
-          <span>{{ revision.visibility }}</span>
-          <span :title="revision.createdBy">
-            {{ actorLabel(revision.createdBy) }}
-          </span>
-          <span class="table-note">
-            {{ revision.reason || '—' }}
-          </span>
-          <span>{{ formatDateTime(revision.createdAt) }}</span>
-          <span>{{ formatDateTime(revision.publishedAt) }}</span>
-          <span class="table-actions">
+          <div class="inline-toolbar">
+            <h2>#{{ previewRevision.revisionNo }}</h2>
             <button
               type="button"
-              @click="previewRevision = revision"
+              @click="previewRevision = null"
             >
-              {{ $t('statement.preview') }}
+              {{ $t('common.cancel') }}
             </button>
-            <ReasonAction
-              :action-label="$t('common.restore')"
-              :auto-reason="restoreReason(revision)"
-              button-class="small-button"
-              :disabled="
-                restoringRevisionId === revision.id ||
-                  revision.id === problem.currentRevisionId
-              "
-              @run="(reason: string) => restoreRevision(revision, reason)"
-            />
-          </span>
-        </div>
-      </section>
-      <section
-        v-if="previewRevision && editorPanel === 'config'"
-        class="card"
-      >
-        <div class="inline-toolbar">
-          <h2>#{{ previewRevision.revisionNo }}</h2>
-          <button
-            type="button"
-            @click="previewRevision = null"
+          </div>
+          <dl class="revision-preview-meta">
+            <div>
+              <dt>{{ $t('problemEditor.state') }}</dt>
+              <dd>{{ previewRevision.state }}</dd>
+            </div>
+            <div>
+              <dt>{{ $t('problemEditor.visibility') }}</dt>
+              <dd>{{ previewRevision.visibility }}</dd>
+            </div>
+            <div>
+              <dt>{{ $t('problemEditor.fields.type') }}</dt>
+              <dd>{{ previewRevision.typeCode }}</dd>
+            </div>
+            <div>
+              <dt>{{ $t('problemEditor.fields.timeLimit') }}</dt>
+              <dd>{{ previewRevision.timeLimitMs }} ms</dd>
+            </div>
+            <div>
+              <dt>{{ $t('problemEditor.fields.memoryLimit') }}</dt>
+              <dd>{{ formatMemoryKb(previewRevision.memoryLimitKb) }}</dd>
+            </div>
+            <div>
+              <dt>{{ $t('problemEditor.changedBy') }}</dt>
+              <dd>{{ actorLabel(previewRevision.createdBy) }}</dd>
+            </div>
+            <div>
+              <dt>{{ $t('problemEditor.reason') }}</dt>
+              <dd>{{ previewRevision.reason || '—' }}</dd>
+            </div>
+            <div>
+              <dt>{{ $t('problemEditor.createdAt') }}</dt>
+              <dd>{{ formatDateTime(previewRevision.createdAt) }}</dd>
+            </div>
+            <div>
+              <dt>{{ $t('problemEditor.publishedAt') }}</dt>
+              <dd>{{ formatDateTime(previewRevision.publishedAt) }}</dd>
+            </div>
+          </dl>
+          <select
+            :value="historyContent?.locale"
+            @change="
+              historyLocale = ($event.target as HTMLSelectElement).value as Locale
+            "
           >
-            {{ $t('common.cancel') }}
-          </button>
-        </div>
-        <select
-          :value="historyContent?.locale"
-          @change="
-            historyLocale = ($event.target as HTMLSelectElement).value as Locale
-          "
-        >
-          <option
-            v-for="item in previewRevision.locales.filter((item) =>
-              item.title.trim(),
-            )"
-            :key="item.locale"
-            :value="item.locale"
-          >
-            {{ item.locale }}
-          </option>
-        </select>
-        <h2>{{ historyContent?.title }}</h2>
-        <StatementRenderer
-          v-if="historyContent"
-          :content="historyContent"
-        />
-      </section>
+            <option
+              v-for="item in previewRevision.locales.filter((item) =>
+                item.title.trim(),
+              )"
+              :key="item.locale"
+              :value="item.locale"
+            >
+              {{ item.locale }}
+            </option>
+          </select>
+          <h2>{{ historyContent?.title }}</h2>
+          <StatementRenderer
+            v-if="historyContent"
+            :content="historyContent"
+          />
+        </section>
+      </template>
     </template>
   </section>
 </template>
 
 <style scoped>
-.editor-back {
-  min-width: min(360px, 100%);
-  padding: 10px 18px;
-  border-radius: var(--button-radius);
-  background: var(--primary);
-  color: white;
-  text-align: center;
-  text-decoration: none;
-}
-.editor-back:hover {
-  background: color-mix(in srgb, var(--primary) 84%, white);
-  color: white;
-}
 .editor-tabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   margin-top: 0;
 }
 .editor-tabs button {
@@ -821,5 +1056,36 @@ onMounted(load)
 }
 .field-hint {
   font-size: 0.78rem;
+}
+.draft-hint {
+  font-size: 12px;
+  margin-top: 2px;
+}
+.draft-restored {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  border-left: 3px solid var(--primary);
+}
+.revision-preview-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 16px;
+  margin: 0 0 16px;
+}
+.revision-preview-meta div {
+  min-width: 0;
+}
+.revision-preview-meta dt {
+  font-size: 12px;
+  opacity: 0.65;
+}
+.revision-preview-meta dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 </style>

@@ -71,9 +71,9 @@ try {
       body: "window.counter=0;window.grecaptcha={ready:cb=>cb(),render:()=>0,reset:()=>{},execute:async(k,{action})=>action+'-'+(++window.counter)};window.__hsojRecaptchaOnload()",
     }),
   )
-  await page.route('**/api/v1/**', async (route) => {
+  await page.route(/localhost:5175\/api\//, async (route) => {
     const req = route.request(),
-      path = new URL(req.url()).pathname.replace('/api/v1', ''),
+      path = new URL(req.url()).pathname.replace('/api', ''),
       method = req.method(),
       body = req.postDataJSON(),
       headers = req.headers()
@@ -84,6 +84,16 @@ try {
         contentType: 'application/json',
         body: JSON.stringify({ data }),
       })
+    if (path === '/auth/me')
+      return reply({
+        id: 'u',
+        email: 'probe@hsoj.local',
+        displayName: 'Probe',
+        preferredLocale: 'en-US',
+        role: 'user',
+        defaultCodeOpen: true,
+      })
+    if (path === '/languages') return reply({ items: [] })
     if (path.startsWith('/domains/'))
       return reply({
         id: path.split('/')[2],
@@ -136,6 +146,33 @@ try {
         id: `00000000-0000-4000-8000-${String(uploaded++).padStart(12, '0')}`,
       })
     }
+    if (path === '/problems/sum')
+      return reply({
+        id: 'p',
+        slug: 'sum',
+        ownerId: uid,
+        bankId: 'bank',
+        grants: [],
+        revisions: [],
+        currentRevisionId: 'r1',
+        currentRevision: {
+          id: 'r1',
+          revisionNo: 1,
+          problemId: 'p',
+          visibility: 'public',
+          typeCode: 'traditional',
+          typeConfig: {},
+          timeLimitMs: 1000,
+          memoryLimitKb: 262144,
+          locales: [{ locale: 'en-US', title: 'Sum' }],
+          createdBy: uid,
+          createdAt: new Date().toISOString(),
+          publishedAt: new Date().toISOString(),
+          state: 'active',
+        },
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })
     return reply({ items: [] })
   })
   await page.route('**/workspace-test', (route) =>
@@ -172,7 +209,7 @@ try {
   await page.locator('dialog[open] textarea').fill(' edited\n')
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await page.waitForFunction(() =>
-    document.querySelector('.page-heading')?.textContent.includes('#2'),
+    document.querySelector('.testdata-status')?.textContent.includes('#2'),
   )
   assert.equal(snapshot.groups[0].cases[0].input.text, ' edited\n')
   assert.equal(calls.filter((c) => c.path === '/files').length, 0)
@@ -184,7 +221,7 @@ try {
   await page.getByRole('checkbox', { name: 'Enable subtasks' }).check()
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
   await page.waitForFunction(() =>
-    document.querySelector('.page-heading')?.textContent.includes('#3'),
+    document.querySelector('.testdata-status')?.textContent.includes('#3'),
   )
   assert.equal(snapshot.typeCode, 'interactive')
   assert.equal(snapshot.subtaskMode, true)
@@ -193,7 +230,7 @@ try {
   await row.locator('input').fill('Restore for acceptance')
   await row.getByRole('button', { name: 'Restore', exact: true }).click()
   await page.waitForFunction(() =>
-    document.querySelector('.page-heading')?.textContent.includes('#4'),
+    document.querySelector('.testdata-status')?.textContent.includes('#4'),
   )
   assert.equal(snapshot.typeCode, 'traditional')
   assert.equal(snapshot.reason, 'Restore for acceptance')
@@ -262,9 +299,10 @@ try {
       'communication',
   )
   await go('/blogs')
+  // 旧 /testdata 地址已重定向到编辑页 testdata 选项卡；被离开守卫拦下后仍停在编辑页。
   assert.equal(
     await page.evaluate(() => window.router.currentRoute.value.path),
-    '/problems/sum/testdata',
+    '/problems/sum/edit',
   )
   failSave = false
   await page.getByRole('button', { name: 'Save draft', exact: true }).click()
@@ -279,7 +317,7 @@ try {
   await page.locator('.case-tile').last().click()
   await page.locator('dialog[open] textarea').first().fill(' 42\n')
   await page.getByRole('button', { name: 'Done', exact: true }).click()
-  await page.waitForFunction(version => document.querySelector('.page-heading')?.textContent.includes('#' + (version + 1)), currentVersion)
+  await page.waitForFunction(version => document.querySelector('.testdata-status')?.textContent.includes('#' + (version + 1)), currentVersion)
   assert.equal(snapshot.groups.reduce((n, g) => n + g.cases.length, 0), caseCount + 1)
   assert.equal(snapshot.groups.at(-1).cases.at(-1).input.text, ' 42\n')
   assert.equal(snapshot.groups.at(-1).cases.at(-1).expectedOutput.text, '')

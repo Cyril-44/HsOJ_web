@@ -13,7 +13,6 @@ import ProblemEditPage from '../pages/ProblemEditPage.vue'
 import ProblemGrantsPage from '../pages/ProblemGrantsPage.vue'
 import ProblemSubmitPage from '../pages/ProblemSubmitPage.vue'
 import ProblemSubmissionsPage from '../pages/ProblemSubmissionsPage.vue'
-import ProblemTestdataPage from '../pages/ProblemTestdataPage.vue'
 import ProblemsPage from '../pages/ProblemsPage.vue'
 import ProblemIdePage from '../pages/ProblemIdePage.vue'
 import type { DomainKind } from '../shared/domain/types'
@@ -72,9 +71,16 @@ export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
       meta: { title: 'problem.submissions', authRequired: true, domainKind },
     },
     {
+      // 测试数据工作台已并入题目编辑页的「测试数据」选项卡；
+      // 旧地址永久重定向，保持既有链接/收藏可用。
       path: 'problems/:slug/testdata',
-      component: ProblemTestdataPage,
-      meta: { title: 'problem.testdata', authRequired: true, domainKind },
+      redirect: (to) => ({
+        path: String(to.params.slug)
+          ? to.path.replace(/\/testdata$/, '/edit')
+          : to.path,
+        query: { ...to.query, tab: 'testdata' },
+        replace: true,
+      }),
     },
     {
       path: 'problems/:slug/grants',

@@ -104,10 +104,6 @@ const DYNAMIC_PREFIXES: Array<{ prefix: string; keys: string[] }> = [
     keys: ['submit', 'rejudge', 'appeal', 'admin'],
   },
   {
-    prefix: 'problem.difficultyValue.',
-    keys: ['unrated', 'easy', 'medium', 'hard'],
-  },
-  {
     prefix: 'problem.myStatus.',
     keys: ['solved', 'attempted'],
   },

@@ -32,7 +32,7 @@ try {
       })
     },
   )
-  await page.route('**/api/v1/**', async (route) => {
+  await page.route(/localhost:5175\/api\//, async (route) => {
     const req = route.request()
     requests.push({
       path: new URL(req.url()).pathname,

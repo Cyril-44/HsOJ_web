@@ -1,19 +1,22 @@
-import type { ProblemDifficulty, ProblemStats } from './types'
+import type { ProblemStats } from './types'
 
 /** 标签字典契约限制（openapi：maxLength 32、maxItems 16）。 */
 export const TAG_MAX_LENGTH = 32
 export const TAG_MAX_COUNT = 16
 
-/** 题目难度枚举顺序（与编辑页下拉一致；unrated 为缺省值）。 */
-export const PROBLEM_DIFFICULTIES: ProblemDifficulty[] = [
-  'unrated',
-  'easy',
-  'medium',
-  'hard',
-]
+/**
+ * 难度为整数（越大越难；0/缺省 = 未评级）。TopCoder 题库约定 1..5：
+ * Div2 1（最简）→ Div1 3（最难）。
+ */
+export const DIFFICULTY_MIN = 0
 
-export function difficultyLabelKey(value: ProblemDifficulty): string {
-  return `problem.difficultyValue.${value}`
+export function isUnratedDifficulty(value: number | undefined | null): boolean {
+  return value === undefined || value === null || value <= DIFFICULTY_MIN
+}
+
+/** 列表/详情的难度徽标文案：数字，未评级显示占位文案键。 */
+export function difficultyBadge(value: number | undefined | null): string {
+  return isUnratedDifficulty(value) ? '' : String(value)
 }
 
 /**

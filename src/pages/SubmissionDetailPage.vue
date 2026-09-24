@@ -40,6 +40,16 @@ const revision = computed(() => submission.value?.currentRevision)
 const isRunning = computed(() =>
   ['queued', 'running'].includes(revision.value?.status ?? ''),
 )
+/** 正在浏览的历史修订；null = 最新评测结果。 */
+const viewingRevision = ref<SubmissionRevision | null>(null)
+const shownRevision = computed(() => viewingRevision.value ?? revision.value)
+function viewRevision(item: SubmissionRevision) {
+  viewingRevision.value = item
+  view.value = 'cases'
+}
+function backToLatest() {
+  viewingRevision.value = null
+}
 
 async function loadSubmission() {
   try {
@@ -303,6 +313,29 @@ async function downloadCompileOutput() {
         {{ $t('submission.liveUpdate') }}：{{ eventMessage || t('submission.connecting') }}
       </p>
 
+      <!-- 历史修订浏览提示：数据可能已变，输入/答案不提供下载 -->
+      <div
+        v-if="viewingRevision"
+        class="card history-banner"
+        role="status"
+      >
+        <span>
+          {{
+            $t('submission.historyBanner', {
+              n: viewingRevision.revisionNo,
+              time: formatTime(viewingRevision.createdAt),
+            })
+          }}
+        </span>
+        <button
+          type="button"
+          class="secondary"
+          @click="backToLatest"
+        >
+          {{ $t('submission.historyBack') }}
+        </button>
+      </div>
+
       <div class="tabs">
         <button
           :class="{ active: view === 'cases' }"
@@ -327,13 +360,14 @@ async function downloadCompileOutput() {
         </button>
       </div>
 
-      <!-- 测试点：子任务分组 + 下拉详情 -->
+      <!-- 测试点：子任务分组 + 下拉详情（历史修订同样可浏览） -->
       <SubmissionCaseList
-        v-if="view === 'cases' && revision"
-        :cases="revision.cases"
-        :subtask-results="revision.subtaskResults"
+        v-if="view === 'cases' && shownRevision"
+        :cases="shownRevision.cases"
+        :subtask-results="shownRevision.subtaskResults"
         :problem-slug="submission.problemSlug"
         :submission-id="submission.id"
+        :testdata-downloads="!viewingRevision"
       />
 
       <div
@@ -389,7 +423,17 @@ async function downloadCompileOutput() {
           </span>
           <span>{{ item.score }}</span>
           <span>{{ formatTime(item.createdAt) }}</span>
-          <span>{{ formatTime(item.finishedAt) }}</span>
+          <span>
+            {{ formatTime(item.finishedAt) }}
+            <button
+              v-if="item.id !== revision?.id"
+              type="button"
+              class="small-button"
+              @click="viewRevision(item)"
+            >
+              {{ $t('submission.viewCases') }}
+            </button>
+          </span>
         </div>
       </div>
     </template>
@@ -451,6 +495,15 @@ async function downloadCompileOutput() {
 .compile-output pre {
   max-height: 240px;
   overflow: auto;
+}
+
+.history-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-left: 3px solid #b8860b;
 }
 
 .submission-revision-grid {

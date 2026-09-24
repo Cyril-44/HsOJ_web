@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   acceptancePercent,
-  difficultyLabelKey,
+  difficultyBadge,
+  isUnratedDifficulty,
   normalizeTagInput,
-  PROBLEM_DIFFICULTIES,
+  DIFFICULTY_MIN,
   TAG_MAX_COUNT,
   TAG_MAX_LENGTH,
 } from './problem-meta'
@@ -23,16 +24,24 @@ describe('normalizeTagInput', () => {
   })
 })
 
-describe('difficultyLabelKey', () => {
-  it('覆盖全部难度枚举并指向词条路径', () => {
-    expect(PROBLEM_DIFFICULTIES).toEqual([
-      'unrated',
-      'easy',
-      'medium',
-      'hard',
-    ])
-    for (const value of PROBLEM_DIFFICULTIES)
-      expect(difficultyLabelKey(value)).toBe(`problem.difficultyValue.${value}`)
+describe('difficulty 整数语义', () => {
+  it('DIFFICULTY_MIN 为 0（未评级）', () => {
+    expect(DIFFICULTY_MIN).toBe(0)
+  })
+
+  it('0/缺省/负数均视为未评级', () => {
+    expect(isUnratedDifficulty(undefined)).toBe(true)
+    expect(isUnratedDifficulty(null)).toBe(true)
+    expect(isUnratedDifficulty(0)).toBe(true)
+    expect(isUnratedDifficulty(-1)).toBe(true)
+    expect(isUnratedDifficulty(3)).toBe(false)
+  })
+
+  it('徽标文案：有值显示数字，未评级为空串', () => {
+    expect(difficultyBadge(4)).toBe('4')
+    expect(difficultyBadge(1)).toBe('1')
+    expect(difficultyBadge(0)).toBe('')
+    expect(difficultyBadge(undefined)).toBe('')
   })
 })
 
@@ -48,15 +57,15 @@ describe('acceptancePercent', () => {
     expect(
       acceptancePercent({ submissionCount: 100, acceptedCount: 63 }),
     ).toBe('63%')
-    expect(
-      acceptancePercent({ submissionCount: 3, acceptedCount: 2 }),
-    ).toBe('67%')
+    expect(acceptancePercent({ submissionCount: 3, acceptedCount: 2 })).toBe(
+      '67%',
+    )
     expect(
       acceptancePercent({ submissionCount: 100, acceptedCount: 100 }),
     ).toBe('100%')
-    expect(
-      acceptancePercent({ submissionCount: 100, acceptedCount: 0 }),
-    ).toBe('0%')
+    expect(acceptancePercent({ submissionCount: 100, acceptedCount: 0 })).toBe(
+      '0%',
+    )
   })
 
   it('大于 0 但不足 1% 显示 <1%', () => {

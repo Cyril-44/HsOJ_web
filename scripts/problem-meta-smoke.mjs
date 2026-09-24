@@ -50,7 +50,7 @@ const summaries = [
     slug: 'greedy-2',
     currentRevision: { ...revision(), locales: [{ locale: 'zh-CN', title: '贪心题' }] },
     tags: ['贪心'],
-    difficulty: 'hard',
+    difficulty: 5,
     stats: { submissionCount: 1000, acceptedCount: 1 },
     myStatus: 'attempted',
   }),
@@ -69,7 +69,7 @@ summaries.push(
   }),
 )
 summaries[0].tags = ['dp', '数据结构']
-summaries[0].difficulty = 'easy'
+summaries[0].difficulty = 2
 summaries[0].stats = { submissionCount: 100, acceptedCount: 63 }
 summaries[0].myStatus = 'solved'
 detail = { ...summaries[0], revisions: [revision()], grants: [] }
@@ -198,13 +198,13 @@ try {
   // 行 1：已通过 ✓ / easy / 100 / 63%
   assert.equal((await status(0).textContent()).trim(), '✓')
   assert.ok(await status(0).evaluate((el) => el.classList.contains('problem-status--solved')))
-  assert.equal((await stat(0, 0).textContent()).trim(), 'Easy')
+  assert.equal((await stat(0, 0).textContent()).trim(), '2')
   assert.equal((await stat(0, 1).textContent()).trim(), '100')
   assert.equal((await stat(0, 2).textContent()).trim(), '63%')
   // 行 2：提交未过 ✗ / hard / 50 / <1%
   assert.equal((await status(1).textContent()).trim(), '✗')
   assert.ok(await status(1).evaluate((el) => el.classList.contains('problem-status--attempted')))
-  assert.equal((await stat(1, 0).textContent()).trim(), 'Hard')
+  assert.equal((await stat(1, 0).textContent()).trim(), '5')
   assert.equal((await stat(1, 2).textContent()).trim(), '<1%')
   // 行 3：未提交留空，缺省元数据显示 —
   assert.equal((await status(2).textContent()).trim(), '')
@@ -260,9 +260,14 @@ try {
     (await page.locator('.tag-chip').allTextContents()).map((s) => s.replace('×', '').trim()),
     ['dp', '数据结构'],
   )
+  console.log('DEBUG inputs:', await page.evaluate(() =>
+    [...document.querySelectorAll('.problem-config-fields input, .problem-config-fields select')].map((el) => ({
+      tag: el.tagName, type: el.type ?? null, value: el.value?.slice(0, 20),
+    })),
+  ))
   assert.equal(
-    await page.locator('select').filter({ has: page.locator('option', { hasText: 'Medium' }) }).first().inputValue(),
-    'easy',
+    await page.locator('.problem-config-fields input[type="number"]').nth(2).inputValue(),
+    '2',
   )
   // 聚焦空输入：热门字典（去掉已选）
   await tagInput.click()
@@ -291,11 +296,8 @@ try {
   )
   await page.keyboard.press('Enter')
   await page.waitForFunction(() => document.querySelectorAll('.tag-chip').length === 4)
-  await page
-    .locator('select')
-    .filter({ has: page.locator('option', { hasText: 'Medium' }) })
-    .first()
-    .selectOption('medium')
+  // 难度改为整数 3
+  await page.locator('.problem-config-fields input[type="number"]').nth(2).fill('3')
 
   // ── 保存：仅元数据变化 → 只调 meta 端点，不创建修订 ──
   const writesBefore = calls.filter((c) => c.method !== 'GET').length
@@ -312,7 +314,7 @@ try {
   assert.equal(meta.path, '/problems/dp-1/meta')
   assert.deepEqual(meta.body, {
     tags: ['dp', '数据结构', '贪心', '新标签'],
-    difficulty: 'medium',
+    difficulty: 3,
     languages: [],
   })
   assert.equal(meta.headers.authorization, 'Bearer token')

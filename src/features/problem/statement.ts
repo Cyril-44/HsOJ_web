@@ -177,3 +177,25 @@ export function moveItem<T>(items: T[], from: number, to: number) {
     return
   items.splice(to, 0, items.splice(from, 1)[0])
 }
+
+function sameJson(left: unknown, right: unknown) {
+  return JSON.stringify(left) === JSON.stringify(right)
+}
+
+/**
+ * 保存/发布回包会整体深拷贝草稿；逐位比较板块与样例，内容未变的沿用旧对象，
+ * 让编辑器的稳定键保持不变（否则每次保存整列表都会重播进出场动画）。
+ */
+export function reconcileContent(
+  previous: LocalizedContent,
+  next: LocalizedContent,
+): void {
+  if (previous.sections && next.sections && previous.sections.length === next.sections.length)
+    next.sections = next.sections.map((section, index) =>
+      sameJson(section, previous.sections![index]) ? previous.sections![index] : section,
+    )
+  if (previous.samples && next.samples && previous.samples.length === next.samples.length)
+    next.samples = next.samples.map((sample, index) =>
+      sameJson(sample, previous.samples![index]) ? previous.samples![index] : sample,
+    )
+}

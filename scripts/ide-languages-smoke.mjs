@@ -350,7 +350,7 @@ try {
 
   assert.deepEqual(errors, [])
   console.log(
-    'IDE + pinned-language acceptance passed: two-level picker with options badge, template prefill, sample tabs with editable input, run payload (language ref/source/input), stdout/stderr panels, compile-error panel without stdout, add/remove custom sample tabs with editable input, problem-editor language manager (catalog chips, meta PATCH with full pinned list incl. bare 'go'), submit template switch confirm/cancel, submission language reference.',
+    'IDE + pinned-language acceptance passed: two-level picker with options badge, template prefill, sample tabs with editable input, run payload (language ref/source/input), stdout/stderr panels, compile-error panel without stdout, add/remove custom sample tabs with editable input, problem-editor language manager (catalog chips, meta PATCH with full pinned list incl. bare go), submit template switch confirm/cancel, submission language reference.',
   )
 } finally {
   await browser.close()

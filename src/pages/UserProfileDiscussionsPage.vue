@@ -14,6 +14,7 @@ import { getApiErrorMessage } from '../shared/api/http'
  */
 const route = useRoute()
 const userId = computed(() => String(route.params.id ?? ''))
+const isSelf = computed(() => auth.user?.id === userId.value)
 
 const items = ref<DiscussionListItem[]>([])
 const isLoading = ref(true)
@@ -38,7 +39,13 @@ onMounted(load)
 <template>
   <section class="page">
     <div class="page-heading">
-      <h1>{{ $t('profile.tabs.discussions') }}</h1>
+      <h1>
+        {{
+          isSelf
+            ? $t('profile.tabs.discussions')
+            : $t('profile.tabs.other.discussions')
+        }}
+      </h1>
       <RouterLink
         v-if="auth.user?.id === userId"
         class="primary"

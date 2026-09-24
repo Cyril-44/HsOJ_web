@@ -3,8 +3,13 @@ import assert from 'node:assert/strict'
 const browser = await chromium.launch({ headless: true })
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
-  await page.route('**/api/v1/**', route => route.fulfill({ contentType: 'application/json', body: '{"data":{"items":[]}}' }))
-  await page.route('https://www.recaptcha.net/**', route => route.abort())
+  await page.route(/localhost:5175\/api\//, route => route.fulfill({ contentType: 'application/json', body: '{"data":{"items":[]}}' }))
+  // The dev server runs with captcha keys configured; serve a no-op script
+  // instead of aborting so the login page finishes initialization.
+  await page.route('https://www.recaptcha.net/**', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: "window.n=0;window.grecaptcha={ready:cb=>cb(),render:()=>0,reset:()=>{},execute:async(k,{action})=>action+'-'+(++window.n)};window.__hsojRecaptchaOnload()",
+  }))
   await page.goto(process.env.SMOKE_URL || 'http://localhost:5175/login')
   await page.locator('.login-card').waitFor()
   await page.evaluate(async () => {

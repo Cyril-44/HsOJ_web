@@ -26,6 +26,8 @@ const props = defineProps<{
   problemSlug: string
   /** 下载文件名用：选手输出文件以提交 UUID 命名。 */
   submissionId: string
+  /** 测试数据可能已更新：历史评测记录不提供输入/答案下载（预览保留）。 */
+  testdataDownloads?: boolean
 }>()
 
 const expandedCaseIds = ref<Set<string>>(new Set())
@@ -108,6 +110,14 @@ function artifactsOf(item: SubmissionCaseResult) {
   return ARTIFACT_FIELDS.filter(
     (field) => (item.artifacts?.[field.key] as SubmissionArtifact | undefined) !== undefined,
   )
+}
+
+/** 输入/答案引用自测试数据；历史评测的这两类文件不提供下载。 */
+function downloadable(item: SubmissionCaseResult, key: string): boolean {
+  if (!item.artifacts?.[key as keyof NonNullable<SubmissionCaseResult['artifacts']>]?.fileId)
+    return false
+  if (props.testdataDownloads !== false) return true
+  return !['input', 'answer'].includes(key)
 }
 
 /** 文件名安全化：路径分隔符、空白与控制字符压成下划线。 */
@@ -221,6 +231,12 @@ function formatBytes(bytes?: number): string {
           class="case-detail"
         >
           <p
+            v-if="props.testdataDownloads === false"
+            class="muted history-download-note"
+          >
+            {{ $t('submission.artifact.historyDownloadsDisabled') }}
+          </p>
+          <p
             v-if="item.checkerMessage"
             class="case-checker-message"
           >
@@ -253,7 +269,7 @@ function formatBytes(bytes?: number): string {
                   </template>
                 </span>
                 <button
-                  v-if="item.artifacts?.[field.key]?.fileId"
+                  v-if="downloadable(item, field.key)"
                   class="secondary-action"
                   type="button"
                   @click="download(item.artifacts![field.key]!, item, field.key)"
@@ -345,6 +361,11 @@ function formatBytes(bytes?: number): string {
 .case-detail {
   padding: 4px 6px 12px;
   border-top: 1px dashed color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.history-download-note {
+  font-size: 12px;
+  margin: 6px 0 0;
 }
 
 .case-checker-message {

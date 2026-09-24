@@ -12,7 +12,8 @@ import type {
 } from '../features/problem/types'
 import {
   acceptancePercent,
-  difficultyLabelKey,
+  difficultyBadge,
+  isUnratedDifficulty,
 } from '../features/problem/problem-meta'
 import { useAuthStore } from '../features/auth/stores/auth'
 import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
@@ -596,7 +597,7 @@ onMounted(loadProblem)
             </RouterLink>
             <RouterLink
               class="side-action side-action--testdata"
-              :to="domainPath(`/problems/${problem.slug}/testdata`)"
+              :to="domainPath(`/problems/${problem.slug}/edit?tab=testdata`)"
             >
               {{ $t('problem.testdata') }}
             </RouterLink>
@@ -691,7 +692,14 @@ onMounted(loadProblem)
               <div>
                 <dt>{{ $t('problem.difficulty') }}</dt>
                 <dd>
-                  {{ problem.difficulty ? $t(difficultyLabelKey(problem.difficulty)) : '—' }}
+                  <span
+                    v-if="!isUnratedDifficulty(problem.difficulty)"
+                    class="difficulty-badge"
+                  >{{ difficultyBadge(problem.difficulty) }}</span>
+                  <span
+                    v-else
+                    class="muted"
+                  >{{ $t('problem.difficultyUnrated') }}</span>
                 </dd>
               </div>
               <div>
@@ -771,7 +779,9 @@ onMounted(loadProblem)
                   <RouterLink
                     class="meta-actor"
                     :to="`/users/${problem.metaUpdatedBy}/profile`"
-                  >{{ actorLabel(problem.metaUpdatedBy) }}</RouterLink>
+                  >
+                    {{ actorLabel(problem.metaUpdatedBy) }}
+                  </RouterLink>
                   <span class="muted side-info-note">
                     {{ formatDateTime(problem.metaUpdatedAt ?? null) }}
                   </span>

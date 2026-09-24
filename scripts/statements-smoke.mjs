@@ -64,9 +64,11 @@ try {
       body: "window.n=0;window.grecaptcha={ready:cb=>cb(),render:()=>0,reset:()=>{},execute:async(k,{action})=>action+'-'+(++window.n)};window.__hsojRecaptchaOnload()",
     }),
   )
-  await page.route('**/api/v1/**', async (route) => {
+  // The app's axios base is VITE_API_BASE_URL=/api/ — match by regex so the
+  // mocks intercept regardless of the /v1 segment (see problem-meta-smoke).
+  await page.route(/localhost:5175\/api\//, async (route) => {
     const req = route.request(),
-      path = new URL(req.url()).pathname.replace('/api/v1', ''),
+      path = new URL(req.url()).pathname.replace('/api', ''),
       method = req.method(),
       body = req.postDataJSON()
     calls.push({ path, method, body, headers: req.headers() })
@@ -75,6 +77,19 @@ try {
         contentType: 'application/json',
         body: JSON.stringify({ data }),
       })
+    if (path === '/auth/me')
+      return reply({
+        id: 'u',
+        email: 'author@hsoj.local',
+        displayName: 'Author',
+        preferredLocale: 'en-US',
+        role: 'user',
+        defaultCodeOpen: true,
+      })
+    if (path === '/languages') return reply({ items: [] })
+    if (path === '/contests') return reply({ items: [], total: 0 })
+    if (path === '/users/u/profile')
+      return reply({ displayName: 'Author' })
     if (path === '/problem-banks')
       return reply({
         items: [
@@ -262,10 +277,19 @@ try {
   await sections.first().locator('input[maxlength="255"]').fill('Background')
   await sections.last().locator('input[maxlength="255"]').fill('Hint')
   await page.setViewportSize({ width: 1400, height: 12000 })
-  await sections
-    .last()
-    .locator('[draggable]')
-    .dragTo(sections.first().locator('[draggable]'))
+  // Pointer-based drag: press the last block's handle, drag onto the first, release.
+  const from = await sections.last().locator('.drag-handle').boundingBox()
+  const to = await sections.first().locator('.drag-handle').boundingBox()
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
+    steps: 14,
+  })
+  await page.waitForTimeout(400) // let the repel reorder settle
+  console.log('DRAG-DEBUG dragging class:', await page.locator('.ordered-item.is-dragging').count())
+  await page.mouse.up()
+  await page.waitForTimeout(300)
+  console.log('DRAG-DEBUG order:', await page.evaluate(() => [...document.querySelectorAll('.ordered-item input[maxlength="255"]')].map((i) => i.value).join(',')))
   await page.setViewportSize({ width: 1280, height: 900 })
   await save()
   let cn = detail.currentRevision.locales.find((l) => l.locale === 'zh-CN')
@@ -274,6 +298,82 @@ try {
   assert.equal(
     cn.sections.find((s) => s.type === 'sample').sample.input,
     ' 1\n\n',
+  )
+  // Same-type insert: a new block inherits the type of the block whose button was clicked.
+  const items = page.locator('.ordered-item')
+  // save() rebuilds drafts; unchanged sections keep identity, so the list settles
+  // back at 8 blocks once any leave/enter transitions finish.
+  await page.waitForFunction(
+    () => {
+      const blocks = document.querySelectorAll('.ordered-item')
+      return (
+        blocks.length === 8 &&
+        ![...blocks].some((el) => el.className.includes('leave'))
+      )
+    },
+    { polling: 250 },
+  )
+  await items
+    .nth(5)
+    .getByRole('button', { name: 'Insert below', exact: true })
+    .click()
+  await page.waitForFunction(
+    () => document.querySelectorAll('.ordered-item').length === 9,
+    { polling: 250 },
+  )
+  assert.ok(
+    (await items.nth(6).locator('.statement-sample textarea').count()) > 0,
+  )
+  // Cancelling a type change keeps content and resets the select; the interpolated
+  // target type is shown in the warning.
+  await items.nth(5).locator('select').selectOption('markdown')
+  const dialogText = await page.getByRole('dialog').textContent()
+  assert.ok(dialogText?.includes('"Markdown"'), dialogText)
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Cancel', exact: true })
+    .click()
+  await page.waitForFunction(
+    () =>
+      (
+        document.querySelectorAll('.ordered-item')[5]?.querySelector('select')
+          ?.value ?? ''
+      ) === 'sample',
+    { polling: 250 },
+  )
+  assert.ok(
+    (await items.nth(5).locator('.statement-sample textarea').count()) > 0,
+  )
+  // Confirming swaps the block to the new (empty) type in place.
+  await items.nth(5).locator('select').selectOption('pdf')
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Confirm', exact: true })
+    .click()
+  await items.locator('input[placeholder="UUID"]').waitFor()
+  await page.waitForFunction(
+    () =>
+      ![...document.querySelectorAll('.ordered-item')].some((el) =>
+        el.className.includes('leave'),
+      ),
+    { polling: 250 },
+  )
+  // Blank switches are immediate (nothing to lose) — back to markdown, no dialog.
+  await items.nth(5).locator('select').selectOption('markdown')
+  await page.waitForFunction(
+    () => {
+      const block = document.querySelectorAll('.ordered-item')[5]
+      return (
+        block?.querySelector('select')?.value === 'markdown' &&
+        !block.className.includes('leave') &&
+        !block.querySelector('input[placeholder="UUID"]')
+      )
+    },
+    { polling: 250 },
+  )
+  assert.equal(
+    await items.nth(5).locator('input[placeholder="UUID"]').count(),
+    0,
   )
   await language('zh-CN')
   await mode().selectOption('pdf')
@@ -341,9 +441,7 @@ try {
   // Restore immutable original revision using its existing API and reason.
   await page.evaluate(() => window.router.push('/problems/sum/edit'))
   await title().waitFor()
-  await page
-    .getByRole('tab', { name: 'Problem configuration', exact: true })
-    .click()
+  await page.getByRole('tab', { name: 'History', exact: true }).click()
   await page
     .locator('.revision-history .data-row')
     .filter({ hasText: '#' + original.revisionNo })
@@ -388,7 +486,7 @@ try {
   )
   assert.deepEqual(errors, [])
   console.log(
-    'Statement acceptance passed: creation, locales/removal, all modes, samples, sections/drag, selectable PDF text/pages/errors/cleanup, history restore, auth/CAPTCHA.',
+    'Statement acceptance passed: creation, locales/removal, all modes, samples, sections (same-type insert, type change confirm/cancel, drag), selectable PDF text/pages/errors/cleanup, history restore, auth/CAPTCHA.',
   )
 } finally {
   await browser.close()

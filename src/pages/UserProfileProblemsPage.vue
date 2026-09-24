@@ -53,7 +53,13 @@ onMounted(load)
 <template>
   <section class="page">
     <div class="page-heading">
-      <h1>{{ $t('profile.tabs.problems') }}</h1>
+      <h1>
+        {{
+          isSelf
+            ? $t('profile.tabs.problems')
+            : $t('profile.tabs.other.problems')
+        }}
+      </h1>
       <RouterLink
         v-if="isSelf"
         class="primary"

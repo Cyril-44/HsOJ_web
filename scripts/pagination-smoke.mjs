@@ -6,13 +6,14 @@ import { writeFile, rm } from 'node:fs/promises'
 const TOTAL = 120
 const problems = Array.from({ length: TOTAL }, (_, i) => ({
   id: `p${i}`,
-  bankId: 'bank',
+  domainId: '0',
+  bankId: 'bank-main',
   slug: `slug-${String(i).padStart(3, '0')}`,
   ownerId: 'u',
   currentRevisionId: 'r',
   createdAt: new Date().toISOString(),
   updatedAt: new Date().toISOString(),
-  bank: { displayName: 'Local' },
+  bank: { id: 'bank-main', displayName: 'Local' },
   currentRevision: {
     id: 'r',
     revisionNo: 1,
@@ -52,6 +53,15 @@ try {
       return reply({ id: '0', kind: 'global', name: 'Global', role: 'owner', allowPermissions: [], denyPermissions: [] })
     if (path === '/problems' && route.request().method() === 'GET')
       return reply({ items: problems })
+    if (path === '/problem-banks')
+      return reply({
+        items: [
+          { id: 'bank-main', displayName: 'Main', isEnabled: true, isPrimary: true },
+        ],
+      })
+    if (path === '/languages') return reply({ items: [] })
+    if (path === '/contests') return reply({ items: [], total: 0 })
+    if (path === '/tags') return reply({ items: [] })
     throw new Error(`Unexpected API ${path}`)
   })
   await writeFile(
@@ -113,7 +123,7 @@ try {
   // 停在第 2 页时缩小结果集（关键词只匹配 1 条）→ 自动收敛回第 1 页
   await bar.locator('.page-btn', { hasText: '2' }).click()
   await page.waitForFunction(() => document.querySelectorAll('.problem-list-row:not(.problem-list-head)')[0].textContent.includes('slug-050'))
-  await page.locator('input[type="search"]').fill('slug-005')
+  await page.locator('.filter-bar input[type="search"]').fill('slug-005')
   await page.waitForFunction(() => document.querySelectorAll('.problem-list-row:not(.problem-list-head)').length === 1)
   assert.equal(await bar.count(), 0, 'single item should hide the bar')
 

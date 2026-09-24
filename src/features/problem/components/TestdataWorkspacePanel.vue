@@ -1,16 +1,14 @@
 <script setup lang="ts">
-import '../features/problem/testdata-recovery'
-import { validateDraft } from '../features/problem/testdata-draft'
+import '../testdata-recovery'
+import { validateDraft } from '../testdata-draft'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useAuthStore } from '../features/auth/stores/auth'
-import { useDomain } from '../shared/domain/useDomain'
-import { resourceGeneration } from '../shared/files/resources'
-import { getApiErrorMessage } from '../shared/api/http'
-import { notify } from '../shared/notifications/notifications'
-import ReasonAction from '../shared/components/ReasonAction.vue'
-import TestdataWorkspaceEditor from '../features/problem/components/TestdataWorkspaceEditor.vue'
+import { useAuthStore } from '../../../features/auth/stores/auth'
+import { resourceGeneration } from '../../../shared/files/resources'
+import { getApiErrorMessage } from '../../../shared/api/http'
+import { notify } from '../../../shared/notifications/notifications'
+import ReasonAction from '../../../shared/components/ReasonAction.vue'
+import TestdataWorkspaceEditor from './TestdataWorkspaceEditor.vue'
 import {
   emptyWorkspace,
   workspacePayload,
@@ -20,12 +18,16 @@ import {
   type TestdataDocument,
   type TestdataHistoryEntry,
   type TestdataSnapshot,
-} from '../features/problem/testdata-workspace'
-const route = useRoute(),
-  auth = useAuthStore(),
-  { domainPath } = useDomain(),
-  { t } = useI18n()
-const slug = computed(() => String(route.params.slug ?? ''))
+} from '../testdata-workspace'
+
+/**
+ * 测试数据工作台面板：作为题目编辑页「测试数据」选项卡嵌入。
+ * 路由级离开守卫由宿主页面（ProblemEditPage）通过 expose 的 leave()
+ * 接管——组件内不能再注册 onBeforeRouteLeave。
+ */
+const props = defineProps<{ slug: string }>()
+const auth = useAuthStore()
+const { t } = useI18n()
 const document = ref(emptyWorkspace()),
   version = ref(0),
   saved = ref('')
@@ -40,7 +42,7 @@ const loadError = ref(''),
 const restoreReasons = ref<Record<number, string>>({})
 const dirty = computed(() => workspaceSignature(document.value) !== saved.value)
 const recoveryKey = computed(
-  () => `oj.testdata-draft:${auth.user?.id ?? 'anonymous'}:${slug.value}`,
+  () => `oj.testdata-draft:${auth.user?.id ?? 'anonymous'}:${props.slug}`,
 )
 const busy = computed(
   () => loading.value || saving.value || uploading.value || !ready.value,
@@ -76,7 +78,7 @@ async function load() {
   loadError.value = ''
   paused.value = false
   try {
-    const snapshot = await testdataWorkspaceApi.read(slug.value)
+    const snapshot = await testdataWorkspaceApi.read(props.slug)
     if (run !== context || !alive) return
     accept(snapshot)
     const raw = localStorage.getItem(recoveryKey.value)
@@ -119,7 +121,7 @@ async function save(reason: string, publish = false): Promise<boolean> {
   if (!dirty.value && !publish) return true
   const run = context,
     session = resourceGeneration.value,
-    target = slug.value,
+    target = props.slug,
     key = recoveryKey.value
   const snapshot = JSON.parse(
     JSON.stringify(document.value),
@@ -189,7 +191,7 @@ async function manualSave(reason: string) {
 async function openHistory() {
   if (busy.value) return
   try {
-    history.value = (await testdataWorkspaceApi.history(slug.value)).items
+    history.value = (await testdataWorkspaceApi.history(props.slug)).items
     for (const entry of history.value)
       restoreReasons.value[entry.version] = t(
         'testdataWorkspace.reasons.restore',
@@ -212,9 +214,9 @@ async function restore(entry: TestdataHistoryEntry, reason: string) {
   saving.value = true
   try {
     if (paused.value)
-      version.value = (await testdataWorkspaceApi.read(slug.value)).version
+      version.value = (await testdataWorkspaceApi.read(props.slug)).version
     const snapshot = await testdataWorkspaceApi.restore(
-      slug.value,
+      props.slug,
       entry.version,
       version.value,
       reason,
@@ -232,7 +234,8 @@ async function restore(entry: TestdataHistoryEntry, reason: string) {
     saving.value = false
   }
 }
-async function leave() {
+/** 供宿主在切走选项卡/离开路由前调用：上传中阻止，脏数据自动落盘。 */
+async function leave(): Promise<boolean> {
   if (uploading.value) {
     notify(t('testdataWorkspace.waitUpload'), 'info')
     return false
@@ -244,10 +247,6 @@ async function leave() {
     (await save(t('testdataWorkspace.reasons.leave')))
   )
 }
-onBeforeRouteLeave(leave)
-onBeforeRouteUpdate(async () => {
-  if (!(await leave())) return false
-})
 function beforeUnload(event: BeforeUnloadEvent) {
   if (!dirty.value && !uploading.value) return
   persistRecovery()
@@ -278,7 +277,10 @@ watch(
   },
   { flush: 'sync' },
 )
-watch(slug, load)
+watch(
+  () => props.slug,
+  () => void load(),
+)
 onMounted(() => {
   void load()
   window.addEventListener('beforeunload', beforeUnload)
@@ -291,29 +293,21 @@ onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', beforeUnload)
   globalThis.document.removeEventListener('visibilitychange', hidden)
 })
+defineExpose({ leave, dirty })
 </script>
 <template>
-  <section class="page">
-    <RouterLink
-      class="back-link"
-      :to="domainPath(`/problems/${slug}`)"
-    >
-      ← {{ $t('problem.detail') }}
-    </RouterLink>
-    <div class="page-heading">
-      <div>
-        <h1>{{ slug }} · {{ $t('testdata.title') }}</h1>
-        <p class="muted">
-          {{
-            saving
-              ? $t('testdataWorkspace.saving')
-              : dirty
-                ? $t('testdataWorkspace.unsaved')
-                : $t('testdataWorkspace.saved')
-          }}
-          <span v-if="version">· #{{ version }}</span>
-        </p>
-      </div>
+  <section class="testdata-panel stack">
+    <div class="testdata-toolbar">
+      <p class="muted testdata-status">
+        {{
+          saving
+            ? $t('testdataWorkspace.saving')
+            : dirty
+              ? $t('testdataWorkspace.unsaved')
+              : $t('testdataWorkspace.saved')
+        }}
+        <span v-if="version">· #{{ version }}</span>
+      </p>
       <div class="button-row">
         <ReasonAction
           :action-label="$t('testdataWorkspace.save')"
@@ -409,6 +403,16 @@ onBeforeUnmount(() => {
   </section>
 </template>
 <style scoped>
+.testdata-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.testdata-status {
+  margin: 0;
+}
 .restore-dialog {
   width: min(720px, 94vw);
   max-height: 80vh;

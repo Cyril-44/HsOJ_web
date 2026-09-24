@@ -10,7 +10,7 @@ const detail = {
   id: 'p1', bankId: 'bank', slug: 'two-sum', ownerId: 'u', currentRevisionId: 'r1',
   createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-05-01T00:00:00Z',
   bank: { displayName: 'Local' },
-  tags: ['dp'], difficulty: 'medium',
+  tags: ['dp'], difficulty: 3,
   stats: { submissionCount: 200, acceptedCount: 50 },
   myStatus: 'attempted',
   currentRevision: {
@@ -126,12 +126,12 @@ try {
   const hrefs = await sidebar
     .locator('a.side-action:not(.side-action--primary)')
     .evaluateAll((els) => els.map((a) => a.getAttribute('href')))
-  assert.deepEqual(hrefs.slice(0, 3), ['/problems/two-sum/submissions', '/problems/two-sum/edit', '/problems/two-sum/testdata'])
+  assert.deepEqual(hrefs.slice(0, 3), ['/problems/two-sum/submissions', '/problems/two-sum/ide', '/problems/two-sum/edit'])
 
   // ── 信息卡：状态徽标/难度/通过率/提交数/我的分数 ──
-  const info = await sidebar.locator('.side-info').first().textContent()
+  const info = await sidebar.locator('.side-info').nth(1).textContent()
   assert.match(info, /Attempted \(not solved\)/)
-  assert.match(info, /Medium/)
+  assert.match(info, /Difficulty3/)
   assert.match(info, /25%/)
   assert.match(info, /50\/200/)
   assert.match(info, /My best score/)
@@ -140,7 +140,7 @@ try {
   assert.match(latest, /40/) // 最近一次 = 最新提交 40
 
   // ── 相关比赛：只列包含该题的（Weekly 1，不出现 Weekly 2） ──
-  const contestCard = sidebar.locator('.side-info').nth(1)
+  const contestCard = sidebar.locator('.side-info').nth(2)
   await contestCard.locator('a', { hasText: 'Weekly 1' }).waitFor()
   assert.equal(await contestCard.locator('a', { hasText: 'Weekly 2' }).count(), 0)
 

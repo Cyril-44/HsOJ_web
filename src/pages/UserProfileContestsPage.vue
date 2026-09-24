@@ -16,6 +16,7 @@ import { getApiErrorMessage } from '../shared/api/http'
  */
 const route = useRoute()
 const userId = computed(() => String(route.params.id ?? ''))
+const isSelf = computed(() => auth.user?.id === userId.value)
 
 const created = ref<ContestRules[]>([])
 const participating = ref<ContestRules[]>([])
@@ -64,7 +65,13 @@ onMounted(load)
 <template>
   <section class="page profile-contests">
     <div class="page-heading">
-      <h1>{{ $t('profile.tabs.contests') }}</h1>
+      <h1>
+        {{
+          isSelf
+            ? $t('profile.tabs.contests')
+            : $t('profile.tabs.other.contests')
+        }}
+      </h1>
       <RouterLink
         v-if="auth.user?.id === userId"
         class="primary"

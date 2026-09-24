@@ -22,9 +22,9 @@ try {
       body: `window.count=0;window.grecaptcha={ready:cb=>cb(),render:()=>0,reset:()=>{},execute:async(key,{action})=>action+'-'+(++window.count)};window.__hsojRecaptchaOnload()`,
     }),
   )
-  await page.route('**/api/v1/**', async (route) => {
+  await page.route(/localhost:5175\/api\//, async (route) => {
     const req = route.request(),
-      path = new URL(req.url()).pathname.replace('/api/v1', '')
+      path = new URL(req.url()).pathname.replace('/api', '')
     const body = req.postDataJSON(),
       headers = req.headers()
     calls.push({ path, method: req.method(), body, headers })
@@ -41,6 +41,17 @@ try {
         body: JSON.stringify({ error: { code } }),
       })
     if (!headers.authorization) return fail(401, 'unauthorized')
+    if (path === '/auth/me')
+      return reply({
+        id: 'u',
+        email: 'probe@hsoj.local',
+        displayName: 'Probe',
+        preferredLocale: 'en-US',
+        role: 'user',
+        defaultCodeOpen: true,
+      })
+    if (path === '/languages') return reply({ items: [] })
+    if (path === '/contests') return reply({ items: [], total: 0 })
     if (path === '/auth/logout') return reply({})
     if (path === '/files')
       return reply(
@@ -277,15 +288,12 @@ try {
     })
   await page.waitForFunction(() => window.editorSource.value.includes('/raw)'))
   await page.locator('.markdown-editor-shell .markdown-body img').waitFor()
-  // Explicit logout must revoke displayed URLs and strip images, even if auth/logout itself fails.
-  await page.evaluate(() => {
-    window.logoutPromise = window.auth.logout().catch(() => {})
-  })
-  await page.waitForFunction(() => window.files.recaptchaChallenge.value)
-  await page.evaluate(() =>
-    window.files.finishRecaptchaChallenge('logout-v2-token'),
+  // Explicit logout must revoke displayed URLs and strip images (logout is
+  // captcha-exempt by policy, so no V2 challenge is involved anymore).
+  await page.evaluate(() => window.auth.logout())
+  await page.waitForFunction(
+    () => document.querySelectorAll('.markdown-body img').length === 0,
   )
-  await page.evaluate(() => window.logoutPromise)
   assert.equal(await page.locator('.markdown-body img').count(), 0)
   assert((await page.evaluate(() => window.revoked.length)) > 0)
   assert.equal(

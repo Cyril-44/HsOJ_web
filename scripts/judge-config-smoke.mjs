@@ -51,9 +51,10 @@ try {
       body: "window.n=0;window.grecaptcha={ready:cb=>cb(),render:()=>0,reset:()=>{},execute:async(k,{action})=>action+'-'+(++window.n)};window.__hsojRecaptchaOnload()",
     }),
   )
-  await page.route('**/api/v1/**', async (route) => {
+  // Match by regex: the app's axios base is VITE_API_BASE_URL=/api/.
+  await page.route(/localhost:5175\/api\//, async (route) => {
     const req = route.request(),
-      path = new URL(req.url()).pathname.replace('/api/v1', ''),
+      path = new URL(req.url()).pathname.replace('/api', ''),
       method = req.method(),
       body = req.postDataJSON()
     calls.push({ path, method, body, headers: req.headers() })
@@ -62,6 +63,17 @@ try {
         contentType: 'application/json',
         body: JSON.stringify({ data }),
       })
+    if (path === '/auth/me')
+      return reply({
+        id: 'u',
+        email: 'probe@hsoj.local',
+        displayName: 'Probe',
+        preferredLocale: 'en-US',
+        role: 'user',
+        defaultCodeOpen: true,
+      })
+    if (path === '/languages') return reply({ items: [] })
+    if (path === '/contests') return reply({ items: [], total: 0 })
     if (path.endsWith('/scoreboard'))
       return reply({ entries: [], freeze: { isFrozen: false } })
     if (path === '/contests/c/submit') return reply({ id: 'cs' })
@@ -179,6 +191,9 @@ const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.full
   }
   await page.evaluate(() => window.router.push('/problems/dual/edit'))
   await page
+    .getByRole('tab', { name: 'Problem configuration', exact: true })
+    .click()
+  await page
     .getByRole('textbox', { name: 'harness.cpp', exact: true })
     .waitFor()
   await page
@@ -208,6 +223,8 @@ const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.full
       id,
     uuid,
   )
+  // The save-completion signal (#revision) lives in the statement panel.
+  await page.getByRole('tab', { name: 'Statement', exact: true }).click()
   await page
     .locator('.page-heading button')
     .filter({ hasText: /^Save$/ })

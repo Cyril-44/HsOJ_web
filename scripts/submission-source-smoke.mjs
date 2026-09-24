@@ -22,8 +22,10 @@ try {
     localStorage.setItem('oj.locale', 'en-US')
   })
   const source = '// <img src=x onerror=alert(1)>\nint main() { return 0; }\n'
-  await page.route('**/api/v1/**', (route) => {
-    const path = new URL(route.request().url()).pathname.replace('/api/v1', '')
+  await page.route(/localhost:5175\/api\//, (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api', '')
+    if (path === '/auth/me')
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { id: 'u', email: 'p@h', displayName: 'P', preferredLocale: 'en-US', role: 'user', defaultCodeOpen: true } }) })
     if (path.endsWith('/events'))
       return route.fulfill({ contentType: 'text/event-stream', body: '' })
     const data = path.startsWith('/domains/')

@@ -56,7 +56,7 @@ export const problemApi = {
       ownerId?: string
       bankId?: string
       q?: string
-      difficulty?: string
+      difficulty?: number
       tags?: string
     } = {},
   ) => unwrapResponse<List<ProblemSummary>>(http.get('/problems', { params: query })),

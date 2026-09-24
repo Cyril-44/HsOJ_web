@@ -10,8 +10,8 @@ export type GrantSubjectKind =
   'user' | 'team' | 'workspace_role' | 'system_role'
 export type ProblemGrantPermission = 'view' | 'edit' | 'manage'
 export type GrantEffect = 'allow' | 'deny'
-/** 出题人指定的难度（openapi designed 契约；缺省视为未评定）。 */
-export type ProblemDifficulty = 'unrated' | 'easy' | 'medium' | 'hard'
+/** 出题人指定的难度：整数，越大越难；0/缺省 = 未评级（TopCoder 约定 1..5）。 */
+export type ProblemDifficulty = number
 /** 当前用户对题目的通过状态：solved=至少一次 AC，attempted=提交过但未 AC。 */
 export type ProblemMyStatus = 'solved' | 'attempted'
 
