@@ -3,6 +3,7 @@ import { notify, useNotificationMessage } from '../shared/notifications/notifica
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { binaryContent, downloadFile } from '../features/file/api'
+import FileUploadField from '../features/file/FileUploadField.vue'
 import { driveApi } from '../features/drive/api'
 import type {
   DriveNode,
@@ -46,10 +47,26 @@ const uploadContent = ref('')
 const isUploading = ref(false)
 const uploadError = useNotificationMessage('error')
 const uploadTargetId = ref('')
-const uploadFile = ref<File | null>(null)
-function pickUpload(event: Event) {
-  uploadFile.value = (event.target as HTMLInputElement).files?.[0] ?? null
-  if (uploadFile.value && !uploadTargetId.value) uploadName.value = uploadFile.value.name
+/** 统一上传控件的直传管线：文件走 drive 版本化上传。 */
+async function driveUpload(file: File, onProgress: (percent: number) => void) {
+  if (!uploadName.value.trim()) uploadName.value = file.name
+  onProgress(100)
+  const node = await driveApi.upload({
+    name: uploadName.value.trim(),
+    contentType: file.type || 'application/octet-stream',
+    ...(await binaryContent(file)),
+    nodeId: uploadTargetId.value || undefined,
+  })
+  return { id: node.fileId, contentType: file.type || 'application/octet-stream' }
+}
+/** 外链导入管线：url 交给服务器从文件站拉取后建节点/新版本。 */
+async function driveImportUrl(url: string, file?: File) {
+  const node = await driveApi.upload({
+    url,
+    name: uploadName.value.trim() || file?.name,
+    nodeId: uploadTargetId.value || undefined,
+  })
+  return { id: node.id }
 }
 
 function beginUpload(target?: DriveNode) {
@@ -58,9 +75,9 @@ function beginUpload(target?: DriveNode) {
   uploadTargetId.value = target?.id ?? ''
   uploadName.value = target?.name ?? ''
   uploadContent.value = ''
-  uploadFile.value = null
 }
 
+/** 文本模式提交（文件模式由统一上传控件即时完成）。 */
 async function upload() {
   if (!uploadName.value.trim()) {
     uploadError.value = t('drive.uploadRequired')
@@ -71,8 +88,8 @@ async function upload() {
   try {
     const node = await driveApi.upload({
       name: uploadName.value.trim(),
-      contentType: uploadFile.value ? uploadFile.value.type || 'application/octet-stream' : 'text/plain; charset=utf-8',
-      ...(uploadFile.value ? await binaryContent(uploadFile.value) : { content: uploadContent.value }),
+      contentType: 'text/plain; charset=utf-8',
+      content: uploadContent.value,
       nodeId: uploadTargetId.value || undefined,
     })
     actionMessage.value = uploadTargetId.value
@@ -85,6 +102,13 @@ async function upload() {
   } finally {
     isUploading.value = false
   }
+}
+function uploadedViaControl() {
+  actionMessage.value = uploadTargetId.value
+    ? t('drive.versionUploaded', { version: '' })
+    : t('drive.uploaded')
+  isUploadOpen.value = false
+  void load()
 }
 
 /* ------------------------------ 下载 ------------------------------ */
@@ -207,11 +231,13 @@ onMounted(load)
           required
         >
       </label>
-      <label>{{ $t('files.chooseFile') }}<input
-        type="file"
-        @change="pickUpload"
-      ></label>
-      <label v-if="!uploadFile">
+      <FileUploadField
+        :upload="driveUpload"
+        :import-via-url="driveImportUrl"
+        :button-label="$t('files.chooseFile')"
+        @uploaded="uploadedViaControl"
+      />
+      <label>
         {{ $t('drive.content') }}
         <textarea
           v-model="uploadContent"

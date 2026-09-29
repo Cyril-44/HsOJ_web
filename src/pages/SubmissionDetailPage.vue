@@ -6,6 +6,12 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { submissionApi } from '../features/submission/api'
+import { problemApi } from '../features/problem/api'
+import type { ProblemDetail } from '../features/problem/types'
+import {
+  findEntryByRef,
+  LANGUAGE_CATALOG,
+} from '../features/problem/problem-languages'
 import type {
   SubmissionRevision,
   SubmissionView,
@@ -26,6 +32,8 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const submissionId = computed(() => String(route.params.id ?? ''))
 const submission = ref<SubmissionView | null>(null)
+/** 题目语言元数据（displayName/编译选项）：尽力获取，失败不影响展示。 */
+const problemDetail = ref<ProblemDetail | null>(null)
 const view = ref<'cases' | 'source' | 'revisions'>('cases')
 const isLoading = ref(true)
 const hasError = ref(false)
@@ -51,9 +59,26 @@ function backToLatest() {
   viewingRevision.value = null
 }
 
+/** 代码框头部行：语言显示名 + 钉死的编译选项。 */
+const sourceMeta = computed(() => {
+  const ref = submission.value?.language ?? ''
+  const entry = findEntryByRef(problemDetail.value, ref)
+  if (!entry) return ref
+  const display =
+    LANGUAGE_CATALOG.find(
+      (item) =>
+        item.language === entry.language && item.version === entry.version,
+    )?.displayName ?? `${entry.language} ${entry.version}`.trim()
+  return entry.options ? `${display} · ${entry.options}` : display
+})
+
 async function loadSubmission() {
   try {
     submission.value = await submissionApi.detail(submissionId.value)
+    void problemApi
+      .detail(submission.value.problemSlug)
+      .then((detail) => (problemDetail.value = detail))
+      .catch(() => undefined)
     hasError.value = false
   } catch (error: unknown) {
     hasError.value = true
@@ -384,6 +409,7 @@ async function downloadCompileOutput() {
           v-else
           :source="submission.source ?? ''"
           :language="submission.language"
+          :meta="sourceMeta"
         />
       </div>
 

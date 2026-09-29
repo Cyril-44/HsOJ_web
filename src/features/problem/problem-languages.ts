@@ -73,13 +73,64 @@ export function editorLanguageId(language: string): string {
   return language === 'python' ? 'python' : language
 }
 
-/** 该语言引用的模板骨架；旧语义回退内置模板。 */
+/**
+ * 内置模板骨架：题目未单独配置 template 时的回填（提交编辑器/IDE 预填）。
+ * 覆盖目录全部语言；java/pascal/c 历史上缺失，这里补齐。
+ */
+const JAVA_TEMPLATE = `import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner in = new Scanner(System.in);
+
+    }
+}
+`
+
+const PASCAL_TEMPLATE = `var
+
+begin
+
+end.
+`
+
+const C_TEMPLATE = `#include <stdio.h>
+
+int main(void) {
+
+    return 0;
+}
+`
+
+export const BUILTIN_TEMPLATES: Record<string, string> = {
+  ...sourceTemplates,
+  'cpp/11': sourceTemplates.cpp17,
+  'cpp/14': sourceTemplates.cpp17,
+  'cpp/17': sourceTemplates.cpp17,
+  'cpp/20': sourceTemplates.cpp17,
+  'cpp/23': sourceTemplates.cpp17,
+  'java/8': JAVA_TEMPLATE,
+  'java/11': JAVA_TEMPLATE,
+  'java/17': JAVA_TEMPLATE,
+  'java/21': JAVA_TEMPLATE,
+  'java/25': JAVA_TEMPLATE,
+  'pascal/fpc': PASCAL_TEMPLATE,
+  'python/3': sourceTemplates.python3,
+  go: sourceTemplates.go,
+  c: C_TEMPLATE,
+}
+
+
+
+
+/** 该语言引用的模板骨架：题目配置优先，缺省回退内置骨架。 */
 export function templateFor(
   problem: Pick<ProblemDetail, 'languages'> | null | undefined,
   ref: string,
 ): string | undefined {
   const entry = findEntryByRef(problem, ref)
-  if (entry) return entry.template
+  if (entry && entry.template !== undefined) return entry.template
+  if (BUILTIN_TEMPLATES[ref] !== undefined) return BUILTIN_TEMPLATES[ref]
   if (LEGACY_LANGUAGE_REFS.includes(ref as SourceLanguage))
     return sourceTemplates[ref as SourceLanguage]
   return undefined

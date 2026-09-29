@@ -6,8 +6,6 @@ import {
   NAlert,
   NButton,
   NCard,
-  NCheckbox,
-  NCheckboxGroup,
   NInput,
   NModal,
   NTag,
@@ -99,25 +97,21 @@ function applyPresetReset() {
   denySet.value = new Set()
 }
 
-function groupChecked(
-  groupCodes: readonly PermissionCode[],
-  kind: 'allow' | 'deny',
-): PermissionCode[] {
-  const set = kind === 'allow' ? allowSet.value : denySet.value
-  return groupCodes.filter((code) => set.has(code))
+/** 行级三态：勾 ✓ = 允许，勾 ✗ = 禁止，都不勾 = 默认（继承）。 */
+function stateOf(code: PermissionCode): 'allow' | 'deny' | 'default' {
+  if (allowSet.value.has(code)) return 'allow'
+  if (denySet.value.has(code)) return 'deny'
+  return 'default'
 }
 
-function onGroupChange(
-  kind: 'allow' | 'deny',
-  groupCodes: readonly PermissionCode[],
-  values: Array<string | number | boolean>,
-) {
+function togglePermission(kind: 'allow' | 'deny', code: PermissionCode) {
   const set = kind === 'allow' ? allowSet.value : denySet.value
-  for (const code of groupCodes) set.delete(code)
-  for (const value of values) set.add(value as PermissionCode)
-  // 同一权限不能同时允许与禁止（后端 400 事务校验）。
   const other = kind === 'allow' ? denySet.value : allowSet.value
-  for (const value of values) other.delete(value as PermissionCode)
+  if (set.has(code)) set.delete(code)
+  else {
+    set.add(code)
+    other.delete(code) // 同一权限不能同时允许与禁止（后端 400 事务校验）
+  }
 }
 
 const conflictCodes = computed<PermissionCode[]>(() =>
@@ -238,7 +232,8 @@ const canManageTargets = computed(() =>
       <span class="muted">{{ t('permissions.dialog.triStateHint') }}</span>
     </div>
 
-    <!-- 权限分组矩阵：允许 / 禁止 双 CheckboxGroup -->
+    <!-- 权限分组：卡片竖直排列；每个权限一行 ✓/✗ 双复选框三态。
+         ✓ 勾选=允许（绿），✗ 勾选=禁止（红），未选=默认（浅色图标）。 -->
     <div class="permission-groups">
       <NCard
         v-for="group in PERMISSION_GROUPS"
@@ -247,37 +242,38 @@ const canManageTargets = computed(() =>
         :title="t(group.labelKey)"
         class="permission-group-card"
       >
-        <div class="permission-group-row">
-          <span class="permission-group-label permission-group-label--allow">
-            {{ t('permissions.allow') }}
+        <div
+          v-for="code in group.codes"
+          :key="code"
+          class="permission-item-row"
+        >
+          <span class="permission-item-name">
+            {{ t(permissionCodeLabelKey(code)) }}
           </span>
-          <NCheckboxGroup
-            :value="groupChecked(group.codes, 'allow')"
-            @update:value="(values) => onGroupChange('allow', group.codes, values)"
+          <label
+            class="tri-check tri-check--allow"
+            :class="{ 'tri-check--on': stateOf(code) === 'allow' }"
+            :title="t('permissions.allow')"
           >
-            <NCheckbox
-              v-for="code in group.codes"
-              :key="code"
-              :value="code"
-              :label="t(permissionCodeLabelKey(code))"
-            />
-          </NCheckboxGroup>
-        </div>
-        <div class="permission-group-row">
-          <span class="permission-group-label permission-group-label--deny">
-            {{ t('permissions.deny') }}
-          </span>
-          <NCheckboxGroup
-            :value="groupChecked(group.codes, 'deny')"
-            @update:value="(values) => onGroupChange('deny', group.codes, values)"
+            <input
+              type="checkbox"
+              :checked="stateOf(code) === 'allow'"
+              @change="togglePermission('allow', code)"
+            >
+            <span class="tri-glyph">✓</span>
+          </label>
+          <label
+            class="tri-check tri-check--deny"
+            :class="{ 'tri-check--on': stateOf(code) === 'deny' }"
+            :title="t('permissions.deny')"
           >
-            <NCheckbox
-              v-for="code in group.codes"
-              :key="code"
-              :value="code"
-              :label="t(permissionCodeLabelKey(code))"
-            />
-          </NCheckboxGroup>
+            <input
+              type="checkbox"
+              :checked="stateOf(code) === 'deny'"
+              @change="togglePermission('deny', code)"
+            >
+            <span class="tri-glyph">✗</span>
+          </label>
         </div>
       </NCard>
     </div>
@@ -336,32 +332,79 @@ const canManageTargets = computed(() =>
 }
 
 .permission-groups {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   margin-bottom: 12px;
 }
 
-.permission-group-row {
+.permission-item-row {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 2px;
+  border-bottom: 1px dashed color-mix(in srgb, currentColor 8%, transparent);
 }
 
-.permission-group-label {
-  flex: none;
-  width: 36px;
+.permission-item-row:last-child {
+  border-bottom: none;
+}
+
+.permission-item-name {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
-  font-weight: 600;
-  line-height: 22px;
 }
 
-.permission-group-label--allow {
+/* 三态复选框：默认浅色无色（=继承默认），选中后绿勾 / 红叉凸显。 */
+.tri-check {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 26px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tri-check input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.tri-glyph {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  color: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.tri-check--allow.tri-check--on {
+  border-color: #2f9e6e;
+  background: color-mix(in srgb, #2f9e6e 12%, transparent);
+}
+
+.tri-check--allow.tri-check--on .tri-glyph {
   color: #2f9e6e;
 }
 
-.permission-group-label--deny {
+.tri-check--deny.tri-check--on {
+  border-color: #e5484d;
+  background: color-mix(in srgb, #e5484d 12%, transparent);
+}
+
+.tri-check--deny.tri-check--on .tri-glyph {
   color: #e5484d;
+}
+
+.tri-check:hover {
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
 }
 
 .permission-alert {

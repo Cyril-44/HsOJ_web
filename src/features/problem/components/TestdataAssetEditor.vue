@@ -3,13 +3,12 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { TestAsset } from '../types'
 import { previewable, testdataWorkspaceApi } from '../testdata-workspace'
-import { fileApi, binaryContent } from '../../file/api'
+import FileUploadField from '../../file/FileUploadField.vue'
 import TestdataFilePolicy from '../../file/TestdataFilePolicy.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { notify } from '../../../shared/notifications/notifications'
 const model = defineModel<TestAsset | undefined>()
 const props = defineProps<{ slug: string; label: string }>()
-const emit = defineEmits<{ busy: [value: boolean] }>()
 const { t } = useI18n()
 const text = ref(''),
   size = ref<number>(),
@@ -68,26 +67,6 @@ function edit(event: Event) {
   text.value = target.value
   model.value = { text: text.value }
 }
-async function upload(event: Event) {
-  const input = event.target as HTMLInputElement,
-    file = input.files?.[0]
-  if (!file) return
-  emit('busy', true)
-  try {
-    const result = await fileApi.upload({
-      category: 'testdata',
-      problemSlug: props.slug,
-      contentType: file.type || 'application/octet-stream',
-      ...(await binaryContent(file)),
-    })
-    model.value = { fileId: result.id }
-  } catch (cause) {
-    notify(getApiErrorMessage(cause), 'error')
-  } finally {
-    input.value = ''
-    emit('busy', false)
-  }
-}
 </script>
 <template>
   <div class="asset-editor">
@@ -119,11 +98,12 @@ async function upload(event: Event) {
     >
       {{ $t('testdataWorkspace.smallOnly') }}
     </p>
-    <label>{{ $t('testdataWorkspace.replaceFile')
-    }}<input
-      type="file"
-      @change="upload"
-    ></label>
+    <FileUploadField
+      category="testdata"
+      :problem-slug="slug"
+      :button-label="$t('testdataWorkspace.replaceFile')"
+      @uploaded="(file) => (model = { fileId: file.id })"
+    />
     <details v-if="model?.fileId">
       <summary>{{ $t('files.policy') }}</summary>
       <TestdataFilePolicy

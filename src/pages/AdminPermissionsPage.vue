@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { useI18n } from 'vue-i18n'
 import { computed, onMounted, ref } from 'vue'
 import UserPermissionManagement from '../features/admin/components/UserPermissionManagement.vue'
 import type { AdminUserRow } from '../features/admin/types'
@@ -13,31 +12,23 @@ import AdminTabs from '../features/admin/components/AdminTabs.vue'
 /**
  * 后台「用户权限集中管理」页面：承载 UserPermissionManagement。
  *
- * 用户数据源按域拼装：团队域 = /teams/{teamId}/members + /users/{id}/profile；
- * 全局域的用户检索端点尚未在 openapi 定稿，先给出提示（组件本身只吃
- * `users` props，端点上线后仅需替换这里的加载逻辑）。
+ * 用户数据源按域拼装：全域 = /admin/users（平台管理员，支持关键词检索，
+ * 站点角色映射为域角色展示）；团队域 = /teams/{teamId}/members。
  */
-const { t } = useI18n()
 const auth = useAuthStore()
 const { domainId, isGlobal, profile, role } = useDomain()
 
 const rows = ref<AdminUserRow[]>([])
 const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
-const notice = ref('')
 
 const currentRole = computed(() => role.value)
 
 async function loadUsers() {
   isLoading.value = true
   errorMessage.value = ''
-  notice.value = ''
   rows.value = []
   try {
-    if (isGlobal.value) {
-      notice.value = t('permissions.globalNotice')
-      return
-    }
     const teamProfile = profile.value
     const memberList = await teamApi.members(domainId.value)
     rows.value = memberList.items.map((member) => ({
@@ -79,22 +70,30 @@ onMounted(loadUsers)
 
     <AdminTabs v-if="isGlobal" />
 
-    <p
-      v-if="notice"
-      class="muted card status-card"
-    >
-      {{ notice }}
-    </p>
-
     <div
       v-if="isLoading"
       class="card status-card"
     >
       {{ $t('common.loading') }}
     </div>
+    <div
+      v-else-if="errorMessage"
+      class="card status-card"
+    >
+      <p role="alert">
+        {{ errorMessage }}
+      </p>
+      <button
+        class="primary"
+        type="button"
+        @click="loadUsers"
+      >
+        {{ $t('common.retry') }}
+      </button>
+    </div>
 
     <UserPermissionManagement
-      v-else
+      v-else-if="!errorMessage"
       :domain-id="domainId"
       :users="rows"
       :current-role="currentRole"

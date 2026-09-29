@@ -42,7 +42,48 @@ try {
     if (path === '/auth/me') return reply(ME)
     if (path.startsWith('/domains/'))
       return reply({ id: '0', kind: 'global', name: 'Global', role: 'owner', allowPermissions: [], denyPermissions: [] })
-    if (path === '/problems' && route.request().method() === 'GET') return reply({ items: problems })
+    if (path === '/problems' && route.request().method() === 'GET') {
+      const params = new URL(route.request().url()).searchParams
+      let items = problems
+      const q = (params.get('q') ?? '').toLowerCase()
+      if (q)
+        items = items.filter(
+          (item) =>
+            item.slug.toLowerCase().includes(q) ||
+            (item.tags ?? []).some((tag) => tag.toLowerCase().includes(q)) ||
+            item.currentRevision.locales.some((locale) =>
+              locale.title.toLowerCase().includes(q),
+            ),
+        )
+      if (params.get('tags'))
+        items = items.filter((item) =>
+          params.get('tags').split(',').every((tag) => (item.tags ?? []).includes(tag)),
+        )
+      if (params.get('bankIds'))
+        items = items.filter((item) =>
+          params.get('bankIds').split(',').includes(item.bank.id),
+        )
+      if (params.get('visibility'))
+        items = items.filter(
+          (item) => item.currentRevision.visibility === params.get('visibility'),
+        )
+      const size = Number(params.get('pageSize') ?? 50) || 50
+      const target = Math.max(1, Number(params.get('page') ?? 1) || 1)
+      return reply({
+        items: items.slice((target - 1) * size, target * size),
+        total: items.length,
+        page: target,
+        pageSize: size,
+      })
+    }
+    if (path === '/tags') {
+      const q = (new URL(route.request().url()).searchParams.get('q') ?? '').toLowerCase()
+      const dictionary = ['dp', 'greedy', 'math']
+      const items = dictionary
+        .filter((name) => !q || name.toLowerCase().includes(q))
+        .map((name) => ({ name, usageCount: 1 }))
+      return reply({ items })
+    }
     if (path === '/problem-banks')
       return reply({ items: [{ id: 'bank', displayName: 'Local', isEnabled: true, isPrimary: true }] })
     if (/^\/problems\/slug-\d+$/.test(path)) return reply(problems.find((p) => p.slug === path.split('/')[2]))

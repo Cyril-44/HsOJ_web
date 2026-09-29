@@ -12,7 +12,6 @@ import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
 
 const auth = useAuthStore()
 const domainStore = useDomainStore()
-const health = ref<unknown>(null)
 const errorMessage = useNotificationMessage('error')
 const isLoading = ref(true)
 
@@ -49,7 +48,7 @@ async function loadHealth() {
   isLoading.value = true
   errorMessage.value = ''
   try {
-    health.value = await platformApi.health()
+    await platformApi.health()
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -172,12 +171,6 @@ onMounted(() => {
       <div><span>{{ $t('home.revisionModel') }}</span><strong>{{ $t('home.revisionModelItems') }}</strong></div>
     </div>
 
-    <pre
-      v-if="health !== null"
-      class="card mono raw-json"
-    >{{
-      JSON.stringify(health, null, 2)
-    }}</pre>
     <div class="quick-grid">
       <RouterLink
         class="card quick-card"

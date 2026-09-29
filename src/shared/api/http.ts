@@ -2,7 +2,10 @@ import axios, { type InternalAxiosRequestConfig } from 'axios'
 import { assertUploadSize } from '../files/payload'
 import { clearFileResources } from '../files/resources'
 import { i18n } from '../i18n'
-import { ensureRecaptchaV3Token } from '../domain/useRecaptcha'
+import {
+  ensureRecaptchaV3Token,
+  isRecaptchaV3Configured,
+} from '../domain/useRecaptcha'
 import { recaptchaPolicy } from '../domain/recaptcha-policy'
 import { requestRecaptchaV2Token } from '../domain/recaptcha-challenge'
 import { API_ERROR_REASON_KEYS, apiErrorMessageKey } from './error-codes'
@@ -95,17 +98,33 @@ http.interceptors.request.use(async (config) => {
   const basePath = base.pathname.replace(/\/$/, '')
   if (target.origin === base.origin && (!basePath || target.pathname.startsWith(`${basePath}/`))) {
     const policy = recaptchaPolicy(target.pathname.slice(basePath.length), method || 'get')
+    ;(config as CaptchaRetryConfig)._captchaAction = policy?.version === 'v3' ? policy.action : undefined
     if (policy && !config.headers['X-Recaptcha-Token']) {
-      const captcha = policy.version === 'v3'
-        ? await ensureRecaptchaV3Token(policy.action)
-        : await requestRecaptchaV2Token()
-      if (captcha) config.headers['X-Recaptcha-Token'] = captcha
+      // token 获取失败不中止请求：无 token 照发，由后端给出精确的
+      // recaptcha_required/failed 错误，而不是误导性的“无法连接 API”。
+      // （连发多写时每次都要新 token；验证码网络慢不应吞掉整条请求链。）
+      try {
+        const captcha = policy.version === 'v3'
+          ? await ensureRecaptchaV3Token(policy.action)
+          : await requestRecaptchaV2Token()
+        if (captcha) config.headers['X-Recaptcha-Token'] = captcha
+      } catch (cause) {
+        console.warn(
+          'recaptcha token unavailable; sending without it',
+          policy.action,
+          cause instanceof Error ? cause.message : cause,
+        )
+      }
     }
   }
   return config
 })
 
 type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean }
+type CaptchaRetryConfig = InternalAxiosRequestConfig & {
+  _captchaAction?: string
+  _captchaRetry?: boolean
+}
 
 /**
  * Single-flight refresh with cross-tab coordination. The backend rotates
@@ -287,6 +306,15 @@ export function getApiErrorMessage(
     }
     // message 是给开发者的英文说明，不直接展示：已知错误码走本地化目录
     // （details.field/fields/reason 附加定位），未知码展示通用文案+错误码。
+    // 前端未配置站点密钥时后端必然拒绝：给出可定位的配置错误而不是
+    // 笼统的“需要人机验证”（构建/重启后 .env 密钥未进 bundle 的典型症状）。
+    if (
+      (apiError?.code === 'recaptcha_required' ||
+        apiError?.code === 'recaptcha_failed') &&
+      !isRecaptchaV3Configured()
+    ) {
+      return i18n.global.t('apiError.recaptcha_frontend_unconfigured') as string
+    }
     const key = apiErrorMessageKey(apiError?.code)
     if (key) {
       const message = i18n.global.t(key) as string
@@ -304,6 +332,29 @@ export function getApiErrorMessage(
 http.interceptors.response.use(
   (response) => response,
   async (error: unknown) => {
+    if (axios.isAxiosError(error) && error.response?.status === 403) {
+      const config = error.config as CaptchaRetryConfig | undefined
+      const code = (error.response.data as { error?: { code?: string } })
+        ?.error?.code
+      if (
+        config &&
+        !config._captchaRetry &&
+        config._captchaAction &&
+        (code === 'recaptcha_required' || code === 'recaptcha_failed')
+      ) {
+        // token 缺失/失效（例如慢网下获取失败后裸发）：现场重取一次再重试。
+        config._captchaRetry = true
+        try {
+          const fresh = await ensureRecaptchaV3Token(config._captchaAction)
+          if (fresh) {
+            config.headers.set('X-Recaptcha-Token', fresh)
+            return http(config)
+          }
+        } catch {
+          // 重取也失败：按原错误返回（后端信息已足够定位）。
+        }
+      }
+    }
     if (!axios.isAxiosError(error) || error.response?.status !== 401)
       return Promise.reject(error)
     const config = error.config as RetryConfig | undefined

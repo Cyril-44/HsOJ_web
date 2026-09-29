@@ -25,9 +25,10 @@ try {
   await page.route(/localhost:5175\/api\//, async (route) => {
     const req = route.request(),
       path = new URL(req.url()).pathname.replace('/api', '')
-    const body = req.postDataJSON(),
+    const rawBody = req.postData() ?? '',
+      body = path === '/files/upload' ? { category: 'assets' } : req.postDataJSON(),
       headers = req.headers()
-    calls.push({ path, method: req.method(), body, headers })
+    calls.push({ path, method: req.method(), body: path === '/files/upload' ? rawBody : body, headers })
     const reply = (data, status = 200) =>
       route.fulfill({
         status,
@@ -53,6 +54,9 @@ try {
     if (path === '/languages') return reply({ items: [] })
     if (path === '/contests') return reply({ items: [], total: 0 })
     if (path === '/auth/logout') return reply({})
+    if (path === '/files/upload')
+      // multipart body: no JSON parsing; echo a registry record for assets.
+      return reply({ id: ids.assets, category: 'assets', contentType: 'image/png' })
     if (path === '/files')
       return reply(
         {
@@ -190,7 +194,7 @@ try {
   )
   assert.equal(
     calls
-      .filter((c) => c.path.includes(ids.assets) || c.path === '/files')
+      .filter((c) => c.path.includes(ids.assets) || c.path.startsWith('/files'))
       .some((c) => c.headers['x-recaptcha-token']),
     false,
   )
@@ -286,7 +290,15 @@ try {
       mimeType: 'image/png',
       buffer: Buffer.from(png, 'base64'),
     })
+  await page
+    .locator('.markdown-editor-shell .upload-field button')
+    .last()
+    .click()
   await page.waitForFunction(() => window.editorSource.value.includes('/raw)'))
+  const uploadCall = calls.find((c) => c.path === '/files/upload')
+  assert.ok(uploadCall, 'multipart upload was issued')
+  assert.match(uploadCall.headers['content-type'], /^multipart\/form-data/)
+  assert.ok((uploadCall.body ?? '').includes('pixel.png'))
   await page.locator('.markdown-editor-shell .markdown-body img').waitFor()
   // Explicit logout must revoke displayed URLs and strip images (logout is
   // captcha-exempt by policy, so no V2 challenge is involved anymore).

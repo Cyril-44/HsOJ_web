@@ -9,8 +9,8 @@
     <RouterLink to="/admin/users">
       {{ $t('adminTabs.users') }}
     </RouterLink>
-    <RouterLink to="/admin/permissions">
-      {{ $t('adminTabs.permissions') }}
+    <RouterLink to="/admin/logs">
+      {{ $t('adminTabs.logs') }}
     </RouterLink>
     <RouterLink to="/admin/problems/trash">
       {{ $t('adminTabs.trash') }}

@@ -56,7 +56,7 @@ try {
     const req = route.request(),
       path = new URL(req.url()).pathname.replace('/api', ''),
       method = req.method(),
-      body = req.postDataJSON()
+      body = path === '/files/upload' ? { raw: req.postData() ?? '' } : req.postDataJSON()
     calls.push({ path, method, body, headers: req.headers() })
     const reply = (data) =>
       route.fulfill({
@@ -112,6 +112,7 @@ try {
           'output_only',
         ].map((code) => ({ code, displayName: code, isEnabled: true })),
       })
+    if (path === '/files/upload') return reply({ id: uuid, category: 'testdata' })
     if (path === '/files') return reply({ id: uuid, category: 'testdata' })
     if (path === '/submissions') return reply({ id: 's' })
     if (path.startsWith('/problems/')) {
@@ -207,13 +208,17 @@ const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.full
     0,
   )
   await page
-    .locator('.judge-asset input[type=file]')
+    .locator('.judge-asset .upload-field input[type=file]')
     .first()
     .setInputFiles({
       name: 'interactor.cpp',
       mimeType: 'text/plain',
       buffer: Buffer.from('int main(){}'),
     })
+  await page
+    .locator('.judge-asset .upload-field button')
+    .first()
+    .click()
   await page
     .getByRole('textbox', { name: 'interactor.cpp UUID', exact: true })
     .waitFor()
@@ -227,7 +232,7 @@ const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.full
   await page.getByRole('tab', { name: 'Statement', exact: true }).click()
   await page
     .locator('.page-heading button')
-    .filter({ hasText: /^Save$/ })
+    .filter({ hasText: /Save & publish/ })
     .click()
   await page.waitForFunction(() =>
     document
@@ -240,9 +245,12 @@ const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.full
     communication: { mode: 'dual_source' },
   })
   assert.match(patch.headers['x-recaptcha-token'], /^problem_write-/)
-  const upload = calls.find((c) => c.path === '/files')
-  assert.equal(upload.body.category, 'testdata')
-  assert.equal(upload.body.problemSlug, 'dual')
+  const upload = calls.find((c) => c.path === '/files/upload')
+  assert.ok(upload, 'judge asset uploaded via multipart')
+  assert.match(upload.headers['content-type'], /^multipart\/form-data/)
+  assert.ok(upload.body.raw.includes('interactor.cpp'))
+  assert.ok(upload.body.raw.includes('testdata'))
+  assert.ok(upload.body.raw.includes('dual'))
   assert.match(upload.headers['x-recaptcha-token'], /^file_write-/)
   type = 'communication'
   config = {

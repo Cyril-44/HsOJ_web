@@ -17,8 +17,7 @@ import {
   acceptancePercent,
   difficultyBadge,
 } from '../features/problem/problem-meta'
-import { PAGE_SIZES } from '../shared/pagination'
-import { usePagination } from '../shared/composables/usePagination'
+import { useServerPagination } from '../shared/composables/useServerPagination'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import TagSelectModal from '../features/problem/components/TagSelectModal.vue'
 
@@ -26,9 +25,6 @@ const { locale } = useLocale()
 const { domainPath, profile, kind, domainId } = useDomain()
 const route = useRoute()
 const router = useRouter()
-const problems = ref<ProblemSummary[]>([])
-const isLoading = ref(true)
-const hasError = ref(false)
 const errorMessage = useNotificationMessage('error')
 /** 筛选状态与 URL 双向同步（?search=&visibility=&banks=&tags=），
  * 从详情/编辑页返回时可完整追溯。 */
@@ -72,63 +68,39 @@ function clearBankFilter() {
   bankTouched.value = true
 }
 
-/** 归属域规范化：`0`、零 UUID 与缺省都视为根域。 */
-const ZERO_UUID = '00000000-0000-0000-0000-000000000000'
-function isRootDomain(id: string | undefined | null): boolean {
-  return !id || id === '0' || id === ZERO_UUID
-}
-
 /**
- * 客户端兜底过滤：后端 domainId 参数（designed）未上线时，
- * 按返回值里的 domainId/isGloballyExposed 过滤出当前作用域的题目。
- * 根域视图 = 根域题目 + 其他域经 expose 映像的题目。
+ * 服务端分页：每次只请求一页，全部筛选（搜索/可见性/题库/标签/难度）
+ * 都由服务端处理并返回本页 + 总数。
  */
-function belongsToScope(problem: ProblemSummary): boolean {
-  if (kind.value === 'global') {
-    return isRootDomain(problem.domainId) || problem.isGloballyExposed === true
-  }
-  const wanted =
-    domainId.value === '0' ? ZERO_UUID : domainId.value
-  return problem.domainId === wanted
-}
-
-const filtered = computed(() => {
-  const text = keyword.value.trim().toLowerCase()
-  const selected = new Set(selectedBankIds.value)
-  return problems.value.filter((problem) => {
-    if (!belongsToScope(problem)) return false
-    if (bankFilterActive.value && !selected.has(problem.bank.id)) return false
-    if (
-      selectedTags.value.length > 0 &&
-      !selectedTags.value.every((tag) => tags(problem).includes(tag))
-    )
-      return false
-    if (
-      difficulty.value !== null &&
-      (problem.difficulty ?? 0) !== difficulty.value
-    )
-      return false
-    if (
-      visibility.value !== 'all' &&
-      problem.currentRevision.visibility !== visibility.value
-    )
-      return false
-    if (!text) return true
-    return (
-      problem.slug.toLowerCase().includes(text) ||
-      problem.bank.displayName.toLowerCase().includes(text) ||
-      tags(problem).some((tag) => tag.toLowerCase().includes(text)) ||
-      problem.currentRevision.locales.some((item) =>
-        item.title.toLowerCase().includes(text),
-      )
-    )
-  })
+const initialPage = Math.max(1, nonNegativeInt(route.query.page) ?? 1)
+const {
+  page,
+  total,
+  items: problems,
+  isLoading,
+  hasError: pagerError,
+  pageCount,
+  load,
+  go,
+} = useServerPagination<ProblemSummary>({
+  kind: 'problems',
+  fetchPage: (target, size) =>
+    problemApi.list({
+      ...(kind.value === 'global'
+        ? { domainId: '0' }
+        : { domainId: domainId.value }),
+      q: keyword.value.trim() || undefined,
+      difficulty: difficulty.value ?? undefined,
+      tags: selectedTags.value.length ? selectedTags.value.join(',') : undefined,
+      visibility: visibility.value === 'all' ? undefined : visibility.value,
+      bankIds: selectedBankIds.value.length
+        ? selectedBankIds.value.join(',')
+        : undefined,
+      page: target,
+      pageSize: size,
+    }),
 })
-
-const { page, pageCount, paged } = usePagination(
-  filtered,
-  PAGE_SIZES.problems,
-)
+const hasError = computed(() => pagerError.value)
 
 /* ------------------ 筛选状态 ↔ URL（search/visibility/banks/tags） ------------------ */
 
@@ -144,7 +116,7 @@ function syncQueryToUrl() {
       : 'all'
   if (selectedTags.value.length) query.tags = selectedTags.value.join(',')
   if (difficulty.value !== null) query.difficulty = String(difficulty.value)
-  if (route.query.page) query.page = String(route.query.page)
+  if (page.value > 1) query.page = String(page.value)
   const current = route.query
   const same =
     (current.search ?? '') === (query.search ?? '') &&
@@ -167,6 +139,26 @@ const filterSignature = computed(() =>
   ]),
 )
 watch(filterSignature, syncQueryToUrl)
+/**
+ * 筛选变化 → 回第 1 页并服务端重查（搜索输入做 300ms 防抖）。
+ * 挂载期的程序化回填（题库默认值）不算用户筛选：onMounted 已按回填后
+ * 的筛选加载首页，跳过第一轮，避免晚到的防抖重查把刚翻的页打回去。
+ */
+let primingFilters = true
+let reloadTimer = 0
+watch(filterSignature, () => {
+  if (primingFilters) return
+  window.clearTimeout(reloadTimer)
+  reloadTimer = window.setTimeout(() => void load(1), 300)
+})
+/** 翻页同步 ?page=。 */
+watch(page, (value) => {
+  const query = { ...route.query }
+  if (value > 1) query.page = String(value)
+  else delete query.page
+  if (String(query.page ?? '') !== String(route.query.page ?? ''))
+    void router.replace({ query })
+})
 
 function localized(revision: ProblemRevision) {
   return (
@@ -178,56 +170,42 @@ function tags(problem: ProblemSummary) {
   return problem.tags ?? []
 }
 
-async function loadProblems() {
-  isLoading.value = true
-  hasError.value = false
-  errorMessage.value = ''
-  try {
-    const [bankResult, listResult] = await Promise.all([
-      problemApi.banks(),
-      // 服务端过滤（designed）+ 客户端兜底过滤双保险。
-      problemApi.list({
-        ...(kind.value === 'global'
-          ? { domainId: '0' }
-          : { domainId: domainId.value }),
-        // 高级搜索参数（q/difficulty/tags）：后端支持时服务端过滤，
-        // 未上线时由下方客户端过滤兜底。
-        q: keyword.value.trim() || undefined,
-        difficulty: difficulty.value ?? undefined,
-        tags: selectedTags.value.length
-          ? selectedTags.value.join(',')
-          : undefined,
-      }),
-    ])
-    banks.value = bankResult.items.filter((bank) => bank.isEnabled)
-    // 默认只选主题库；无 isPrimary 标记时回退为全选（不限题库）。
-    if (selectedBankIds.value.length === 0 && !bankTouched.value) {
-      const primary = banks.value.filter((bank) => bank.isPrimary).map((bank) => bank.id)
-      selectedBankIds.value =
-        primary.length > 0 ? primary : banks.value.map((bank) => bank.id)
-    }
-    problems.value = listResult.items
-  } catch (error: unknown) {
-    hasError.value = true
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
+/** 题库目录（供筛选条）；题目列表由服务端分页拉取。 */
+async function loadBanks() {
+  const bankResult = await problemApi.banks()
+  banks.value = bankResult.items.filter((bank) => bank.isEnabled)
+  // 默认只选主题库；无 isPrimary 标记时回退为全选（不限题库）。
+  if (selectedBankIds.value.length === 0 && !bankTouched.value) {
+    const primary = banks.value.filter((bank) => bank.isPrimary).map((bank) => bank.id)
+    selectedBankIds.value =
+      primary.length > 0 ? primary : banks.value.map((bank) => bank.id)
   }
 }
 
-/** 标签候选：从当前列表聚合（含出现次数），保证候选都真实可筛。 */
-const tagCandidates = computed(() => {
-  const counts = new Map<string, number>()
-  for (const problem of problems.value) {
-    for (const tag of tags(problem)) {
-      counts.set(tag, (counts.get(tag) ?? 0) + 1)
-    }
+async function reload() {
+  errorMessage.value = ''
+  try {
+    await loadBanks()
+  } catch (error: unknown) {
+    errorMessage.value = getApiErrorMessage(error)
+    return
   }
-  for (const tag of selectedTags.value) {
-    if (!counts.has(tag)) counts.set(tag, 0)
+  await load(page.value)
+}
+
+/** 标签候选：服务端字典（服务端分页后列表只含当前页，聚合不再可靠）。 */
+const tagCandidates = ref<{ name: string; count: number }[]>([])
+async function loadTagCandidates() {
+  try {
+    const result = await problemApi.tags()
+    tagCandidates.value = result.items.map((tag) => ({
+      name: tag.name,
+      count: tag.usageCount,
+    }))
+  } catch {
+    tagCandidates.value = []
   }
-  return [...counts.entries()].map(([name, count]) => ({ name, count }))
-})
+}
 
 const tagModal = ref<InstanceType<typeof TagSelectModal> | null>(null)
 function openTagModal() {
@@ -240,7 +218,17 @@ function removeTag(tag: string) {
   selectedTags.value = selectedTags.value.filter((item) => item !== tag)
 }
 
-onMounted(loadProblems)
+onMounted(async () => {
+  try {
+    await loadBanks()
+  } catch (error: unknown) {
+    errorMessage.value = getApiErrorMessage(error)
+    return
+  }
+  void loadTagCandidates()
+  await load(initialPage)
+  primingFilters = false
+})
 </script>
 
 <template>
@@ -365,7 +353,7 @@ onMounted(loadProblems)
       <button
         class="secondary"
         type="button"
-        @click="loadProblems"
+        @click="reload"
       >
         {{ $t('common.retry') }}
       </button>
@@ -402,13 +390,13 @@ onMounted(loadProblems)
       <button
         class="primary"
         type="button"
-        @click="loadProblems"
+        @click="reload"
       >
         {{ $t('common.retry') }}
       </button>
     </div>
     <div
-      v-else-if="filtered.length === 0"
+      v-else-if="problems.length === 0"
       class="card status-card"
     >
       {{ $t('problem.noProblems') }}
@@ -425,7 +413,7 @@ onMounted(loadProblems)
           <span class="problem-stat-col">{{ $t('problem.stats.acceptanceRate') }}</span>
         </div>
         <RouterLink
-          v-for="problem in paged"
+          v-for="problem in problems"
           :key="problem.id"
           class="problem-list-row"
           :to="domainPath(`/problems/${problem.slug}`)"
@@ -474,9 +462,10 @@ onMounted(loadProblems)
         </RouterLink>
       </div>
       <PaginationBar
-        v-model:page="page"
+        :page="page"
         :pages="pageCount"
-        :total="filtered.length"
+        :total="total"
+        @update:page="go"
       />
     </template>
 

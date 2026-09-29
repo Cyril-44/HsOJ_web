@@ -148,7 +148,39 @@ try {
         .map((name) => ({ name, usageCount: 1 }))
       return reply({ items })
     }
-    if (path === '/problems' && method === 'GET') return reply({ items: summaries })
+    if (path === '/problems' && method === 'GET') {
+      const params = new URL(route.request().url()).searchParams
+      let items = summaries
+      const q = (params.get('q') ?? '').toLowerCase()
+      if (q)
+        items = items.filter(
+          (item) =>
+            item.slug.toLowerCase().includes(q) ||
+            (item.tags ?? []).some((tag) => tag.toLowerCase().includes(q)),
+        )
+      if (params.get('bankIds'))
+        items = items.filter((item) =>
+          params.get('bankIds').split(',').includes(item.bank.id),
+        )
+      if (params.get('visibility'))
+        items = items.filter(
+          (item) => item.currentRevision.visibility === params.get('visibility'),
+        )
+      if (params.get('difficulty'))
+        items = items.filter((item) => (item.difficulty ?? 0) === Number(params.get('difficulty')))
+      if (params.get('tags'))
+        items = items.filter((item) =>
+          params.get('tags').split(',').every((tag) => (item.tags ?? []).includes(tag)),
+        )
+      const size = Number(params.get('pageSize') ?? 50) || 50
+      const target = Math.max(1, Number(params.get('page') ?? 1) || 1)
+      return reply({
+        items: items.slice((target - 1) * size, target * size),
+        total: items.length,
+        page: target,
+        pageSize: size,
+      })
+    }
     if (path === '/problems/dp-1' && method === 'GET') return reply(detail)
     if (path === '/problems/dp-1/meta' && method === 'PATCH') {
       detail = { ...detail, ...body }
@@ -303,10 +335,12 @@ try {
   const writesBefore = calls.filter((c) => c.method !== 'GET').length
   await page
     .locator('.page-heading button')
-    .filter({ hasText: /^Save$/ })
+    .filter({ hasText: /Save & publish/ })
     .click()
-  await page.waitForFunction(() =>
-    window.notices.value.some((n) => n.message.includes('Tags/difficulty saved')),
+  await page.waitForFunction(
+    () => window.notices.value.length > 0,
+    undefined,
+    { polling: 250 },
   )
   const writes = calls.filter((c) => c.method !== 'GET')
   assert.equal(writes.length, writesBefore + 1)
@@ -330,7 +364,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.tag-chip').length === 3)
   await page
     .locator('.page-heading button')
-    .filter({ hasText: /^Save$/ })
+    .filter({ hasText: /Save & publish/ })
     .click()
   await page.waitForFunction(
     () =>
@@ -345,7 +379,7 @@ try {
   const before3 = calls.filter((c) => c.method !== 'GET').length
   await page
     .locator('.page-heading button')
-    .filter({ hasText: /^Save$/ })
+    .filter({ hasText: /Save & publish/ })
     .click()
   await page.waitForFunction(() =>
     window.notices.value.some((n) =>

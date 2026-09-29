@@ -1,6 +1,7 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { writeFile, rm } from 'node:fs/promises'
+const importUrls = []
 const browser = await chromium.launch({ headless: true })
 const uid = '00000000-0000-4000-8000-000000000001',
   small = '00000000-0000-4000-8000-000000000002',
@@ -71,11 +72,21 @@ try {
       body: "window.counter=0;window.grecaptcha={ready:cb=>cb(),render:()=>0,reset:()=>{},execute:async(k,{action})=>action+'-'+(++window.counter)};window.__hsojRecaptchaOnload()",
     }),
   )
+  await page.route('https://api.pixeldrain.com/**', (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ id: 'pdabc' }),
+    }),
+  )
   await page.route(/localhost:5175\/api\//, async (route) => {
     const req = route.request(),
       path = new URL(req.url()).pathname.replace('/api', ''),
       method = req.method(),
-      body = req.postDataJSON(),
+      // multipart uploads have no JSON body — capture raw text for those.
+      body =
+        path === '/files/upload'
+          ? { raw: req.postData() ?? '' }
+          : req.postDataJSON(),
       headers = req.headers()
     calls.push({ path, method, body, headers })
     const reply = (data, status = 200) =>
@@ -136,6 +147,28 @@ try {
         editable: id !== large,
         ...(id === large ? {} : { text: '1 2\n' }),
         contentType: 'text/plain',
+      })
+    }
+    if (path === '/files/upload') {
+      const raw = body.raw
+      assert.match(req.headers()['content-type'], /^multipart\/form-data/)
+      assert.ok(raw.includes('name="category"'))
+      assert.ok(raw.includes('testdata'))
+      assert.ok(raw.includes('name="file"'))
+      assert.ok(req.headers()['x-recaptcha-token'].startsWith('file_write-'))
+      return reply({
+        id: '00000000-0000-4000-8000-000000000011',
+        category: 'testdata',
+      })
+    }
+    if (path === '/files/import') {
+      assert.equal(body.category, 'testdata')
+      assert.equal(body.problemSlug, 'sum')
+      if (body.url === 'https://pixeldrain.com/u/pdabc') importUrls.push(body.url)
+      assert.ok(headers['x-recaptcha-token'].startsWith('file_write-'))
+      return reply({
+        id: '00000000-0000-4000-8000-00000000000f',
+        category: 'testdata',
       })
     }
     if (path === '/files') {
@@ -219,7 +252,10 @@ try {
     .first()
     .selectOption('interactive')
   await page.getByRole('checkbox', { name: 'Enable subtasks' }).check()
-  await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  await page
+    .locator('.page-heading button')
+    .filter({ hasText: /Save & publish/ })
+    .click()
   await page.waitForFunction(() =>
     document.querySelector('.testdata-status')?.textContent.includes('#3'),
   )
@@ -305,7 +341,24 @@ try {
     '/problems/sum/edit',
   )
   failSave = false
-  await page.getByRole('button', { name: 'Save draft', exact: true }).click()
+  // 手动保存按钮已移除：离开守卫现在负责落盘（failSave 已恢复）。
+  const currentVersion = snapshot.version
+  await go('/blogs')
+  await page.waitForFunction(
+    () => window.router.currentRoute.value.path === '/blogs',
+    undefined,
+    { polling: 250 },
+  )
+  await go('/problems/sum/edit?tab=testdata')
+  await page.locator('.workspace-editor').waitFor()
+  await page.waitForFunction(
+    (version) =>
+      document
+        .querySelector('.testdata-status')
+        ?.textContent.includes('#' + (version + 1)),
+    currentVersion,
+    { polling: 250 },
+  )
   await page.waitForFunction(
     () =>
       !Object.keys(localStorage).some((key) =>
@@ -313,11 +366,37 @@ try {
       ),
   )
   const caseCount = snapshot.groups.reduce((n, g) => n + g.cases.length, 0)
-  const currentVersion = snapshot.version
   await page.locator('.case-tile').last().click()
   await page.locator('dialog[open] textarea').first().fill(' 42\n')
   await page.getByRole('button', { name: 'Done', exact: true }).click()
-  await page.waitForFunction(version => document.querySelector('.testdata-status')?.textContent.includes('#' + (version + 1)), currentVersion)
+  await page.waitForFunction(version => document.querySelector('.testdata-status')?.textContent.includes('#' + (version + 2)), currentVersion)
+  // Link import: paste a supported file-host link; the backend fetches it into the case.
+  await page.locator('.case-tile').first().click()
+  // Unified upload control, provider method: pixeldrain browser upload
+  // (mocked) → returned link goes to /files/import.
+  const inputField = page.locator('dialog[open] .upload-field').first()
+  await inputField.locator('select').selectOption('pixeldrain')
+  await inputField
+    .locator('input[type="file"]')
+    .setInputFiles({ name: 'case.in', mimeType: 'text/plain', buffer: Buffer.from('42\n') })
+  await inputField.locator('button').click()
+
+  await page.locator('dialog[open] .asset-editor details').first().waitFor()
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  assert.deepEqual(importUrls, ['https://pixeldrain.com/u/pdabc'])
+  // Direct method: streaming multipart to /files/upload (same-origin, no CORS).
+  await page.locator('.case-tile').last().click()
+  await page.locator('dialog[open]').waitFor()
+  await inputField.locator('select').selectOption('direct')
+  await inputField
+    .locator('input[type="file"]')
+    .setInputFiles({ name: 'direct.in', mimeType: 'text/plain', buffer: Buffer.from('7\n') })
+  await inputField.locator('button').click()
+  await page.waitForFunction(
+    () => document.querySelectorAll('.case-tile').length === 3,
+    { polling: 250 },
+  )
+  await page.keyboard.press('Escape')
   assert.equal(snapshot.groups.reduce((n, g) => n + g.cases.length, 0), caseCount + 1)
   assert.equal(snapshot.groups.at(-1).cases.at(-1).input.text, ' 42\n')
   assert.equal(snapshot.groups.at(-1).cases.at(-1).expectedOutput.text, '')

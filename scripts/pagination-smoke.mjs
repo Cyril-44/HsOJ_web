@@ -31,6 +31,7 @@ const problems = Array.from({ length: TOTAL }, (_, i) => ({
   },
 }))
 
+const listCalls = []
 const browser = await chromium.launch({ headless: true })
 try {
   const page = await browser.newPage({ viewport: { width: 1360, height: 900 } })
@@ -51,8 +52,32 @@ try {
       })
     if (path.startsWith('/domains/'))
       return reply({ id: '0', kind: 'global', name: 'Global', role: 'owner', allowPermissions: [], denyPermissions: [] })
-    if (path === '/problems' && route.request().method() === 'GET')
-      return reply({ items: problems })
+    if (path === '/problems' && route.request().method() === 'GET') {
+      const params = new URL(route.request().url()).searchParams
+      listCalls.push({
+        page: params.get('page'),
+        pageSize: params.get('pageSize'),
+        q: params.get('q') ?? '',
+      })
+      let items = problems
+      const q = (params.get('q') ?? '').toLowerCase()
+      if (q)
+        items = items.filter(
+          (item) =>
+            item.slug.toLowerCase().includes(q) ||
+            item.currentRevision.locales.some((locale) =>
+              locale.title.toLowerCase().includes(q),
+            ),
+        )
+      const size = Number(params.get('pageSize') ?? 50) || 50
+      const target = Math.max(1, Number(params.get('page') ?? 1) || 1)
+      return reply({
+        items: items.slice((target - 1) * size, target * size),
+        total: items.length,
+        page: target,
+        pageSize: size,
+      })
+    }
     if (path === '/problem-banks')
       return reply({
         items: [
@@ -90,14 +115,26 @@ try {
   await rows.first().waitFor()
   const bar = page.locator('.pagination-bar')
 
-  // 第 1 页：50 行，汇总 120 条 3 页
+  // 第 1 页：50 行，汇总 120 条 3 页；每次请求恰好一页（pageSize=50）
   assert.equal(await rows.count(), 50)
+  assert.deepEqual(
+    listCalls.at(-1),
+    { page: '1', pageSize: '50', q: '' },
+    'one page per request',
+  )
   assert.match(await bar.locator('.page-summary').textContent(), /120 items · page 1 of 3/)
   assert.equal(await bar.locator('.page-btn.active').textContent(), '1')
 
-  // 点击第 2 页：切片变化 + URL 同步 ?page=2
+  // 点击第 2 页：服务端返回该页切片 + URL 同步 ?page=2
   await bar.locator('.page-btn', { hasText: '2' }).click()
-  await page.waitForFunction(() => document.querySelectorAll('.problem-list-row:not(.problem-list-head)').length === 50)
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.problem-list-row:not(.problem-list-head) .mono')
+        ?.textContent === 'slug-050',
+    undefined,
+    { polling: 250 },
+  )
+  assert.deepEqual(listCalls.at(-1), { page: '2', pageSize: '50', q: '' })
   assert.match(
     await rows.first().locator('.mono').textContent(),
     /^slug-050$/,
@@ -120,16 +157,29 @@ try {
     undefined,
   )
 
-  // 停在第 2 页时缩小结果集（关键词只匹配 1 条）→ 自动收敛回第 1 页
+  // 停在第 2 页时缩小结果集（关键词只匹配 1 条）→ 服务端搜索回第 1 页
   await bar.locator('.page-btn', { hasText: '2' }).click()
-  await page.waitForFunction(() => document.querySelectorAll('.problem-list-row:not(.problem-list-head)')[0].textContent.includes('slug-050'))
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.problem-list-row:not(.problem-list-head) .mono')
+        ?.textContent === 'slug-050',
+    undefined,
+    { polling: 250 },
+  )
   await page.locator('.filter-bar input[type="search"]').fill('slug-005')
-  await page.waitForFunction(() => document.querySelectorAll('.problem-list-row:not(.problem-list-head)').length === 1)
+  await page.waitForFunction(
+    () => document.querySelectorAll('.problem-list-row:not(.problem-list-head)').length === 1,
+    undefined,
+    { polling: 250 },
+  )
   assert.equal(await bar.count(), 0, 'single item should hide the bar')
+  // 搜索走服务端：q 已随请求发出。
+  assert.equal(listCalls.at(-1).q, 'slug-005')
+  assert.equal(listCalls.at(-1).page, '1')
 
   assert.deepEqual(errors, [])
   console.log(
-    'pagination acceptance passed: 50/page slicing, page-2 navigation with URL sync, last-page 20 rows, clean first-page URL, filter clamp hides bar.',
+    'pagination acceptance passed: server-side 50/page (one request per page), page-2 navigation with URL sync, last-page 20 rows, clean first-page URL, server-side search resets to page 1.',
   )
 } finally {
   await browser.close()

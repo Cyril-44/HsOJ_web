@@ -19,13 +19,12 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
 import { availableContents, selectContent } from '../features/problem/statement'
 import ReasonAction from '../shared/components/ReasonAction.vue'
-import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
 import { useUserNames } from '../shared/user-names/useUserNames'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
 import { problemVisibilityLabelKey } from '../shared/domain/object-visibility'
-import { GLOBAL_DOMAIN_ID } from '../shared/domain/types'
+import { canManageProblem } from '../features/problem/can-manage'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
 import { contestApi } from '../features/contest/api'
@@ -68,15 +67,8 @@ const isRetracted = computed(
     Boolean(problem.value?.deletedAt),
 )
 
-/** 域内题目（团队域/个人域，而非根域主题库）。 */
-const isDomainOwned = computed(
-  () =>
-    Boolean(problem.value?.domainId) &&
-    problem.value?.domainId !== GLOBAL_DOMAIN_ID,
-)
-
-/** 平台管理员（openapi /problems/{slug}/expose：Platform administrators only）。 */
-const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
+/** 出题人/管理员/被授权者才显示编辑入口（后端仍是真裁决方）。 */
+const canManage = computed(() => canManageProblem(problem.value, auth.user))
 /** 可见性人话标签：团队域/个人域的 private 不再裸展示。 */
 const visibilityLabelKey = computed(() =>
   problemVisibilityLabelKey({
@@ -84,25 +76,11 @@ const visibilityLabelKey = computed(() =>
     isGloballyExposed: problem.value?.isGloballyExposed,
   }),
 )
-const isExposing = ref(false)
-
-async function exposeProblem(reason: string) {
-  if (!problem.value) return
-  isExposing.value = true
-  actionMessage.value = ''
-  try {
-    problem.value = await problemApi.expose(slug.value, {
-      exposed: !problem.value.isGloballyExposed,
-      reason: reason.trim(),
-    })
-    actionMessage.value = problem.value.isGloballyExposed
-      ? t('problem.exposeUpdated.exposed')
-      : t('problem.exposeUpdated.unexposed')
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isExposing.value = false
-  }
+/** 语句语言显示名：zh-CN → 简体中文，en-US → English。 */
+function localeLabel(value: string): string {
+  if (value === 'zh-CN') return t('locale.zhCN')
+  if (value === 'en-US') return t('locale.enUS')
+  return value
 }
 
 function syncSelectedLocale() {
@@ -136,31 +114,26 @@ async function loadProblem() {
 const mySubmissions = ref<SubmissionView[]>([])
 const relatedContests = ref<ContestRules[]>([])
 const translationTasks = ref<TranslationTask[]>([])
-/** 支持翻译的两种语言；任意方向（非空源 → 缺失目标）。 */
-const TRANSLATABLE_LOCALES = ['zh-CN', 'en-US'] as const
-const translateTargets = computed(() => {
+/**
+ * 翻译方向由题目现状决定：只有一种语言时补译另一种（中→英 / 英→中）；
+ * 两种语言齐全或都没有时隐藏按钮。
+ */
+const translateTarget = computed<'' | 'zh-CN' | 'en-US'>(() => {
   const present = new Set(
     availableContents(problem.value?.currentRevision.locales ?? []).map(
       (item) => item.locale,
     ),
   )
-  return TRANSLATABLE_LOCALES.map((locale) => ({
-    locale,
-    exists: present.has(locale),
-  }))
+  const zh = present.has('zh-CN')
+  const en = present.has('en-US')
+  if (zh && en) return ''
+  if (zh) return 'en-US'
+  if (en) return 'zh-CN'
+  return ''
 })
-/** 至少有一个非空标题的语言可作源，否则无从翻译。 */
-const hasTranslatableSource = computed(
-  () => availableContents(problem.value?.currentRevision.locales ?? []).length > 0,
-)
 const isTranslating = ref(false)
 const translateError = useNotificationMessage('error')
 const translateOk = useNotificationMessage('success')
-const overwriteDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
-let pendingTranslateLocale = ''
-
-
-
 /**
  * 发起翻译。overwrite=true 仅用于重译已有语言（需确认）。
  * 任务后台执行：2s 轮询直至 done/failed；done 后刷新详情。
@@ -208,15 +181,9 @@ async function pollTask(taskId: string) {
   }
 }
 
-function requestTranslate(targetLocale: string, exists: boolean) {
-  if (isTranslating.value) return
-  pendingTranslateLocale = targetLocale
-  if (exists) overwriteDialog.value?.show()
-  else void startTranslate(targetLocale, false)
-}
-
-function confirmOverwrite() {
-  void startTranslate(pendingTranslateLocale, true)
+function requestTranslate() {
+  if (isTranslating.value || !translateTarget.value) return
+  void startTranslate(translateTarget.value, false)
 }
 
 /** 分数展示：去掉多余尾零（点数制可能出现 33.33）。 */
@@ -294,44 +261,6 @@ async function restoreRevision(revision: ProblemRevision, reason: string) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
     restoringRevisionId.value = ''
-  }
-}
-
-async function retractProblem(reason: string) {
-  actionMessage.value = ''
-  try {
-    await problemApi.retract(slug.value, {
-      reason: reason.trim() || t('problemEditor.reasons.autoRetract'),
-    })
-    await loadProblem()
-    actionMessage.value = t('problem.deleted')
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  }
-}
-
-/* 删除：确认窗 → 进入回收站（retracted 修订保留完整历史，可随时恢复）。 */
-const deleteDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
-const deleteConfirmMessage = computed(() =>
-  t('problem.deleteConfirmMessage', {
-    title: content.value?.title ?? problem.value?.slug ?? '',
-  }),
-)
-
-function askDelete() {
-  deleteDialog.value?.show()
-}
-
-async function restoreProblem(reason: string) {
-  actionMessage.value = ''
-  try {
-    problem.value = await problemApi.restore(slug.value, {
-      reason: reason.trim() || t('problemEditor.reasons.autoRestoreProblem'),
-    })
-    syncSelectedLocale()
-    actionMessage.value = t('problem.restored')
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
   }
 }
 
@@ -467,7 +396,7 @@ onMounted(loadProblem)
                     :key="item"
                     :value="item"
                   >
-                    {{ item }}
+                    {{ localeLabel(item) }}
                   </option>
                 </select>
               </label>
@@ -590,86 +519,27 @@ onMounted(loadProblem)
               {{ $t('ide.title') }}
             </RouterLink>
             <RouterLink
+              v-if="canManage"
               class="side-action side-action--edit"
               :to="domainPath(`/problems/${problem.slug}/edit`)"
             >
               {{ $t('common.edit') }}
             </RouterLink>
-            <RouterLink
-              class="side-action side-action--testdata"
-              :to="domainPath(`/problems/${problem.slug}/edit?tab=testdata`)"
-            >
-              {{ $t('problem.testdata') }}
-            </RouterLink>
-            <RouterLink
-              class="side-action side-action--grants"
-              :to="domainPath(`/problems/${problem.slug}/grants`)"
-            >
-              {{ $t('problem.grants') }}
-            </RouterLink>
+            <!-- 翻译并入操作板块：方向由题目现状决定（补缺语言），双语言齐全时隐藏。 -->
             <button
-              v-if="!isRetracted"
+              v-if="auth.user && translateTarget && !isRetracted"
               type="button"
-              class="side-action side-action--retract side-action--danger"
-              @click="askDelete"
+              class="side-action side-action--translate"
+              :disabled="isTranslating"
+              @click="requestTranslate"
             >
-              {{ $t('problem.delete') }}
+              {{
+                isTranslating
+                  ? $t('translation.running')
+                  : $t('translation.toLocale', { locale: localeLabel(translateTarget) })
+              }}
             </button>
-            <button
-              v-else
-              type="button"
-              class="side-action side-action--restore"
-              @click="restoreProblem(t('problemEditor.reasons.autoRestoreProblem'))"
-            >
-              {{ $t('problem.restoreProblem') }}
-            </button>
-            <ReasonAction
-              v-if="isPlatformAdmin && isDomainOwned"
-              :action-label="
-                problem.isGloballyExposed
-                  ? $t('problem.revokeExpose')
-                  : $t('problem.expose')
-              "
-              :auto-reason="
-                problem.isGloballyExposed
-                  ? $t('problem.reasons.revokeExpose')
-                  : $t('problem.reasons.expose')
-              "
-              button-class="side-action side-action--expose"
-              :disabled="isExposing"
-              @run="exposeProblem"
-            />
           </nav>
-
-          <!-- 翻译：任意方向（非空源 → 缺失目标）；已有语言走重译（overwrite） -->
-          <section
-            v-if="auth.user"
-            class="card side-info"
-          >
-            <h2>{{ $t('translation.title') }}</h2>
-            <div
-              v-for="target in translateTargets"
-              :key="target.locale"
-              class="translate-row"
-            >
-              <button
-                type="button"
-                class="secondary small-button"
-                :disabled="isTranslating || (target.exists && !hasTranslatableSource) || (!target.exists && !hasTranslatableSource)"
-                @click="requestTranslate(target.locale, target.exists)"
-              >
-                {{
-                  target.exists
-                    ? $t('translation.retranslate', { locale: target.locale })
-                    : $t('translation.translate', { locale: target.locale })
-                }}
-              </button>
-            </div>
-            <span
-              v-if="isTranslating"
-              class="muted translation-status"
-            >{{ $t('translation.running') }}</span>
-          </section>
 
           <!-- 下：题目信息 -->
           <section class="card side-info">
@@ -818,26 +688,6 @@ onMounted(loadProblem)
           </section>
         </aside>
       </div>
-
-      <!-- 删除确认：进入回收站，管理员可随时恢复 -->
-      <ConfirmDialog
-        ref="deleteDialog"
-        :title="$t('problem.deleteConfirmTitle')"
-        :message="deleteConfirmMessage"
-        :confirm-label="$t('problem.delete')"
-        danger
-        @confirm="retractProblem('')"
-      />
-
-      <!-- 重译确认：覆盖已有语言内容（产生新修订，旧版本保留在历史） -->
-      <ConfirmDialog
-        ref="overwriteDialog"
-        :title="$t('translation.overwriteTitle')"
-        :message="$t('translation.overwriteMessage', { locale: pendingTranslateLocale })"
-        :confirm-label="$t('translation.retranslateConfirm')"
-        danger
-        @confirm="confirmOverwrite"
-      />
     </template>
   </section>
 </template>
@@ -923,6 +773,11 @@ onMounted(loadProblem)
 .side-action--submissions,
 .side-actions :deep(.side-action--submissions) {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='8' y1='6' x2='21' y2='6'/%3E%3Cline x1='8' y1='12' x2='21' y2='12'/%3E%3Cline x1='8' y1='18' x2='21' y2='18'/%3E%3Cline x1='3' y1='6' x2='3.01' y2='6'/%3E%3Cline x1='3' y1='12' x2='3.01' y2='12'/%3E%3Cline x1='3' y1='18' x2='3.01' y2='18'/%3E%3C/svg%3E");
+}
+/* 翻译：地球 + 双语对调箭头 */
+.side-action--translate,
+.side-actions :deep(.side-action--translate) {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8l6 6'/%3E%3Cpath d='M4 14l6-6 2-3'/%3E%3Cpath d='M2 5h12'/%3E%3Cpath d='M7 4h1'/%3E%3Cpath d='M22 22l-5-10-5 10'/%3E%3Cline x1='14' y1='18' x2='20' y2='18'/%3E%3C/svg%3E");
 }
 .side-action--ide,
 .side-actions :deep(.side-action--ide) {

@@ -10,6 +10,7 @@ export const PAGE_SIZES = {
   contests: 50,
   teams: 30,
   users: 50,
+  submissions: 50,
 } as const
 
 export type PageKind = keyof typeof PAGE_SIZES

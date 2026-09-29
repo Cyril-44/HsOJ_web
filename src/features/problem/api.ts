@@ -30,6 +30,8 @@ import type {
 } from './types'
 
 type List<T> = { items: T[] }
+/** 服务端分页结果（/problems 偏移分页）。 */
+type Paged<T> = { items: T[]; total: number; page: number; pageSize: number }
 
 export const problemApi = {
   banks: () => unwrapResponse<List<ProblemBank>>(http.get('/problem-banks')),
@@ -55,11 +57,16 @@ export const problemApi = {
       domainId?: string
       ownerId?: string
       bankId?: string
+      /** 多题库过滤（逗号分隔；命中任一）。 */
+      bankIds?: string
       q?: string
       difficulty?: number
       tags?: string
+      visibility?: string
+      page?: number
+      pageSize?: number
     } = {},
-  ) => unwrapResponse<List<ProblemSummary>>(http.get('/problems', { params: query })),
+  ) => unwrapResponse<Paged<ProblemSummary>>(http.get('/problems', { params: query })),
   create: (payload: ProblemCreateRequest) =>
     unwrapResponse<ProblemDetail>(http.post('/problems', payload)),
   detail: (slug: string) =>

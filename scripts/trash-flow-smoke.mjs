@@ -49,6 +49,11 @@ try {
     if (path === '/auth/me') return reply(ME)
     if (path.startsWith('/domains/'))
       return reply({ id: '0', kind: 'global', name: 'Global', role: 'owner', allowPermissions: [], denyPermissions: [] })
+    if (path === '/problem-banks')
+      return reply({ items: [{ id: 'b1', displayName: 'Local', isEnabled: true, isPrimary: true }] })
+    if (path === '/problem-types')
+      return reply({ items: [{ code: 'traditional', displayName: 'Traditional', isEnabled: true }] })
+    if (path === '/languages') return reply({ items: [] })
     if (path === '/problems/two-sum' && req.method() === 'GET') return reply({ ...detail(), currentRevision: { ...detail().currentRevision, state: retracted ? 'retracted' : 'active' }, deletedAt: retracted ? '2024-06-01T00:00:00Z' : null })
     if (path === '/problems/two-sum/restore' && req.method() === 'POST') {
       restoredCalls.push(body)
@@ -73,11 +78,11 @@ try {
  import {createPinia} from 'pinia';
  import {createRouter,createMemoryHistory,RouterView} from 'vue-router';
  import {i18n} from '/src/shared/i18n/index.ts';
- import Detail from '/src/pages/ProblemDetailPage.vue'; import Trash from '/src/pages/AdminTrashPage.vue';
+ import Detail from '/src/pages/ProblemDetailPage.vue'; import Trash from '/src/pages/AdminTrashPage.vue'; import Edit from '/src/pages/ProblemEditPage.vue';
  import {useAuthStore} from '/src/features/auth/stores/auth.ts';
  import {notifications} from '/src/shared/notifications/notifications.ts';
  import '/src/shared/styles.css';
- const router=createRouter({history:createMemoryHistory(),routes:[{path:'/problems/:slug',component:Detail},{path:'/admin/problems/trash',component:Trash}]});
+ const router=createRouter({history:createMemoryHistory(),routes:[{path:'/problems/:slug',component:Detail},{path:'/problems/:slug/edit',component:Edit},{path:'/admin/problems/trash',component:Trash}]});
  window.router=router;
  const pinia=createPinia();window.auth=useAuthStore(pinia);window.notices=notifications;await window.auth.loadCurrentUser();
  const app=createApp({render:()=>h(RouterView)});app.use(pinia);app.use(i18n);app.use(router);await router.push('/problems/two-sum');await router.isReady();app.mount('#app');
@@ -91,8 +96,11 @@ try {
   )
   await page.goto('http://localhost:5175/trash-test')
 
-  // ── 1. 详情页：删除按钮 → 确认窗 → 确认后调 DELETE ──
-  const deleteBtn = page.locator('.side-action--retract')
+  // ── 1. 编辑页（题目配置 → 题目管理）：删除按钮 → 确认窗 → 确认后调 DELETE ──
+  await page.waitForFunction(() => window.router, undefined, { polling: 250 })
+  await page.evaluate(() => window.router.push('/problems/two-sum/edit'))
+  await page.getByRole('tab', { name: 'Problem configuration', exact: true }).click()
+  const deleteBtn = page.locator('.problem-management .danger')
   await deleteBtn.waitFor()
   await deleteBtn.click()
   const dialog = page.locator('dialog[open]')
@@ -108,10 +116,11 @@ try {
   await deleteBtn.click()
   await dialog.waitFor()
   await dialog.locator('button.danger').click()
-  await page.waitForFunction(() => document.querySelector('.side-action--restore'))
+  // 删除态：管理区切换为「恢复题目」（等 retract 往返 + 详情刷新）。
+  await page
+    .locator('.problem-management button', { hasText: 'Restore problem' })
+    .waitFor()
   assert.equal(retracted, true)
-  // 撤回态：详情页显示「恢复题目」
-  assert.equal(await page.locator('.side-action--restore').textContent(), 'Restore problem')
 
   // ── 2. 回收站：选项卡页列出已删除题目 + 搜索 + 恢复 ──
   await page.evaluate(() => window.router.push('/admin/problems/trash'))

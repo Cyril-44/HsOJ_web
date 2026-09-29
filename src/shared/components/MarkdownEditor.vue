@@ -1,10 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
-import { MdEditor } from 'md-editor-v3'
+import { computed, defineAsyncComponent, ref, useId } from 'vue'
 import 'md-editor-v3/lib/style.css'
-import { fileApi, binaryContent } from '../../features/file/api'
-import { getApiErrorMessage } from '../api/http'
-import { notify } from '../notifications/notifications'
+import FileUploadField from '../../features/file/FileUploadField.vue'
 import MarkdownRenderer from './MarkdownRenderer.vue'
 import { sanitizedResourceHtml } from '../files/markdown-assets'
 import { useI18n } from 'vue-i18n'
@@ -16,6 +13,11 @@ import { useLocale } from '../i18n/useLocale'
  * 主题跟随明暗切换、界面语言跟随 i18n、预览经 DOMPurify 净化。
  * 涉及 Markdown 的编辑框一律使用本组件。
  */
+// 编辑器主体按需加载（744 KB 家族块），不阻塞首屏。
+const MdEditor = defineAsyncComponent(() =>
+  import('md-editor-v3').then((module) => module.MdEditor),
+)
+
 const props = withDefaults(
   defineProps<{
     /** 表单字段可能是可选值；编辑器内部按空串处理。 */
@@ -57,53 +59,42 @@ function sanitizePreview(html: string): string {
 }
 const { t } = useI18n()
 const showPreview = ref(false)
-const isUploading = ref(false)
-async function uploadAttachment(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-  isUploading.value = true
-  try {
-    const result = await fileApi.upload({
-      category: 'assets',
-      contentType: file.type || 'application/octet-stream',
-      ...(await binaryContent(file)),
-    })
-    const raster = [
-      'image/png',
-      'image/jpeg',
-      'image/gif',
-      'image/webp',
-      'image/avif',
-      'image/bmp',
-    ].includes(result.contentType)
-    const label = file.name.replace(/[\[\]\\]/g, '_')
-    emit(
-      'update:modelValue',
-      `${props.modelValue}\n${raster ? '!' : ''}[${label}](/files/${result.id}/raw)\n`,
-    )
-    showPreview.value = true
-  } catch (error) {
-    notify(getApiErrorMessage(error), 'error')
-  } finally {
-    isUploading.value = false
-    input.value = ''
-  }
+/** 插入 markdown 引用：栅格图加 ! 前缀，label 交给调用方决定。 */
+function insertAttachment(id: string, contentType: string, label: string) {
+  const raster = [
+    'image/png',
+    'image/jpeg',
+    'image/gif',
+    'image/webp',
+    'image/avif',
+    'image/bmp',
+  ].includes(contentType)
+  const safe = label.replace(/[\[\]\\]/g, '_')
+  emit(
+    'update:modelValue',
+    `${props.modelValue}\n${raster ? '!' : ''}[${safe}](/files/${id}/raw)\n`,
+  )
+  showPreview.value = true
+}
+function insertAttachmentByUrl(id: string, contentType: string) {
+  insertAttachment(id, contentType, id)
 }
 </script>
 
 <template>
   <div class="markdown-editor-shell">
     <div class="button-row">
-      <label class="secondary small-button">
-        {{ isUploading ? t('common.loading') : t('files.uploadAsset') }}
-        <input
-          type="file"
-          :disabled="isUploading"
-          class="sr-only"
-          @change="uploadAttachment"
-        >
-      </label>
+      <FileUploadField
+        category="assets"
+        compact
+        :button-label="t('files.uploadAsset')"
+        @uploaded="
+          (file, via) =>
+            via === 'direct'
+              ? insertAttachment(file.id, file.contentType, file.id)
+              : insertAttachmentByUrl(file.id, file.contentType)
+        "
+      />
       <button
         type="button"
         class="small-button"

@@ -13,6 +13,7 @@ import {
   assertUploadSize,
   binaryContent,
   fileRequest,
+  isValidImportUrl,
 } from './api'
 import {
   clearFileResources,
@@ -206,5 +207,79 @@ describe('upload boundaries', () => {
     expect(() =>
       assertUploadSize({ contentBase64: 'a'.repeat(2 * 1024 * 1024) }),
     ).toThrow()
+  })
+})
+describe('link import', () => {
+  it('accepts allowlisted hosts including subdomains, share pages and CDNs', () => {
+    for (const url of [
+      'https://0x0.st/abcXYZ',
+      'https://pixeldrain.com/u/abc',
+      'https://pixeldrain.com/l/abc',
+      'https://file.io/abc',
+      'https://s.ee/abc',
+      'https://tmpfile.link/d/abc',
+      'https://d3.tfdl.net/a/b',
+    ])
+      expect(isValidImportUrl(url), url).toBe(true)
+    for (const url of [
+      'http://0x0.st/abcXYZ',
+      'https://evil.example/a',
+      'https://0x0.st.evil.example/a',
+      'not a url',
+      '',
+    ])
+      expect(isValidImportUrl(url), url).toBe(false)
+  })
+  it('rejects non-allowlisted links locally without network or CAPTCHA', async () => {
+    const error = await fileApi
+      .importFile({ category: 'assets', url: 'https://evil.example/a' })
+      .catch((cause) => cause)
+    expect(error.code).toBe('import_invalid_url')
+    expect(error.message).toContain('https')
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(captcha).not.toHaveBeenCalled()
+  })
+  it('posts testdata imports with file_write CAPTCHA and relaxed timeout', async () => {
+    fetchMock.mockResolvedValue(json({ id, category: 'testdata' }, 201))
+    await fileApi.importFile({
+      category: 'testdata',
+      problemSlug: 'sum',
+      url: 'https://pixeldrain.com/u/abc',
+    })
+    const [url, options] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://api.test/files/import')
+    expect(JSON.parse(options.body)).toEqual({
+      category: 'testdata',
+      problemSlug: 'sum',
+      url: 'https://pixeldrain.com/u/abc',
+    })
+    expect(options.headers.Authorization).toBe('Bearer user-a')
+    expect(options.headers['Idempotency-Key']).toBe('same-request-key')
+    expect(options.headers['X-Recaptcha-Token']).toBe('file_write-1')
+    expect(options.signal).toBeInstanceOf(AbortSignal)
+  })
+  it('imports assets without CAPTCHA', async () => {
+    fetchMock.mockResolvedValue(json({ id, category: 'assets' }, 201))
+    await fileApi.importFile({
+      category: 'assets',
+      url: 'https://0x0.st/abc',
+      name: 'data.zip',
+      contentType: 'application/zip',
+    })
+    expect(captcha).not.toHaveBeenCalled()
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      category: 'assets',
+      url: 'https://0x0.st/abc',
+      name: 'data.zip',
+      contentType: 'application/zip',
+    })
+  })
+  it('surfaces import_* failures with catalog messages and no retry', async () => {
+    fetchMock.mockResolvedValue(failure(400, 'import_html_page'))
+    await expect(
+      fileApi.importFile({ category: 'assets', url: 'https://s.ee/abc' }),
+    ).rejects.toMatchObject({ code: 'import_html_page' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(captcha).not.toHaveBeenCalled()
   })
 })

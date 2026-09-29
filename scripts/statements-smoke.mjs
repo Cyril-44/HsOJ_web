@@ -70,7 +70,11 @@ try {
     const req = route.request(),
       path = new URL(req.url()).pathname.replace('/api', ''),
       method = req.method(),
-      body = req.postDataJSON()
+      // multipart uploads have no JSON body — capture raw text for those.
+      body =
+        path === '/files/upload'
+          ? { raw: req.postData() ?? '' }
+          : req.postDataJSON()
     calls.push({ path, method, body, headers: req.headers() })
     const reply = (data) =>
       route.fulfill({
@@ -116,6 +120,8 @@ try {
         allowPermissions: [],
         denyPermissions: [],
       })
+    if (path === '/files/upload')
+      return reply({ id: pdfId, contentType: 'application/pdf' })
     if (path === '/files') {
       assert.equal(body.category, 'assets')
       assert.equal(body.contentType, 'application/pdf')
@@ -169,6 +175,12 @@ try {
         ),
       )
     }
+    if (path === '/problems/sum/publish' && method === 'POST') {
+      // 一键保存 = 保存 + 发布：发布当前修订。
+      assert.ok(body.revisionId)
+      assert.ok(body.reason)
+      return reply(detail)
+    }
     if (path === '/problems/sum' && method === 'PATCH')
       return reply(update(body.locales ?? detail.currentRevision.locales))
     if (path === '/problems/sum') return reply(detail)
@@ -205,7 +217,7 @@ try {
     const previous = sequence
     await page
       .locator('.page-heading button')
-      .filter({ hasText: /^Save$/ })
+      .filter({ hasText: /Save & publish/ })
       .click()
     await page.waitForFunction(
       (previous) =>
@@ -239,7 +251,7 @@ try {
   const before = calls.length
   await page
     .locator('.page-heading button')
-    .filter({ hasText: /^Save$/ })
+    .filter({ hasText: /Save & publish/ })
     .click()
   await page.waitForFunction(() =>
     window.notices.value.some((n) => n.message.includes('at least one')),
@@ -326,7 +338,7 @@ try {
   )
   // Cancelling a type change keeps content and resets the select; the interpolated
   // target type is shown in the warning.
-  await items.nth(5).locator('select').selectOption('markdown')
+  await items.nth(5).locator('select.section-type').selectOption('markdown')
   const dialogText = await page.getByRole('dialog').textContent()
   assert.ok(dialogText?.includes('"Markdown"'), dialogText)
   await page
@@ -345,7 +357,7 @@ try {
     (await items.nth(5).locator('.statement-sample textarea').count()) > 0,
   )
   // Confirming swaps the block to the new (empty) type in place.
-  await items.nth(5).locator('select').selectOption('pdf')
+  await items.nth(5).locator('select.section-type').selectOption('pdf')
   await page
     .getByRole('dialog')
     .getByRole('button', { name: 'Confirm', exact: true })
@@ -359,7 +371,7 @@ try {
     { polling: 250 },
   )
   // Blank switches are immediate (nothing to lose) — back to markdown, no dialog.
-  await items.nth(5).locator('select').selectOption('markdown')
+  await items.nth(5).locator('select.section-type').selectOption('markdown')
   await page.waitForFunction(
     () => {
       const block = document.querySelectorAll('.ordered-item')[5]
@@ -382,6 +394,10 @@ try {
     mimeType: 'application/pdf',
     buffer: pdf,
   })
+  await page
+    .locator('.statement-editor .upload-field button')
+    .last()
+    .click()
   const pdfViewer = page.frameLocator('.statement-pdf iframe')
   await pdfViewer.locator('.textLayer span').first().waitFor()
   await pdfViewer.locator('#zoomInButton').waitFor()
@@ -435,18 +451,23 @@ try {
     (await page.locator('.problem-detail select option').allTextContents()).map(
       (s) => s.trim(),
     ),
-    ['en-US'],
+    ['English'],
   )
   assert.equal(await page.locator('.problem-detail h2').count(), 0) // Markdown has no generated headings.
   // Restore immutable original revision using its existing API and reason.
   await page.evaluate(() => window.router.push('/problems/sum/edit'))
   await title().waitFor()
-  await page.getByRole('tab', { name: 'History', exact: true }).click()
+  await page.locator('.page-heading button', { hasText: 'History' }).click()
+  await page.locator('.history-drawer').waitFor()
   await page
-    .locator('.revision-history .data-row')
+    .locator('.history-item')
     .filter({ hasText: '#' + original.revisionNo })
+    .click()
+  await page
+    .locator('.history-preview')
     .getByRole('button', { name: 'Restore', exact: true })
     .click()
+  await page.locator('.history-drawer-head button', { hasText: 'Cancel' }).click()
   await page.getByRole('tab', { name: 'Statement', exact: true }).click()
   await page.waitForFunction(() =>
     document

@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import type { JudgeAsset } from '../judge-config'
 import { SOURCE_LIMIT } from '../judge-config'
 import CodeEditor from '../../../shared/components/CodeEditor.vue'
+import FileUploadField from '../../file/FileUploadField.vue'
+import type { StoredFile } from '../../file/types'
 import { fileApi, binaryContent } from '../../file/api'
 import { notify } from '../../../shared/notifications/notifications'
 import { getApiErrorMessage } from '../../../shared/api/http'
@@ -109,10 +111,16 @@ async function upload(event: Event) {
       :aria-label="label + ' UUID'"
       placeholder="UUID"
     >
-    <label>{{
-      slug
-        ? $t('judgeConfig.upload', { name: label })
-        : $t('judgeConfig.readFile', { name: label })
+    <FileUploadField
+      v-if="slug"
+      category="testdata"
+      :problem-slug="slug"
+      accept=".cpp,.cc,.cxx,.h,.hpp,.txt"
+      :button-label="$t('judgeConfig.upload', { name: label })"
+      @uploaded="(file: StoredFile) => (model = { fileId: file.id })"
+    />
+    <label v-else>{{
+      $t('judgeConfig.readFile', { name: label })
     }}<input
       type="file"
       :disabled="uploading"

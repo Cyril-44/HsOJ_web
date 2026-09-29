@@ -322,7 +322,7 @@ try {
   // 保存 → meta PATCH 带 languages（4 条，含 go）
   await page
     .locator('.page-heading button')
-    .filter({ hasText: /^Save$/ })
+    .filter({ hasText: /Save & publish/ })
     .click()
   await page.waitForFunction(
     (n) => window.__metaCount === undefined ? false : true,
@@ -338,7 +338,7 @@ try {
   await manager.locator('.lang-chip', { hasText: 'Java 8' }).locator('input').uncheck()
   await page
     .locator('.page-heading button')
-    .filter({ hasText: /^Save$/ })
+    .filter({ hasText: /Save & publish/ })
     .click()
   await page.waitForTimeout(900)
   assert.equal(metaPatches.length, 2)

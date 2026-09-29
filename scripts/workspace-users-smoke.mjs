@@ -45,7 +45,8 @@ try {
       createCalls++
       return reply({ user: ME, accessToken: 'token' })
     }
-    if (path === '/problems' && req.method() === 'GET') return reply({ items: [] })
+    if (path === '/problems' && req.method() === 'GET')
+      return reply({ items: [], total: 0, page: 1, pageSize: 50 })
     if (path === '/drives/me') return reply({ name: 'Probe Drive' })
     if (path === '/drives/me/nodes') return reply({ items: [] })
     throw new Error(`Unexpected API ${req.method()} ${path}`)

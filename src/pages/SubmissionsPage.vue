@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
-import { getApiErrorMessage } from '../shared/api/http'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
+import PaginationBar from '../shared/components/PaginationBar.vue'
+import { useServerPagination } from '../shared/composables/useServerPagination'
+import { useUserNames } from '../shared/user-names/useUserNames'
 
 /**
  * 提交记录页：
@@ -17,12 +18,8 @@ import VerdictBadge from '../shared/components/VerdictBadge.vue'
 type ScopeTab = 'public' | 'mine'
 const scope = ref<ScopeTab>('public')
 
-const submissions = ref<SubmissionView[]>([])
-const isLoading = ref(true)
-const hasError = ref(false)
-const errorMessage = useNotificationMessage('error')
 const keyword = ref('')
-const status = ref<string>('all')
+const userQuery = ref('')
 const updatedAt = ref('')
 let refreshTimer = 0
 
@@ -31,54 +28,60 @@ const SCOPE_TABS: Array<{ value: ScopeTab; labelKey: string }> = [
   { value: 'mine', labelKey: 'submission.scope.mine' },
 ]
 
-const statusOptions = ['all', 'queued', 'running', 'done', 'failed'] as const
 
-const filtered = computed(() => {
-  return submissions.value.filter((item) => {
-    if (status.value !== 'all' && item.currentRevision.status !== status.value)
-      return false
-    const text = keyword.value.trim().toLowerCase()
-    if (!text) return true
-    return (
-      item.problemSlug.toLowerCase().includes(text) ||
-      item.id.toLowerCase().includes(text)
-    )
-  })
+/**
+ * 服务端分页 + 服务端搜索：q=题号/提交 ID 子串；user=提交人姓名子串或
+ * UUID。每次只请求一页；5s 自动刷新仅重拉当前页。
+ */
+const {
+  page,
+  total,
+  items: submissions,
+  isLoading,
+  hasError,
+  pageCount,
+  load,
+  go,
+} = useServerPagination<SubmissionView>({
+  kind: 'submissions',
+  fetchPage: (target, size) =>
+    submissionApi
+      .listPaged({
+        ...(scope.value === 'public' ? { scope: 'public' } : {}),
+        q: keyword.value.trim() || undefined,
+        user: userQuery.value.trim() || undefined,
+        page: target,
+        pageSize: size,
+      })
+      .then((result) => {
+        updatedAt.value = new Date().toLocaleTimeString()
+        return result
+      }),
 })
 
-function listQuery(): Parameters<typeof submissionApi.list>[0] {
-  const query: Parameters<typeof submissionApi.list>[0] = {}
-  if (scope.value === 'public') query.scope = 'public'
-  return query
-}
+/** 提交人列：UUID → 显示名（模块级缓存，每 id 只查一次）。 */
+const { resolve: resolveUserName } = useUserNames()
 
 async function loadSubmissions() {
-  isLoading.value = true
-  hasError.value = false
-  errorMessage.value = ''
-  try {
-    // scope=public / teamId 为 designed 参数：后端未实现时忽略未知参数并
-    // 返回我的历史——页面仍可用，语义降级为「我的」。
-    const result = await submissionApi.list(listQuery())
-    submissions.value = result.items
-    updatedAt.value = new Date().toLocaleTimeString()
-  } catch (error: unknown) {
-    hasError.value = true
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+  await load(page.value)
 }
 
 function switchScope(next: ScopeTab) {
   scope.value = next
-  void loadSubmissions()
+  void load(1)
 }
 
+/** 搜索变化防抖回第 1 页；翻页直接拉取。 */
+let searchTimer = 0
+watch([keyword, userQuery], () => {
+  window.clearTimeout(searchTimer)
+  searchTimer = window.setTimeout(() => void load(1), 300)
+})
+
 onMounted(async () => {
-  await loadSubmissions()
+  await load(1)
   refreshTimer = window.setInterval(() => {
-    void loadSubmissions()
+    void load(page.value)
   }, 5000)
 })
 onUnmounted(() => window.clearInterval(refreshTimer))
@@ -115,16 +118,12 @@ onUnmounted(() => window.clearInterval(refreshTimer))
         >
       </label>
       <label>
-        {{ $t('problem.state') }}
-        <select v-model="status">
-          <option
-            v-for="option in statusOptions"
-            :key="option"
-            :value="option"
-          >
-            {{ option === 'all' ? $t('problem.all') : option }}
-          </option>
-        </select>
+        {{ $t('submission.userSearch') }}
+        <input
+          v-model="userQuery"
+          type="search"
+          :placeholder="$t('submission.userSearchPlaceholder')"
+        >
       </label>
       <button
         class="secondary"
@@ -169,7 +168,7 @@ onUnmounted(() => window.clearInterval(refreshTimer))
       </button>
     </div>
     <div
-      v-else-if="filtered.length === 0"
+      v-else-if="submissions.length === 0"
       class="card status-card"
     >
       {{ $t('common.empty') }}
@@ -180,6 +179,7 @@ onUnmounted(() => window.clearInterval(refreshTimer))
     >
       <div class="data-row data-head submission-grid">
         <span>{{ $t('problem.slug') }}</span>
+        <span>{{ $t('submission.submitter') }}</span>
         <span>{{ $t('problemSubmit.language') }}</span>
         <span>{{ $t('problem.state') }}</span>
         <span>{{ $t('submission.totalScore') }}</span>
@@ -188,12 +188,13 @@ onUnmounted(() => window.clearInterval(refreshTimer))
         <span />
       </div>
       <RouterLink
-        v-for="submission in filtered"
+        v-for="submission in submissions"
         :key="submission.id"
         class="data-row submission-grid"
         :to="`/submissions/${submission.id}`"
       >
         <span class="mono">{{ submission.problemSlug }}</span>
+        <span>{{ resolveUserName(submission.userId) ?? '—' }}</span>
         <span>{{ submission.language }}</span>
         <span>
           <VerdictBadge
@@ -213,13 +214,19 @@ onUnmounted(() => window.clearInterval(refreshTimer))
           MiB</span>
         <span>{{ $t('common.view') }}</span>
       </RouterLink>
+      <PaginationBar
+        :page="page"
+        :pages="pageCount"
+        :total="total"
+        @update:page="go"
+      />
     </div>
   </section>
 </template>
 
 <style scoped>
 .submission-grid {
-  grid-template-columns: 1.2fr 0.7fr 1.3fr 1fr 0.8fr 0.9fr auto;
+  grid-template-columns: 1.1fr 0.9fr 0.7fr 1.3fr 1fr 0.8fr 0.9fr auto;
 }
 
 .submission-scope-bar {

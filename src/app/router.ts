@@ -7,6 +7,7 @@ import AppLayout from '../layouts/AppLayout.vue'
 import AdminPage from '../pages/AdminPage.vue'
 import AdminPermissionsPage from '../pages/AdminPermissionsPage.vue'
 import AdminUsersPage from '../pages/AdminUsersPage.vue'
+import AdminLogsPage from '../pages/AdminLogsPage.vue'
 import AdminTrashPage from '../pages/AdminTrashPage.vue'
 import DrivePage from '../pages/DrivePage.vue'
 import HomePage from '../pages/HomePage.vue'
@@ -89,9 +90,9 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'nav.admin', authRequired: true },
       },
       {
+        // 用户管理与权限管理已合并到 /admin/users；旧地址重定向。
         path: 'admin/permissions',
-        component: AdminPermissionsPage,
-        meta: { title: 'permissions.panelTitle', authRequired: true },
+        redirect: '/admin/users',
       },
       {
         path: 'admin/users',
@@ -99,6 +100,11 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'adminUsers.title', authRequired: true },
       },
       // 题目回收站：已删除题目一览与恢复（管理员）。
+      {
+        path: 'admin/logs',
+        component: AdminLogsPage,
+        meta: { title: 'adminLogs.title', authRequired: true },
+      },
       {
         path: 'admin/problems/trash',
         component: AdminTrashPage,

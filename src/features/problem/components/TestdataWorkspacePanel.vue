@@ -7,7 +7,6 @@ import { useAuthStore } from '../../../features/auth/stores/auth'
 import { resourceGeneration } from '../../../shared/files/resources'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { notify } from '../../../shared/notifications/notifications'
-import ReasonAction from '../../../shared/components/ReasonAction.vue'
 import TestdataWorkspaceEditor from './TestdataWorkspaceEditor.vue'
 import {
   emptyWorkspace,
@@ -177,6 +176,8 @@ watch(
   () => {
     if (!loading.value) {
       persistRecovery()
+      // 手动保存按钮已移除：失败暂停后，用户的下一次编辑即重试自动保存。
+      paused.value = false
       schedule()
     }
   },
@@ -185,9 +186,6 @@ watch(
 watch(uploading, (value) => {
   if (!value) schedule()
 })
-async function manualSave(reason: string) {
-  if (await save(reason)) notify(t('testdataWorkspace.saved'), 'success')
-}
 async function openHistory() {
   if (busy.value) return
   try {
@@ -293,7 +291,14 @@ onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', beforeUnload)
   globalThis.document.removeEventListener('visibilitychange', hidden)
 })
-defineExpose({ leave, dirty })
+/** 一键保存调用：校验并发布当前草稿。 */
+async function publish(reason: string): Promise<boolean> {
+  if (dirty.value && !(await save(t('testdataWorkspace.reasons.auto'))))
+    return false
+  return save(reason, true)
+}
+
+defineExpose({ leave, dirty, publish, paused })
 </script>
 <template>
   <section class="testdata-panel stack">
@@ -308,14 +313,8 @@ defineExpose({ leave, dirty })
         }}
         <span v-if="version">· #{{ version }}</span>
       </p>
+      <!-- 保存/发布收拢到编辑页顶部（保存草稿 / 一键保存）；此处仅保留历史恢复。 -->
       <div class="button-row">
-        <ReasonAction
-          :action-label="$t('testdataWorkspace.save')"
-          :auto-reason="$t('testdataWorkspace.reasons.manual')"
-          button-class="secondary"
-          :disabled="busy"
-          @run="manualSave"
-        />
         <button
           type="button"
           class="secondary"
@@ -324,12 +323,6 @@ defineExpose({ leave, dirty })
         >
           {{ $t('testdataWorkspace.restore') }}
         </button>
-        <ReasonAction
-          :action-label="$t('testdataWorkspace.publish')"
-          :auto-reason="$t('testdataWorkspace.reasons.publish')"
-          :disabled="busy"
-          @run="(reason) => save(reason, true)"
-        />
       </div>
     </div>
     <p

@@ -3,10 +3,12 @@ import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { siteAdminApi } from '../features/admin/api'
-import type { SiteAdminUser } from '../features/admin/types'
+import type { AdminUserRow, SiteAdminUser } from '../features/admin/types'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
+import { useDomain } from '../shared/domain/useDomain'
 import AdminTabs from '../features/admin/components/AdminTabs.vue'
+import UserPermissionManagement from '../features/admin/components/UserPermissionManagement.vue'
 
 /**
  * 管理后台 · 站点用户管理（/admin/users）：
@@ -117,6 +119,33 @@ function roleTagClass(role: SiteAdminUser['role']): string {
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString()
+}
+
+/* ---------------- 权限管理（原 /admin/permissions 并入） ---------------- */
+
+const { domainId, role } = useDomain()
+
+/** 站点角色 → 域角色展示（管理组件只认识域角色集合）。 */
+function siteRoleToDomainRole(site: SiteAdminUser['role']) {
+  if (site === 'admin') return 'super_admin' as const
+  if (site === 'moderator') return 'admin' as const
+  return 'member' as const
+}
+
+/** 权限面板与用户目录共用同一份列表/筛选（全域 domainId=0）。 */
+const permissionRows = computed<AdminUserRow[]>(() =>
+  users.value.map((user) => ({
+    userId: user.id,
+    displayName: user.displayName || user.email,
+    role: siteRoleToDomainRole(user.role),
+    joinedAt: user.createdAt,
+    allowPermissions: [],
+    denyPermissions: [],
+  })),
+)
+
+function reloadPermissions() {
+  void load()
 }
 
 onMounted(() => {
@@ -258,6 +287,18 @@ onMounted(() => {
       </div>
     </div>
 
+    <!-- 权限管理（原 /admin/permissions 并入；全域 domainId=0） -->
+    <section class="admin-users-permissions">
+      <h2>{{ $t('permissions.panelTitle') }}</h2>
+      <UserPermissionManagement
+        :domain-id="domainId"
+        :users="permissionRows"
+        :current-role="role"
+        :current-user-id="auth.user?.id ?? ''"
+        @applied="reloadPermissions"
+      />
+    </section>
+
     <!-- 修改弹窗：role / isActive 二选一 + 原因（请求层静默 v3） -->
     <div
       v-if="dialog"
@@ -314,6 +355,12 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.admin-users-permissions {
+  margin-top: 20px;
+}
+.admin-users-permissions h2 {
+  margin-bottom: 12px;
+}
 .admin-users {
   display: flex;
   flex-direction: column;

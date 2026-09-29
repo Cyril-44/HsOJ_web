@@ -14,6 +14,20 @@ export type SubmissionListQuery = {
   teamId?: string
   limit?: number
   cursor?: string
+  /** 服务端搜索：q=题号/提交 ID 子串；user=提交人姓名子串或 UUID。 */
+  q?: string
+  user?: string
+  /** 偏移分页（给出 page/pageSize 时后端返回单页 + total）。 */
+  page?: number
+  pageSize?: number
+}
+
+/** 服务端分页结果（/submissions 偏移分页模式）。 */
+export type SubmissionPage = {
+  items: SubmissionView[]
+  total: number
+  page: number
+  pageSize: number
 }
 
 export const submissionApi = {
@@ -21,6 +35,9 @@ export const submissionApi = {
     unwrapResponse<{ items: SubmissionView[]; nextCursor?: string | null }>(
       http.get('/submissions', { params: query }),
     ),
+  /** 单页拉取（服务端分页 + 搜索）。 */
+  listPaged: (query: SubmissionListQuery = {}) =>
+    unwrapResponse<SubmissionPage>(http.get('/submissions', { params: query })),
   create: (payload: SubmissionCreateRequest) =>
     unwrapResponse<SubmissionView>(http.post('/submissions', payload)),
   detail: (id: string) =>

@@ -59,8 +59,16 @@ const languageAliases: Record<string, string> = {
 
 export function highlightCode(source: string, rawLanguage: string) {
   const requested = rawLanguage.trim().split(/\s+/)[0]?.toLowerCase() ?? ''
+  // 钉死语言引用带版本段（cpp/17、python/3）：去掉 / 再映射 highlight.js。
+  const base = requested.split('/')[0]
   const language =
-    languageAliases[requested] ?? (hljs.getLanguage(requested) ? requested : '')
+    languageAliases[requested] ??
+    languageAliases[base] ??
+    (hljs.getLanguage(requested)
+      ? requested
+      : hljs.getLanguage(base)
+        ? base
+        : '')
 
   if (!language) return ''
   try {

@@ -60,6 +60,7 @@ describe('PAGE_SIZES', () => {
       contests: 50,
       teams: 30,
       users: 50,
+      submissions: 50,
     })
   })
 })

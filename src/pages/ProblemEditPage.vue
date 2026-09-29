@@ -32,7 +32,6 @@ import {
   type JudgeConfig,
 } from '../features/problem/judge-config'
 import StatementEditor from '../features/problem/components/StatementEditor.vue'
-import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
 import TagInput from '../features/problem/components/TagInput.vue'
 import {
   createLocaleDraft,
@@ -50,6 +49,11 @@ import type { Locale } from '../shared/i18n/types'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
 import { visibilityConceptFor } from '../shared/domain/object-visibility'
+import { GLOBAL_DOMAIN_ID } from '../shared/domain/types'
+import { canManageProblem } from '../features/problem/can-manage'
+import { warmV3Tokens } from '../shared/domain/useRecaptcha'
+import RevisionHistoryDrawer from '../features/problem/components/RevisionHistoryDrawer.vue'
+import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -77,16 +81,16 @@ const slug = computed(() =>
 )
 const isNew = computed(() => route.path.endsWith('/new'))
 
-// ── 选项卡：题面 / 题目配置 / 测试数据 / 历史记录 ──
+// ── 选项卡：题面 / 题目配置 / 测试数据（历史在右侧抽屉） ──
 // ?tab= 仅在进入页面时读取一次（/testdata 旧地址重定向会带上 tab=testdata）；
 // 切换选项卡纯组件内状态，不写 URL——编辑器内容不应随选项卡切换而重载。
-const EDITOR_TABS = ['statement', 'config', 'testdata', 'history'] as const
+const EDITOR_TABS = ['statement', 'config', 'testdata'] as const
 type EditorPanel = (typeof EDITOR_TABS)[number]
 function initialPanel(): EditorPanel {
   const tab = typeof route.query.tab === 'string' ? route.query.tab : ''
   if (
     (EDITOR_TABS as readonly string[]).includes(tab) &&
-    !(isNew.value && (tab === 'testdata' || tab === 'history'))
+    !(isNew.value && tab === 'testdata')
   )
     return tab as EditorPanel
   return isNew.value ? 'config' : 'statement'
@@ -139,7 +143,12 @@ function configBusy(busy: boolean) {
 const tagDraft = ref<string[]>([])
 const difficulty = ref<ProblemDifficulty>(0)
 /** 可用语言钉死列表草稿（meta 全量替换；空数组 = 回退旧语义）。 */
-const languageDraft = ref<ProblemLanguage[]>([])
+/** 新建题的默认钉死语言：C++17 + Python 3（空列表 = 沿用旧的全语言语义）。 */
+const DEFAULT_LANGUAGES: ProblemLanguage[] = [
+  { language: 'cpp', version: '17' },
+  { language: 'python', version: '3' },
+]
+const languageDraft = ref<ProblemLanguage[]>(DEFAULT_LANGUAGES.map((l) => ({ ...l })))
 const languageCatalog = ref<LanguageCatalogEntry[]>([])
 
 function metaChanged(): boolean {
@@ -154,6 +163,24 @@ function metaChanged(): boolean {
     difficulty.value !== (problem.value.difficulty ?? 0) ||
     !sameJson(languageDraft.value, problem.value.languages ?? [])
   )
+}
+
+type MetaDrafts = {
+  tags: string[]
+  difficulty: ProblemDifficulty
+  languages: ProblemLanguage[]
+}
+function snapshotMetaDrafts(): MetaDrafts {
+  return {
+    tags: [...tagDraft.value],
+    difficulty: difficulty.value,
+    languages: languageDraft.value.map((item) => ({ ...item })),
+  }
+}
+function restoreMetaDrafts(snapshot: MetaDrafts) {
+  tagDraft.value = snapshot.tags
+  difficulty.value = snapshot.difficulty
+  languageDraft.value = snapshot.languages
 }
 
 async function persistMeta() {
@@ -172,16 +199,28 @@ const selectedLocale = ref<Locale>(locale.value)
 
 const isLoading = ref(true)
 const isSaving = ref(false)
+/** 服务端自动保存时间（状态行展示）。 */
+const serverAutosavedAt = ref<Date | null>(null)
+/** 非抛错版脏检查：题面/配置/元数据任一与当前修订不同（自动保存触发器）。 */
+const revisionDirty = computed(() => {
+  const revision = problem.value?.currentRevision
+  if (!revision) return false
+  if (typeCode.value !== revision.typeCode) return true
+  if (Number(timeLimitMs.value) !== revision.timeLimitMs) return true
+  if (Number(memoryLimitKb.value) !== revision.memoryLimitKb) return true
+  return (
+    sameJson(normalizedLocales.value, serializeLocales(withDefaultLocales(revision.locales))) === false
+  )
+})
+/** 出题人/管理员/被授权者才可保存（后端仍是最终权威）。 */
+const canManage = computed(() => canManageProblem(problem.value, auth.user))
 const restoringRevisionId = ref('')
 const errorMessage = useNotificationMessage('error')
 const successMessage = useNotificationMessage('success')
 
 const normalizedLocales = computed(() => serializeLocales(localeForms.value))
-const previewRevision = ref<ProblemRevision | null>(null)
-const historyLocale = ref<Locale>(locale.value)
-const historyContent = computed(() =>
-  selectContent(previewRevision.value?.locales ?? [], historyLocale.value),
-)
+/** 右侧历史抽屉（修订列表 + 题面/配置/数据只读预览）。 */
+const historyOpen = ref(false)
 const selectedForm = computed(
   () =>
     localeForms.value.find((item) => item.locale === selectedLocale.value) ??
@@ -398,7 +437,7 @@ async function load() {
       localeForms.value = withDefaultLocales([])
       tagDraft.value = []
       difficulty.value = 0
-      languageDraft.value = []
+      languageDraft.value = DEFAULT_LANGUAGES.map((l) => ({ ...l }))
     } else {
       applyProblem(await problemApi.detail(slug.value))
     }
@@ -461,14 +500,50 @@ async function ensureCurrentRevisionIsPublished(detail: ProblemDetail) {
   })
 }
 
-function automaticSaveReason() {
-  return t('problemEditor.reasons.manualSave')
+function draftReason() {
+  return t('problemEditor.reasons.draft')
 }
 
-async function save(reason: string) {
+function publishReason() {
+  return t('problemEditor.reasons.publish')
+}
+
+/** 服务端自动保存：有改动时每分钟落一次草稿（不发布）。 */
+function serverAutosaveTick() {
+  if (
+    isLoading.value ||
+    isSaving.value ||
+    restoringRevisionId.value ||
+    configUploads.value > 0 ||
+    isNew.value ||
+    pausedForTests()
+  )
+    return
+  if (!revisionDirty.value && !metaChanged()) return
+  void save(t('problemEditor.reasons.autosave'), false).then(() => {
+    if (!errorMessage.value) serverAutosavedAt.value = new Date()
+  })
+}
+
+/** 测试数据面板处于保存暂停态时不做自动保存（避免覆盖恢复流程）。 */
+function pausedForTests() {
+  return testdataPanel.value?.paused === true
+}
+
+/**
+ * 统一保存：题面/配置/元数据（以及一键保存时的测试数据发布）。
+ * publish=false 只落草稿修订；publish=true 追加发布（题目 + 测试数据）。
+ */
+async function save(reason: string, publish: boolean) {
   if (configUploads.value || isSaving.value) return
   errorMessage.value = ''
   successMessage.value = ''
+  // 权限前置：身份已知且明确无权时直接提示（而不是被表单校验误导）；
+  // 身份未加载完成时照常提交，由后端 403 兜底。
+  if (!isNew.value && auth.user && !canManage.value) {
+    errorMessage.value = t('problemEditor.errors.forbidden')
+    return
+  }
   try {
     validateLocaleForms()
   } catch (error) {
@@ -500,9 +575,13 @@ async function save(reason: string) {
         typeConfig: Object.keys(config).length > 0 ? config : undefined,
         timeLimitMs: Number(timeLimitMs.value),
         memoryLimitKb: Number(memoryLimitKb.value),
-        reason: reason.trim() || automaticSaveReason(),
+        reason: reason.trim() || publishReason(),
       })
-      applyProblem(await ensureCurrentRevisionIsPublished(created))
+      applyProblem(
+        publish
+          ? await ensureCurrentRevisionIsPublished(created)
+          : created,
+      )
       // 标签/难度不进 create body（后端 decode 严格拒绝未知字段），创建成功后
       // 立即写入元数据；该端点未上线时报错但题目本体已创建成功。
       try {
@@ -538,11 +617,24 @@ async function save(reason: string) {
       ) {
         const content = {
           ...serializeDraft(changed[0]),
-          reason: reason.trim() || automaticSaveReason(),
+          reason: reason.trim() || publishReason(),
         }
         updated = await problemApi.replaceLocale(slug.value, content)
       } else updated = await problemApi.update(slug.value, payload)
-      applyProblem(await ensureCurrentRevisionIsPublished(updated))
+      // applyProblem 会按回包重置标签/难度/语言草稿——先快照再恢复，
+      // 否则同次保存里的元数据改动会被静默丢弃（历史 bug）。
+      const metaSnapshot = snapshotMetaDrafts()
+      applyProblem(updated)
+      restoreMetaDrafts(metaSnapshot)
+    }
+    if (publish && payload && !isNew.value) {
+      // 一键保存：发布题目修订（已是当前活跃修订则跳过），并发布测试数据草稿。
+      // 仅元数据变更不产生新修订，无需发布。
+      const metaSnapshot = snapshotMetaDrafts()
+      applyProblem(await ensureCurrentRevisionIsPublished(problem.value!))
+      restoreMetaDrafts(metaSnapshot)
+      if (testdataPanel.value && !(await testdataPanel.value.publish(reason)))
+        return
     }
     try {
       await persistMeta()
@@ -553,9 +645,14 @@ async function save(reason: string) {
       )
       return
     }
-    successMessage.value = payload
-      ? t('problemEditor.saved')
-      : t('problemEditor.metaSaved')
+    if (publish) serverAutosavedAt.value = null
+    successMessage.value = publish
+      ? payload || metaChanged()
+        ? t('problemEditor.savedPublished')
+        : t('problemEditor.publishedOnly')
+      : payload
+        ? t('problemEditor.draftSaved')
+        : t('problemEditor.metaSaved')
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(
       error,
@@ -593,10 +690,84 @@ async function restoreRevision(revision: ProblemRevision, reason: string) {
   }
 }
 
-function actorLabel(actorId: string | undefined) {
-  if (!actorId) return '—'
-  if (actorId === auth.user?.id) return t('common.currentUser')
-  return `${actorId.slice(0, 8)}…`
+/* ---------------- 题目管理（原详情页侧栏动作收拢至此） ---------------- */
+
+const actionMessage = useNotificationMessage('success')
+/** 域内题目（团队/个人域，而非根域主题库）才有“全站公开”。 */
+const isDomainOwned = computed(
+  () =>
+    Boolean(problem.value?.domainId) &&
+    problem.value?.domainId !== GLOBAL_DOMAIN_ID,
+)
+const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
+const isRetracted = computed(
+  () =>
+    problem.value?.currentRevision.state === 'retracted' ||
+    Boolean(problem.value?.deletedAt),
+)
+const isExposing = ref(false)
+const deleteDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
+const deleteConfirmMessage = computed(() =>
+  t('problem.deleteConfirmMessage', {
+    title:
+      selectedForm.value?.title || problem.value?.slug || '',
+  }),
+)
+
+function askDelete() {
+  deleteDialog.value?.show()
+}
+
+/** 删除（回收站）：确认后 retract，修订历史完整保留。 */
+async function retractProblem(reason: string) {
+  actionMessage.value = ''
+  errorMessage.value = ''
+  try {
+    await problemApi.retract(slug.value, {
+      reason: reason.trim() || t('problemEditor.reasons.autoRetract'),
+    })
+    applyProblem(await problemApi.detail(slug.value))
+    actionMessage.value = t('problem.deleted')
+  } catch (error: unknown) {
+    errorMessage.value = getApiErrorMessage(error)
+  }
+}
+
+async function restoreProblem(reason: string) {
+  actionMessage.value = ''
+  errorMessage.value = ''
+  try {
+    applyProblem(
+      await problemApi.restore(slug.value, {
+        reason: reason.trim() || t('problemEditor.reasons.autoRestoreProblem'),
+      }),
+    )
+    actionMessage.value = t('problem.restored')
+  } catch (error: unknown) {
+    errorMessage.value = getApiErrorMessage(error)
+  }
+}
+
+/** 全站公开/取消（平台管理员，域内题目）。 */
+async function exposeProblem(reason: string) {
+  if (!problem.value) return
+  isExposing.value = true
+  actionMessage.value = ''
+  try {
+    applyProblem(
+      await problemApi.expose(slug.value, {
+        exposed: !problem.value.isGloballyExposed,
+        reason: reason.trim(),
+      }),
+    )
+    actionMessage.value = problem.value.isGloballyExposed
+      ? t('problem.exposeUpdated.exposed')
+      : t('problem.exposeUpdated.unexposed')
+  } catch (error: unknown) {
+    errorMessage.value = getApiErrorMessage(error)
+  } finally {
+    isExposing.value = false
+  }
 }
 
 function formatDateTime(value: string | null) {
@@ -606,10 +777,6 @@ function formatDateTime(value: string | null) {
         timeStyle: 'short',
       }).format(new Date(value))
     : '—'
-}
-
-function formatMemoryKb(kb: number) {
-  return kb >= 1024 ? `${Math.round(kb / 1024)} MiB` : `${kb} KiB`
 }
 
 // ── 测试数据选项卡的离开守卫：由面板暴露的 leave() 负责落盘/阻止 ──
@@ -632,11 +799,20 @@ onBeforeRouteUpdate(async (to) => {
   return true
 })
 
+let serverAutosaveTimer = 0
+let stopWarm: (() => void) | null = null
 onMounted(() => {
   void load()
   draftTimer = window.setInterval(autosaveTick, DRAFT_INTERVAL_MS)
+  serverAutosaveTimer = window.setInterval(serverAutosaveTick, 60_000)
+  // 编辑页连发多笔写请求：后台保温 problem_write 的 v3 token。
+  stopWarm = warmV3Tokens('problem_write')
 })
-onBeforeUnmount(() => window.clearInterval(draftTimer))
+onBeforeUnmount(() => {
+  window.clearInterval(draftTimer)
+  window.clearInterval(serverAutosaveTimer)
+  stopWarm?.()
+})
 </script>
 
 <template>
@@ -664,13 +840,46 @@ onBeforeUnmount(() => window.clearInterval(draftTimer))
           {{ $t('problemEditor.draft.savedAt', { time: formatDateTime(new Date(draftSavedAt).toISOString()) }) }}
         </p>
       </div>
-      <ReasonAction
-        :action-label="isSaving ? $t('common.loading') : $t('common.save')"
-        :auto-reason="automaticSaveReason()"
-        button-class="primary"
-        :disabled="isLoading || isSaving || configUploads > 0"
-        @run="save"
-      />
+      <p class="muted editor-status">
+        <template v-if="isSaving">
+          {{ $t('common.loading') }}…
+        </template>
+        <template v-else-if="revisionDirty || metaChanged() || testdataPanel?.dirty">
+          {{ $t('problemEditor.status.unsaved') }}
+        </template>
+        <template v-else-if="serverAutosavedAt">
+          {{ $t('problemEditor.status.autosavedAt', { time: serverAutosavedAt.toLocaleTimeString() }) }}
+        </template>
+        <template v-else>
+          {{ $t('problemEditor.status.saved') }}
+        </template>
+        <span v-if="problem?.currentRevision"> · #{{ problem.currentRevision.revisionNo }}</span>
+      </p>
+      <div class="heading-actions editor-save-actions">
+        <button
+          type="button"
+          class="secondary"
+          :disabled="isLoading || isSaving || configUploads > 0 || isNew"
+          :title="isNew ? $t('problemEditor.status.createFirst') : ''"
+          @click="historyOpen = !historyOpen"
+        >
+          {{ $t('problemEditor.historyToggle') }}
+        </button>
+        <ReasonAction
+          :action-label="isSaving ? $t('common.loading') : $t('problemEditor.saveDraft')"
+          :auto-reason="draftReason()"
+          button-class="secondary"
+          :disabled="isLoading || isSaving || configUploads > 0"
+          @run="(reason: string) => save(reason, false)"
+        />
+        <ReasonAction
+          :action-label="isSaving ? $t('common.loading') : $t('problemEditor.savePublish')"
+          :auto-reason="publishReason()"
+          button-class="primary"
+          :disabled="isLoading || isSaving || configUploads > 0"
+          @run="(reason: string) => save(reason, true)"
+        />
+      </div>
     </div>
 
     <div
@@ -730,22 +939,12 @@ onBeforeUnmount(() => window.clearInterval(draftTimer))
         >
           {{ $t('problemEditor.editorTabs.testdata') }}
         </button>
-        <button
-          v-if="!isNew"
-          type="button"
-          role="tab"
-          :aria-selected="editorPanel === 'history'"
-          :class="{ active: editorPanel === 'history' }"
-          @click="editorPanel = 'history'"
-        >
-          {{ $t('problemEditor.editorTabs.history') }}
-        </button>
       </div>
 
       <form
         v-if="editorPanel === 'config'"
         class="card form-grid"
-        @submit.prevent="save(automaticSaveReason())"
+        @submit.prevent="save(draftReason(), false)"
       >
         <!-- 归属说明：可见性由创建上下文的域决定，不可选择 -->
         <p class="span-2 domain-ownership-notice">
@@ -905,131 +1104,85 @@ onBeforeUnmount(() => window.clearInterval(draftTimer))
         </section>
       </template>
 
-      <!-- 历史记录：浏览修订 + 预览 + 恢复 -->
-      <template v-else-if="editorPanel === 'history' && problem">
-        <section class="card data-table revision-history">
-          <h2>{{ $t('problemEditor.revisionHistory') }}</h2>
-          <div class="data-row data-head revision-grid">
-            <span>{{ $t('problemEditor.revision') }}</span>
-            <span>{{ $t('problemEditor.state') }}</span>
-            <span>{{ $t('problemEditor.visibility') }}</span>
-            <span>{{ $t('problemEditor.changedBy') }}</span>
-            <span>{{ $t('problemEditor.reason') }}</span>
-            <span>{{ $t('problemEditor.createdAt') }}</span>
-            <span>{{ $t('problemEditor.publishedAt') }}</span>
-            <span>{{ $t('common.actions') }}</span>
-          </div>
-          <div
-            v-for="revision in problem.revisions"
-            :key="revision.id"
-            class="data-row revision-grid"
-          >
-            <span>#{{ revision.revisionNo }}</span>
-            <span>{{ revision.state }}</span>
-            <span>{{ revision.visibility }}</span>
-            <span :title="revision.createdBy">
-              {{ actorLabel(revision.createdBy) }}
-            </span>
-            <span class="table-note">
-              {{ revision.reason || '—' }}
-            </span>
-            <span>{{ formatDateTime(revision.createdAt) }}</span>
-            <span>{{ formatDateTime(revision.publishedAt) }}</span>
-            <span class="table-actions">
-              <button
-                type="button"
-                @click="previewRevision = revision"
-              >
-                {{ $t('statement.preview') }}
-              </button>
-              <ReasonAction
-                :action-label="$t('common.restore')"
-                :auto-reason="restoreReason(revision)"
-                button-class="small-button"
-                :disabled="
-                  restoringRevisionId === revision.id ||
-                    revision.id === problem.currentRevisionId
-                "
-                @run="(reason: string) => restoreRevision(revision, reason)"
-              />
-            </span>
-          </div>
-        </section>
-        <section
-          v-if="previewRevision"
-          class="card"
-        >
-          <div class="inline-toolbar">
-            <h2>#{{ previewRevision.revisionNo }}</h2>
-            <button
-              type="button"
-              @click="previewRevision = null"
-            >
-              {{ $t('common.cancel') }}
-            </button>
-          </div>
-          <dl class="revision-preview-meta">
-            <div>
-              <dt>{{ $t('problemEditor.state') }}</dt>
-              <dd>{{ previewRevision.state }}</dd>
-            </div>
-            <div>
-              <dt>{{ $t('problemEditor.visibility') }}</dt>
-              <dd>{{ previewRevision.visibility }}</dd>
-            </div>
-            <div>
-              <dt>{{ $t('problemEditor.fields.type') }}</dt>
-              <dd>{{ previewRevision.typeCode }}</dd>
-            </div>
-            <div>
-              <dt>{{ $t('problemEditor.fields.timeLimit') }}</dt>
-              <dd>{{ previewRevision.timeLimitMs }} ms</dd>
-            </div>
-            <div>
-              <dt>{{ $t('problemEditor.fields.memoryLimit') }}</dt>
-              <dd>{{ formatMemoryKb(previewRevision.memoryLimitKb) }}</dd>
-            </div>
-            <div>
-              <dt>{{ $t('problemEditor.changedBy') }}</dt>
-              <dd>{{ actorLabel(previewRevision.createdBy) }}</dd>
-            </div>
-            <div>
-              <dt>{{ $t('problemEditor.reason') }}</dt>
-              <dd>{{ previewRevision.reason || '—' }}</dd>
-            </div>
-            <div>
-              <dt>{{ $t('problemEditor.createdAt') }}</dt>
-              <dd>{{ formatDateTime(previewRevision.createdAt) }}</dd>
-            </div>
-            <div>
-              <dt>{{ $t('problemEditor.publishedAt') }}</dt>
-              <dd>{{ formatDateTime(previewRevision.publishedAt) }}</dd>
-            </div>
-          </dl>
-          <select
-            :value="historyContent?.locale"
-            @change="
-              historyLocale = ($event.target as HTMLSelectElement).value as Locale
-            "
-          >
-            <option
-              v-for="item in previewRevision.locales.filter((item) =>
-                item.title.trim(),
-              )"
-              :key="item.locale"
-              :value="item.locale"
-            >
-              {{ item.locale }}
-            </option>
-          </select>
-          <h2>{{ historyContent?.title }}</h2>
-          <StatementRenderer
-            v-if="historyContent"
-            :content="historyContent"
-          />
-        </section>
-      </template>
+      <RevisionHistoryDrawer
+        :open="historyOpen"
+        :problem="problem"
+        :slug="slug"
+        @restore="(revision: ProblemRevision, reason: string) => restoreRevision(revision, reason)"
+        @close="historyOpen = false"
+      />
     </template>
+
+    <!-- 题目管理：测试数据/权限/删除/全站公开（原详情页侧栏动作收拢至此） -->
+    <section
+      v-if="editorPanel === 'config' && !isNew && canManage"
+      class="card problem-management"
+    >
+      <h2>{{ $t('problemEditor.manage.title') }}</h2>
+      <p
+        v-if="actionMessage"
+        class="success-note"
+      >
+        {{ actionMessage }}
+      </p>
+      <div class="button-row">
+        <button
+          type="button"
+          class="secondary"
+          @click="editorPanel = 'testdata'"
+        >
+          {{ $t('problemEditor.manage.testdata') }}
+        </button>
+        <RouterLink
+          class="secondary"
+          :to="domainPath(`/problems/${slug}/grants`)"
+        >
+          {{ $t('problemEditor.manage.grants') }}
+        </RouterLink>
+        <button
+          v-if="!isRetracted"
+          type="button"
+          class="danger"
+          @click="askDelete"
+        >
+          {{ $t('problemEditor.manage.delete') }}
+        </button>
+        <button
+          v-else
+          type="button"
+          class="secondary"
+          @click="restoreProblem(t('problemEditor.reasons.autoRestoreProblem'))"
+        >
+          {{ $t('problemEditor.manage.restore') }}
+        </button>
+        <ReasonAction
+          v-if="problem && isPlatformAdmin && isDomainOwned"
+          :action-label="
+            problem.isGloballyExposed
+              ? $t('problem.revokeExpose')
+              : $t('problemEditor.manage.expose')
+          "
+          :auto-reason="
+            problem.isGloballyExposed
+              ? $t('problem.reasons.revokeExpose')
+              : $t('problem.reasons.expose')
+          "
+          button-class="secondary"
+          :disabled="isExposing"
+          @run="exposeProblem"
+        />
+      </div>
+    </section>
+
+    <!-- 删除确认：进入回收站，管理员可随时恢复 -->
+    <ConfirmDialog
+      ref="deleteDialog"
+      :title="$t('problem.deleteConfirmTitle')"
+      :message="deleteConfirmMessage"
+      :confirm-label="$t('problem.delete')"
+      danger
+      @confirm="retractProblem('')"
+    />
   </section>
 </template>
 

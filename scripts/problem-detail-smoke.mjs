@@ -85,7 +85,7 @@ try {
   const boxes = await page.evaluate(() => {
     const s = document.querySelector('.problem-sidebar').getBoundingClientRect()
     const main = document.querySelector('.problem-detail-main').getBoundingClientRect()
-    const btns = [...document.querySelectorAll('.side-actions > a, .side-actions > div')]
+    const btns = [...document.querySelectorAll('.side-actions > a, .side-actions > div, .side-actions > button')]
       .map((b) => { const r = b.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width) } })
     return { sidebarX: Math.round(s.x), mainRight: Math.round(main.x + main.width), btns }
   })
@@ -116,7 +116,7 @@ try {
     'caret border uses theme color',
   )
   assert.ok(new Set(flat.rowWidths).size === 1, 'all link rows share equal width')
-  assert.ok(boxes.btns.length >= 5, 'action buttons present')
+  assert.ok(boxes.btns.length >= 5, 'action buttons present')  // 3 links + edit + translate
   for (const b of boxes.btns) assert.equal(b.x, boxes.btns[0].x, 'buttons left-aligned vertically')
   for (let i = 1; i < boxes.btns.length; i++)
     assert.ok(boxes.btns[i].y > boxes.btns[i - 1].y, 'buttons stacked downward')
@@ -126,10 +126,10 @@ try {
   const hrefs = await sidebar
     .locator('a.side-action:not(.side-action--primary)')
     .evaluateAll((els) => els.map((a) => a.getAttribute('href')))
-  assert.deepEqual(hrefs.slice(0, 3), ['/problems/two-sum/submissions', '/problems/two-sum/ide', '/problems/two-sum/edit'])
+  assert.deepEqual(hrefs, ['/problems/two-sum/submissions', '/problems/two-sum/ide', '/problems/two-sum/edit'])
 
   // ── 信息卡：状态徽标/难度/通过率/提交数/我的分数 ──
-  const info = await sidebar.locator('.side-info').nth(1).textContent()
+  const info = await sidebar.locator('.side-info').first().textContent()
   assert.match(info, /Attempted \(not solved\)/)
   assert.match(info, /Difficulty3/)
   assert.match(info, /25%/)
@@ -140,7 +140,7 @@ try {
   assert.match(latest, /40/) // 最近一次 = 最新提交 40
 
   // ── 相关比赛：只列包含该题的（Weekly 1，不出现 Weekly 2） ──
-  const contestCard = sidebar.locator('.side-info').nth(2)
+  const contestCard = sidebar.locator('.side-info').nth(1)
   await contestCard.locator('a', { hasText: 'Weekly 1' }).waitFor()
   assert.equal(await contestCard.locator('a', { hasText: 'Weekly 2' }).count(), 0)
 

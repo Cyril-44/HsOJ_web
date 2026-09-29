@@ -42,6 +42,14 @@ export const API_ERROR_KEYS: Record<string, string> = {
   conflicting_masks: 'apiError.conflicting_masks',
   invalid_problem_revision_state: 'apiError.invalid_problem_revision_state',
   remote_bank_unavailable: 'apiError.remote_bank_unavailable',
+  import_invalid_url: 'apiError.import_invalid_url',
+  import_html_page: 'apiError.import_html_page',
+  import_not_found: 'apiError.import_not_found',
+  import_forbidden: 'apiError.import_forbidden',
+  import_rate_limited: 'apiError.import_rate_limited',
+  import_too_large: 'apiError.import_too_large',
+  import_unreachable: 'apiError.import_unreachable',
+  import_upstream_error: 'apiError.import_upstream_error',
 }
 
 /** 已收录的错误码返回 i18n 键，否则 null（调用方按未知码处理）。 */

@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
 import { useDomain } from '../shared/domain/useDomain'
-import { getApiErrorMessage } from '../shared/api/http'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
+import PaginationBar from '../shared/components/PaginationBar.vue'
+import { useServerPagination } from '../shared/composables/useServerPagination'
+import { useUserNames } from '../shared/user-names/useUserNames'
 
 /**
  * 题目提交记录页（域感知）：某道题的公开提交记录 + 我的提交切换。
@@ -20,9 +21,7 @@ const slug = computed(() => String(route.params.slug ?? ''))
 type ScopeTab = 'public' | 'mine' | 'team'
 const scope = ref<ScopeTab>('public')
 
-const submissions = ref<SubmissionView[]>([])
-const isLoading = ref(true)
-const errorMessage = useNotificationMessage('error')
+const userQuery = ref('')
 
 const SCOPE_TABS: Array<{ value: ScopeTab; labelKey: string }> = [
   { value: 'public', labelKey: 'submission.scope.public' },
@@ -32,30 +31,44 @@ if (kind.value === 'team') {
   SCOPE_TABS.push({ value: 'team', labelKey: 'submission.scope.team' })
 }
 
-async function load() {
-  isLoading.value = true
-  errorMessage.value = ''
-  try {
-    submissions.value = (
-      await submissionApi.list({
-        problemSlug: slug.value,
-        scope: scope.value === 'team' ? 'team' : scope.value,
-        teamId: scope.value === 'team' ? domainId.value : undefined,
-      })
-    ).items
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
-}
+/** 服务端分页 + 提交人搜索；每次只请求一页。 */
+const {
+  page,
+  total,
+  items: submissions,
+  isLoading,
+  hasError,
+  pageCount,
+  load,
+  go,
+} = useServerPagination<SubmissionView>({
+  kind: 'submissions',
+  fetchPage: (target, size) =>
+    submissionApi.listPaged({
+      problemSlug: slug.value,
+      scope: scope.value === 'team' ? 'team' : scope.value,
+      teamId: scope.value === 'team' ? domainId.value : undefined,
+      user: userQuery.value.trim() || undefined,
+      page: target,
+      pageSize: size,
+    }),
+})
+
+/** 提交人列：UUID → 显示名。 */
+const { resolve: resolveUserName } = useUserNames()
 
 function switchScope(next: ScopeTab) {
   scope.value = next
-  void load()
+  void load(1)
 }
 
-onMounted(load)
+let searchTimer = 0
+watch(userQuery, () => {
+  window.clearTimeout(searchTimer)
+  searchTimer = window.setTimeout(() => void load(1), 300)
+})
+
+onMounted(() => load(1))
 </script>
 
 <template>
@@ -84,6 +97,27 @@ onMounted(load)
         @click="switchScope(tab.value)"
       >
         {{ $t(tab.labelKey) }}
+      </button>
+      <label class="submission-user-search">
+        {{ $t('submission.userSearch') }}
+        <input
+          v-model="userQuery"
+          type="search"
+          :placeholder="$t('submission.userSearchPlaceholder')"
+        >
+      </label>
+    </div>
+
+    <div
+      v-if="hasError"
+      class="card status-card"
+    >
+      <button
+        class="primary"
+        type="button"
+        @click="load(page)"
+      >
+        {{ $t('common.retry') }}
       </button>
     </div>
 
@@ -118,7 +152,7 @@ onMounted(load)
         class="data-row problem-sub-grid"
         :to="`/submissions/${item.id}`"
       >
-        <span class="mono">{{ item.userId.slice(0, 8) }}</span>
+        <span>{{ resolveUserName(item.userId) ?? item.userId.slice(0, 8) }}</span>
         <span>{{ item.language }}</span>
         <span>
           <VerdictBadge
@@ -133,6 +167,12 @@ onMounted(load)
         <span>{{ Math.round(item.currentRevision.peakMemoryKb / 1024) }} MiB</span>
         <span>{{ $t('common.view') }}</span>
       </RouterLink>
+      <PaginationBar
+        :page="page"
+        :pages="pageCount"
+        :total="total"
+        @update:page="go"
+      />
     </div>
   </section>
 </template>
@@ -147,6 +187,15 @@ onMounted(load)
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.submission-user-search {
+  margin-left: auto;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .submission-scope-tab {

@@ -17,8 +17,11 @@ export const driveApi = {
 
   /** 上传新文件；带 nodeId 时上传该文件的新版本（不可变历史）。 */
   upload: (payload: DriveUploadRequest) => {
-    assertFileContent(payload)
-    if (!payload.nodeId && !payload.name?.trim()) throw new Error(i18n.global.t('files.uploadMissingName'))
+    const viaUrl = 'url' in payload && Boolean(payload.url)
+    if (!viaUrl) assertFileContent(payload)
+    // 外链导入可省名：后端用服务商返回的文件名兜底。
+    if (!viaUrl && !payload.nodeId && !payload.name?.trim())
+      throw new Error(i18n.global.t('files.uploadMissingName'))
     return fileJson<DriveNode>('/drives/me/nodes', { method: 'POST', payload, action: 'file_write' })
   },
 

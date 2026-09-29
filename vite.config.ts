@@ -4,6 +4,40 @@ import { pdfAssets } from './build/pdf-assets'
 
 export default defineConfig({
   plugins: [vue(), pdfAssets()],
+  build: {
+    // 拆分后的 vendor 家族块（编辑器/markdown/naive-ui）在 700K 量级且
+    // 独立缓存、按页面按需加载；500K 默认阈值不再适用。
+    chunkSizeWarningLimit: 800,
+    rollupOptions: {
+      output: {
+        // 按依赖家族拆 vendor：主入口不再背 2.9 MiB 单块；
+        // 各家族独立缓存（改业务代码不失效 vendor 块）。
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('md-editor-v3')) return 'editor'
+          if (
+            id.includes('katex') ||
+            id.includes('markdown-it') ||
+            id.includes('texmath') ||
+            id.includes('highlight.js') ||
+            id.includes('dompurify')
+          )
+            return 'markdown'
+          if (id.includes('naive-ui')) return 'naive-ui'
+          if (
+            id.includes('/vue/') ||
+            id.includes('vue-router') ||
+            id.includes('pinia') ||
+            id.includes('vue-i18n') ||
+            id.includes('@intlify')
+          )
+            return 'vue-core'
+          if (id.includes('axios')) return 'vue-core'
+          return undefined
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     // 开发代理：.env 的 VITE_API_BASE_URL 指向相对前缀（/api）
@@ -12,10 +46,11 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:8080',
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, ''),
         // SSE（/submissions/{id}/events）与 WebSocket 升级走同一代理。
         ws: true,
+        rewrite: (path) => path.replace(/^\/api/, ''),
       },
     },
+    allowedHosts: ['localhost', '192.168.0.115', '127.0.0.1', '4r778587p8.zicp.fun']
   },
 })

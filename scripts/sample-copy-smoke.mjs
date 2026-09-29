@@ -1,5 +1,6 @@
-// Sample copy-button acceptance: renders StatementSample, clicks the
-// top-right copy buttons, verifies clipboard contents + toast.
+// Sample copy-button acceptance: renders StatementSample, clicks the copy
+// buttons next to the titles, verifies clipboard contents + toast; also
+// exercises the execCommand fallback used on non-secure (http LAN) origins.
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { writeFile, rm } from 'node:fs/promises'
@@ -51,16 +52,25 @@ try {
   await blocks.first().waitFor()
   assert.equal(await blocks.count(), 2)
 
-  // 输入块：按钮位于块右上（x 大于标题、y 小于 pre 主体）
-  const boxes = await page.evaluate(() => {
-    const block = document.querySelector('.sample-block').getBoundingClientRect()
-    const btn = document.querySelector('.copy-sample').getBoundingClientRect()
-    return { btnX: btn.x, btnRight: block.right, titleBottom: block.top + 30 }
+  // 标题与复制按钮同一行：垂直中心对齐（≤4px），且按钮在标题右侧。
+  const row = await page.evaluate(() => {
+    const head = document.querySelector('.sample-head')
+    const title = head.querySelector('h3').getBoundingClientRect()
+    const btn = head.querySelector('button').getBoundingClientRect()
+    return {
+      titleCenterY: title.top + title.height / 2,
+      btnCenterY: btn.top + btn.height / 2,
+      btnRightOfTitle: btn.left > title.right,
+    }
   })
-  assert.ok(boxes.btnRight - boxes.btnX < 60 && boxes.btnRight <= boxes.btnRight, 'button sits at the right edge')
+  assert.ok(
+    Math.abs(row.titleCenterY - row.btnCenterY) < 4,
+    `title and button share one line (${row.titleCenterY} vs ${row.btnCenterY})`,
+  )
+  assert.ok(row.btnRightOfTitle, 'button sits right of the title')
 
   // 复制输入 → 剪贴板 = 样例输入原文
-  await blocks.nth(0).locator('.copy-sample').click()
+  await blocks.nth(0).locator('.sample-head button').click()
   await page.waitForFunction(
     () => window.notices.value.some((n) => n.message.includes('已复制')),
     undefined,
@@ -69,15 +79,47 @@ try {
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '1 2\n')
 
   // 复制输出
-  await blocks.nth(1).locator('.copy-sample').click()
+  await blocks.nth(1).locator('.sample-head button').click()
   await page.waitForFunction(
     () => navigator.clipboard.readText() === '3\n',
     undefined,
     { polling: 250 },
   )
 
+  // 降级路径：模拟内网 http（navigator.clipboard 不可用）→ execCommand。
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: undefined,
+    })
+    window.__execCopied = []
+    document.execCommand = (command) => {
+      if (command === 'copy') {
+        window.__execCopied.push(
+          document.querySelector('textarea')?.value ?? '',
+        )
+        return true
+      }
+      return false
+    }
+  })
+  await blocks.nth(0).locator('.sample-head button').click()
+  await page.waitForFunction(
+    () => window.__execCopied.length === 1,
+    undefined,
+    { polling: 250 },
+  )
+  assert.equal(await page.evaluate(() => window.__execCopied[0]), '1 2\n')
+  await page.waitForFunction(
+    () => window.notices.value.filter((n) => n.message.includes('已复制')).length >= 2,
+    undefined,
+    { polling: 250 },
+  )
+
   assert.deepEqual(errors, [])
-  console.log('sample copy-button acceptance passed: top-right placement, input/output copied verbatim with toast.')
+  console.log(
+    'sample copy-button acceptance passed: title+button on one line, input/output copied verbatim (async clipboard and http execCommand fallback) with toasts.',
+  )
 } finally {
   await browser.close()
   await rm('.sample-copy-entry.js', { force: true })

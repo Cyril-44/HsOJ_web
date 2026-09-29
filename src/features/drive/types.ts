@@ -27,8 +27,19 @@ export type DriveVersion = {
   createdAt: string
 }
 
-export type DriveUploadRequest = import('../file/types').FileContent & {
-  name?: string
-  contentType?: string
-  nodeId?: string
-}
+export type DriveUploadRequest =
+  | (import('../file/types').FileContent & {
+      name?: string
+      contentType?: string
+      nodeId?: string
+      url?: never
+    })
+  | {
+      /** 外链导入：服务器从受支持的文件站拉取后存为节点/新版本。 */
+      url: string
+      name?: string
+      contentType?: string
+      nodeId?: string
+      content?: never
+      contentBase64?: never
+    }

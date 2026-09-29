@@ -57,7 +57,28 @@ describe('templateFor', () => {
     expect(templateFor(pinnedProblem, 'java/8')).toBe('JAVA8')
     expect(templateFor(null, 'cpp17')).toBeTruthy()
     expect(templateFor(null, 'python3')).toBeTruthy()
-    expect(templateFor(pinnedProblem, 'cpp/23')).toBeUndefined()
+    // cpp/23 现在也有内置骨架（历史行为是无模板）。
+    expect(templateFor(pinnedProblem, 'cpp/23')).toContain('int main')
+    expect(templateFor(pinnedProblem, 'rust/1')).toBeUndefined()
+  })
+
+  it('java/pascal/c 钉死条目无模板时回退内置骨架；题目模板仍优先', () => {
+    const bare = {
+      languages: [
+        { language: 'java' as const, version: '17' },
+        { language: 'pascal' as const, version: 'fpc' },
+        { language: 'c' as const, version: '' },
+      ],
+    } as Pick<ProblemDetail, 'languages'>
+    expect(templateFor(bare, 'java/17')).toContain('public class Main')
+    expect(templateFor(bare, 'pascal/fpc')).toContain('begin')
+    expect(templateFor(bare, 'c')).toContain('stdio.h')
+    expect(
+      templateFor(
+        { languages: [{ language: 'java', version: '8', template: 'custom' }] },
+        'java/8',
+      ),
+    ).toBe('custom')
   })
 })
 
