@@ -58,13 +58,19 @@ export type StatementSection =
   | { type: 'pdf'; title?: string; pdfFileId: string }
   | { type: 'sample'; title?: string; sample: StatementSample }
 
+/**
+ * 题面分支：自定义命名的题面版本（Default-中文 / AI-中译英-20260930 /
+ * PDF版…）。branch 为唯一键；language 为可选语言提示（zh-CN/en-US），
+ * 供 AI 翻译定向，不参与展示。
+ */
 export type LocalizedContent = {
   statementMode?: StatementMode
   samples?: StatementSample[]
   constraints?: string
   pdfFileId?: string
   sections?: StatementSection[]
-  locale: Locale
+  branch: string
+  language?: string
   title: string
   statement?: string
   inputSpec?: string
@@ -81,7 +87,7 @@ export type ProblemRevision = {
   typeConfig: JudgeConfig
   timeLimitMs: number
   memoryLimitKb: number
-  locales: LocalizedContent[]
+  branches: LocalizedContent[]
   createdBy: string
   reason?: string
   createdAt: string
@@ -165,8 +171,7 @@ export type ProblemCreateRequest = {
   memoryLimitKb?: number
   reason?: string
 } & (
-  | { locales: LocalizedContent[]; locale?: never; title?: never }
-  | (LocalizedContent & { locales?: never })
+  { branches: LocalizedContent[] }
 )
 
 export type ProblemUpdateRequest = {
@@ -175,7 +180,7 @@ export type ProblemUpdateRequest = {
   typeConfig?: JudgeConfig
   timeLimitMs?: number
   memoryLimitKb?: number
-  locales?: LocalizedContent[]
+  branches?: LocalizedContent[]
   reason?: string
 }
 
@@ -209,7 +214,6 @@ export type TestCaseInput = {
   type: TestCaseType
   input?: TestAsset
   expectedOutput?: TestAsset
-  weight?: number
   config?: Record<string, unknown>
   reason?: string
 }
@@ -219,18 +223,21 @@ export type TestCase = TestCaseInput & {
   testdataRevisionId: string
   groupId: string
   ordinal: number
-  weight: number
 }
 
 export type TestCaseGroupInput = {
   /** 子任务聚合方式（openapi scoringType，默认 sum）。 */
   scoringType?: 'sum' | 'group_min'
   name: string
-  /** 依赖的子任务名列表（designed；空 = 无依赖）。 */
+  /** 依赖的子任务名列表（designed；空 = 无依赖）。循环依赖合法：
+   * 依赖图缩点成 SCC，环内一点挂掉整环挂掉、下游级联挂掉。 */
   dependencyGroupNames?: string[]
   ordinal?: number
-  scoreWeight?: number
-  dependencyGroupName?: string
+  /** 该 subtask 的总分：Sum 组平均分摊到每个测试点；Min 组整组取此分。 */
+  score?: number
+  /** 组级时空覆盖（缺省 = 继承题目级；时间/内存/分数全部以组为单位）。 */
+  timeLimitMs?: number
+  memoryLimitKb?: number
   checkerConfig?: Record<string, unknown>
   cases?: TestCaseInput[]
   reason?: string

@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { pdfAssets } from './build/pdf-assets'
+import { monacoAssets } from './build/monaco-assets'
 
 export default defineConfig({
-  plugins: [vue(), pdfAssets()],
+  plugins: [vue(), pdfAssets(), monacoAssets()],
   build: {
     // 拆分后的 vendor 家族块（编辑器/markdown/naive-ui）在 700K 量级且
     // 独立缓存、按页面按需加载；500K 默认阈值不再适用。

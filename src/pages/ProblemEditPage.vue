@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useNotificationMessage } from '../shared/notifications/notifications'
+import { notify, useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   onBeforeRouteLeave,
@@ -22,6 +22,7 @@ import type {
 } from '../features/problem/types'
 import LanguageManager from '../features/problem/components/LanguageManager.vue'
 import TestdataWorkspacePanel from '../features/problem/components/TestdataWorkspacePanel.vue'
+import ProblemGrantsPanel from '../features/problem/components/ProblemGrantsPanel.vue'
 import { LANGUAGE_CATALOG } from '../features/problem/problem-languages'
 import { validateSlug } from '../shared/forms/validation'
 import { getApiErrorMessage } from '../shared/api/http'
@@ -34,18 +35,17 @@ import {
 import StatementEditor from '../features/problem/components/StatementEditor.vue'
 import TagInput from '../features/problem/components/TagInput.vue'
 import {
-  createLocaleDraft,
-  serializeLocales,
+  createBranchDraft,
+  serializeBranches,
   serializeDraft,
   selectContent,
-  supportedLocales,
   activeDraft,
   reconcileContent,
-  type LocaleDraft,
+  validBranchName,
+  type BranchDraft,
 } from '../features/problem/statement'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import { useAuthStore } from '../features/auth/stores/auth'
-import type { Locale } from '../shared/i18n/types'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
 import { visibilityConceptFor } from '../shared/domain/object-visibility'
@@ -82,9 +82,10 @@ const slug = computed(() =>
 const isNew = computed(() => route.path.endsWith('/new'))
 
 // ── 选项卡：题面 / 题目配置 / 测试数据（历史在右侧抽屉） ──
-// ?tab= 仅在进入页面时读取一次（/testdata 旧地址重定向会带上 tab=testdata）；
-// 切换选项卡纯组件内状态，不写 URL——编辑器内容不应随选项卡切换而重载。
-const EDITOR_TABS = ['statement', 'config', 'testdata'] as const
+// ?tab= 进入时读取一次（/testdata 旧地址重定向会带上 tab=testdata）；
+// 切换选项卡用 router.replace 同步进网址（可收藏/分享定位），默认页不
+// 写参数保持 URL 干净；replace 不产生历史记录，也不会重挂页面组件。
+const EDITOR_TABS = ['statement', 'config', 'testdata', 'grants'] as const
 type EditorPanel = (typeof EDITOR_TABS)[number]
 function initialPanel(): EditorPanel {
   const tab = typeof route.query.tab === 'string' ? route.query.tab : ''
@@ -93,21 +94,28 @@ function initialPanel(): EditorPanel {
     !(isNew.value && tab === 'testdata')
   )
     return tab as EditorPanel
-  return isNew.value ? 'config' : 'statement'
+  return 'statement'
 }
 const editorPanel = ref<EditorPanel>(initialPanel())
 watch(isNew, (value) => {
-  // 新建态没有测试数据/历史；创建完成后跳回题面。
-  editorPanel.value = value ? 'config' : 'statement'
+  // 新建态只编辑题面；创建完成后仍停在题面（完整配置随之可见）。
+  if (value) editorPanel.value = 'statement'
+})
+watch(editorPanel, (tab) => {
+  const query = { ...route.query }
+  if (tab === (isNew.value ? 'config' : 'statement')) delete query.tab
+  else query.tab = tab
+  void router.replace({ query })
 })
 
+/** 返回链接固定跳转：已有题目 → 题目详情页；新建 → 题目列表。
+ * 不做 history.back（从列表进入时会回到列表而非题目，且方向不可预期）；
+ * 未保存内容仍由 onBeforeRouteLeave 守卫拦截确认。 */
 const backTarget = computed(() =>
   isNew.value ? domainPath('/problems') : domainPath(`/problems/${slug.value}`),
 )
-/** 从列表/详情进入时走历史返回（保留列表筛选状态）。 */
 function goBack() {
-  if (window.history.state?.back != null) router.back()
-  else void router.push(backTarget.value)
+  void router.push(backTarget.value)
 }
 
 const banks = ref<ProblemBank[]>([])
@@ -116,6 +124,8 @@ const problem = ref<ProblemDetail | null>(null)
 const slugValue = ref('')
 const bankId = ref('')
 const typeCode = ref('traditional')
+/** 时空限制不再在配置页编辑（统一在测试数据页按 题目→组→测试点 层级设置）；
+ * 这里只保留题目修订当前值，供保存载荷与测试数据面板展示继承基准。 */
 const timeLimitMs = ref(1000)
 const memoryLimitKb = ref(262144)
 const configDrafts = ref<Record<string, JudgeConfig>>({ traditional: {} })
@@ -133,6 +143,23 @@ const typeConfig = computed({
   },
 })
 const configUploads = ref(0)
+/** 文件树右键「设为交互库/前置/后置代码」：写入当前题型的评测配置草稿
+ * （不直接保存；随下一次保存/发布生效，配置页可见）。 */
+function applyJudgeAsset(
+  role: 'interactor' | 'prepend' | 'append',
+  file: { id: string; path: string },
+) {
+  const key = typeCode.value
+  configDrafts.value[key] ??= defaultJudgeConfig(key)
+  const current = { ...configDrafts.value[key]! }
+  if (role === 'interactor') current.interactor = { fileId: file.id }
+  else if (role === 'prepend')
+    current.wrap = { ...current.wrap, prepend: { fileId: file.id } }
+  else current.wrap = { ...current.wrap, append: { fileId: file.id } }
+  configDrafts.value = { ...configDrafts.value, [key]: current }
+  notify(t('problemFiles.judgeAssetSet', { path: file.path }), 'success')
+}
+
 function configBusy(busy: boolean) {
   configUploads.value = Math.max(0, configUploads.value + (busy ? 1 : -1))
 }
@@ -194,8 +221,8 @@ async function persistMeta() {
   )
 }
 
-const localeForms = ref<LocaleDraft[]>([])
-const selectedLocale = ref<Locale>(locale.value)
+const branchForms = ref<BranchDraft[]>([])
+const selectedBranch = ref('')
 
 const isLoading = ref(true)
 const isSaving = ref(false)
@@ -206,10 +233,8 @@ const revisionDirty = computed(() => {
   const revision = problem.value?.currentRevision
   if (!revision) return false
   if (typeCode.value !== revision.typeCode) return true
-  if (Number(timeLimitMs.value) !== revision.timeLimitMs) return true
-  if (Number(memoryLimitKb.value) !== revision.memoryLimitKb) return true
   return (
-    sameJson(normalizedLocales.value, serializeLocales(withDefaultLocales(revision.locales))) === false
+    sameJson(normalizedBranches.value, serializeBranches(buildBranchDrafts(revision.branches))) === false
   )
 })
 /** 出题人/管理员/被授权者才可保存（后端仍是最终权威）。 */
@@ -218,13 +243,13 @@ const restoringRevisionId = ref('')
 const errorMessage = useNotificationMessage('error')
 const successMessage = useNotificationMessage('success')
 
-const normalizedLocales = computed(() => serializeLocales(localeForms.value))
+const normalizedBranches = computed(() => serializeBranches(branchForms.value))
 /** 右侧历史抽屉（修订列表 + 题面/配置/数据只读预览）。 */
 const historyOpen = ref(false)
 const selectedForm = computed(
   () =>
-    localeForms.value.find((item) => item.locale === selectedLocale.value) ??
-    localeForms.value[0],
+    branchForms.value.find((item) => item.branch === selectedBranch.value) ??
+    branchForms.value[0],
 )
 function parseTypeConfig(): JudgeConfig {
   try {
@@ -240,18 +265,54 @@ function sameJson(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right)
 }
 
-function withDefaultLocales(locales: LocalizedContent[]) {
-  return supportedLocales.map((code) =>
-    createLocaleDraft(
-      code,
-      locales.find((item) => item.locale === code),
-    ),
-  )
+/** 从修订分支构建草稿（顺序即展示顺序，第一个为默认分支）。 */
+function buildBranchDrafts(contents: LocalizedContent[]) {
+  return contents.map((item) => createBranchDraft(item.branch, item))
+}
+/** 新分支自动命名：分支 N（N 取不冲突的最小序号）。 */
+function nextBranchName() {
+  for (let n = branchForms.value.length + 1; ; n++) {
+    const candidate = t('problemEditor.newBranchName', { n })
+    if (!branchForms.value.some((item) => item.branch === candidate))
+      return candidate
+  }
+}
+function addBranch() {
+  const draft = createBranchDraft(nextBranchName())
+  branchForms.value.push(draft)
+  selectedBranch.value = draft.branch
+}
+function removeBranch(draft: BranchDraft) {
+  if (branchForms.value.length <= 1) return
+  const index = branchForms.value.indexOf(draft)
+  branchForms.value.splice(index, 1)
+  if (selectedBranch.value === draft.branch)
+    selectedBranch.value = branchForms.value[Math.max(0, index - 1)].branch
+}
+/** 分支排序：分支页签横向排列，左右移动调整顺序（最左为默认分支）。 */
+function moveBranch(draft: BranchDraft, delta: -1 | 1) {
+  const index = branchForms.value.indexOf(draft)
+  const target = index + delta
+  if (index < 0 || target < 0 || target >= branchForms.value.length) return
+  ;[branchForms.value[index], branchForms.value[target]] = [
+    branchForms.value[target],
+    branchForms.value[index],
+  ]
 }
 function validateLocaleForms() {
-  if (!localeForms.value.some((item) => item.title.trim()))
-    throw new Error(t('statement.languageRequired'))
-  for (const content of normalizedLocales.value) {
+  if (!branchForms.value.some((item) => item.title.trim()))
+    throw new Error(t('statement.branchRequired'))
+  const names = new Set<string>()
+  for (const draft of branchForms.value) {
+    if (!validBranchName(draft.branch))
+      throw new Error(t('problemEditor.errors.branchNameInvalid'))
+    if (names.has(draft.branch))
+      throw new Error(
+        t('problemEditor.errors.branchNameDuplicate', { branch: draft.branch }),
+      )
+    names.add(draft.branch)
+  }
+  for (const content of normalizedBranches.value) {
     if (content.statementMode === 'custom' && !content.sections?.length)
       throw new Error(t('statement.sectionRequired'))
     const ids =
@@ -282,7 +343,7 @@ let draftSavedSnapshot = ''
 let draftTimer = 0
 const draftKey = computed(
   () =>
-    `oj.problem-draft:${auth.user?.id ?? 'anonymous'}:${slug.value || problem.value?.slug || 'new'}`,
+    `oj.problem-draft-v2:${auth.user?.id ?? 'anonymous'}:${slug.value || problem.value?.slug || 'new'}`,
 )
 function serializeDraftState() {
   return {
@@ -295,7 +356,7 @@ function serializeDraftState() {
     tagDraft: tagDraft.value,
     difficulty: difficulty.value,
     languageDraft: languageDraft.value,
-    localeForms: localeForms.value,
+    branchForms: branchForms.value,
   }
 }
 function resetDraftBaseline() {
@@ -336,7 +397,7 @@ function applyRestoredDraft(raw: string) {
       savedAt?: number
     }
     const state = parsed.state
-    if (!state || !Array.isArray(state.localeForms)) return
+    if (!state || !Array.isArray(state.branchForms)) return
     if (JSON.stringify(state) === JSON.stringify(serializeDraftState())) {
       localStorage.removeItem(draftKey.value)
       return
@@ -358,7 +419,7 @@ function applyRestoredDraft(raw: string) {
       difficulty.value = state.difficulty
     if (Array.isArray(state.languageDraft))
       languageDraft.value = state.languageDraft
-    localeForms.value = state.localeForms
+    branchForms.value = state.branchForms
     restoredDraftAt.value = parsed.savedAt ?? Date.now()
     draftSavedSnapshot = JSON.stringify(serializeDraftState())
     draftSavedAt.value = restoredDraftAt.value
@@ -390,18 +451,18 @@ function applyProblem(detail: ProblemDetail) {
       ...JSON.parse(JSON.stringify(revision.typeConfig ?? {})),
     },
   }
-  const nextForms = withDefaultLocales(revision.locales)
+  const nextForms = buildBranchDrafts(revision.branches)
   for (const draft of nextForms) {
-    const previous = localeForms.value.find(
-      (item) => item.locale === draft.locale,
+    const previous = branchForms.value.find(
+      (item) => item.branch === draft.branch,
     )
     if (previous && previous.mode === draft.mode)
       reconcileContent(activeDraft(previous), draft.drafts[draft.mode]!)
   }
-  localeForms.value = nextForms
-  selectedLocale.value =
-    selectContent(revision.locales, selectedLocale.value)?.locale ??
-    locale.value
+  branchForms.value = nextForms
+  selectedBranch.value =
+    selectContent(revision.branches, selectedBranch.value)?.branch ??
+    (nextForms[0]?.branch ?? '')
   // 服务端已确认的内容落地后，手稿即失效。
   clearDraftStash()
 }
@@ -434,7 +495,10 @@ async function load() {
         banks.value[0]?.id ??
         ''
       typeCode.value = types.value[0]?.code ?? 'traditional'
-      localeForms.value = withDefaultLocales([])
+      const seed = createBranchDraft('Default')
+      seed.language = locale.value
+      branchForms.value = [seed]
+      selectedBranch.value = seed.branch
       tagDraft.value = []
       difficulty.value = 0
       languageDraft.value = DEFAULT_LANGUAGES.map((l) => ({ ...l }))
@@ -462,23 +526,19 @@ function buildUpdatePayload(reason: string): ProblemUpdateRequest | null {
 
   validateLocaleForms()
   const config = parseTypeConfig()
-  const nextLocales = normalizedLocales.value
+  const nextBranchList = normalizedBranches.value
   const payload: ProblemUpdateRequest = {}
 
   // 可见性不在此修改：由归属域推导（object-visibility.ts），跨域公开走管理员 expose。
   if (typeCode.value !== revision.typeCode) payload.typeCode = typeCode.value
   if (!sameJson(config, revision.typeConfig ?? {})) payload.typeConfig = config
-  if (Number(timeLimitMs.value) !== revision.timeLimitMs)
-    payload.timeLimitMs = Number(timeLimitMs.value)
-  if (Number(memoryLimitKb.value) !== revision.memoryLimitKb)
-    payload.memoryLimitKb = Number(memoryLimitKb.value)
   if (
     !sameJson(
-      nextLocales,
-      serializeLocales(withDefaultLocales(revision.locales)),
+      nextBranchList,
+      serializeBranches(buildBranchDrafts(revision.branches)),
     )
   )
-    payload.locales = nextLocales
+    payload.branches = nextBranchList
 
   const hasChanges = Object.keys(payload).length > 0
   if (hasChanges && reason.trim()) payload.reason = reason.trim()
@@ -570,7 +630,7 @@ async function save(reason: string, publish: boolean) {
         // 公开性由归属域推导（全域=public、团队=域内 private、个人=private），
         // 创建者不可选择；跨域公开只能由管理员映像（expose）。
         visibility: visibilityConcept.value.problemVisibility,
-        locales: normalizedLocales.value,
+        branches: normalizedBranches.value,
         typeCode: typeCode.value,
         typeConfig: Object.keys(config).length > 0 ? config : undefined,
         timeLimitMs: Number(timeLimitMs.value),
@@ -602,24 +662,30 @@ async function save(reason: string, publish: boolean) {
       return
     }
     if (payload) {
-      const before = withDefaultLocales(problem.value!.currentRevision.locales)
-      const changed = localeForms.value.filter(
-        (draft, index) =>
-          !sameJson(serializeDraft(draft), serializeDraft(before[index])),
+      const before = buildBranchDrafts(problem.value!.currentRevision.branches)
+      const beforeByName = new Map(before.map((draft) => [draft.branch, draft]))
+      // 单分支变更走轻量 upsert（按分支名对齐，顺序无关）。
+      const changed = branchForms.value.filter(
+        (draft) =>
+          !sameJson(
+            serializeDraft(draft),
+            serializeDraft(beforeByName.get(draft.branch) ?? draft),
+          ),
       )
       let updated: ProblemDetail
       if (
-        payload.locales &&
+        payload.branches &&
         changed.length === 1 &&
         Object.keys(payload).every(
-          (key) => key === 'locales' || key === 'reason',
-        )
+          (key) => key === 'branches' || key === 'reason',
+        ) &&
+        beforeByName.has(changed[0].branch)
       ) {
         const content = {
           ...serializeDraft(changed[0]),
           reason: reason.trim() || publishReason(),
         }
-        updated = await problemApi.replaceLocale(slug.value, content)
+        updated = await problemApi.replaceBranch(slug.value, content)
       } else updated = await problemApi.update(slug.value, payload)
       // applyProblem 会按回包重置标签/难度/语言草稿——先快照再恢复，
       // 否则同次保存里的元数据改动会被静默丢弃（历史 bug）。
@@ -907,6 +973,7 @@ onBeforeUnmount(() => {
     </div>
     <template v-else>
       <div
+        v-if="!isNew"
         class="tabs editor-tabs"
         role="tablist"
         :aria-label="$t('problemEditor.editorTabs.label')"
@@ -939,6 +1006,16 @@ onBeforeUnmount(() => {
         >
           {{ $t('problemEditor.editorTabs.testdata') }}
         </button>
+        <button
+          v-if="!isNew && canManage"
+          type="button"
+          role="tab"
+          :aria-selected="editorPanel === 'grants'"
+          :class="{ active: editorPanel === 'grants' }"
+          @click="editorPanel = 'grants'"
+        >
+          {{ $t('problemEditor.editorTabs.grants') }}
+        </button>
       </div>
 
       <form
@@ -961,7 +1038,7 @@ onBeforeUnmount(() => {
                 v-model="slugValue"
                 :disabled="!isNew"
                 required
-                pattern="[a-z0-9][a-z0-9_-]+"
+                pattern="[a-z0-9][a-z0-9_\-]+"
                 minlength="2"
                 maxlength="128"
               >
@@ -992,28 +1069,6 @@ onBeforeUnmount(() => {
                   {{ type.displayName }}
                 </option>
               </select>
-            </label>
-            <label>
-              {{ $t('problemEditor.fields.timeLimit') }}
-              <input
-                v-model.number="timeLimitMs"
-                type="number"
-                min="100"
-                max="60000"
-                step="100"
-                required
-              >
-            </label>
-            <label>
-              {{ $t('problemEditor.fields.memoryLimit') }}
-              <input
-                v-model.number="memoryLimitKb"
-                type="number"
-                min="1024"
-                max="8388608"
-                step="1024"
-                required
-              >
             </label>
             <label>
               {{ $t('problemEditor.fields.difficulty') }}
@@ -1058,18 +1113,52 @@ onBeforeUnmount(() => {
         v-else-if="editorPanel === 'testdata'"
         ref="testdataPanel"
         :slug="slug"
+        :problem-limits="{ timeLimitMs: timeLimitMs, memoryLimitKb: memoryLimitKb }"
+        :problem-type="typeCode"
+        @problem-limits-changed="(v) => {
+          timeLimitMs = v.timeLimitMs
+          memoryLimitKb = v.memoryLimitKb
+        }"
+        @set-judge-asset="applyJudgeAsset"
+      />
+
+      <ProblemGrantsPanel
+        v-else-if="editorPanel === 'grants'"
+        :slug="slug"
       />
 
       <template v-else-if="editorPanel === 'statement'">
+        <!-- 新建态：本页只收集 slug + 题面，其余配置创建后在完整编辑页填。 -->
+        <label
+          v-if="isNew"
+          class="new-problem-slug"
+        >
+          {{ $t('problemEditor.fields.slug') }}
+          <input
+            v-model="slugValue"
+            pattern="[a-z0-9][a-z0-9_\-]+"
+            maxlength="64"
+            required
+          >
+        </label>
         <div class="tabs language-tabs">
           <button
-            v-for="form in localeForms"
-            :key="form.locale"
-            :class="{ active: selectedLocale === form.locale }"
+            v-for="form in branchForms"
+            :key="form.branch"
+            :class="{ active: selectedBranch === form.branch }"
             type="button"
-            @click="selectedLocale = form.locale"
+            :title="form.branch"
+            @click="selectedBranch = form.branch"
           >
-            {{ form.locale }}
+            {{ form.branch }}
+          </button>
+          <button
+            type="button"
+            class="branch-add"
+            :title="$t('problemEditor.addBranch')"
+            @click="addBranch"
+          >
+            +
           </button>
         </div>
 
@@ -1078,12 +1167,65 @@ onBeforeUnmount(() => {
           class="card locale-editor"
         >
           <div class="section-heading">
-            <h2>{{ selectedForm.locale }}</h2>
+            <h2>{{ selectedForm.branch }}</h2>
             <span class="muted">
               {{ $t('problemEditor.currentRevision') }}: #{{
                 problem?.currentRevision.revisionNo ?? '—'
               }}
             </span>
+            <span class="branch-tools">
+              <button
+                type="button"
+                class="secondary"
+                :disabled="branchForms.indexOf(selectedForm) === 0"
+                :title="$t('problemEditor.moveBranchLeft')"
+                @click="moveBranch(selectedForm, -1)"
+              >
+                ←
+              </button>
+              <button
+                type="button"
+                class="secondary"
+                :disabled="branchForms.indexOf(selectedForm) === branchForms.length - 1"
+                :title="$t('problemEditor.moveBranchRight')"
+                @click="moveBranch(selectedForm, 1)"
+              >
+                →
+              </button>
+              <button
+                type="button"
+                class="secondary"
+                :disabled="branchForms.length <= 1"
+                :title="$t('problemEditor.removeBranch')"
+                @click="removeBranch(selectedForm)"
+              >
+                ×
+              </button>
+            </span>
+          </div>
+
+          <div class="branch-meta">
+            <label>
+              {{ $t('problemEditor.branchName') }}
+              <input
+                v-model="selectedForm.branch"
+                maxlength="64"
+              >
+            </label>
+            <label>
+              {{ $t('problemEditor.branchLanguage') }}
+              <select v-model="selectedForm.language">
+                <option value="">
+                  {{ $t('problemEditor.branchLanguageNone') }}
+                </option>
+                <option value="zh-CN">
+                  {{ $t('locale.zhCN') }}
+                </option>
+                <option value="en-US">
+                  {{ $t('locale.enUS') }}
+                </option>
+              </select>
+            </label>
           </div>
 
           <label>
@@ -1095,11 +1237,11 @@ onBeforeUnmount(() => {
           </label>
 
           <p class="muted">
-            {{ $t('statement.languageHint') }}
+            {{ $t('statement.branchHint') }}
           </p>
           <StatementEditor
-            :key="selectedForm.locale"
-            v-model="localeForms[localeForms.indexOf(selectedForm)]"
+            :key="selectedForm.branch"
+            v-model="branchForms[branchForms.indexOf(selectedForm)]"
           />
         </section>
       </template>
@@ -1133,12 +1275,13 @@ onBeforeUnmount(() => {
         >
           {{ $t('problemEditor.manage.testdata') }}
         </button>
-        <RouterLink
+        <button
+          type="button"
           class="secondary"
-          :to="domainPath(`/problems/${slug}/grants`)"
+          @click="editorPanel = 'grants'"
         >
           {{ $t('problemEditor.manage.grants') }}
-        </RouterLink>
+        </button>
         <button
           v-if="!isRetracted"
           type="button"

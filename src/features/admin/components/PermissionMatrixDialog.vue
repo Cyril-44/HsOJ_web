@@ -200,6 +200,8 @@ const canManageTargets = computed(() =>
     preset="card"
     class="permission-dialog"
     :title="t('permissions.dialog.title', { count: targets.length })"
+    :style="{ width: 'min(620px, calc(100vw - 32px))' }"
+    :content-style="{ maxHeight: '55vh', overflowY: 'auto', paddingRight: '12px' }"
     @update:show="(value: boolean) => emit('update:show', value)"
   >
     <!-- 目标用户清单 -->
@@ -320,29 +322,29 @@ const canManageTargets = computed(() =>
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .permission-presets {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   font-size: 13px;
 }
 
 .permission-groups {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .permission-item-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 5px 2px;
+  padding: 3px 2px;
   border-bottom: 1px dashed color-mix(in srgb, currentColor 8%, transparent);
 }
 
@@ -408,7 +410,7 @@ const canManageTargets = computed(() =>
 }
 
 .permission-alert {
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .permission-reason {
@@ -416,7 +418,17 @@ const canManageTargets = computed(() =>
   flex-direction: column;
   gap: 4px;
   font-size: 13px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
+}
+
+/* 分组卡片压缩：小标题 + 紧凑内容边距。 */
+.permission-group-card :deep(.n-card-header__main) {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.permission-group-card :deep(.n-card__content) {
+  padding: 2px 14px 10px;
 }
 
 .permission-dialog-footer {

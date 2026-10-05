@@ -74,7 +74,7 @@ async function createPost() {
             <input
               v-model="slug"
               required
-              pattern="[a-z0-9][a-z0-9_-]{1,127}"
+              pattern="[a-z0-9][a-z0-9_\-]{1,127}"
               placeholder="my-first-blog"
             >
           </label>

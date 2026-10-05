@@ -52,3 +52,14 @@ export const authApi = {
       http.get('/users', { params: query }),
     ),
 }
+
+/** 域用户目录（后台权限页数据源）：q 搜索 + offset 分页。 */
+export const domainUsersApi = {
+  list: (domainId: string, query: { q?: string; page?: number; pageSize?: number } = {}) =>
+    unwrapResponse<{
+      items: Array<{ userId: string; role: string; displayName: string; email?: string }>
+      total: number
+      page: number
+      pageSize: number
+    }>(http.get(`/domains/${encodeURIComponent(domainId)}/users`, { params: query })),
+}

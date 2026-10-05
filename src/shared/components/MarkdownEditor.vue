@@ -85,14 +85,13 @@ function insertAttachmentByUrl(id: string, contentType: string) {
   <div class="markdown-editor-shell">
     <div class="button-row">
       <FileUploadField
-        category="assets"
         compact
         :button-label="t('files.uploadAsset')"
         @uploaded="
-          (file, via) =>
+          (file, via, source) =>
             via === 'direct'
-              ? insertAttachment(file.id, file.contentType, file.id)
-              : insertAttachmentByUrl(file.id, file.contentType)
+              ? insertAttachment(file.id, source?.type || 'application/octet-stream', file.name ?? file.id)
+              : insertAttachmentByUrl(file.id, 'application/octet-stream')
         "
       />
       <button

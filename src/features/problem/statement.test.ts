@@ -3,17 +3,19 @@ import {
   activeDraft,
   availableContents,
   convertToSections,
-  createLocaleDraft,
+  createBranchDraft,
   moveItem,
   selectContent,
   serializeContent,
   serializeDraft,
-  serializeLocales,
+  serializeBranches,
+  validBranchName,
   switchMode,
 } from './statement'
 import type { LocalizedContent, StatementMode } from './types'
 const mixed: LocalizedContent = {
-  locale: 'zh-CN',
+  branch: 'Default-中文',
+  language: 'zh-CN',
   title: '  标题  ',
   statement: 'body',
   inputSpec: 'input',
@@ -29,26 +31,26 @@ const mixed: LocalizedContent = {
 describe('statement contract', () => {
   it('omits disabled languages, chooses a matching visible language and supports removing one', () => {
     const drafts = [
-      createLocaleDraft('zh-CN', mixed),
-      createLocaleDraft('en-US', {
-        locale: 'en-US',
+      createBranchDraft('Default-中文', mixed),
+      createBranchDraft('English', {
+        branch: 'English',
         title: ' \t',
         statement: 'hidden',
       }),
     ]
-    expect(serializeLocales(drafts).map((item) => item.locale)).toEqual([
-      'zh-CN',
+    expect(serializeBranches(drafts).map((item) => item.branch)).toEqual([
+      'Default-中文',
     ])
     drafts[1].title = 'English'
     drafts[0].title = ''
-    const saved = serializeLocales(drafts)
-    expect(selectContent(saved, 'zh-CN')?.locale).toBe('en-US')
-    expect(availableContents([mixed, { locale: 'en-US', title: ' ' }])).toEqual(
+    const saved = serializeBranches(drafts)
+    expect(selectContent(saved, 'Default-中文')?.branch).toBe('English')
+    expect(availableContents([mixed, { branch: 'English', title: ' ' }])).toEqual(
       [mixed],
     )
-    expect(serializeDraft(drafts[0])).toEqual({ locale: 'zh-CN', title: '' })
+    expect(serializeDraft(drafts[0])).toEqual({ branch: 'Default-中文', language: 'zh-CN', title: '' })
     drafts[1].title = ''
-    expect(serializeLocales(drafts)).toEqual([])
+    expect(serializeBranches(drafts)).toEqual([])
   })
   it.each<StatementMode>(['standard', 'markdown', 'pdf', 'custom'])(
     'whitelists %s fields and roundtrips',
@@ -67,11 +69,11 @@ describe('statement contract', () => {
         custom: ['sections'],
       }[mode]
       expect(Object.keys(saved).sort()).toEqual(
-        ['locale', 'title', 'statementMode', ...fields].sort(),
+        ['branch', 'language', 'title', 'statementMode', ...fields].sort(),
       )
       expect(
         serializeDraft(
-          createLocaleDraft('zh-CN', JSON.parse(JSON.stringify(saved))),
+          createBranchDraft('Default-中文', JSON.parse(JSON.stringify(saved))),
         ),
       ).toEqual(saved)
     },
@@ -85,12 +87,12 @@ describe('statement contract', () => {
   it('defaults legacy statements to standard and empty new fields', () => {
     expect(
       serializeContent({
-        locale: 'zh-CN',
+        branch: 'Default-中文',
         title: 'old',
         statement: 'old body',
       }),
     ).toEqual({
-      locale: 'zh-CN',
+      branch: 'Default-中文',
       title: 'old',
       statementMode: 'standard',
       statement: 'old body',
@@ -101,7 +103,7 @@ describe('statement contract', () => {
     })
   })
   it('keeps separate local drafts and does not convert or overwrite automatically', () => {
-    const draft = createLocaleDraft('zh-CN', mixed)
+    const draft = createBranchDraft('Default-中文', mixed)
     switchMode(draft, 'markdown')
     expect(activeDraft(draft).statement).toBeUndefined()
     activeDraft(draft).statement = 'entire document'
@@ -166,5 +168,19 @@ describe('statement contract', () => {
       { type: 'pdf', title: '', pdfFileId: 'id' },
       { type: 'markdown', markdown: 'last' },
     ])
+  })
+
+  it('分支名校验与选择回退', () => {
+    expect(validBranchName('Default-中文')).toBe(true)
+    expect(validBranchName('AI-中译英-20260930')).toBe(true)
+    expect(validBranchName('PDF版')).toBe(true)
+    expect(validBranchName('')).toBe(false)
+    expect(validBranchName('a/b')).toBe(false)
+    expect(validBranchName('\\x00bad'.replace('\\x00', 'a'))).toBe(true)
+    expect(validBranchName('长'.repeat(65))).toBe(false)
+    expect(validBranchName('长'.repeat(64))).toBe(true)
+    // 按分支名选择；未命中回退第一个可用分支。
+    expect(selectContent([mixed], '不存在')?.branch).toBe('Default-中文')
+    expect(selectContent([mixed], 'Default-中文')?.branch).toBe('Default-中文')
   })
 })

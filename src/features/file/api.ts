@@ -10,12 +10,10 @@ import {
   resourceGeneration,
 } from '../../shared/files/resources'
 import type {
-  DownloadPolicy,
   FileCategory,
   FileDownload,
   FileImport,
   FileUpload,
-  PolicyRevision,
   StoredFile,
 } from './types'
 
@@ -290,19 +288,6 @@ export const fileApi = {
     fileJson<FileDownload>(`${idPath(id)}/download-url`, {
       action: category === 'assets' ? undefined : 'file_download',
     }),
-  policy: (id: string) =>
-    fileJson<DownloadPolicy>(`${idPath(id)}/download-policy`, {
-      action: 'file_read',
-    }),
-  setPolicy(id: string, allowed: boolean, reason: string) {
-    if (!reason.trim() || reason.trim().length > 2048)
-      throw new Error(i18n.global.t('files.reasonRequired'))
-    return fileJson<PolicyRevision>(`${idPath(id)}/download-policy`, {
-      method: 'PATCH',
-      action: 'file_write',
-      payload: { allowed, reason: reason.trim() },
-    })
-  },
   async blob(id: string, category?: FileCategory) {
     const token = sessionToken()
     const generation = resourceGeneration.value

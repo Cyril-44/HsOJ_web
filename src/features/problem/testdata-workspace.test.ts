@@ -26,14 +26,12 @@ describe('testdata workspace', () => {
     draft.groups[0].cases.push(
       createDraftCase({
         type: 'traditional',
-        weight: 0,
         input: { text: '\n' },
       }),
     )
     const payload = workspacePayload(draft)
     expect(payload.groups[0].cases![0]).toMatchObject({
       type: 'interactive',
-      weight: 0,
       input: { text: '\n' },
     })
     expect(payload.groups[0]).not.toHaveProperty('key')

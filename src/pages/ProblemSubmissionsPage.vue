@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
@@ -7,6 +7,7 @@ import { useDomain } from '../shared/domain/useDomain'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
+import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import { useUserNames } from '../shared/user-names/useUserNames'
 
 /**
@@ -62,11 +63,7 @@ function switchScope(next: ScopeTab) {
   void load(1)
 }
 
-let searchTimer = 0
-watch(userQuery, () => {
-  window.clearTimeout(searchTimer)
-  searchTimer = window.setTimeout(() => void load(1), 300)
-})
+useDebouncedSearch(userQuery, 300, () => void load(1))
 
 onMounted(() => load(1))
 </script>

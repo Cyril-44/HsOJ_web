@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
+import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import { useUserNames } from '../shared/user-names/useUserNames'
 
 /**
@@ -72,11 +73,7 @@ function switchScope(next: ScopeTab) {
 }
 
 /** 搜索变化防抖回第 1 页；翻页直接拉取。 */
-let searchTimer = 0
-watch([keyword, userQuery], () => {
-  window.clearTimeout(searchTimer)
-  searchTimer = window.setTimeout(() => void load(1), 300)
-})
+useDebouncedSearch([keyword, userQuery], 300, () => void load(1))
 
 onMounted(async () => {
   await load(1)

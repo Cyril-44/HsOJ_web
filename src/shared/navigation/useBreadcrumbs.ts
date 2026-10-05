@@ -48,8 +48,22 @@ function domainBaseOf(segments: string[]): { base: string; offset: number; teamU
 }
 
 /**
+ * 详情段的跳转目标：题目/比赛/博客/讨论/提交/用户都有独立详情页，
+ * 实体名（slug/ID）在非末位时可点击直达（如编辑页里点题目名回详情）。
+ * users 的详情页是 /users/:id/profile；teams 没有详情路由，保持纯文本。
+ */
+const DETAIL_LINK: Record<string, (base: string, detail: string) => string> = {
+  problems: (base, detail) => `${base}/problems/${detail}`,
+  blogs: (base, detail) => `${base}/blogs/${detail}`,
+  contests: (base, detail) => `${base}/contests/${detail}`,
+  discussions: (base, detail) => `${base}/discussions/${detail}`,
+  submissions: (base, detail) => `${base}/submissions/${detail}`,
+  users: (base, detail) => `${base}/users/${detail}/profile`,
+}
+
+/**
  * 面包屑：HsOJ > [团队名 | 我的创作] > 分区 > 详情 > 动作。
- * 前四层均为可点击链接，最后一段为纯文本。团队名从域档案缓存解析。
+ * 除末段（当前页）外均可点击链接。团队名从域档案缓存解析。
  */
 export function useBreadcrumbs(): ComputedRef<Breadcrumb[]> {
   const route = useRoute()
@@ -86,8 +100,14 @@ export function useBreadcrumbs(): ComputedRef<Breadcrumb[]> {
       const indexTo = info.path ? `${base}${info.path}` : undefined
       crumbs.push({ key: `section-${section}`, label: t(info.labelKey), to: indexTo })
     }
-    if (detail) {
-      crumbs.push({ key: 'detail', label: detail })
+    // /new 是创建页（无实体可指），跳过详情段避免出现裸 “new” 面包屑。
+    if (detail && detail !== 'new') {
+      const link = DETAIL_LINK[section ?? '']
+      crumbs.push({
+        key: 'detail',
+        label: detail,
+        ...(link ? { to: link(base, detail) } : {}),
+      })
     }
     if (action && ACTION_LABELS[action]) {
       crumbs.push({ key: `action-${action}`, label: t(ACTION_LABELS[action]) })

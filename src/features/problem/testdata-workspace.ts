@@ -91,11 +91,10 @@ export function emptyWorkspace(): TestdataDocument {
 export function workspacePayload(document: TestdataDocument) {
   const groups = serializeDraft(document.groups)
   for (const [index, group] of groups.entries()) {
-    group.scoreWeight = document.groups[index].scoreWeight
-    for (const [caseIndex, item] of (group.cases ?? []).entries()) {
-      item.type = document.typeCode
-      item.weight = document.groups[index].cases[caseIndex].weight
-    }
+    group.score = document.groups[index].score
+    group.timeLimitMs = document.groups[index].timeLimitMs
+    group.memoryLimitKb = document.groups[index].memoryLimitKb
+    for (const item of group.cases ?? []) item.type = document.typeCode
   }
   return {
     typeCode: document.typeCode,

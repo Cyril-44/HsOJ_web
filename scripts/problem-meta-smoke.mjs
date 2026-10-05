@@ -18,9 +18,9 @@ function revision() {
     typeConfig: {},
     timeLimitMs: 1000,
     memoryLimitKb: 262144,
-    locales: [
-      { locale: 'zh-CN', title: '两数之和' },
-      { locale: 'en-US', title: 'Two Sum' },
+    branches: [
+      { branch: 'zh-CN', language: 'zh-CN', title: '两数之和' },
+      { branch: 'en-US', language: 'en-US', title: 'Two Sum' },
     ],
     createdBy: 'u',
     reason: 'test',
@@ -48,7 +48,7 @@ const summaries = [
   summary({
     id: 'p2',
     slug: 'greedy-2',
-    currentRevision: { ...revision(), locales: [{ locale: 'zh-CN', title: '贪心题' }] },
+    currentRevision: { ...revision(), branches: [{ branch: 'zh-CN', language: 'zh-CN', title: '贪心题' }] },
     tags: ['贪心'],
     difficulty: 5,
     stats: { submissionCount: 1000, acceptedCount: 1 },
@@ -57,7 +57,7 @@ const summaries = [
   summary({
     id: 'p3',
     slug: 'plain-3',
-    currentRevision: { ...revision(), locales: [{ locale: 'zh-CN', title: '无标签题' }] },
+    currentRevision: { ...revision(), branches: [{ branch: 'zh-CN', language: 'zh-CN', title: '无标签题' }] },
   }),
 ]
 summaries.push(
@@ -65,7 +65,7 @@ summaries.push(
     id: 'p4',
     slug: 'remote-4',
     bank: { id: 'bank-remote', displayName: 'Remote' },
-    currentRevision: { ...revision(), locales: [{ locale: 'zh-CN', title: '远程题库题' }] },
+    currentRevision: { ...revision(), branches: [{ branch: 'zh-CN', language: 'zh-CN', title: '远程题库题' }] },
   }),
 )
 summaries[0].tags = ['dp', '数据结构']
@@ -203,7 +203,7 @@ try {
  import {notifications} from '/src/shared/notifications/notifications.ts';
  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/problems',component:List},{path:'/problems/:slug/edit',component:Edit},{path:'/problems/:slug',component:{render:()=>null}}]});
  window.router=router;window.notices=notifications;
- const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.fullPath})});app.use(createPinia());app.use(i18n);app.use(router);await router.push('/problems');await router.isReady();app.mount('#app');
+ const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.path})});app.use(createPinia());app.use(i18n);app.use(router);await router.push('/problems');await router.isReady();app.mount('#app');
  `,
   )
   await page.route('**/problem-meta-test', (route) =>
@@ -274,8 +274,8 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.problem-list-row:not(.problem-list-head)').length === 4)
   assert.match(await page.evaluate(() => document.body.textContent), /远程题库题/)
   await page.locator('.bank-chip', { hasText: 'Remote' }).click()
-  await page.waitForFunction(rowCount)
-  assert.equal(await page.evaluate(rowCount), 3)
+  await page.waitForFunction(() =>
+    document.querySelectorAll('.problem-list-row:not(.problem-list-head)').length === 3)
   await page.locator('.bank-filter').nth(1).locator('.bank-chips button', { hasText: 'All' }).click()
   await page.waitForFunction(() => document.querySelectorAll('.problem-list-row:not(.problem-list-head)').length === 4)
   await page.locator('.bank-chip', { hasText: 'Local' }).click()
@@ -298,7 +298,7 @@ try {
     })),
   ))
   assert.equal(
-    await page.locator('.problem-config-fields input[type="number"]').nth(2).inputValue(),
+    await page.locator('.problem-config-fields input[type="number"]').first().inputValue(),
     '2',
   )
   // 聚焦空输入：热门字典（去掉已选）
@@ -329,7 +329,7 @@ try {
   await page.keyboard.press('Enter')
   await page.waitForFunction(() => document.querySelectorAll('.tag-chip').length === 4)
   // 难度改为整数 3
-  await page.locator('.problem-config-fields input[type="number"]').nth(2).fill('3')
+  await page.locator('.problem-config-fields input[type="number"]').first().fill('3')
 
   // ── 保存：仅元数据变化 → 只调 meta 端点，不创建修订 ──
   const writesBefore = calls.filter((c) => c.method !== 'GET').length

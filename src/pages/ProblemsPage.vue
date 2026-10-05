@@ -10,7 +10,6 @@ import type {
   ProblemSummary,
   ProblemVisibility,
 } from '../features/problem/types'
-import { useLocale } from '../shared/i18n/useLocale'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
 import {
@@ -21,7 +20,6 @@ import { useServerPagination } from '../shared/composables/useServerPagination'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import TagSelectModal from '../features/problem/components/TagSelectModal.vue'
 
-const { locale } = useLocale()
 const { domainPath, profile, kind, domainId } = useDomain()
 const route = useRoute()
 const router = useRouter()
@@ -162,7 +160,7 @@ watch(page, (value) => {
 
 function localized(revision: ProblemRevision) {
   return (
-    selectContent(revision.locales, locale.value)
+    selectContent(revision.branches, '')
   )
 }
 

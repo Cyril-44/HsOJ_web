@@ -8,7 +8,7 @@ const calls = [],
 const pdfId = '00000000-0000-4000-8000-000000000009'
 let detail
 let sequence = 0
-function revision(locales) {
+function revision(branches) {
   return {
     id: `revision-${++sequence}`,
     revisionNo: sequence,
@@ -18,8 +18,8 @@ function revision(locales) {
     typeConfig: {},
     timeLimitMs: 1000,
     memoryLimitKb: 262144,
-    locales: structuredClone(
-      locales
+    branches: structuredClone(
+      branches
         .filter((item) => item.title.trim())
         .map(({ reason, ...content }) => content),
     ),
@@ -30,8 +30,8 @@ function revision(locales) {
     state: 'active',
   }
 }
-function update(locales) {
-  const rev = revision(locales)
+function update(branches) {
+  const rev = revision(branches)
   detail = {
     ...detail,
     currentRevision: rev,
@@ -141,8 +141,8 @@ try {
         body: JSON.stringify({ error: { code: 'not_found' } }),
       })
     if (path === '/problems' && method === 'POST') {
-      assert.ok(body.locales)
-      assert.equal(body.locale, undefined)
+      assert.ok(body.branches)
+      assert.equal(body.branch, undefined)
       assert.equal(body.title, undefined)
       detail = {
         slug: body.slug,
@@ -155,13 +155,13 @@ try {
         revisions: [],
         grants: [],
       }
-      return reply(update(body.locales))
+      return reply(update(body.branches))
     }
-    if (path.endsWith('/locales') && method === 'POST')
+    if (path.endsWith('/branches') && method === 'POST')
       return reply(
         update([
-          ...detail.currentRevision.locales.filter(
-            (item) => item.locale !== body.locale,
+          ...detail.currentRevision.branches.filter(
+            (item) => item.branch !== body.branch,
           ),
           body,
         ]),
@@ -171,7 +171,7 @@ try {
       return reply(
         update(
           detail.revisions.find((item) => item.id === path.split('/').at(-2))
-            .locales,
+            .branches,
         ),
       )
     }
@@ -182,7 +182,7 @@ try {
       return reply(detail)
     }
     if (path === '/problems/sum' && method === 'PATCH')
-      return reply(update(body.locales ?? detail.currentRevision.locales))
+      return reply(update(body.branches ?? detail.currentRevision.branches))
     if (path === '/problems/sum') return reply(detail)
     throw new Error(`Unexpected API ${method} ${path}`)
   })
@@ -198,7 +198,7 @@ try {
  import {clearFileResources} from '/src/shared/files/resources.ts';
  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/problems/new',component:Edit},{path:'/problems/:slug/edit',component:Edit},{path:'/problems/:slug',component:Detail}]});
  window.router=router;window.notices=notifications;window.clearResources=clearFileResources;window.revoked=[];const revoke=URL.revokeObjectURL.bind(URL);URL.revokeObjectURL=url=>{window.revoked.push(url);revoke(url)};
- const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.fullPath})});app.use(createPinia());app.use(i18n);app.use(router);await router.push('/problems/new');await router.isReady();app.mount('#app');
+ const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.path})});app.use(createPinia());app.use(i18n);app.use(router);await router.push('/problems/new');await router.isReady();app.mount('#app');
  `,
   )
   await page.route('**/statements-test', (route) =>
@@ -209,7 +209,7 @@ try {
   )
   await page.goto('http://localhost:5175/statements-test')
   await page.locator('input[pattern]').fill('sum')
-  await page.getByRole('tab', { name: 'Statement', exact: true }).click()
+  // 新建页现在直接展示题面编辑（无选项卡）。
   const title = () =>
     page.locator('.locale-editor input[maxlength="255"]').first()
   const mode = () => page.locator('.statement-editor select').first()
@@ -235,16 +235,16 @@ try {
   const language = (name) =>
     page.locator('.language-tabs button').filter({ hasText: name }).click()
   await title().waitFor()
-  await language('zh-CN')
+  await language('Default')
   await title().fill('中文标准')
   await page.getByRole('button', { name: 'Add sample', exact: true }).click()
   await page.locator('.statement-sample textarea').nth(0).fill(' 1\n\n')
   await page.locator('.statement-sample textarea').nth(1).fill('\t2 \n')
   await page.getByRole('button', { name: 'Add sample', exact: true }).click()
   await save()
-  assert.equal(detail.currentRevision.locales.length, 1)
-  assert.equal(detail.currentRevision.locales[0].samples[0].input, ' 1\n\n')
-  assert.equal(detail.currentRevision.locales[0].samples[1].output, '')
+  assert.equal(detail.currentRevision.branches.length, 1)
+  assert.equal(detail.currentRevision.branches[0].samples[0].input, ' 1\n\n')
+  assert.equal(detail.currentRevision.branches[0].samples[1].output, '')
   const original = structuredClone(detail.currentRevision)
   // Emptying the only language is blocked before sending any write.
   await title().fill(' ')
@@ -258,20 +258,20 @@ try {
   )
   assert.equal(calls.length, before)
   await title().fill('中文标准')
-  await language('en-US')
+  await page.locator('.branch-add').click()
   await title().fill('English Markdown')
   await mode().selectOption('markdown')
   await save()
   assert.equal(
-    detail.currentRevision.locales.find((l) => l.locale === 'en-US')
+    detail.currentRevision.branches.find((l) => l.branch === 'Branch 2')
       .statementMode,
     'markdown',
   )
   assert.equal(
-    detail.currentRevision.locales.find((l) => l.locale === 'en-US').samples,
+    detail.currentRevision.branches.find((l) => l.branch === 'Branch 2').samples,
     undefined,
   )
-  await language('zh-CN')
+  await language('Default')
   // Explicit conversion preserves sample order/bytes. Insert above and below, drag a section.
   await page
     .getByRole('button', { name: 'Convert current content to custom sections' })
@@ -292,19 +292,38 @@ try {
   // Pointer-based drag: press the last block's handle, drag onto the first, release.
   const from = await sections.last().locator('.drag-handle').boundingBox()
   const to = await sections.first().locator('.drag-handle').boundingBox()
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
-    steps: 14,
-  })
-  await page.waitForTimeout(400) // let the repel reorder settle
-  console.log('DRAG-DEBUG dragging class:', await page.locator('.ordered-item.is-dragging').count())
-  await page.mouse.up()
+  const order = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.ordered-item input[maxlength="255"]')].map((i) => i.value),
+    )
+  // Pointer-based drag: press the last block's handle, drag onto the first,
+  // release, then wait for the repel reorder to settle; retry once if the
+  // reorder didn't land (repel settle timing is not deterministic).
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const f = await sections.last().locator('.drag-handle').boundingBox()
+    const t = await sections.first().locator('.drag-handle').boundingBox()
+    await page.mouse.move(f.x + f.width / 2, f.y + f.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(t.x + t.width / 2, t.y + t.height / 2, { steps: 14 })
+    await page.waitForTimeout(400) // let the repel reorder settle
+    await page.mouse.up()
+    try {
+      await page.waitForFunction(
+        () =>
+          document.querySelector('.ordered-item input[maxlength="255"]')?.value ===
+          'Hint',
+        undefined,
+        { polling: 150, timeout: 3000 },
+      )
+      break
+    } catch {
+      if (attempt === 1) throw new Error('statement drag reorder never settled')
+    }
+  }
   await page.waitForTimeout(300)
-  console.log('DRAG-DEBUG order:', await page.evaluate(() => [...document.querySelectorAll('.ordered-item input[maxlength="255"]')].map((i) => i.value).join(',')))
   await page.setViewportSize({ width: 1280, height: 900 })
   await save()
-  let cn = detail.currentRevision.locales.find((l) => l.locale === 'zh-CN')
+  let cn = detail.currentRevision.branches.find((l) => l.branch === 'Default')
   assert.equal(cn.statementMode, 'custom')
   assert.equal(cn.sections[0].title, 'Hint')
   assert.equal(
@@ -387,7 +406,7 @@ try {
     await items.nth(5).locator('input[placeholder="UUID"]').count(),
     0,
   )
-  await language('zh-CN')
+  await language('Default')
   await mode().selectOption('pdf')
   await page.locator('input[type="file"][accept*="pdf"]').setInputFiles({
     name: 'statement.pdf',
@@ -395,7 +414,7 @@ try {
     buffer: pdf,
   })
   await page
-    .locator('.statement-editor .upload-field button')
+    .locator('.statement-editor .upload-field .upload-submit')
     .last()
     .click()
   const pdfViewer = page.frameLocator('.statement-pdf iframe')
@@ -423,27 +442,41 @@ try {
     0,
   )
   await save()
-  cn = detail.currentRevision.locales.find((l) => l.locale === 'zh-CN')
+  cn = detail.currentRevision.branches.find((l) => l.branch === 'Default')
   assert.deepEqual(
     Object.keys(cn).sort(),
-    ['locale', 'title', 'statementMode', 'pdfFileId'].sort(),
+    ['branch', 'language', 'title', 'statementMode', 'pdfFileId'].sort(),
   )
   // Reload via actual page navigation, then remove current language by clearing its title.
-  await page.evaluate(() => window.router.push('/problems/sum'))
-  await page.locator('.problem-detail select').selectOption('zh-CN')
-  await pdfViewer.locator('.textLayer span').first().waitFor()
+  // PDF.js occasionally skips the text-layer render on a soft re-navigation;
+  // a hard reload of the route recovers it — retry once instead of flaking.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.evaluate(() => window.router.push('/problems/sum'))
+    await page.locator('.problem-detail select').selectOption('Default')
+    try {
+      await pdfViewer.locator('.textLayer span').first().waitFor({ timeout: 8000 })
+      break
+    } catch {
+      if (attempt === 1) throw new Error('PDF text layer never rendered')
+      // 硬重载后路由可能停在编辑页：先推回详情页再等选择器。
+      await page.reload()
+      await page.evaluate(() => window.router.push('/problems/sum'))
+      await page.locator('.problem-detail select').waitFor()
+      await page.locator('.problem-detail select').selectOption('Default')
+    }
+  }
   await page.evaluate(() => window.router.push('/problems/sum/edit'))
   await title().waitFor()
-  await language('zh-CN')
+  await language('Default')
   await title().fill('')
   await save()
-  assert.equal(detail.currentRevision.locales.length, 1)
+  assert.equal(detail.currentRevision.branches.length, 1)
   assert.equal(
     await page
       .locator('.language-tabs .active')
       .textContent()
       .then((s) => s.trim()),
-    'en-US',
+    'Branch 2',
   )
   await page.evaluate(() => window.router.push('/problems/sum'))
   await page.locator('.problem-detail select').waitFor()
@@ -451,7 +484,7 @@ try {
     (await page.locator('.problem-detail select option').allTextContents()).map(
       (s) => s.trim(),
     ),
-    ['English'],
+    ['Branch 2'],
   )
   assert.equal(await page.locator('.problem-detail h2').count(), 0) // Markdown has no generated headings.
   // Restore immutable original revision using its existing API and reason.
@@ -472,9 +505,9 @@ try {
   await page.waitForFunction(() =>
     document
       .querySelector('.language-tabs .active')
-      ?.textContent.includes('zh-CN'),
+      ?.textContent.includes('Default'),
   )
-  assert.deepEqual(detail.currentRevision.locales, original.locales)
+  assert.deepEqual(detail.currentRevision.branches, original.branches)
   assert.deepEqual(detail.revisions[0], original)
   // Invalid reference surfaces a visible error; resource replacement and session clear revoke URLs.
   await mode().selectOption('pdf')

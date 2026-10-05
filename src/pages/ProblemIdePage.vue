@@ -51,7 +51,7 @@ function onSwitchCancel() {
 }
 
 const content = computed(() =>
-  selectContent(problem.value?.currentRevision.locales ?? [], locale.value),
+  selectContent(problem.value?.currentRevision.branches ?? [], locale.value),
 )
 
 /** 样例标签页：custom 模式取 type=="sample" 板块，标准模板取 samples 数组。 */

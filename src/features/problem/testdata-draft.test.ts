@@ -16,7 +16,7 @@ function makeGroup(overrides: Partial<DraftGroup> = {}): DraftGroup {
   return {
     key: overrides.key ?? 'g1',
     name: overrides.name ?? 'default',
-    scoreWeight: overrides.scoreWeight ?? 100,
+    score: overrides.score ?? 100,
     dependencyGroupNames: overrides.dependencyGroupNames ?? [],
     cases: overrides.cases ?? [],
     ...overrides,
@@ -75,7 +75,6 @@ describe('detectTestCasePairs（LibreOJ 配对算法移植）', () => {
     expect(cases[0].type).toBe('traditional')
     expect(cases[0].input).toEqual({ text: 'in-body' })
     expect(cases[0].expectedOutput).toEqual({ text: 'ans-body' })
-    expect(cases[0].weight).toBe(1)
   })
 })
 
@@ -88,11 +87,9 @@ describe('serializeDraft / validateDraft', () => {
   })
 
   it('清空数字输入（"" 或非正数）时权重归一化为不提交', () => {
-    const group = makeGroup({ name: 'x', scoreWeight: '' as unknown as number })
-    group.cases.push({ key: 'c', type: 'traditional', weight: '' as unknown as number })
+    const group = makeGroup({ name: 'x', score: '' as unknown as number })
     const [payload] = serializeDraft([group])
-    expect(payload?.scoreWeight).toBeUndefined()
-    expect(payload?.cases?.[0]?.weight).toBeUndefined()
+    expect(payload?.score).toBeUndefined()
   })
 
   it('空草稿 / 空组名 / 重复组名 / 空分组 / 悬空依赖被检出', () => {
@@ -116,7 +113,7 @@ describe('serializeDraft / validateDraft', () => {
 
   it('合法草稿无问题', () => {
     const group = makeGroup({
-      cases: [{ key: 'c1', type: 'traditional', weight: 2 }],
+      cases: [{ key: 'c1', type: 'traditional' }],
     })
     expect(validateDraft([group])).toEqual([])
   })
@@ -137,14 +134,13 @@ describe('draftFromRevision / 脏检测', () => {
         testdataRevisionId: 'r1',
         name: 'samples',
         ordinal: 1,
-        scoreWeight: 30,
+        score: 30,
         cases: [
           {
             id: 'c1',
             testdataRevisionId: 'r1',
             groupId: 'g1',
             ordinal: 1,
-            weight: 1,
             type: 'traditional',
             input: { text: 'in' },
             expectedOutput: { text: 'out' },

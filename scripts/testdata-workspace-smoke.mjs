@@ -33,7 +33,8 @@ const history = [structuredClone(snapshot)],
   calls = [],
   errors = []
 let failSave = false,
-  uploaded = 10
+  uploaded = 10,
+  problemType = 'traditional'
 function store(body) {
   snapshot = {
     ...structuredClone(body),
@@ -83,11 +84,11 @@ try {
       path = new URL(req.url()).pathname.replace('/api', ''),
       method = req.method(),
       // multipart uploads have no JSON body — capture raw text for those.
-      body =
-        path === '/files/upload'
-          ? { raw: req.postData() ?? '' }
-          : req.postDataJSON(),
-      headers = req.headers()
+      headers = req.headers(),
+      // multipart uploads have no JSON body — capture raw text for those.
+      body = (headers['content-type'] ?? '').includes('multipart/form-data')
+        ? { raw: req.postData() ?? '' }
+        : req.postDataJSON()
     calls.push({ path, method, body, headers })
     const reply = (data, status = 200) =>
       route.fulfill({
@@ -179,6 +180,34 @@ try {
         id: `00000000-0000-4000-8000-${String(uploaded++).padStart(12, '0')}`,
       })
     }
+    if (path === '/problems/sum/files' && method === 'POST') {
+      // 回存写文件：multipart，返回带 path 的条目。
+      return reply({
+        items: [{
+          id: `00000000-0000-4000-8000-${String(uploaded++).padStart(12, '0')}`,
+          path: 'default-1.in',
+          contentType: 'text/plain',
+          size: 4,
+          checksum: '',
+          createdAt: new Date().toISOString(),
+        }],
+      }, 201)
+    }
+    if (path === '/problems/sum/files')
+      return reply({ items: [] })
+    if (path === '/problem-types')
+      return reply({ items: [
+        { code: 'traditional', displayName: 'Traditional', isEnabled: true },
+        { code: 'interactive', displayName: 'Interactive', isEnabled: true },
+        { code: 'communication', displayName: 'Communication', isEnabled: true },
+        { code: 'output_only', displayName: 'Output only', isEnabled: true },
+      ] })
+    if (path === '/problem-banks')
+      return reply({ items: [{ id: 'bank', displayName: 'Local', isEnabled: true, isPrimary: true }] })
+    if (path === '/problems/sum' && method === 'PATCH') {
+      if (typeof body.typeCode === 'string') problemType = body.typeCode
+      return reply(null)
+    }
     if (path === '/problems/sum')
       return reply({
         id: 'p',
@@ -193,11 +222,11 @@ try {
           revisionNo: 1,
           problemId: 'p',
           visibility: 'public',
-          typeCode: 'traditional',
+          typeCode: problemType,
           typeConfig: {},
           timeLimitMs: 1000,
           memoryLimitKb: 262144,
-          locales: [{ locale: 'en-US', title: 'Sum' }],
+          branches: [{ branch: 'en-US', language: 'en-US', title: 'Sum' }],
           createdBy: uid,
           createdAt: new Date().toISOString(),
           publishedAt: new Date().toISOString(),
@@ -217,14 +246,14 @@ try {
   await page.goto('http://localhost:5175/workspace-test')
   const go = async (path) =>
     page.evaluate((path) => window.router.push(path), path)
-  await page.locator('.case-tile').first().waitFor()
+  await page.locator('.case-table-row:not(.case-table-row--head):not(.case-table-row--unified)').first().waitFor()
   const beforeEmpty = calls.length
-  await page.locator('.case-tile').last().click()
-  await page.locator('dialog[open]').waitFor()
+  await page.locator('.case-table-add').click()
+  await page.locator('.case-expand').waitFor()
   // Staying in an untouched new case must not trigger autosave or uploads.
   await page.waitForTimeout(1900)
   await page.keyboard.press('Escape')
-  assert.equal(await page.locator('.case-tile').count(), 2)
+  assert.equal(await page.locator('.case-table-row:not(.case-table-row--head):not(.case-table-row--unified)').count(), 1)
   assert.equal(
     calls.slice(beforeEmpty).filter((c) => c.method !== 'GET').length,
     0,
@@ -233,24 +262,30 @@ try {
     path: '/tmp/hsoj-testdata-workspace.png',
     fullPage: true,
   })
-  await page.locator('.case-tile').first().click()
-  await page.locator('dialog[open] textarea').waitFor()
-  assert.equal(await page.locator('dialog[open] textarea').count(), 1)
+  await page.locator('.case-table-row:not(.case-table-row--head):not(.case-table-row--unified)').first().evaluate((el) => el.click())
+  // 面板带下拉动画：上一步关闭的面板还在离场过渡中，等它脱离 DOM 后再断言唯一。
+  await page.waitForFunction(() => document.querySelectorAll('.case-expand').length === 1)
+  const expandPanel = page.locator('.case-expand')
+  await expandPanel.locator('textarea').waitFor()
+  assert.equal(await expandPanel.locator('textarea').count(), 1)
   assert.ok(
-    (await page.locator('dialog[open]').textContent()).includes('1024 B'),
+    (await expandPanel.textContent()).includes('1024 B'),
   )
-  await page.locator('dialog[open] textarea').fill(' edited\n')
+  await expandPanel.locator('textarea').fill(' edited\n')
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await page.waitForFunction(() =>
     document.querySelector('.testdata-status')?.textContent.includes('#2'),
   )
-  assert.equal(snapshot.groups[0].cases[0].input.text, ' edited\n')
+  // 回存后 input 变为文件引用（fileId），不再保留内联文本。
+  assert.ok(snapshot.groups[0].cases[0].input.fileId)
+  assert.equal(snapshot.groups[0].cases[0].input.text, undefined)
   assert.equal(calls.filter((c) => c.path === '/files').length, 0)
   assert.ok(snapshot.reason.startsWith('Autosave'))
-  await page
-    .locator('.workspace-editor select')
-    .first()
-    .selectOption('interactive')
+  // 题型选择已从测试数据页移除：切到「题目配置」页签改题型，再回测试数据保存。
+  await page.getByRole('tab', { name: 'Problem configuration', exact: true }).click()
+  await page.locator('select').filter({ has: page.locator('option[value="interactive"]') }).first().selectOption('interactive')
+  await page.getByRole('tab', { name: 'Test data', exact: true }).click()
+  await page.locator('.workspace-editor').waitFor()
   await page.getByRole('checkbox', { name: 'Enable subtasks' }).check()
   await page
     .locator('.page-heading button')
@@ -270,10 +305,10 @@ try {
   )
   assert.equal(snapshot.typeCode, 'traditional')
   assert.equal(snapshot.reason, 'Restore for acceptance')
-  await page
-    .locator('.workspace-editor select')
-    .first()
-    .selectOption('output_only')
+  await page.getByRole('tab', { name: 'Problem configuration', exact: true }).click()
+  await page.locator('select').filter({ has: page.locator('option[value="output_only"]') }).first().selectOption('output_only')
+  await page.getByRole('tab', { name: 'Test data', exact: true }).click()
+  await page.locator('.workspace-editor').waitFor()
   await go('/blogs/new')
   assert.equal(snapshot.typeCode, 'output_only')
   assert.ok(snapshot.reason.includes('leaving'))
@@ -311,12 +346,14 @@ try {
     'int main() { return 0; }\n',
   )
   await go('/problems/sum/testdata')
-  await page.locator('.workspace-editor select').first().waitFor()
+  await page.locator('.workspace-editor').waitFor()
   failSave = true
-  await page
-    .locator('.workspace-editor select')
-    .first()
-    .selectOption('communication')
+  // 改题型走题目配置页签；回到测试数据页后类型同步令草稿变脏，自动保存失败（503）。
+  await page.getByRole('tab', { name: 'Problem configuration', exact: true }).click()
+  await page.locator('select').filter({ has: page.locator('option[value="communication"]') }).first().selectOption('communication')
+  await page.getByRole('tab', { name: 'Test data', exact: true }).click()
+  await page.locator('.workspace-editor').waitFor()
+  await page.waitForTimeout(2200)  // autosave debounce 1.2s + 503 retry窗口
   await page.waitForFunction(() =>
     window.notices.value.some((n) => n.kind === 'error'),
   )
@@ -329,11 +366,7 @@ try {
   )
   page.on('dialog', (dialog) => dialog.accept())
   await page.reload()
-  await page.waitForFunction(
-    () =>
-      document.querySelector('.workspace-editor select')?.value ===
-      'communication',
-  )
+  await page.locator('.problem-limits-bar').waitFor()
   await go('/blogs')
   // 旧 /testdata 地址已重定向到编辑页 testdata 选项卡；被离开守卫拦下后仍停在编辑页。
   assert.equal(
@@ -366,45 +399,28 @@ try {
       ),
   )
   const caseCount = snapshot.groups.reduce((n, g) => n + g.cases.length, 0)
-  await page.locator('.case-tile').last().click()
-  await page.locator('dialog[open] textarea').first().fill(' 42\n')
+  await page.locator('.case-table-add').click()
+  await page.locator('.case-expand textarea').first().fill(' 42\n')
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await page.waitForFunction(version => document.querySelector('.testdata-status')?.textContent.includes('#' + (version + 2)), currentVersion)
-  // Link import: paste a supported file-host link; the backend fetches it into the case.
-  await page.locator('.case-tile').first().click()
-  // Unified upload control, provider method: pixeldrain browser upload
-  // (mocked) → returned link goes to /files/import.
-  const inputField = page.locator('dialog[open] .upload-field').first()
-  await inputField.locator('select').selectOption('pixeldrain')
-  await inputField
-    .locator('input[type="file"]')
-    .setInputFiles({ name: 'case.in', mimeType: 'text/plain', buffer: Buffer.from('42\n') })
-  await inputField.locator('button').click()
-
-  await page.locator('dialog[open] .asset-editor details').first().waitFor()
+  // 对话框内不再提供上传控件：文件引用统一来自左侧文件树（拖拽/回存）。
+  // 内联文本在「完成」时回存为题目文件并转为 fileId 引用。
+  await page.locator('.case-table-row:not(.case-table-row--head):not(.case-table-row--unified)').first().evaluate((el) => el.click())
+  await page.locator('.case-expand').waitFor()
+  await page.locator('.case-expand textarea').first().fill(' 42\n')
   await page.getByRole('button', { name: 'Done', exact: true }).click()
-  assert.deepEqual(importUrls, ['https://pixeldrain.com/u/pdabc'])
-  // Direct method: streaming multipart to /files/upload (same-origin, no CORS).
-  await page.locator('.case-tile').last().click()
-  await page.locator('dialog[open]').waitFor()
-  await inputField.locator('select').selectOption('direct')
-  await inputField
-    .locator('input[type="file"]')
-    .setInputFiles({ name: 'direct.in', mimeType: 'text/plain', buffer: Buffer.from('7\n') })
-  await inputField.locator('button').click()
   await page.waitForFunction(
-    () => document.querySelectorAll('.case-tile').length === 3,
+    (n) => document.querySelectorAll('.case-table-row:not(.case-table-row--head):not(.case-table-row--unified)').length === n,
+    caseCount + 1,
     { polling: 250 },
   )
-  await page.keyboard.press('Escape')
   assert.equal(snapshot.groups.reduce((n, g) => n + g.cases.length, 0), caseCount + 1)
-  assert.equal(snapshot.groups.at(-1).cases.at(-1).input.text, ' 42\n')
-  assert.equal(snapshot.groups.at(-1).cases.at(-1).expectedOutput.text, '')
+  assert.ok(snapshot.groups.at(-1).cases.at(-1).input.fileId)
+  assert.equal(snapshot.groups.at(-1).cases.at(-1).input.text, undefined)
+  assert.equal(snapshot.groups.at(-1).cases.at(-1).expectedOutput?.text ?? '', '')
   assert.equal(calls.filter(c => c.path === '/files').length, 0)
-  await page
-    .locator('.workspace-editor select')
-    .first()
-    .selectOption('traditional')
+  await page.getByRole('tab', { name: 'Problem configuration', exact: true }).click()
+  await page.locator('select').filter({ has: page.locator('option[value="traditional"]') }).first().selectOption('traditional')
   await page.evaluate(() => {
     localStorage.removeItem('oj.accessToken')
     window.clearResources()

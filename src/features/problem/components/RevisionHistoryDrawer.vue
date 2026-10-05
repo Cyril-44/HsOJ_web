@@ -42,7 +42,7 @@ const revisions = computed(() =>
 )
 const selected = ref<ProblemRevision | null>(null)
 const previewTab = ref<'statement' | 'config' | 'testdata'>('statement')
-const previewLocale = ref(locale.value)
+const previewBranch = ref('')
 
 watch(
   () => props.open,
@@ -52,24 +52,22 @@ watch(
 )
 watch(selected, () => {
   previewTab.value = 'statement'
-  syncPreviewLocale()
+  syncPreviewBranch()
 })
-function syncPreviewLocale() {
-  const available = availableContents(selected.value?.locales ?? []).map(
-    (item) => item.locale,
+function syncPreviewBranch() {
+  const available = availableContents(selected.value?.branches ?? []).map(
+    (item) => item.branch,
   )
-  if (!available.includes(previewLocale.value))
-    previewLocale.value =
-      selectContent(selected.value?.locales ?? [], locale.value)?.locale ?? ''
+  if (!available.includes(previewBranch.value)) previewBranch.value = available[0] ?? ''
 }
 watch(
-  () => selected.value?.locales,
-  syncPreviewLocale,
+  () => selected.value?.branches,
+  syncPreviewBranch,
 )
 
 const content = computed(() =>
   selected.value
-    ? selectContent(selected.value.locales, previewLocale.value)
+    ? selectContent(selected.value.branches, previewBranch.value)
     : null,
 )
 
@@ -216,16 +214,17 @@ const totalCases = computed(
           <!-- 题面 -->
           <template v-if="previewTab === 'statement'">
             <select
-              v-if="availableContents(selected.locales).length > 1"
-              v-model="previewLocale"
+              v-if="availableContents(selected.branches).length > 1"
+              v-model="previewBranch"
               class="history-locale-select"
+              :aria-label="$t('problem.branch')"
             >
               <option
-                v-for="item in availableContents(selected.locales)"
-                :key="item.locale"
-                :value="item.locale"
+                v-for="item in availableContents(selected.branches)"
+                :key="item.branch"
+                :value="item.branch"
               >
-                {{ item.locale === 'zh-CN' ? $t('locale.zhCN') : item.locale === 'en-US' ? $t('locale.enUS') : item.locale }}
+                {{ item.branch }}
               </option>
             </select>
             <h3 class="history-title">
@@ -233,7 +232,7 @@ const totalCases = computed(
             </h3>
             <StatementRenderer
               v-if="content"
-              :key="selected.id + content.locale"
+              :key="selected.id + content.branch"
               :content="content"
             />
             <p

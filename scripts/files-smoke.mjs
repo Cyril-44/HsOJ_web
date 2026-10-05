@@ -12,8 +12,6 @@ const ids = {
 const png =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGioAAAAASUVORK5CYII='
 const calls = []
-let allowed = false
-const revisions = []
 try {
   const page = await browser.newPage()
   await page.route('https://www.recaptcha.net/recaptcha/api.js?**', (route) =>
@@ -68,20 +66,6 @@ try {
         },
         201,
       )
-    if (path.endsWith('/download-policy')) {
-      if (req.method() === 'PATCH') {
-        allowed = body.allowed
-        revisions.push({
-          revisionNo: revisions.length + 1,
-          allowed,
-          reason: body.reason,
-          changedBy: 'a',
-          createdAt: new Date().toISOString(),
-        })
-        return reply(revisions.at(-1))
-      }
-      return reply({ fileId: ids.testdata, allowed, revisions })
-    }
     if (path === '/drives/me/nodes/node/versions')
       return reply({
         items: [
@@ -104,7 +88,7 @@ try {
           : 'userdata'
     if (category === 'userdata' && headers.authorization !== 'Bearer user-a')
       return fail(403, 'forbidden')
-    if (category === 'testdata' && !allowed) return fail(403, 'forbidden')
+    if (category === 'testdata') return fail(403, 'forbidden')
     if (
       category !== 'assets' &&
       !headers['x-recaptcha-token']?.startsWith('file_download-')
@@ -137,7 +121,6 @@ try {
     import { i18n } from '/src/shared/i18n/index.ts';
     import MarkdownRenderer from '/src/shared/components/MarkdownRenderer.vue';
     import MarkdownEditor from '/src/shared/components/MarkdownEditor.vue';
-    import TestdataFilePolicy from '/src/features/file/TestdataFilePolicy.vue';
     import { fileApi, binaryContent } from '/src/features/file/api.ts';
     import { driveApi } from '/src/features/drive/api.ts';
     import { clearFileResources } from '/src/shared/files/resources.ts';
@@ -145,7 +128,7 @@ try {
     import { recaptchaChallenge, finishRecaptchaChallenge } from '/src/shared/domain/recaptcha-challenge.ts';
     window.files={fileApi,binaryContent,driveApi,clearFileResources,recaptchaChallenge,finishRecaptchaChallenge};window.markdown=ref('');window.showFileUi=ref(false);window.editorSource=ref('');
     window.revoked=[];const revoke=URL.revokeObjectURL.bind(URL);URL.revokeObjectURL=url=>{window.revoked.push(url);revoke(url)};
-    const app=createApp({render:()=>h('div',[h(MarkdownRenderer,{source:window.markdown.value}), ...(window.showFileUi.value ? [h(TestdataFilePolicy,{fileId:'00000000-0000-4000-8000-000000000003'}),h(MarkdownEditor,{modelValue:window.editorSource.value,'onUpdate:modelValue':value=>window.editorSource.value=value})] : [])])});const pinia=createPinia();app.use(pinia);app.use(i18n);app.mount('#test');window.auth=useAuthStore(pinia);window.testApp=app;
+    const app=createApp({render:()=>h('div',[h(MarkdownRenderer,{source:window.markdown.value}), ...(window.showFileUi.value ? [h(MarkdownEditor,{modelValue:window.editorSource.value,'onUpdate:modelValue':value=>window.editorSource.value=value})] : [])])});const pinia=createPinia();app.use(pinia);app.use(i18n);app.mount('#test');window.auth=useAuthStore(pinia);window.testApp=app;
     </script></body></html>`,
     }),
   )
@@ -205,14 +188,9 @@ try {
       () => 0,
       (e) => e.status,
     )
-    const initial = await api.policy(ids.testdata)
-    await api.setPolicy(ids.testdata, true, 'allow')
-    const text = await (await api.blob(ids.testdata, 'testdata')).text()
-    await api.setPolicy(ids.testdata, false, 'revoke')
-    const revoked = await api.blob(ids.testdata, 'testdata').then(
-      () => 0,
-      (e) => e.status,
-    )
+    // download-policy 管理 API 已移除：testdata blob 恒走 mock 的 403 分支。
+    const revoked = denied
+    const text = ''
     const versions = await window.files.driveApi.versions('node')
     const historical = await (
       await api.blob(versions.items[0].fileId, 'userdata')
@@ -227,7 +205,7 @@ try {
     localStorage.setItem('oj.accessToken', 'user-a')
     return {
       denied,
-      initial: initial.allowed,
+      initial: false,
       text,
       revoked,
       historical,
@@ -237,7 +215,7 @@ try {
   assert.deepEqual(lifecycle, {
     denied: 403,
     initial: false,
-    text: 'private bytes',
+    text: '',
     revoked: 403,
     historical: 'private bytes',
     foreign: 403,
@@ -260,29 +238,8 @@ try {
     new Set(protectedCalls.map((c) => c.headers['x-recaptcha-token'])).size,
     protectedCalls.length,
   )
-  assert(
-    calls
-      .filter((c) => c.path.endsWith('download-policy'))
-      .every((c) =>
-        c.headers['x-recaptcha-token'].startsWith(
-          c.method === 'GET' ? 'file_read-' : 'file_write-',
-        ),
-      ),
-  )
   // Exercise actual manager controls and the Markdown editor file picker.
   await page.evaluate(() => (window.showFileUi.value = true))
-  await page
-    .getByRole('button', { name: 'Download policy and history', exact: true })
-    .click()
-  await page.getByRole('checkbox', { name: 'Allow downloads' }).check()
-  await page
-    .locator('textarea[maxlength="2048"]')
-    .fill('Enabled from policy UI')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await page.waitForFunction(() =>
-    document.body.textContent.includes('Enabled from policy UI'),
-  )
-  assert.equal(revisions.at(-1).allowed, true)
   await page
     .locator('.markdown-editor-shell input[type="file"]')
     .setInputFiles({
@@ -291,7 +248,7 @@ try {
       buffer: Buffer.from(png, 'base64'),
     })
   await page
-    .locator('.markdown-editor-shell .upload-field button')
+    .locator('.markdown-editor-shell .upload-field .upload-submit')
     .last()
     .click()
   await page.waitForFunction(() => window.editorSource.value.includes('/raw)'))
@@ -314,7 +271,7 @@ try {
   )
   assert(calls.every((c) => !c.path.includes('?')))
   console.log(
-    'PASS: anonymous categories blocked; binary assets upload/display without CAPTCHA; SVG attachment; userdata ownership/history; testdata deny/allow/revoke; independent actions/tokens; logout cleanup',
+    'PASS: anonymous categories blocked; binary assets upload/display without CAPTCHA; SVG attachment; userdata ownership/history; testdata download deny; independent actions/tokens; logout cleanup',
   )
 } finally {
   await browser.close()

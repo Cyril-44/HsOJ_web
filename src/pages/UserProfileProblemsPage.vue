@@ -5,7 +5,6 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { problemApi } from '../features/problem/api'
 import type { ProblemRevision, ProblemSummary } from '../features/problem/types'
-import { useLocale } from '../shared/i18n/useLocale'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
 
@@ -16,7 +15,6 @@ import { getApiErrorMessage } from '../shared/api/http'
  */
 const route = useRoute()
 const auth = useAuthStore()
-const { locale } = useLocale()
 
 const userId = computed(() => String(route.params.id ?? ''))
 const isSelf = computed(() => auth.user?.id === userId.value)
@@ -43,7 +41,7 @@ async function load() {
 
 function localized(revision: ProblemRevision) {
   return (
-    selectContent(revision.locales, locale.value)
+    selectContent(revision.branches, '')
   )
 }
 

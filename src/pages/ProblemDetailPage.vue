@@ -44,7 +44,9 @@ function goBackToProblems() {
 }
 const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
-const selectedLocale = ref('')
+const selectedBranch = ref(
+  typeof route.query.branch === 'string' ? route.query.branch : '',
+)
 const view = ref<'statement' | 'revisions' | 'grants'>('statement')
 const isLoading = ref(true)
 const hasError = ref(false)
@@ -54,11 +56,11 @@ const restoringRevisionId = ref('')
 
 const currentRevision = computed(() => problem.value?.currentRevision)
 const content = computed(() =>
-  selectContent(currentRevision.value?.locales ?? [], selectedLocale.value),
+  selectContent(currentRevision.value?.branches ?? [], selectedBranch.value),
 )
-const availableLocales = computed(() =>
-  availableContents(currentRevision.value?.locales ?? []).map(
-    (item) => item.locale,
+const availableBranches = computed(() =>
+  availableContents(currentRevision.value?.branches ?? []).map(
+    (item) => item.branch,
   ),
 )
 const isRetracted = computed(
@@ -76,18 +78,15 @@ const visibilityLabelKey = computed(() =>
     isGloballyExposed: problem.value?.isGloballyExposed,
   }),
 )
-/** 语句语言显示名：zh-CN → 简体中文，en-US → English。 */
-function localeLabel(value: string): string {
-  if (value === 'zh-CN') return t('locale.zhCN')
-  if (value === 'en-US') return t('locale.enUS')
-  return value
+/** 目标语言显示名：zh-CN → 简体中文，en-US → English。 */
+function languageLabel(code: 'zh-CN' | 'en-US'): string {
+  return code === 'zh-CN' ? t('locale.zhCN') : t('locale.enUS')
 }
 
-function syncSelectedLocale() {
-  if (!availableLocales.value.some((item) => item === selectedLocale.value))
-    selectedLocale.value =
-      selectContent(currentRevision.value?.locales ?? [], locale.value)
-        ?.locale ?? ''
+/** 分支同步：URL ?branch= 优先；失效时回退第一个可用分支。 */
+function syncSelectedBranch() {
+  if (!availableBranches.value.some((item) => item === selectedBranch.value))
+    selectedBranch.value = availableBranches.value[0] ?? ''
 }
 
 async function loadProblem() {
@@ -96,7 +95,7 @@ async function loadProblem() {
   errorMessage.value = ''
   try {
     problem.value = await problemApi.detail(slug.value)
-    syncSelectedLocale()
+    syncSelectedBranch()
     void loadSidebarData()
   } catch (error: unknown) {
     hasError.value = true
@@ -118,18 +117,18 @@ const translationTasks = ref<TranslationTask[]>([])
  * 翻译方向由题目现状决定：只有一种语言时补译另一种（中→英 / 英→中）；
  * 两种语言齐全或都没有时隐藏按钮。
  */
-const translateTarget = computed<'' | 'zh-CN' | 'en-US'>(() => {
-  const present = new Set(
-    availableContents(problem.value?.currentRevision.locales ?? []).map(
-      (item) => item.locale,
-    ),
-  )
-  const zh = present.has('zh-CN')
-  const en = present.has('en-US')
-  if (zh && en) return ''
-  if (zh) return 'en-US'
-  if (en) return 'zh-CN'
-  return ''
+/** 可翻译方向：有非 AI 源分支即可发起；结果落为 AI-中译英-YYYYMMDD /
+ * AI-英译中-YYYYMMDD 分支，同日重译覆盖同名分支。 */
+const translateTargets = computed<('zh-CN' | 'en-US')[]>(() => {
+  const sources = availableContents(
+    problem.value?.currentRevision.branches ?? [],
+  ).filter((item) => !item.branch.startsWith('AI-'))
+  if (sources.length === 0) return []
+  const hints = new Set(sources.map((item) => item.language ?? ''))
+  const targets: ('zh-CN' | 'en-US')[] = []
+  if (!hints.has('en-US')) targets.push('en-US')
+  if (!hints.has('zh-CN')) targets.push('zh-CN')
+  return targets
 })
 const isTranslating = ref(false)
 const translateError = useNotificationMessage('error')
@@ -138,14 +137,13 @@ const translateOk = useNotificationMessage('success')
  * 发起翻译。overwrite=true 仅用于重译已有语言（需确认）。
  * 任务后台执行：2s 轮询直至 done/failed；done 后刷新详情。
  */
-async function startTranslate(targetLocale: string, overwrite: boolean) {
+async function startTranslate(targetLocale: string) {
   if (isTranslating.value || !problem.value) return
   isTranslating.value = true
   translateError.value = ''
   try {
     const task = await problemApi.translate(slug.value, {
       targetLocale,
-      overwrite,
     })
     translateOk.value = t('translation.queued')
     await pollTask(task.id)
@@ -181,10 +179,7 @@ async function pollTask(taskId: string) {
   }
 }
 
-function requestTranslate() {
-  if (isTranslating.value || !translateTarget.value) return
-  void startTranslate(translateTarget.value, false)
-}
+
 
 /** 分数展示：去掉多余尾零（点数制可能出现 33.33）。 */
 function formatScore(value: number): string {
@@ -255,7 +250,7 @@ async function restoreRevision(revision: ProblemRevision, reason: string) {
     problem.value = await problemApi.restoreRevision(slug.value, revision.id, {
       reason: reason.trim() || restoreRevisionReason(revision),
     })
-    syncSelectedLocale()
+    syncSelectedBranch()
     actionMessage.value = t('problem.revisionRestored')
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
@@ -294,11 +289,14 @@ function formatDateTime(value: string | null) {
     : '—'
 }
 
-watch(locale, () => {
-  selectedLocale.value = locale.value
-  syncSelectedLocale()
+watch(availableBranches, syncSelectedBranch, { flush: 'sync' })
+// 选中分支写入 URL（?branch=），可分享/刷新定位；默认分支不写保持干净。
+watch(selectedBranch, (branch) => {
+  const query = { ...route.query }
+  if (branch && branch !== availableBranches.value[0]) query.branch = branch
+  else delete query.branch
+  void router.replace({ query })
 })
-watch(availableLocales, syncSelectedLocale, { flush: 'sync' })
 watch(slug, loadProblem)
 onMounted(loadProblem)
 </script>
@@ -389,21 +387,21 @@ onMounted(loadProblem)
           >
             <div class="inline-toolbar">
               <label class="compact-label">
-                {{ $t('common.language') }}
-                <select v-model="selectedLocale">
+                {{ $t('problem.branch') }}
+                <select v-model="selectedBranch">
                   <option
-                    v-for="item in availableLocales"
+                    v-for="item in availableBranches"
                     :key="item"
                     :value="item"
                   >
-                    {{ localeLabel(item) }}
+                    {{ item }}
                   </option>
                 </select>
               </label>
             </div>
             <StatementRenderer
               v-if="content"
-              :key="content.locale"
+              :key="content.branch"
               :content="content"
             />
           </article>
@@ -527,16 +525,18 @@ onMounted(loadProblem)
             </RouterLink>
             <!-- 翻译并入操作板块：方向由题目现状决定（补缺语言），双语言齐全时隐藏。 -->
             <button
-              v-if="auth.user && translateTarget && !isRetracted"
+              v-for="target in translateTargets"
+              v-show="auth.user && !isRetracted"
+              :key="target"
               type="button"
               class="side-action side-action--translate"
               :disabled="isTranslating"
-              @click="requestTranslate"
+              @click="startTranslate(target)"
             >
               {{
                 isTranslating
                   ? $t('translation.running')
-                  : $t('translation.toLocale', { locale: localeLabel(translateTarget) })
+                  : $t('translation.toBranch', { language: languageLabel(target) })
               }}
             </button>
           </nav>

@@ -3,12 +3,11 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { TestAsset } from '../types'
 import { previewable, testdataWorkspaceApi } from '../testdata-workspace'
-import FileUploadField from '../../file/FileUploadField.vue'
-import TestdataFilePolicy from '../../file/TestdataFilePolicy.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { notify } from '../../../shared/notifications/notifications'
 const model = defineModel<TestAsset | undefined>()
 const props = defineProps<{ slug: string; label: string }>()
+
 const { t } = useI18n()
 const text = ref(''),
   size = ref<number>(),
@@ -92,25 +91,6 @@ function edit(event: Event) {
       :aria-label="label"
       @input="edit"
     />
-    <p
-      v-else
-      class="muted"
-    >
-      {{ $t('testdataWorkspace.smallOnly') }}
-    </p>
-    <FileUploadField
-      category="testdata"
-      :problem-slug="slug"
-      :button-label="$t('testdataWorkspace.replaceFile')"
-      @uploaded="(file) => (model = { fileId: file.id })"
-    />
-    <details v-if="model?.fileId">
-      <summary>{{ $t('files.policy') }}</summary>
-      <TestdataFilePolicy
-        :key="model.fileId"
-        :file-id="model.fileId"
-      />
-    </details>
   </div>
 </template>
 <style scoped>

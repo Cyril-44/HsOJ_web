@@ -19,8 +19,8 @@ const detail = () => ({
   currentRevision: {
     id: 'r1', revisionNo: 1, problemId: 'p1', visibility: 'public', typeCode: 'traditional',
     typeConfig: {}, timeLimitMs: 2000, memoryLimitKb: 262144,
-    locales: [{
-      locale: 'en-US', title: 'CandyBowlGame',
+    branches: [{
+      branch: 'en-US', language: 'en-US', title: 'CandyBowlGame',
       statementMode: 'standard',
       samples: [
         { input: '{4}\n3\n', output: '{1}' },

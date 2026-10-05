@@ -1,4 +1,3 @@
-import type { Locale } from '../../shared/i18n/types'
 import type {
   LocalizedContent,
   StatementMode,
@@ -12,40 +11,48 @@ export const statementModes: StatementMode[] = [
   'pdf',
   'custom',
 ]
-export const supportedLocales: Locale[] = ['zh-CN', 'en-US']
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value))
 export function availableContents(contents: LocalizedContent[]) {
-  return contents.filter(
-    (item) => supportedLocales.includes(item.locale) && item.title.trim(),
+  return contents.filter((item) => item.branch && item.title.trim())
+}
+/** 按分支名选择题面版本；未命中或未指定时回退到第一个可用分支。 */
+export function selectContent(
+  contents: LocalizedContent[],
+  preferred: string,
+) {
+  const available = availableContents(contents)
+  return (
+    available.find((item) => item.branch === preferred) ?? available[0]
   )
 }
-export function selectContent(contents: LocalizedContent[], preferred: string) {
-  const available = availableContents(contents)
-  return available.find((item) => item.locale === preferred) ?? available[0]
-}
-export type LocaleDraft = {
-  locale: Locale
+export type BranchDraft = {
+  branch: string
+  language: string
   title: string
   mode: StatementMode
   drafts: Partial<Record<StatementMode, LocalizedContent>>
 }
-export function createLocaleDraft(
-  locale: Locale,
+export function createBranchDraft(
+  branch: string,
   content?: LocalizedContent,
-): LocaleDraft {
+): BranchDraft {
   const mode = content?.statementMode ?? 'standard'
   return {
-    locale,
+    branch,
+    language: content?.language ?? '',
     title: content?.title ?? '',
     mode,
     drafts: {
-      [mode]: clone(content ?? { locale, title: '', statementMode: mode }),
+      [mode]: clone(
+        content ?? { branch, title: '', statementMode: mode },
+      ),
     },
   }
 }
-export function activeDraft(draft: LocaleDraft): LocalizedContent {
+export function activeDraft(draft: BranchDraft): LocalizedContent {
   return (draft.drafts[draft.mode] ??= {
-    locale: draft.locale,
+    branch: draft.branch,
+    language: draft.language,
     title: draft.title,
     statementMode: draft.mode,
     ...(draft.mode === 'custom'
@@ -53,9 +60,15 @@ export function activeDraft(draft: LocaleDraft): LocalizedContent {
       : {}),
   })
 }
-export function switchMode(draft: LocaleDraft, mode: StatementMode) {
+export function switchMode(draft: BranchDraft, mode: StatementMode) {
   draft.mode = mode
   activeDraft(draft)
+}
+/** 分支名合法性（与后端 validBranch 一致）。 */
+export function validBranchName(branch: string) {
+  const name = branch.trim()
+  if (!name || [...name].length > 64) return false
+  return !/[\/]|[\x00-\x1f\x7f]/.test(name)
 }
 function sample(value: StatementSample): StatementSample {
   return {
@@ -68,7 +81,11 @@ function sample(value: StatementSample): StatementSample {
 }
 /** Whitelist each shape: inactive mode drafts never enter an API request. */
 export function serializeContent(content: LocalizedContent): LocalizedContent {
-  const base = { locale: content.locale, title: content.title.trim() }
+  const base = {
+    branch: content.branch.trim(),
+    language: content.language || undefined,
+    title: content.title.trim(),
+  }
   if (!base.title) return base
   const statementMode = content.statementMode ?? 'standard'
   switch (statementMode) {
@@ -113,15 +130,16 @@ export function serializeContent(content: LocalizedContent): LocalizedContent {
       }
   }
 }
-export function serializeDraft(draft: LocaleDraft) {
+export function serializeDraft(draft: BranchDraft) {
   return serializeContent({
     ...activeDraft(draft),
-    locale: draft.locale,
+    branch: draft.branch,
+    language: draft.language,
     title: draft.title,
     statementMode: draft.mode,
   })
 }
-export function serializeLocales(drafts: LocaleDraft[]) {
+export function serializeBranches(drafts: BranchDraft[]) {
   return drafts.filter((draft) => draft.title.trim()).map(serializeDraft)
 }
 export function convertToSections(

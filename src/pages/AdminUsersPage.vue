@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { siteAdminApi } from '../features/admin/api'
 import type { AdminUserRow, SiteAdminUser } from '../features/admin/types'
@@ -9,6 +9,8 @@ import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
 import AdminTabs from '../features/admin/components/AdminTabs.vue'
 import UserPermissionManagement from '../features/admin/components/UserPermissionManagement.vue'
+import PaginationBar from '../shared/components/PaginationBar.vue'
+import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 
 /**
  * 管理后台 · 站点用户管理（/admin/users）：
@@ -25,11 +27,25 @@ const isLoading = ref(false)
 const errorMessage = useNotificationMessage('error')
 const actionMessage = useNotificationMessage('success')
 
-/* --------------------------- 读取（静默 v3） --------------------------- */
+/* --------------------------- 读取（静默 v3，服务端搜索 + 分页） --------------------------- */
 
 const keyword = ref('')
 const roleFilter = ref<'all' | 'user' | 'moderator' | 'admin'>('all')
 const activeFilter = ref<'all' | 'active' | 'suspended'>('all')
+const page = ref(1)
+const pageSize = 50
+const total = ref(0)
+const pages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+
+useDebouncedSearch(keyword, 300, () => {
+  page.value = 1
+  void load()
+})
+watch([roleFilter, activeFilter], () => {
+  page.value = 1
+  void load()
+})
+watch(page, () => void load())
 
 async function load() {
   if (isLoading.value) return
@@ -43,8 +59,11 @@ async function load() {
         activeFilter.value === 'all'
           ? undefined
           : activeFilter.value === 'active',
+      page: page.value,
+      pageSize,
     })
     users.value = result.items
+    total.value = result.total
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -208,6 +227,15 @@ onMounted(() => {
         {{ $t('common.search') }}
       </button>
     </form>
+
+    <p class="muted admin-users-total">
+      {{ $t('pagination.summary', { total, page, pages }) }}
+    </p>
+    <PaginationBar
+      v-model:page="page"
+      :pages="pages"
+      :total="total"
+    />
 
     <div
       v-if="isLoading"

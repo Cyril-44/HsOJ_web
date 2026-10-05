@@ -10,7 +10,6 @@ import DiscussionDetailPage from '../pages/DiscussionDetailPage.vue'
 import DiscussionsPage from '../pages/DiscussionsPage.vue'
 import ProblemDetailPage from '../pages/ProblemDetailPage.vue'
 import ProblemEditPage from '../pages/ProblemEditPage.vue'
-import ProblemGrantsPage from '../pages/ProblemGrantsPage.vue'
 import ProblemSubmitPage from '../pages/ProblemSubmitPage.vue'
 import ProblemSubmissionsPage from '../pages/ProblemSubmissionsPage.vue'
 import ProblemsPage from '../pages/ProblemsPage.vue'
@@ -83,9 +82,15 @@ export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
       }),
     },
     {
+      // 用户权限设置已并入编辑页的「用户权限」选项卡；旧地址重定向。
       path: 'problems/:slug/grants',
-      component: ProblemGrantsPage,
-      meta: { title: 'problem.grants', authRequired: true, domainKind },
+      redirect: (to) => ({
+        path: String(to.params.slug)
+          ? to.path.replace(/\/grants$/, '/edit')
+          : to.path,
+        query: { ...to.query, tab: 'grants' },
+        replace: true,
+      }),
     },
     {
       path: 'blogs',

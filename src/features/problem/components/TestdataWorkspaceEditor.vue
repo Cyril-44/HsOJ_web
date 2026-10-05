@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, toRaw, watch } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  toRaw,
+  watch,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
-const { t } = useI18n()
 import type { TestdataDocument } from '../testdata-workspace'
 import type { DraftGroup, DraftCase } from '../testdata-draft'
 import {
@@ -9,30 +15,150 @@ import {
   createDraftGroup,
   countCases,
 } from '../testdata-draft'
-import type { TestCaseType } from '../types'
-import { fileApi, binaryContent } from '../../file/api'
-import { getApiErrorMessage } from '../../../shared/api/http'
+import type { TestAsset } from '../types'
+import { autoAssetName } from '../file-tree'
+import { formatScoreInput, parseScoreInput } from '../testdata-draft'
+import { problemFilesApi } from '../problem-files-api'
 import { notify } from '../../../shared/notifications/notifications'
 import TestdataAssetEditor from './TestdataAssetEditor.vue'
 const model = defineModel<TestdataDocument>({ required: true })
-const props = defineProps<{ slug: string }>()
-const emit = defineEmits<{ busy: [value: boolean] }>()
+const { t } = useI18n()
+const props = defineProps<{
+  slug: string
+  /** 题目级时空（继承基准，题目修订的字段）。 */
+  problemLimits?: { timeLimitMs: number; memoryLimitKb: number } | null
+  /** 宿主（TestdataWorkspacePanel）：提供拖拽中的文件与落点应用。 */
+  panel?: {
+    draggedFiles: () => Array<{ id: string; path: string; size: number }>
+    applyDroppedFiles: (
+      groupIndex: number,
+      dropped: Array<{ id: string; path: string; size: number }>,
+      caseIndex?: number,
+    ) => void
+    /** 文件 id → 相对路径（回存沿用原路径）。 */
+    pathOf: (fileId: string) => string | undefined
+  } | null
+}>()
+const emit = defineEmits<{
+  'problemLimits': [value: { timeLimitMs: number; memoryLimitKb: number }]
+  busy: [value: boolean]
+  fileWritten: []
+}>()
 let uploadCount = 0
-const dialog = ref<HTMLDialogElement>(),
-  selected = ref<DraftCase>(),
+/** 展开编辑的测试点（行内下拉，无弹窗）。 */
+const selected = ref<DraftCase>(),
   uploading = ref(false),
   /** 弹窗标题序号：编辑取原序号，新建取组内末尾 +1。 */
   caseNo = ref(1)
+/** 删除测试点的行内二次确认气泡（挂在删除按钮正下方）。 */
+const confirmDeleteCase = ref(false)
 /** 编辑已有测试点前的快照，「放弃」时还原。 */
 let snapshot: DraftCase | undefined
-const types: TestCaseType[] = [
-  'traditional',
-  'interactive',
-  'communication',
-  'output_only',
-]
 const total = computed(() => countCases(model.value.groups))
 let pendingGroup: DraftGroup | undefined
+let activeGroupName = ''
+/** 文件树拖入：分组卡片与小方格都是放置目标（pointer-drag 由树发起）。 */
+const dropHint = ref<number | null>(null)
+const dropCaseHint = ref<string | null>(null)
+function onGroupDragOver(event: DragEvent, groupIndex: number) {
+  if (!props.panel?.draggedFiles().length) return
+  event.preventDefault()
+  dropHint.value = groupIndex
+}
+function onGroupDragLeave(groupIndex: number) {
+  if (dropHint.value === groupIndex) dropHint.value = null
+}
+function onGroupDrop(event: DragEvent, groupIndex: number) {
+  const dragged = props.panel?.draggedFiles() ?? []
+  dropHint.value = null
+  if (!dragged.length) return
+  event.preventDefault()
+  props.panel?.applyDroppedFiles(groupIndex, dragged)
+}
+function onCaseDragOver(event: DragEvent, key: string) {
+  if (!props.panel?.draggedFiles().length) return
+  event.preventDefault()
+  dropCaseHint.value = key
+}
+function onCaseDragLeave(key: string) {
+  if (dropCaseHint.value === key) dropCaseHint.value = null
+}
+function onCaseDrop(event: DragEvent, groupIndex: number, caseIndex: number) {
+  const dragged = props.panel?.draggedFiles() ?? []
+  dropCaseHint.value = null
+  if (!dragged.length) return
+  event.preventDefault()
+  props.panel?.applyDroppedFiles(groupIndex, dragged, caseIndex)
+}
+
+/* ---------------------- 指针拖拽的落点追踪与松手 ---------------------- */
+
+/**
+ * 树面板的拖拽是 pointer 拖拽（无 HTML5 dragstart），dragover/drop 不会
+ * 触发；这里在 window 上跟踪指针位置，用 elementFromPoint 命中落点
+ * （小方格优先于分组卡片），松手时应用拖入的文件。
+ */
+function hitDropTarget(x: number, y: number) {
+  const el = document.elementFromPoint(x, y)
+  const tile = el?.closest('.case-tile') as HTMLElement | null
+  if (tile?.dataset.key) {
+    for (let g = 0; g < model.value.groups.length; g++) {
+      const c = model.value.groups[g].cases.findIndex(
+        (item) => item.key === tile.dataset.key,
+      )
+      if (c >= 0) return { groupIndex: g, caseIndex: c }
+    }
+  }
+  const card = el?.closest('.group-card') as HTMLElement | null
+  if (card?.dataset.index) {
+    return { groupIndex: Number(card.dataset.index) }
+  }
+  return null
+}
+function onWindowPointerMove(event: PointerEvent) {
+  if (!props.panel || !props.panel.draggedFiles().length) {
+    dropHint.value = null
+    dropCaseHint.value = null
+    return
+  }
+  const hit = hitDropTarget(event.clientX, event.clientY)
+  dropHint.value = hit && hit.caseIndex === undefined ? hit.groupIndex : null
+  dropCaseHint.value =
+    hit?.caseIndex !== undefined
+      ? model.value.groups[hit.groupIndex].cases[hit.caseIndex].key
+      : null
+}
+function onWindowPointerUp(event: PointerEvent) {
+  if (!props.panel || !props.panel.draggedFiles().length) return
+  const hit = hitDropTarget(event.clientX, event.clientY)
+  dropHint.value = null
+  dropCaseHint.value = null
+  if (hit) props.panel.applyDroppedFiles(
+    hit.groupIndex,
+    props.panel.draggedFiles(),
+    hit.caseIndex,
+  )
+}
+onMounted(() => {
+  window.addEventListener('pointermove', onWindowPointerMove)
+  window.addEventListener('pointerup', onWindowPointerUp)
+  document.addEventListener('keydown', onKeydown, true)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('pointermove', onWindowPointerMove)
+  window.removeEventListener('pointerup', onWindowPointerUp)
+  document.removeEventListener('keydown', onKeydown, true)
+})
+
+/** Escape 放弃当前编辑（新增丢弃、编辑还原快照）；仅当焦点在本编辑器内。 */
+const rootEl = ref<HTMLElement | null>(null)
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !selected.value || uploading.value) return
+  if (!(event.target instanceof Node) || !rootEl.value?.contains(event.target)) return
+  event.stopPropagation()
+  discard()
+}
+
 function toggleSubtasks() {
   if (!model.value.subtaskMode)
     model.value.groups = [
@@ -64,12 +190,28 @@ function addGroup() {
   )
 }
 async function open(item: DraftCase) {
+  confirmDeleteCase.value = false
+  if (selected.value?.key === item.key) {
+    selected.value = undefined
+    return
+  }
+  if (item.input?.fileId || item.expectedOutput?.fileId) {
+    // 记录原文件路径与 id：路径供回存沿用（同名覆盖，仅单引用时）；
+    // id 供回存后判断旧文件是否已无引用可删（多引用分叉修复）。
+    for (const asset of [item.input, item.expectedOutput]) {
+      if (asset?.fileId) {
+        const path = props.panel?.pathOf?.(asset.fileId)
+        originalPaths.set(asset, {
+          ...(originalPaths.get(asset) ?? {}),
+          ...(item.input === asset ? { input: path, inputId: asset.fileId } : { answer: path, answerId: asset.fileId }),
+        })
+      }
+    }
+  }
   selected.value = item
   // 放弃编辑时用于还原的快照。item 来自 v-for 的是响应式 Proxy，
   // structuredClone 无法克隆代理（DataCloneError），必须先 toRaw。
   snapshot = structuredClone(toRaw(item))
-  await nextTick()
-  dialog.value?.showModal()
 }
 function addCase(group: DraftGroup) {
   const item = createDraftCase({
@@ -81,21 +223,224 @@ function addCase(group: DraftGroup) {
   caseNo.value = group.cases.length + 1
   void open(item)
 }
-function close() {
-  if (uploading.value) return
+/**
+ * 完成：新增/编辑提交。内联文本资产回存到题目文件空间并改引用 fileId
+ * （用户要求手动编辑的测试点文件也存左侧树；失败时保留 {text} 不阻断）。
+ * 原本引用文件的编辑沿用原路径（同名覆盖语义：新记录入树、面板侧由
+ * 宿主刷新；旧记录仍可被后端删除清理，此处只写新）。
+ */
+const saving = ref(false)
+
+const selectedCaseKeys = ref<Set<string>>(new Set())
+function toggleCaseSelected(key: string, event: MouseEvent) {
+  const next = new Set(selectedCaseKeys.value)
+  if (next.has(key) && !event.ctrlKey && !event.metaKey) next.delete(key)
+  else next.add(key)
+  selectedCaseKeys.value = next
+}
+/** 文件引用显示名（路径优先）。 */
+function assetLabel(asset: { fileId?: string; text?: string } | undefined): string {
+  if (!asset) return '—'
+  if (asset.fileId) return props.panel?.pathOf?.(asset.fileId) ?? `#${asset.fileId.slice(0, 8)}`
+  return t('testdataWorkspace.inlineText')
+}
+
+/* ── 每组的「统一设置」输入（表格顶部行；Enter/✓ 才写入） ── */
+/** number 输入的 v-model 会自动转数字：统一按文本处理。 */
+function asText(value: unknown): string {
+  return value === null || value === undefined ? '' : String(value)
+}
+const unifiedTime = ref<Record<string, string>>({}),
+  unifiedMemory = ref<Record<string, string>>({})
+function parseLimit(text: string, kind: 'time' | 'memory'): number | undefined | null {
+  if (text === '') return undefined
+  const value = Number(text)
+  if (kind === 'time' && (!Number.isInteger(value) || value < 100 || value > 60000)) return null
+  if (kind === 'memory' && (!Number.isInteger(value) || value < 1024 || value > 8388608)) return null
+  return value
+}
+
+/** 继承基准：题目级时空（缺省回退平台默认 1000ms / 256MB）。 */
+const problemTime = computed(() => props.problemLimits?.timeLimitMs ?? 1000)
+const problemMemory = computed(() => props.problemLimits?.memoryLimitKb ?? 262144)
+/** 组级时空实际生效值（组 → 题目）。 */
+function groupLimit(group: DraftGroup, kind: 'time' | 'memory'): number {
+  return kind === 'time'
+    ? group.timeLimitMs ?? problemTime.value
+    : group.memoryLimitKb ?? problemMemory.value
+}
+
+/* ── 题目级时空行（最高层级，Subtask 列表上方；Enter/✓ 写入题目修订） ── */
+const problemTimeDraft = ref(''),
+  problemMemoryDraft = ref('')
+function commitProblemLimits() {
+  const time = parseLimit(asText(problemTimeDraft.value).trim(), 'time')
+  const memory = parseLimit(asText(problemMemoryDraft.value).trim(), 'memory')
+  if (time === null || memory === null) {
+    notify(t('testdataWorkspace.limitRangeError'), 'error')
+    return
+  }
+  emit('problemLimits', {
+    timeLimitMs: time ?? problemTime.value,
+    memoryLimitKb: memory ?? problemMemory.value,
+  })
+  problemTimeDraft.value = ''
+  problemMemoryDraft.value = ''
+}
+
+/** 组级统一设置：写入组级时空（留空的字段不改动），组内未显式覆盖的
+ * 测试点继承该值；已是题目级的继承链保持不变。 */
+function applyUnified(group: DraftGroup) {
+  const time = parseLimit(asText(unifiedTime.value[group.key]).trim(), 'time')
+  const memory = parseLimit(asText(unifiedMemory.value[group.key]).trim(), 'memory')
+  if (time === null || memory === null) {
+    notify(t('testdataWorkspace.limitRangeError'), 'error')
+    return
+  }
+  if (time !== undefined) group.timeLimitMs = time
+  if (memory !== undefined) group.memoryLimitKb = memory
+  unifiedTime.value[group.key] = ''
+  unifiedMemory.value[group.key] = ''
+  notify(t('testdataWorkspace.groupLimitsSaved'), 'success')
+}
+
+/* ── 组分数（标题栏输入；fraction 语法；Enter/✓ 写入） ── */
+const groupScoreDraft = ref<Record<string, string>>({})
+function scoreDraft(group: DraftGroup): string {
+  return groupScoreDraft.value[group.key] ?? formatScoreInput(group.score)
+}
+function commitScore(group: DraftGroup) {
+  const parsed = parseScoreInput(groupScoreDraft.value[group.key] ?? '')
+  if (parsed === null) {
+    notify(t('testdataWorkspace.scoreFormatError'), 'error')
+    return
+  }
+  group.score = parsed === undefined ? 100 : parsed
+  delete groupScoreDraft.value[group.key]
+}
+/** 组排序（窗口化卡片上浮/下调）。 */
+function moveGroup(index: number, delta: -1 | 1) {
+  const target = index + delta
+  const groups = model.value.groups
+  if (target < 0 || target >= groups.length) return
+  ;[groups[index], groups[target]] = [groups[target], groups[index]]
+}
+/** 删除组需确认（标题栏 × → 确认对话框）。 */
+const removingGroupIndex = ref(-1)
+function confirmRemoveGroup() {
+  model.value.groups.splice(removingGroupIndex.value, 1)
+  removingGroupIndex.value = -1
+}
+
+const originalPaths = new WeakMap<
+  object,
+  { input?: string; answer?: string; inputId?: string; answerId?: string }
+>()
+
+/** 某 fileId 在当前草稿中被引用的次数（输入/答案两侧合计）。 */
+function countReferences(fileId: string): number {
+  let count = 0
+  for (const group of model.value.groups)
+    for (const item of group.cases) {
+      if (item.input?.fileId === fileId) count++
+      if (item.expectedOutput?.fileId === fileId) count++
+    }
+  return count
+}
+async function close() {
+  if (uploading.value || saving.value) return
   const item = selected.value
-  if (
-    pendingGroup &&
-    item &&
-    [item.input, item.expectedOutput].some(
-      (asset) => asset?.fileId || (asset?.text?.length ?? 0) > 0,
+  if (!pendingGroup && item && snapshot) {
+    // 编辑既有测试点：内联文本同样回存（沿用原路径或按所在分组自动命名）。
+    const group = model.value.groups.find((g) =>
+      g.cases.some((c) => c.key === item.key),
     )
-  )
+    activeGroupName = group?.name ?? ''
+    saving.value = true
+    try {
+      await persistAssetText(item.input, 'input')
+      await persistAssetText(item.expectedOutput, 'answer')
+    } finally {
+      saving.value = false
+    }
+  }
+  if (pendingGroup && item) {
+    if (
+      ![item.input, item.expectedOutput].some(
+        (asset) => asset?.fileId || (asset?.text?.length ?? 0) > 0,
+      )
+    ) {
+      snapshot = undefined
+      pendingGroup = undefined
+      selected.value = undefined
+      selected.value = undefined
+      return
+    }
+    saving.value = true
+    try {
+      await persistAssetText(item.input, 'input')
+      await persistAssetText(item.expectedOutput, 'answer')
+    } finally {
+      saving.value = false
+    }
     pendingGroup.cases.push(item)
+  }
   snapshot = undefined
   pendingGroup = undefined
   selected.value = undefined
-  dialog.value?.close()
+}
+async function persistAssetText(
+  asset: TestAsset | undefined,
+  role: 'input' | 'answer',
+) {
+  if (!asset || asset.fileId !== undefined || !asset.text) return
+  if (!props.slug) return
+  const prior = originalPaths.get(asset)
+  const priorPath = role === 'input' ? prior?.input : prior?.answer
+  const priorId = role === 'input' ? prior?.inputId : prior?.answerId
+  // 多处引用同一文件时不能沿用原路径覆盖：那会分叉出同路径双记录且
+  // 其他用例仍指旧 id。改为唯一自动命名；旧文件保留给其余引用。
+  const shared = priorId !== undefined && countReferences(priorId) > 1
+  const name = !shared
+    ? (priorPath ??
+      autoAssetName(pendingGroup?.name ?? activeGroupName, caseNo.value, role))
+    : uniqueAutoName(role)
+  const slash = name.lastIndexOf('/')
+  const dir = slash >= 0 ? name.slice(0, slash) : ''
+  const base = slash >= 0 ? name.slice(slash + 1) : name
+  try {
+    const [entry] = await problemFilesApi.upload(props.slug, [
+      { file: new File([asset.text], base), dir },
+    ])
+    ;(asset as { fileId?: string; text?: string }).fileId = entry.id
+    delete (asset as { fileId?: string; text?: string }).text
+    // 旧文件已无任何引用 → 删除保持树干净（后端仍有 409 兜底）。
+    if (priorId && priorId !== entry.id && countReferences(priorId) === 0) {
+      try {
+        await problemFilesApi.remove(props.slug, priorId)
+      } catch {
+        // 引用计数竞态或已删除：忽略，树会随刷新对齐。
+      }
+    }
+    emit('fileWritten') // 宿主刷新左侧树
+  } catch {
+    notify(t('problemFiles.writebackFailed'), 'error')
+  }
+}
+/** 分叉场景的唯一命名：组名-序号-短随机.in/.ans，避免与现有路径撞车。 */
+function uniqueAutoName(role: 'input' | 'answer') {
+  const base = autoAssetName(
+    pendingGroup?.name ?? activeGroupName,
+    caseNo.value,
+    role,
+  )
+  const slash = base.lastIndexOf('/')
+  const dir = slash >= 0 ? base.slice(0, slash + 1) : ''
+  const stem = slash >= 0 ? base.slice(slash + 1) : base
+  const suffix = Math.random().toString(36).slice(2, 6)
+  const dot = stem.lastIndexOf('.')
+  const renamed = dot > 0 ? `${stem.slice(0, dot)}-${suffix}${stem.slice(dot)}` : `${stem}-${suffix}`
+  return dir + renamed
 }
 
 function editCase(group: DraftGroup, item: DraftCase) {
@@ -106,6 +451,7 @@ function editCase(group: DraftGroup, item: DraftCase) {
 /** 放弃：新增直接丢弃；编辑还原为打开前的快照。 */
 function discard() {
   if (uploading.value) return
+  confirmDeleteCase.value = false
   const item = selected.value
   if (!pendingGroup && item && snapshot) {
     for (const group of model.value.groups) {
@@ -119,7 +465,6 @@ function discard() {
   snapshot = undefined
   pendingGroup = undefined
   selected.value = undefined
-  dialog.value?.close()
 }
 function busy(value: boolean) {
   uploadCount = Math.max(0, uploadCount + (value ? 1 : -1))
@@ -127,6 +472,7 @@ function busy(value: boolean) {
   emit('busy', uploading.value)
 }
 function deleteCase() {
+  confirmDeleteCase.value = false
   pendingGroup = undefined
   for (const group of model.value.groups)
     group.cases = group.cases.filter((item) => item.key !== selected.value?.key)
@@ -136,87 +482,63 @@ watch(
   () => model.value,
   () => {
     pendingGroup = undefined
+    confirmDeleteCase.value = false
     selected.value = undefined
-    dialog.value?.close()
   },
 )
-async function importFiles(event: Event, group: DraftGroup) {
-  const input = event.target as HTMLInputElement,
-    files = Array.from(input.files ?? [])
-  if (!files.length) return
-  busy(true)
-  try {
-    const inputs = files
-      .filter((f) => /\.in$/i.test(f.name))
-      .sort((a, b) =>
-        a.name.localeCompare(b.name, undefined, { numeric: true }),
-      )
-    if (!inputs.length) throw new Error(t('testdataWorkspace.selectPairs'))
-    for (const source of inputs) {
-      const base = source.name.slice(0, -3).toLowerCase()
-      const answer = files.find((f) =>
-        [base + '.out', base + '.ans'].includes(f.name.toLowerCase()),
-      )
-      if (!answer)
-        throw new Error(
-          t('testdataWorkspace.missingOutput', { name: source.name }),
-        )
-    }
-    for (const source of inputs) {
-      const base = source.name.slice(0, -3).toLowerCase()
-      const answer = files.find((f) =>
-        [base + '.out', base + '.ans'].includes(f.name.toLowerCase()),
-      )!
-      const upload = async (file: File) => ({
-        fileId: (
-          await fileApi.upload({
-            category: 'testdata',
-            problemSlug: props.slug,
-            contentType: 'text/plain',
-            ...(await binaryContent(file)),
-          })
-        ).id,
-      })
-      const item = createDraftCase({
-        type: model.value.typeCode,
-        input: await upload(source),
-        expectedOutput: await upload(answer),
-      })
-      group.cases.push(item)
-    }
-  } catch (error) {
-    notify(getApiErrorMessage(error), 'error')
-  } finally {
-    input.value = ''
-    busy(false)
-  }
-}
 </script>
 <template>
-  <div class="workspace-editor">
-    <div class="workspace-toolbar">
-      <label class="toolbar-field">{{ $t('testdata.type') }}<select v-model="model.typeCode">
-        <option
-          v-for="type in types"
-          :key="type"
-          :value="type"
-        >
-          {{ $t(`testdataWorkspace.types.${type}`) }}
-        </option>
-      </select></label>
-      <label class="toolbar-field toolbar-field--check"><input
+  <div
+    ref="rootEl"
+    class="workspace-editor"
+  >
+    <!-- 题目统一设置栏：题目级时空（Enter/✓ 写入题目修订）+ 最右侧「启用 Subtask」 -->
+    <div class="problem-limits-bar">
+      <strong>{{ $t('testdataWorkspace.problemLevel') }}</strong>
+      <label>{{ $t('testdataWorkspace.caseTime') }}<input
+        v-model="problemTimeDraft"
+        class="limit-input"
+        type="number"
+        min="100"
+        max="60000"
+        :placeholder="String(problemTime)"
+        @keydown.enter.prevent="commitProblemLimits"
+      ></label>
+      <label>{{ $t('testdataWorkspace.caseMemory') }}<input
+        v-model="problemMemoryDraft"
+        class="limit-input"
+        type="number"
+        min="1024"
+        max="8388608"
+        :placeholder="String(problemMemory)"
+        @keydown.enter.prevent="commitProblemLimits"
+      ></label>
+      <button
+        type="button"
+        class="secondary"
+        :title="$t('common.save')"
+        @click="commitProblemLimits"
+      >
+        ✓
+      </button>
+      <span class="muted problem-limits-note">{{ $t('testdataWorkspace.problemLevelHint') }}</span>
+      <span class="muted">{{ $t('testdataWorkspace.count', { n: total }) }}</span>
+      <label class="toolbar-field toolbar-field--check subtask-toggle"><input
         v-model="model.subtaskMode"
         type="checkbox"
         @change="toggleSubtasks"
       >{{ $t('testdataWorkspace.subtasks') }}</label>
-      <span class="muted">{{
-        $t('testdataWorkspace.count', { n: total })
-      }}</span>
     </div>
+
     <div
       v-for="(group, index) in model.groups"
       :key="group.key"
       class="card group-card"
+      :class="{ 'group-card--drop': dropHint === index }"
+      :data-index="index"
+      @dragover="onGroupDragOver($event, index)"
+      @dragleave="onGroupDragLeave(index)"
+      @drop="onGroupDrop($event, index)"
     >
       <div
         v-if="model.subtaskMode"
@@ -227,24 +549,30 @@ async function importFiles(event: Event, group: DraftGroup) {
           class="subtask-name"
           :aria-label="$t('testdata.name')"
         >
-        <label class="subtask-score">{{ $t('testdataWorkspace.score')
-        }}<input
-          v-model.number="group.scoreWeight"
-          type="number"
-          min="0"
-        ></label>
-        <select
-          v-model="group.scoringType"
-          class="subtask-scoring"
-          :aria-label="$t('testdataWorkspace.scoring')"
+        <input
+          class="subtask-score-input"
+          :value="scoreDraft(group)"
+          :placeholder="$t('testdataWorkspace.scorePlaceholder')"
+          :aria-label="$t('testdataWorkspace.score')"
+          @input="groupScoreDraft[group.key] = ($event.target as HTMLInputElement).value"
+          @keydown.enter.prevent="commitScore(group)"
         >
-          <option value="group_min">
-            {{ $t('testdataWorkspace.allOrNothing') }}
-          </option>
-          <option value="sum">
-            {{ $t('testdataWorkspace.sum') }}
-          </option>
-        </select>
+        <button
+          type="button"
+          class="secondary subtask-score-commit"
+          :title="$t('common.save')"
+          @click="commitScore(group)"
+        >
+          ✓
+        </button>
+        <button
+          type="button"
+          class="secondary subtask-scoring-toggle"
+          :title="group.scoringType === 'group_min' ? $t('testdataWorkspace.currentMin') : $t('testdataWorkspace.currentSum')"
+          @click="group.scoringType = group.scoringType === 'group_min' ? 'sum' : 'group_min'"
+        >
+          {{ group.scoringType === 'group_min' ? 'Min' : 'Sum' }}
+        </button>
         <div
           v-if="otherGroupNames(group).length > 0"
           class="subtask-deps"
@@ -262,41 +590,322 @@ async function importFiles(event: Event, group: DraftGroup) {
             {{ name }}
           </button>
         </div>
+        <span class="group-head-spacer" />
         <button
           type="button"
-          class="subtask-remove"
-          :disabled="model.groups.length <= 1"
-          @click="model.groups.splice(index, 1)"
+          class="secondary group-move"
+          :disabled="index === 0"
+          :title="$t('problemEditor.moveBranchLeft')"
+          @click="moveGroup(index, -1)"
         >
-          {{ $t('statement.remove') }}
+          ↑
+        </button>
+        <button
+          type="button"
+          class="secondary group-move"
+          :disabled="index === model.groups.length - 1"
+          :title="$t('problemEditor.moveBranchRight')"
+          @click="moveGroup(index, 1)"
+        >
+          ↓
+        </button>
+        <button
+          type="button"
+          class="secondary group-remove"
+          :disabled="model.groups.length <= 1"
+          :title="$t('statement.remove')"
+          @click="removingGroupIndex = index"
+        >
+          ×
         </button>
       </div>
-      <div class="case-grid">
+      <div
+        v-else
+        class="group-plain-head"
+      >
+        <input
+          class="subtask-score-input"
+          :value="scoreDraft(group)"
+          :placeholder="$t('testdataWorkspace.scorePlaceholder')"
+          :aria-label="$t('testdataWorkspace.score')"
+          @input="groupScoreDraft[group.key] = ($event.target as HTMLInputElement).value"
+          @keydown.enter.prevent="commitScore(group)"
+        >
         <button
+          type="button"
+          class="secondary subtask-score-commit"
+          :title="$t('common.save')"
+          @click="commitScore(group)"
+        >
+          ✓
+        </button>
+        <button
+          type="button"
+          class="secondary subtask-scoring-toggle"
+          :title="group.scoringType === 'group_min' ? $t('testdataWorkspace.currentMin') : $t('testdataWorkspace.currentSum')"
+          @click="group.scoringType = group.scoringType === 'group_min' ? 'sum' : 'group_min'"
+        >
+          {{ group.scoringType === 'group_min' ? 'Min' : 'Sum' }}
+        </button>
+        <span class="group-head-spacer" />
+        <button
+          type="button"
+          class="secondary group-move"
+          :disabled="index === 0"
+          @click="moveGroup(index, -1)"
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          class="secondary group-move"
+          :disabled="index === model.groups.length - 1"
+          @click="moveGroup(index, 1)"
+        >
+          ↓
+        </button>
+        <button
+          type="button"
+          class="secondary group-remove"
+          :disabled="model.groups.length <= 1"
+          @click="removingGroupIndex = index"
+        >
+          ×
+        </button>
+      </div>
+      <!-- 紧凑表格（唯一视图）：顶部统一设置行 + 行内时空编辑 + 只读分数列 -->
+      <div class="case-table">
+        <div class="case-table-row case-table-row--head">
+          <span class="case-check" />
+          <span>#</span>
+          <span>{{ $t('testdataWorkspace.colCaseInput') }}</span>
+          <span>{{ $t('testdataWorkspace.colCaseAnswer') }}</span>
+          <span>{{ $t('testdataWorkspace.colTime') }}</span>
+          <span>{{ $t('testdataWorkspace.colMemory') }}</span>
+          <span>{{ $t('testdataWorkspace.colScore') }}</span>
+        </div>
+        <!-- 组级统一设置行：设置组级时空（组内未显式覆盖的测试点继承；Enter/✓ 确认） -->
+        <div class="case-table-row case-table-row--unified">
+          <span class="case-check" />
+          <span class="muted">{{ $t('testdataWorkspace.unifiedRow') }}</span>
+          <span class="case-asset" />
+          <span class="case-asset" />
+          <input
+            v-model="unifiedTime[group.key]"
+            class="cell-input"
+            type="number"
+            min="100"
+            max="60000"
+            :placeholder="group.timeLimitMs ? String(group.timeLimitMs) : String(problemTime)"
+            :aria-label="$t('testdataWorkspace.caseTime')"
+            @keydown.enter.prevent="applyUnified(group)"
+          >
+          <input
+            v-model="unifiedMemory[group.key]"
+            class="cell-input"
+            type="number"
+            min="1024"
+            max="8388608"
+            :placeholder="group.memoryLimitKb ? String(group.memoryLimitKb) : String(problemMemory)"
+            :aria-label="$t('testdataWorkspace.caseMemory')"
+            @keydown.enter.prevent="applyUnified(group)"
+          >
+          <button
+            type="button"
+            class="secondary cell-commit"
+            :title="$t('testdataWorkspace.batchApply')"
+            @click="applyUnified(group)"
+          >
+            ✓
+          </button>
+        </div>
+        <template
           v-for="(item, caseIndex) in group.cases"
           :key="item.key"
-          type="button"
-          class="case-tile"
-          @click="editCase(group, item)"
         >
-          <strong>#{{ caseIndex + 1 }}</strong><span>{{ $t('testdataWorkspace.openCase') }}</span>
-        </button>
+          <div
+            class="case-table-row"
+            :class="{ 'case-tile--drop': dropCaseHint === item.key }"
+            :data-key="item.key"
+            @click="editCase(group, item)"
+            @dragover="onCaseDragOver($event, item.key)"
+            @dragleave="onCaseDragLeave(item.key)"
+            @drop="onCaseDrop($event, index, caseIndex)"
+          >
+            <span
+              class="case-check"
+              :class="{ 'case-check--on': selectedCaseKeys.has(item.key) }"
+              @click.stop="toggleCaseSelected(item.key, $event)"
+            >{{ selectedCaseKeys.has(item.key) ? '☑' : '☐' }}</span>
+            <span class="mono">{{ caseIndex + 1 }}</span>
+            <span
+              class="case-asset"
+              :title="assetLabel(item.input)"
+            >{{ assetLabel(item.input) }}</span>
+            <span
+              class="case-asset"
+              :title="assetLabel(item.expectedOutput)"
+            >{{ assetLabel(item.expectedOutput) }}</span>
+            <!-- 组级时空（继承=浅色实际值；显式=实心）与每点分数：全部只读展示 -->
+            <span
+              class="cell-static"
+              :class="{ 'cell-static--inherited': !group.timeLimitMs }"
+              :title="group.timeLimitMs ? $t('testdataWorkspace.groupOverride') : $t('testdataWorkspace.groupInherited', { value: groupLimit(group, 'time') })"
+            >{{ groupLimit(group, 'time') }}ms</span>
+            <span
+              class="cell-static"
+              :class="{ 'cell-static--inherited': !group.memoryLimitKb }"
+              :title="group.memoryLimitKb ? $t('testdataWorkspace.groupOverride') : $t('testdataWorkspace.groupInherited', { value: groupLimit(group, 'memory') })"
+            >{{ Math.round(groupLimit(group, 'memory') / 1024) }}M</span>
+            <span
+              class="case-score"
+              :title="group.scoringType === 'group_min' ? $t('testdataWorkspace.minCaseScoreHint') : $t('testdataWorkspace.sumAverageHint')"
+            >{{
+              formatScoreInput(
+                group.scoringType === 'group_min'
+                  ? (group.score ?? 0)
+                  : (group.score ?? 0) / (group.cases.length || 1),
+              )
+            }}</span>
+          </div>
+          <!-- 行内下拉：编辑中的测试点，面板紧贴其行下方（#2 → #2 与 #3 之间） -->
+          <Transition name="case-expand">
+            <div
+              v-if="selected && selected!.key === item.key"
+              class="case-expand"
+              @click.stop
+            >
+              <div class="case-expand-head">
+                <strong class="mono">{{ $t('testdataWorkspace.caseExpanded', { n: caseNo }) }}</strong>
+                <span class="case-expand-actions">
+                  <button
+                    type="button"
+                    class="case-head-btn case-head-btn--discard"
+                    :disabled="uploading"
+                    @click="discard"
+                  >
+                    {{ $t('testdata.discard') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="case-head-btn case-head-btn--done"
+                    :disabled="uploading"
+                    @click="close"
+                  >
+                    {{ $t('testdata.done') }}
+                  </button>
+                </span>
+              </div>
+              <div class="asset-grid">
+                <TestdataAssetEditor
+                  :key="selected!.key + 'input'"
+                  v-model="selected!.input"
+                  :slug="slug"
+                  :label="$t('testdata.caseInput')"
+                  @busy="busy"
+                />
+                <TestdataAssetEditor
+                  :key="selected!.key + 'output'"
+                  v-model="selected!.expectedOutput"
+                  :slug="slug"
+                  :label="$t('testdata.caseOutput')"
+                  @busy="busy"
+                />
+              </div>
+              <!-- 删除：红底按钮 + 按钮正下方的行内二次确认气泡 -->
+              <div class="case-delete-wrap">
+                <button
+                  type="button"
+                  class="danger case-delete-btn"
+                  :disabled="uploading"
+                  @click.stop="confirmDeleteCase = !confirmDeleteCase"
+                >
+                  {{ $t('testdataWorkspace.deleteCase') }}
+                </button>
+                <Transition name="case-pop">
+                  <div
+                    v-if="confirmDeleteCase"
+                    class="case-delete-pop"
+                    @click.stop
+                  >
+                    <span>{{ $t('testdataWorkspace.confirmDeleteCase') }}</span>
+                    <span class="case-delete-pop-actions">
+                      <button
+                        type="button"
+                        class="secondary case-pop-btn"
+                        @click="confirmDeleteCase = false"
+                      >
+                        {{ $t('common.cancel') }}
+                      </button>
+                      <button
+                        type="button"
+                        class="danger case-pop-btn case-pop-btn--confirm"
+                        :disabled="uploading"
+                        @click="deleteCase"
+                      >
+                        {{ $t('testdataWorkspace.confirmDeleteCaseYes') }}
+                      </button>
+                    </span>
+                  </div>
+                </Transition>
+              </div>
+            </div>
+          </Transition>
+        </template>
+        <!-- 新增中的测试点（pendingGroup 尚未 push）：展开区在列表尾部 -->
+        <Transition name="case-expand">
+          <div
+            v-if="selected && pendingGroup === group"
+            class="case-expand"
+            @click.stop
+          >
+            <div class="case-expand-head">
+              <strong class="mono">{{ $t('testdataWorkspace.caseExpanded', { n: caseNo }) }}</strong>
+              <span class="case-expand-actions">
+                <button
+                  type="button"
+                  class="case-head-btn case-head-btn--discard"
+                  :disabled="uploading"
+                  @click="discard"
+                >
+                  {{ $t('testdata.discard') }}
+                </button>
+                <button
+                  type="button"
+                  class="case-head-btn case-head-btn--done"
+                  :disabled="uploading"
+                  @click="close"
+                >
+                  {{ $t('testdata.done') }}
+                </button>
+              </span>
+            </div>
+            <div class="asset-grid">
+              <TestdataAssetEditor
+                :key="selected!.key + 'input'"
+                v-model="selected!.input"
+                :slug="slug"
+                :label="$t('testdata.caseInput')"
+                @busy="busy"
+              />
+              <TestdataAssetEditor
+                :key="selected!.key + 'output'"
+                v-model="selected!.expectedOutput"
+                :slug="slug"
+                :label="$t('testdata.caseOutput')"
+                @busy="busy"
+              />
+            </div>
+          </div>
+        </Transition>
         <button
           type="button"
-          class="case-tile"
+          class="secondary case-table-add"
           @click="addCase(group)"
         >
-          + {{ $t('testdata.addCase') }}
+          +
         </button>
       </div>
-      <label class="import-files">{{ $t('testdataWorkspace.importPairs')
-      }}<input
-        type="file"
-        multiple
-        accept=".in,.out,.ans"
-        :disabled="uploading"
-        @change="importFiles($event, group)"
-      ></label>
     </div>
     <button
       v-if="model.subtaskMode"
@@ -306,69 +915,33 @@ async function importFiles(event: Event, group: DraftGroup) {
       + Subtask
     </button>
     <dialog
-      ref="dialog"
+      v-if="removingGroupIndex >= 0"
+      open
       class="case-dialog"
-      @cancel.prevent="close"
-      @click="$event.target === dialog && close()"
     >
-      <div
-        v-if="selected"
-        class="case-window"
-      >
+      <div class="case-window">
         <div class="case-window-head">
-          <h2 class="mono">
-            {{ $t('testdata.caseNoTitle', { n: caseNo }) }}
-          </h2>
-          <span class="case-window-actions">
-            <button
-              type="button"
-              class="case-head-btn case-head-btn--discard"
-              :disabled="uploading"
-              @click="discard"
-            >
-              {{ $t('testdata.discard') }}
-            </button>
-            <button
-              type="button"
-              class="case-head-btn case-head-btn--done"
-              :disabled="uploading"
-              @click="close"
-            >
-              {{ $t('testdata.done') }}
-            </button>
-          </span>
+          <h2>{{ $t('testdataWorkspace.removeGroupTitle') }}</h2>
         </div>
-        <label>{{ $t('testdata.weight')
-        }}<input
-          v-model.number="selected.weight"
-          type="number"
-          min="0"
-          step="any"
-        ></label>
-        <div class="asset-grid">
-          <TestdataAssetEditor
-            :key="selected.key + 'input'"
-            v-model="selected.input"
-            :slug="slug"
-            :label="$t('testdata.caseInput')"
-            @busy="busy"
-          />
-          <TestdataAssetEditor
-            :key="selected.key + 'output'"
-            v-model="selected.expectedOutput"
-            :slug="slug"
-            :label="$t('testdata.caseOutput')"
-            @busy="busy"
-          />
+        <p class="muted">
+          {{ $t('testdataWorkspace.removeGroupHint', { count: model.groups[removingGroupIndex]?.cases.length ?? 0 }) }}
+        </p>
+        <div class="button-row">
+          <button
+            type="button"
+            class="secondary"
+            @click="removingGroupIndex = -1"
+          >
+            {{ $t('common.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="primary"
+            @click="confirmRemoveGroup"
+          >
+            {{ $t('common.delete') }}
+          </button>
         </div>
-        <button
-          type="button"
-          class="danger"
-          :disabled="uploading"
-          @click="deleteCase"
-        >
-          {{ $t('testdataWorkspace.deleteCase') }}
-        </button>
       </div>
     </dialog>
   </div>
@@ -414,6 +987,17 @@ async function importFiles(event: Event, group: DraftGroup) {
 .subtask-name {
   flex: 1 1 140px;
   min-width: 120px;
+  border: none;
+  border-bottom: 2px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.subtask-name:focus {
+  outline: none;
+  border-bottom-color: var(--primary, #2563eb);
 }
 .subtask-score {
   display: flex;
@@ -481,31 +1065,275 @@ async function importFiles(event: Event, group: DraftGroup) {
 .group-card {
   padding: 16px;
 }
+/* 拖入高亮 */
+.group-card--drop {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+.case-tile--drop {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+}
+/* 紧凑测试点：只留编号的小方格（约原卡片 1/5）。 */
+.group-head-spacer {
+  flex: 1;
+}
+.subtask-score-input {
+  width: 90px;
+  padding: 2px 6px;
+  font-size: 12.5px;
+}
+.subtask-score-commit {
+  padding: 2px 6px;
+}
+.subtask-scoring-toggle {
+  font-weight: 700;
+  min-width: 48px;
+}
+.group-move,
+.group-remove {
+  padding: 2px 8px;
+}
+.problem-limits-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted, #8881);
+  font-size: 12.5px;
+  flex-wrap: wrap;
+}
+.problem-limits-bar label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.problem-limits-bar .limit-input {
+  width: 96px;
+  padding: 2px 6px;
+  font-size: 12.5px;
+}
+.problem-limits-note {
+  font-size: 11px;
+}
+.subtask-toggle {
+  margin-left: auto;
+  white-space: nowrap;
+}
+/* 继承态：浅色显示实际生效值；显式覆盖为常规实心色（组级时空只读单元格）。 */
+.cell-static {
+  font-size: 12px;
+  color: inherit;
+}
+.cell-static--inherited {
+  color: var(--muted, #64748b);
+}
+.case-score {
+  font-weight: 600;
+}
+.cell-input {
+  width: 100%;
+  min-width: 0;
+  padding: 1px 4px;
+  font-size: 12px;
+}
+.cell-commit {
+  padding: 1px 8px;
+  justify-self: end;
+}
+.case-table-row--unified {
+  background: var(--surface-muted, #8882);
+  cursor: default;
+}
+.toolbar-spacer {
+  flex: 1;
+}
+.group-plain-head {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.case-expand {
+  margin: 4px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary, #2563eb);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* 下拉展开/收起动画：从对应行上方淡入滑下 */
+.case-expand-enter-active {
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.case-expand-leave-active {
+  transition:
+    opacity 0.14s ease,
+    transform 0.14s ease;
+}
+.case-expand-enter-from,
+.case-expand-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+/* 删除确认气泡：从按钮上方淡入 */
+.case-pop-enter-active {
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+.case-pop-leave-active {
+  transition: opacity 0.1s ease;
+}
+.case-pop-enter-from {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+.case-pop-leave-to {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .case-expand-enter-active,
+  .case-expand-leave-active,
+  .case-pop-enter-active,
+  .case-pop-leave-active {
+    transition: none;
+  }
+}
+.case-delete-wrap {
+  position: relative;
+  align-self: flex-start;
+}
+.case-delete-btn {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+.case-delete-btn:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+.case-delete-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 190px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 20%);
+}
+.case-delete-pop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.case-pop-btn {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.case-pop-btn--confirm {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+.case-pop-btn--confirm:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+.case-expand-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.case-expand-actions {
+  display: flex;
+  gap: 8px;
+}
+.case-table {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+}
+.case-table-row {
+  display: grid;
+  grid-template-columns: 26px 30px minmax(90px, 1.4fr) minmax(90px, 1.4fr) 64px 56px 64px 40px;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  min-width: 0;
+}
+.case-table-row:hover {
+  background: var(--surface-muted, #8881);
+}
+.case-table-row--head {
+  font-size: 11px;
+  opacity: 0.65;
+  cursor: default;
+}
+.case-table-row--selected {
+  background: color-mix(in srgb, #4c6ef5 16%, transparent);
+}
+.case-asset {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.case-check {
+  cursor: pointer;
+  user-select: none;
+}
+.case-table-add {
+  align-self: flex-start;
+}
+.case-limit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
 .case-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 5px;
 }
 .case-tile {
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
-  transition: background 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease;
 
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 14px;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 1;
+  padding: 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .case-tile:hover {
   background: color-mix(in srgb, var(--text) 5%, var(--surface));
-}
-.case-tile span {
-  font-size: 12px;
-  opacity: 0.7;
+  border-color: var(--primary);
 }
 .case-dialog {
   width: min(1000px, 94vw);

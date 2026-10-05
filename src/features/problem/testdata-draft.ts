@@ -35,7 +35,7 @@ export function createDraftGroup(
     scoringType: partial.scoringType ?? 'sum',
     name: partial.name ?? '',
     ordinal: partial.ordinal,
-    scoreWeight: partial.scoreWeight ?? 100,
+    score: partial.score ?? 100,
     dependencyGroupNames: partial.dependencyGroupNames ?? [],
     checkerConfig: partial.checkerConfig,
     cases: partial.cases ?? [],
@@ -50,7 +50,6 @@ export function createDraftCase(
     type: partial.type ?? 'traditional',
     input: partial.input,
     expectedOutput: partial.expectedOutput,
-    weight: partial.weight ?? 1,
     config: partial.config,
   }
 }
@@ -65,7 +64,9 @@ export function draftFromRevision(
       scoringType: group.scoringType,
       name: group.name,
       ordinal: group.ordinal,
-      scoreWeight: group.scoreWeight,
+      score: group.score,
+      timeLimitMs: group.timeLimitMs,
+      memoryLimitKb: group.memoryLimitKb,
       dependencyGroupNames: group.dependencyGroupNames,
       checkerConfig: group.checkerConfig,
       cases: (group.cases ?? []).map((item) =>
@@ -73,7 +74,6 @@ export function draftFromRevision(
           type: item.type,
           input: item.input,
           expectedOutput: item.expectedOutput,
-          weight: item.weight,
           config: item.config,
         }),
       ),
@@ -98,7 +98,9 @@ export function serializeDraft(groups: DraftGroup[]): TestCaseGroupInput[] {
     name: group.name.trim(),
     ordinal: index + 1,
     scoringType: group.scoringType ?? 'sum',
-    scoreWeight: positiveOrUndefined(group.scoreWeight),
+    score: positiveOrUndefined(group.score),
+    timeLimitMs: positiveOrUndefined(group.timeLimitMs),
+    memoryLimitKb: positiveOrUndefined(group.memoryLimitKb),
     dependencyGroupNames:
       group.dependencyGroupNames && group.dependencyGroupNames.length > 0
         ? group.dependencyGroupNames
@@ -108,10 +110,35 @@ export function serializeDraft(groups: DraftGroup[]): TestCaseGroupInput[] {
       type: item.type,
       input: item.input,
       expectedOutput: item.expectedOutput,
-      weight: positiveOrUndefined(item.weight),
       config: item.config,
     })),
   }))
+}
+
+/**
+ * 分数输入解析：'' → undefined（继承/未设置）；`1/3`、`0.33`、`10` 都接受；
+ * 非法输入返回 null（调用方提示）。分母为 0 视为非法。
+ */
+export function parseScoreInput(raw: string): number | undefined | null {
+  const text = raw.trim()
+  if (text === '') return undefined
+  const fraction = /^(\d+(?:\.\d+)?)[/](\d+(?:\.\d+)?)$/.exec(text)
+  if (fraction) {
+    const numerator = Number(fraction[1]),
+      denominator = Number(fraction[2])
+    if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator === 0)
+      return null
+    return numerator / denominator
+  }
+  const value = Number(text)
+  return Number.isFinite(value) && value >= 0 ? value : null
+}
+
+/** 分数展示：整数原样；非整数保留最多 4 位小数（无尾零）。 */
+export function formatScoreInput(value: number | undefined): string {
+  if (value === undefined || !Number.isFinite(value)) return ''
+  if (Number.isInteger(value)) return String(value)
+  return String(Number(value.toFixed(4)))
 }
 
 export function countCases(groups: DraftGroup[]): number {
@@ -138,11 +165,6 @@ export function validateDraft(groups: DraftGroup[]): string[] {
         !groups.some((other) => other !== group && other.name.trim() === dep)
       ) {
         problems.push('testdata.validation.dependencyMissing')
-      }
-    }
-    for (const item of group.cases) {
-      if (item.weight !== undefined && !(item.weight > 0)) {
-        problems.push('testdata.validation.caseWeight')
       }
     }
   }
@@ -222,7 +244,6 @@ export function pairsToDraftCases(pairs: DetectedPair[]): DraftCase[] {
       type: 'traditional',
       input: pair.input ? { text: pair.input.text } : undefined,
       expectedOutput: pair.output ? { text: pair.output.text } : undefined,
-      weight: 1,
     }),
   )
 }

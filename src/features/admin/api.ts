@@ -8,8 +8,16 @@ import type {
 
 /** 站点用户目录与管理（openapi /admin/users，平台管理员 + 静默 v3 验证）。 */
 export const siteAdminApi = {
-  users: (query: { q?: string; role?: 'user' | 'moderator' | 'admin'; active?: boolean } = {}) =>
-    unwrapResponse<{ items: SiteAdminUser[] }>(
+  users: (
+    query: {
+      q?: string
+      role?: 'user' | 'moderator' | 'admin'
+      active?: boolean
+      page?: number
+      pageSize?: number
+    } = {},
+  ) =>
+    unwrapResponse<{ items: SiteAdminUser[]; total: number; page: number; pageSize: number }>(
       http.get('/admin/users', {
         params: query,
       }),

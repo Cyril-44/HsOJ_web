@@ -11,7 +11,7 @@ const mk = (i, overrides = {}) => ({
   currentRevision: {
     id: 'r', revisionNo: 1, problemId: 'p', visibility: 'public', typeCode: 'traditional',
     typeConfig: {}, timeLimitMs: 1000, memoryLimitKb: 262144,
-    locales: [{ locale: 'zh-CN', title: `题目 ${i}` }],
+    branches: [{ branch: 'zh-CN', language: 'zh-CN', title: `题目 ${i}` }],
     createdBy: 'u', createdAt: '2024-01-01T00:00:00Z', publishedAt: '2024-01-01T00:00:00Z', state: 'active',
   },
   ...overrides,
@@ -51,7 +51,7 @@ try {
           (item) =>
             item.slug.toLowerCase().includes(q) ||
             (item.tags ?? []).some((tag) => tag.toLowerCase().includes(q)) ||
-            item.currentRevision.locales.some((locale) =>
+            item.currentRevision.branches.some((locale) =>
               locale.title.toLowerCase().includes(q),
             ),
         )

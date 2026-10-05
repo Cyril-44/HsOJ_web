@@ -6,7 +6,6 @@ const model = defineModel<string>({ default: '' })
 <template>
   <div class="stack">
     <FileUploadField
-      category="assets"
       accept="application/pdf,.pdf"
       name="statement.pdf"
       content-type="application/pdf"

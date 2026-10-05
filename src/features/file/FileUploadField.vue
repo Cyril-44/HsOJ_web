@@ -2,119 +2,178 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { fileApi, isValidImportUrl } from './api'
-import { IMPORT_MAX_BYTES, importHosts, type ImportHostId } from './import-hosts'
-import type { FileCategory, StoredFile } from './types'
+import { problemFilesApi } from '../problem/problem-files-api'
+import { IMPORT_MAX_BYTES, importHosts } from './import-hosts'
+import type { StoredFile } from './types'
 import { notify } from '../../shared/notifications/notifications'
 import { getApiErrorMessage } from '../../shared/api/http'
 
 /**
- * 全站统一上传控件：左侧选文件，右侧下拉选上传方式——
- * 1. 直接上传：同源 POST /files/upload 流式 multipart（无 CORS、≤200MiB）；
- * 2. Pixeldrain：浏览器直传文件站再由服务器转存（省站内带宽）；
- * 3. 其余服务商（file.io/tmpfile.link/s.ee/0x0.st）：在文件站网页上传后
- *    粘贴链接交给 /files/import（这些站点的上传接口没有放行 CORS，
- *    浏览器无法直传——详见 import-hosts.ts 的实测说明）。
- * 云盘等 userdata 场景通过 upload 插槽注入自定义直传（不支持中转）。
+ * 全站统一上传组件（唯一上传入口，所有页面上传都走这里）：
+ * - 方式只有两种：直接上传（同源流式 multipart / 注入管线）与输入链接
+ *   （后端 /files/import 转存或注入实现），文件站仅提供跳转链接；
+ * - `target` 决定直传管线：
+ *   · assets       → POST /files/upload（category=assets，题图/附件）；
+ *   · testdata     → POST /files/upload（category=testdata，评测源码）；
+ *   · problem-files→ POST /problems/{slug}/files（题目文件空间，返回
+ *                    path + UUID；文件夹选择时保留相对路径）；
+ *   · local        → 不上传，仅把所选文件回调给宿主（新建态本地读取）；
+ *   注入 `upload`/`importViaUrl`（云盘等自有管线）优先于 target。
+ * - 统一回调 `uploaded(record, via, source)`：record = { id(UUID),
+ *   path?(文件空间相对位置), name? }，source 为原始 File（宿主需要
+ *   本地内容/相对路径时使用）。
  */
+export type UploadedFile = { id: string; path?: string; name?: string }
+export type UploadTarget = 'assets' | 'testdata' | 'problem-files' | 'local'
+export type UploadVia = 'direct' | 'link'
+
 const props = withDefaults(
   defineProps<{
-    category?: Extract<FileCategory, 'testdata' | 'assets'>
+    target?: UploadTarget
+    /** testdata / problem-files 目标所属题目。 */
     problemSlug?: string
+    /** problem-files 目标的上传目录（''=根）。 */
+    uploadDir?: string
     accept?: string
-    /**
-     * userdata 等自有管线注入的直传实现；只要求返回一个含 id 的记录
-     * （云盘返回节点）。
-     */
+    /** 自有管线注入的直传实现（云盘建节点等）；返回含 id 的记录。 */
     upload?: (
       file: File,
       onProgress: (percent: number) => void,
-    ) => Promise<Pick<StoredFile, 'id'>>
-    /**
-     * 自有管线注入的外链导入实现（云盘用 url 建节点）。提供后即使有
-     * upload 注入也显示“粘贴链接 / 文件站”方式。
-     */
+    ) => Promise<Pick<StoredFile, 'id'> & { path?: string }>
+    /** 自有管线注入的外链导入实现；提供后「输入链接」可用。 */
     importViaUrl?: (url: string, file?: File) => Promise<Pick<StoredFile, 'id'>>
-    /** 提示后端的文件名/内容类型（如 PDF），直传时以所选文件为准。 */
+    /** 链接导入时提示后端的文件名/内容类型（直传以所选文件为准）。 */
     name?: string
     contentType?: string
     buttonLabel?: string
     compact?: boolean
+    /** 允许一次选择多个文件（逐个上传、逐个回调）。 */
+    multiple?: boolean
+    /** 允许选择文件夹（webkitdirectory，相对路径随 File 携带）。 */
+    directory?: boolean
   }>(),
   {
-    category: 'assets',
+    target: 'assets',
     problemSlug: '',
+    uploadDir: '',
     accept: '',
     name: '',
     contentType: '',
     buttonLabel: '',
     compact: false,
+    multiple: false,
+    directory: false,
     upload: undefined,
     importViaUrl: undefined,
   },
 )
-const emit = defineEmits<{ uploaded: [file: StoredFile, via: string] }>()
+const emit = defineEmits<{
+  uploaded: [file: UploadedFile, via: UploadVia, source?: File]
+}>()
 const { t } = useI18n()
 
-type Method = 'direct' | 'paste' | ImportHostId
+type Method = 'direct' | 'link'
 const method = ref<Method>('direct')
-const pickedFile = ref<File | null>(null)
+const pickedFiles = ref<File[]>([])
 const phase = ref<'idle' | 'uploading' | 'transfer'>('idle')
 const progress = ref(0)
 const url = ref('')
 const busy = computed(() => phase.value !== 'idle')
 
-const providers = computed(() =>
-  props.upload && !props.importViaUrl
-    ? []
-    : importHosts.filter((host) => host.id !== 'paste'),
+/** 输入链接可用：注入实现（云盘）、assets/testdata 转存（/files/import）
+ * 或题目文件空间（/problems/{slug}/files/import，存入 uploadDir）。 */
+const linkAvailable = computed(
+  () =>
+    Boolean(props.importViaUrl) ||
+    props.target === 'assets' ||
+    props.target === 'testdata' ||
+    props.target === 'problem-files',
 )
-const methodHost = computed(() =>
-  importHosts.find((host) => host.id === method.value) ?? null,
-)
-/** 粘贴型方式（手动粘贴或未放行直传的文件站）：只显示链接框 + 跳转。 */
-const pasteLike = computed(
-  () => method.value === 'paste' || (methodHost.value !== null && !methodHost.value.upload),
-)
-/** 当前选中文件站的官网上传页；通用粘贴时列出全部站点。 */
-const siteLinks = computed(() => {
-  if (methodHost.value?.siteUrl) return [methodHost.value]
-  return providers.value.filter((host) => host.siteUrl)
-})
+const siteLinks = computed(() => importHosts)
+
+const fileInput = ref<HTMLInputElement | null>(null)
+function openPicker() {
+  fileInput.value?.click()
+}
+defineExpose({ openPicker })
 
 function pick(event: Event) {
-  pickedFile.value = (event.target as HTMLInputElement).files?.[0] ?? null
+  pickedFiles.value = [...((event.target as HTMLInputElement).files ?? [])]
 }
 
-async function transferLink(link: string, file?: File) {
+/** problem-files：相对路径来自 webkitRelativePath 或目标目录。 */
+function relativeDir(file: File): string {
+  const relative = (file as File & { webkitRelativePath?: string })
+    .webkitRelativePath
+  const relativeDir = relative?.includes('/')
+    ? relative.slice(0, relative.lastIndexOf('/'))
+    : ''
+  return [props.uploadDir, relativeDir].filter(Boolean).join('/')
+}
+
+/** 单文件直传：按 target/注入选择管线，返回统一记录。 */
+async function uploadOne(
+  file: File,
+  onProgress: (percent: number) => void,
+): Promise<UploadedFile> {
+  if (props.upload) {
+    const stored = await props.upload(file, onProgress)
+    return { id: stored.id, path: stored.path }
+  }
+  if (props.target === 'local') return { id: '', name: file.name }
+  if (props.target === 'problem-files') {
+    const [entry] = await problemFilesApi.upload(
+      props.problemSlug,
+      [{ file, dir: relativeDir(file) }],
+      onProgress,
+    )
+    return entry
+  }
+  const stored = await fileApi.uploadMultipart(
+    props.target === 'testdata'
+      ? { category: 'testdata', problemSlug: props.problemSlug, file }
+      : { category: 'assets', file },
+    onProgress,
+  )
+  return { id: stored.id, name: file.name }
+}
+
+async function transferLink(link: string, file?: File): Promise<boolean> {
   phase.value = 'transfer'
   try {
-    if (props.importViaUrl) {
-      const imported = await props.importViaUrl(link, file)
-      notify(t('fileImport.imported', { id: imported.id }), 'success')
+    if (props.target === 'problem-files') {
+      const [entry] = (await problemFilesApi.importUrl(
+        props.problemSlug,
+        link,
+        props.uploadDir,
+      )).items
+      notify(t('fileImport.imported', { id: entry.path ?? entry.id }), 'success')
       url.value = ''
-      pickedFile.value = null
-      emit('uploaded', imported as StoredFile, method.value === 'paste' ? 'paste' : method.value)
+      pickedFiles.value = []
+      emit('uploaded', entry, 'link', file)
       return true
     }
-    const stored =
-      (props.category ?? 'assets') === 'testdata'
-        ? await fileApi.importFile({
-            category: 'testdata',
-            problemSlug: props.problemSlug ?? '',
-            url: link,
-            name: file?.name ?? props.name,
-            contentType: file?.type || props.contentType,
-          })
-        : await fileApi.importFile({
-            category: 'assets',
-            url: link,
-            name: file?.name ?? props.name,
-            contentType: file?.type || props.contentType,
-          })
+    let stored: Pick<StoredFile, 'id'>
+    if (props.importViaUrl) stored = await props.importViaUrl(link, file)
+    else if (props.target === 'testdata')
+      stored = await fileApi.importFile({
+        category: 'testdata',
+        problemSlug: props.problemSlug,
+        url: link,
+        name: file?.name ?? props.name,
+        contentType: file?.type || props.contentType,
+      })
+    else
+      stored = await fileApi.importFile({
+        category: 'assets',
+        url: link,
+        name: file?.name ?? props.name,
+        contentType: file?.type || props.contentType,
+      })
     notify(t('fileImport.imported', { id: stored.id }), 'success')
     url.value = ''
-    pickedFile.value = null
-    emit('uploaded', stored, method.value === 'paste' ? 'paste' : method.value)
+    pickedFiles.value = []
+    emit('uploaded', { id: stored.id }, 'link', file)
     return true
   } catch (error) {
     notify(getApiErrorMessage(error), 'error')
@@ -127,8 +186,7 @@ async function transferLink(link: string, file?: File) {
 
 async function submit() {
   if (busy.value) return
-  // 粘贴型方式不需要本地文件，先于文件检查处理。
-  if (pasteLike.value) {
+  if (method.value === 'link') {
     const link = url.value.trim()
     if (!isValidImportUrl(link)) {
       notify(t('fileImport.invalidUrl'), 'error')
@@ -137,46 +195,27 @@ async function submit() {
     await transferLink(link)
     return
   }
-  const file = pickedFile.value
-  if (!file) return
-  if (file.size > IMPORT_MAX_BYTES) {
-    notify(t('fileImport.tooLarge'), 'error')
-    return
+  const queue = props.multiple ? pickedFiles.value : pickedFiles.value.slice(0, 1)
+  if (queue.length === 0) return
+  if (props.target !== 'local') {
+    for (const file of queue)
+      if (file.size > IMPORT_MAX_BYTES) {
+        notify(t('fileImport.tooLarge'), 'error')
+        return
+      }
   }
-  const host = methodHost.value
-  if (host && host.upload) {
-    phase.value = 'uploading'
-    progress.value = 0
-    try {
-      const link = await host.upload(file, (p) => (progress.value = p))
-      const ok = await transferLink(link, file)
-      if (!ok) notify(t('fileImport.oneTimeHint'), 'info')
-    } catch {
-      notify(t('fileImport.hostFailed'), 'error')
-    } finally {
-      phase.value = 'idle'
-      progress.value = 0
-    }
-    return
-  }
-  // 直接上传：注入管线（云盘）或 /files/upload multipart。
   phase.value = 'uploading'
   progress.value = 0
   try {
-    const stored = (await (props.upload
-      ? props.upload(file, (p) => (progress.value = p))
-      : props.category === 'testdata'
-        ? fileApi.uploadMultipart(
-            { category: 'testdata', problemSlug: props.problemSlug ?? '', file },
-            (p) => (progress.value = p),
-          )
-        : fileApi.uploadMultipart(
-            { category: 'assets', file },
-            (p) => (progress.value = p),
-          ))) as StoredFile
-    emit('uploaded', stored, 'direct')
-    notify(t('fileImport.uploaded', { name: stored.id }), 'success')
-    pickedFile.value = null
+    for (const [index, file] of queue.entries()) {
+      const share = (p: number) =>
+        (progress.value = Math.round((index * 100 + p) / queue.length))
+      const record = await uploadOne(file, share)
+      emit('uploaded', record, 'direct', file)
+      if (props.target !== 'local')
+        notify(t('fileImport.uploaded', { name: record.path ?? record.id }), 'success')
+    }
+    pickedFiles.value = []
   } catch (error) {
     notify(getApiErrorMessage(error), 'error')
   } finally {
@@ -192,23 +231,29 @@ async function submit() {
     :class="{ 'upload-field--compact': compact }"
   >
     <div class="upload-row">
-      <label
-        v-if="!pasteLike"
-        class="upload-pick"
-      >
-        {{
-          phase === 'uploading'
-            ? t('fileImport.hostUploading', { percent: progress })
-            : phase === 'transfer'
-              ? t('fileImport.transferring')
-              : t('fileImport.pickFile')
-        }}<input
+      <!-- 选文件控件（无文字标签）；链接方式下显示站点跳转 + 链接框 -->
+      <template v-if="method === 'direct'">
+        <button
+          type="button"
+          class="upload-pick"
+          :title="t('fileImport.pickFile')"
+          :aria-label="t('fileImport.pickFile')"
+          :disabled="busy"
+          @click="openPicker"
+        >
+          <span aria-hidden="true">{{ phase === 'uploading' ? progress + '%' : '📁' }}</span>
+        </button>
+        <input
+          ref="fileInput"
           type="file"
+          class="sr-only"
           :accept="accept"
+          :multiple="multiple || undefined"
+          :webkitdirectory="directory || undefined"
           :disabled="busy"
           @change="pick"
         >
-      </label>
+      </template>
       <template v-else>
         <a
           v-for="site in siteLinks"
@@ -237,23 +282,16 @@ async function submit() {
           {{ t('fileImport.providerDirect') }}
         </option>
         <option
-          v-if="providers.length > 0"
-          value="paste"
+          v-if="linkAvailable"
+          value="link"
         >
-          {{ t('fileImport.providerPaste') }}
-        </option>
-        <option
-          v-for="host in providers"
-          :key="host.id"
-          :value="host.id"
-        >
-          {{ t(host.labelKey) }}
+          {{ t('fileImport.providerLink') }}
         </option>
       </select>
       <button
         type="button"
-        class="secondary"
-        :disabled="busy || (!pickedFile && !pasteLike)"
+        class="secondary upload-submit"
+        :disabled="busy || (pickedFiles.length === 0 && method === 'direct')"
         @click="submit"
       >
         {{ buttonLabel || t('fileImport.submitHost') }}
@@ -268,10 +306,13 @@ async function submit() {
       {{ progress }}%
     </progress>
     <p
-      v-if="methodHost?.noteKey && pasteLike"
+      v-if="method === 'link' && siteLinks.some((site) => site.noteKey)"
       class="muted upload-hint"
     >
-      {{ t(methodHost.noteKey) }}
+      <span
+        v-for="site in siteLinks.filter((item) => item.noteKey)"
+        :key="site.id"
+      >{{ t(site.noteKey!) }}</span>
     </p>
   </div>
 </template>
@@ -289,12 +330,25 @@ async function submit() {
   gap: 8px;
   flex-wrap: wrap;
 }
-.upload-pick {
-  flex: 1;
-  min-width: 200px;
-}
 .upload-field--compact .upload-row {
   flex-wrap: nowrap;
+}
+.upload-pick {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--button-radius);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+}
+.upload-pick:hover:not(:disabled) {
+  background: var(--surface-muted, #8881);
 }
 .upload-method {
   width: auto;

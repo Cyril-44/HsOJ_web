@@ -32,15 +32,3 @@ export type FileDownload = {
   url: string
   expiresIn: 0
 }
-export type PolicyRevision = {
-  revisionNo: number
-  allowed: boolean
-  changedBy: string
-  reason: string
-  createdAt: string
-}
-export type DownloadPolicy = {
-  fileId: string
-  allowed: boolean
-  revisions: PolicyRevision[]
-}

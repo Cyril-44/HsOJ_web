@@ -139,23 +139,6 @@ describe('authenticated file transport', () => {
     expect(attempts[0].token).not.toBe(attempts[1].token)
     expect(captcha.mock.calls).toEqual([['file_write'], ['file_write']])
   })
-  it('uses file_read for policy history and file_write for append-only changes', async () => {
-    fetchMock.mockImplementation(async () =>
-      json({ fileId: id, allowed: false, revisions: [] }),
-    )
-    await fileApi.policy(id)
-    await fileApi.setPolicy(id, true, 'enable')
-    await fileApi.setPolicy(id, false, 'restore denial')
-    expect(captcha.mock.calls).toEqual([
-      ['file_read'],
-      ['file_write'],
-      ['file_write'],
-    ])
-    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({
-      allowed: false,
-      reason: 'restore denial',
-    })
-  })
   it.each([401, 404, 503])(
     'reports %s without anonymous fallback or retry',
     async (status) => {

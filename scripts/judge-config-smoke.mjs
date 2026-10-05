@@ -31,8 +31,8 @@ function detail(slug) {
       timeLimitMs: 1000,
       memoryLimitKb: 262144,
       visibility: 'public',
-      locales: [
-        { locale: 'en-US', title: 'Communication', statement: 'Statement' },
+      branches: [
+        { branch: 'en-US', language: 'en-US', title: 'Communication', statement: 'Statement' },
       ],
     },
   }
@@ -113,6 +113,8 @@ try {
         ].map((code) => ({ code, displayName: code, isEnabled: true })),
       })
     if (path === '/files/upload') return reply({ id: uuid, category: 'testdata' })
+    if (/^\/files\/[^/]+\/raw$/.test(path))
+      return route.fulfill({ contentType: 'text/x-c++src', body: 'int main(){}' })
     if (path === '/files') return reply({ id: uuid, category: 'testdata' })
     if (path === '/submissions') return reply({ id: 's' })
     if (path.startsWith('/problems/')) {
@@ -130,7 +132,7 @@ try {
     `
 import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {createRouter,createMemoryHistory,RouterView} from 'vue-router';import {i18n} from '/src/shared/i18n/index.ts';import Contest from '/src/pages/ContestDetailPage.vue';import Edit from '/src/pages/ProblemEditPage.vue';import Submit from '/src/pages/ProblemSubmitPage.vue';import {notifications} from '/src/shared/notifications/notifications.ts';
 const router=createRouter({history:createMemoryHistory(),routes:[{path:'/contests/:contestId',component:Contest},{path:'/problems/:slug/edit',component:Edit},{path:'/problems/:slug/submit',component:Submit},{path:'/submissions/:id',component:{render:()=>h('div','Submitted')}}]});window.router=router;window.notices=notifications;
-const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.fullPath})});app.use(createPinia());app.use(i18n);app.use(router);await router.push('/problems/dual/submit');await router.isReady();app.mount('#app');`,
+const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.path})});app.use(createPinia());app.use(i18n);app.use(router);await router.push('/problems/dual/submit');await router.isReady();app.mount('#app');`,
   )
   await page.route('**/judge-test', (route) =>
     route.fulfill({
@@ -208,7 +210,7 @@ const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.full
     0,
   )
   await page
-    .locator('.judge-asset .upload-field input[type=file]')
+    .locator('.judge-asset input[type=file]')
     .first()
     .setInputFiles({
       name: 'interactor.cpp',
@@ -216,29 +218,54 @@ const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.full
       buffer: Buffer.from('int main(){}'),
     })
   await page
-    .locator('.judge-asset .upload-field button')
+    .locator('.judge-asset .upload-field .upload-submit')
     .first()
     .click()
-  await page
-    .getByRole('textbox', { name: 'interactor.cpp UUID', exact: true })
-    .waitFor()
+  // 上传后：无 UUID 输入，编辑器直接内联展示上传的源码。
   await page.waitForFunction(
-    (id) =>
-      document.querySelector('.judge-asset input[placeholder=UUID]')?.value ===
-      id,
-    uuid,
+    () =>
+      document.querySelector('.judge-asset textarea')?.value === 'int main(){}',
   )
+  assert.equal(
+    await page.locator('.judge-asset input[placeholder=UUID]').count(),
+    0,
+    'UUID input must not be shown',
+  )
+  assert.equal(
+    await page.locator('.judge-asset > select').count(),
+    0,
+    'inline/file mode select must not be shown',
+  )
+  // 内联编辑已上传的资产 → 静默回存为新文件（再次 multipart 上传）。
+  const uploadsBefore = calls.filter((c) => c.path === '/files/upload').length
+  await page
+    .locator('.judge-asset textarea')
+    .first()
+    .fill('int main(){return 42;}')
+  const writebackDeadline = Date.now() + 15_000
+  for (;;) {
+    const uploads = calls.filter((c) => c.path === '/files/upload')
+    if (uploads.length > uploadsBefore && uploads.at(-1).body.raw.includes('return 42'))
+      break
+    if (Date.now() > writebackDeadline)
+      throw new Error('edited judge asset was never written back to a file')
+    await page.waitForTimeout(250)
+  }
   // The save-completion signal (#revision) lives in the statement panel.
   await page.getByRole('tab', { name: 'Statement', exact: true }).click()
   await page
     .locator('.page-heading button')
     .filter({ hasText: /Save & publish/ })
     .click()
-  await page.waitForFunction(() =>
-    document
-      .querySelector('.locale-editor .section-heading')
-      ?.textContent.includes('#2'),
-  )
+  try {
+    await page.waitForFunction(() =>
+      document
+        .querySelector('.locale-editor .section-heading')
+        ?.textContent.includes('#2'),
+    )
+  } catch {
+    throw new Error('save #2 never appeared')
+  }
   const patch = calls.find((c) => c.method === 'PATCH')
   assert.deepEqual(patch.body.typeConfig, {
     interactor: { fileId: uuid },

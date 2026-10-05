@@ -12,7 +12,7 @@ const detail = () => ({
   currentRevision: {
     id: 'r1', revisionNo: 3, problemId: 'p1', visibility: 'public', typeCode: 'traditional',
     typeConfig: {}, timeLimitMs: 1000, memoryLimitKb: 262144,
-    locales: [{ locale: 'en-US', title: 'Two Sum' }],
+    branches: [{ branch: 'en-US', language: 'en-US', title: 'Two Sum' }],
     createdBy: 'u', createdAt: '2024-01-01T00:00:00Z', publishedAt: '2024-01-01T00:00:00Z', state: 'active',
   },
   revisions: [], grants: [],

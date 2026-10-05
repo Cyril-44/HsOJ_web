@@ -8,14 +8,14 @@ import {
   moveItem,
   statementModes,
   switchMode,
-  type LocaleDraft,
+  type BranchDraft,
 } from '../statement'
 import MarkdownEditor from '../../../shared/components/MarkdownEditor.vue'
 import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 import StatementPdfEditor from './StatementPdfEditor.vue'
 import StatementSample from './StatementSample.vue'
 import StatementRenderer from './StatementRenderer.vue'
-const model = defineModel<LocaleDraft>({ required: true })
+const model = defineModel<BranchDraft>({ required: true })
 const { t } = useI18n()
 const current = computed(() => activeDraft(model.value))
 const preview = ref(false)
@@ -57,7 +57,8 @@ function convert() {
     },
   )
   model.value.drafts.custom = {
-    locale: model.value.locale,
+    branch: model.value.branch,
+    language: model.value.language,
     title: model.value.title,
     statementMode: 'custom',
     sections,

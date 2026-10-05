@@ -23,7 +23,7 @@ const problems = Array.from({ length: TOTAL }, (_, i) => ({
     typeConfig: {},
     timeLimitMs: 1000,
     memoryLimitKb: 262144,
-    locales: [{ locale: 'zh-CN', title: `题目 ${i}` }],
+    branches: [{ branch: 'zh-CN', language: 'zh-CN', title: `题目 ${i}` }],
     createdBy: 'u',
     createdAt: new Date().toISOString(),
     publishedAt: new Date().toISOString(),
@@ -65,7 +65,7 @@ try {
         items = items.filter(
           (item) =>
             item.slug.toLowerCase().includes(q) ||
-            item.currentRevision.locales.some((locale) =>
+            item.currentRevision.branches.some((locale) =>
               locale.title.toLowerCase().includes(q),
             ),
         )

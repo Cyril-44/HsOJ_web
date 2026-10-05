@@ -84,7 +84,7 @@ const editorLanguage = computed(() => {
       : language.value
 })
 const content = computed(() =>
-  selectContent(problem.value?.currentRevision.locales ?? [], locale.value),
+  selectContent(problem.value?.currentRevision.branches ?? [], locale.value),
 )
 
 function changeLanguage(value: 'python3' | 'go' | 'cpp17') {

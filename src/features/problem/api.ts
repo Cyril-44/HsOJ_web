@@ -96,7 +96,7 @@ export const problemApi = {
   /** 发起 LLM 翻译（202 任务；409 目标语言已存在；503 服务未配置）。 */
   translate: (
     slug: string,
-    payload: { targetLocale: string; overwrite?: boolean },
+    payload: { targetLocale: string },
   ) =>
     unwrapResponse<TranslationTask>(http.post(`/problems/${slug}/translate`, payload)),
   /** 轮询翻译任务直至 done/failed。 */
@@ -129,21 +129,21 @@ export const problemApi = {
     unwrapResponse<ProblemDetail>(
       http.post(`/problems/${slug}/expose`, payload),
     ),
-  locales: (slug: string) =>
+  branches: (slug: string) =>
     unwrapResponse<List<LocalizedContent>>(
-      http.get(`/problems/${slug}/locales`),
+      http.get(`/problems/${slug}/branches`),
     ),
-  replaceLocale: (slug: string, payload: LocalizedContent) =>
+  replaceBranch: (slug: string, payload: LocalizedContent) =>
     unwrapResponse<ProblemDetail>(
-      http.post(`/problems/${slug}/locales`, payload),
+      http.post(`/problems/${slug}/branches`, payload),
     ),
-  updateLocale: (slug: string, locale: string, payload: LocalizedContent) =>
+  updateBranch: (slug: string, branch: string, payload: LocalizedContent) =>
     unwrapResponse<ProblemDetail>(
-      http.patch(`/problems/${slug}/locales/${locale}`, payload),
+      http.patch(`/problems/${slug}/branches/${encodeURIComponent(branch)}`, payload),
     ),
-  deleteLocale: (slug: string, locale: string, payload: RevisionReason) =>
+  deleteBranch: (slug: string, branch: string, payload: RevisionReason) =>
     unwrapResponse<ProblemDetail>(
-      http.delete(`/problems/${slug}/locales/${locale}`, { data: payload }),
+      http.delete(`/problems/${slug}/branches/${encodeURIComponent(branch)}`, { data: payload }),
     ),
   testdataRevisions: (slug: string) =>
     unwrapResponse<List<TestdataRevision>>(

@@ -35,7 +35,7 @@ try {
         : path === '/problems/sum'
           ? {
               slug: 'sum',
-              currentRevision: { locales: [{ locale: 'en-US', title: 'Sum' }] },
+              currentRevision: { locales: [{ branch: 'en-US', language: 'en-US', title: 'Sum' }] },
             }
           : {
               id: 's',
