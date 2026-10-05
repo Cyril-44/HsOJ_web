@@ -50,8 +50,10 @@ const selected = ref<DraftCase>(),
   uploading = ref(false),
   /** 弹窗标题序号：编辑取原序号，新建取组内末尾 +1。 */
   caseNo = ref(1)
-/** 删除测试点的行内二次确认气泡（挂在删除按钮正下方）。 */
-const confirmDeleteCase = ref(false)
+/** 待确认的删除：keys = 要删的测试点，anchor = 确认气泡挂靠的行。 */
+const pendingDelete = ref<{ keys: string[]; anchor: string } | null>(null)
+/** 测试点行右键菜单（屏幕坐标 + 所在行）。 */
+const caseMenu = ref<{ x: number; y: number; key: string } | null>(null)
 /** 编辑已有测试点前的快照，「放弃」时还原。 */
 let snapshot: DraftCase | undefined
 const total = computed(() => countCases(model.value.groups))
@@ -142,18 +144,28 @@ function onWindowPointerUp(event: PointerEvent) {
 onMounted(() => {
   window.addEventListener('pointermove', onWindowPointerMove)
   window.addEventListener('pointerup', onWindowPointerUp)
+  window.addEventListener('mousedown', onWindowMouseDown)
+  window.addEventListener('scroll', onWindowScrollClose, true)
   document.addEventListener('keydown', onKeydown, true)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('pointermove', onWindowPointerMove)
   window.removeEventListener('pointerup', onWindowPointerUp)
+  window.removeEventListener('mousedown', onWindowMouseDown)
+  window.removeEventListener('scroll', onWindowScrollClose, true)
   document.removeEventListener('keydown', onKeydown, true)
 })
 
-/** Escape 放弃当前编辑（新增丢弃、编辑还原快照）；仅当焦点在本编辑器内。 */
+/** Escape 先收浮层（右键菜单/确认气泡），再放弃当前编辑（焦点需在本编辑器内）。 */
 const rootEl = ref<HTMLElement | null>(null)
 function onKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !selected.value || uploading.value) return
+  if (event.key !== 'Escape') return
+  if (caseMenu.value || pendingDelete.value) {
+    caseMenu.value = null
+    pendingDelete.value = null
+    return
+  }
+  if (!selected.value || uploading.value) return
   if (!(event.target instanceof Node) || !rootEl.value?.contains(event.target)) return
   event.stopPropagation()
   discard()
@@ -190,7 +202,8 @@ function addGroup() {
   )
 }
 async function open(item: DraftCase) {
-  confirmDeleteCase.value = false
+  pendingDelete.value = null
+  caseMenu.value = null
   if (selected.value?.key === item.key) {
     selected.value = undefined
     return
@@ -451,7 +464,8 @@ function editCase(group: DraftGroup, item: DraftCase) {
 /** 放弃：新增直接丢弃；编辑还原为打开前的快照。 */
 function discard() {
   if (uploading.value) return
-  confirmDeleteCase.value = false
+  pendingDelete.value = null
+  caseMenu.value = null
   const item = selected.value
   if (!pendingGroup && item && snapshot) {
     for (const group of model.value.groups) {
@@ -471,18 +485,74 @@ function busy(value: boolean) {
   uploading.value = uploadCount > 0
   emit('busy', uploading.value)
 }
-function deleteCase() {
-  confirmDeleteCase.value = false
-  pendingGroup = undefined
-  for (const group of model.value.groups)
-    group.cases = group.cases.filter((item) => item.key !== selected.value?.key)
-  close()
+/* ── 删除：行内按钮 / 右键菜单 → 行按钮下的确认气泡 ── */
+function requestDeleteCase(key: string) {
+  pendingDelete.value = { keys: [key], anchor: key }
 }
+
+function requestDeleteChecked(anchorKey: string) {
+  const keys = [...selectedCaseKeys.value]
+  if (keys.length === 0) return
+  pendingDelete.value = { keys, anchor: anchorKey }
+}
+
+function menuDeleteThis() {
+  const menu = caseMenu.value
+  caseMenu.value = null
+  if (menu) requestDeleteCase(menu.key)
+}
+
+function menuDeleteChecked() {
+  const menu = caseMenu.value
+  caseMenu.value = null
+  if (menu) requestDeleteChecked(menu.key)
+}
+
+function confirmPendingDelete() {
+  const pending = pendingDelete.value
+  if (!pending || uploading.value) return
+  deleteCases(pending.keys)
+  pendingDelete.value = null
+}
+
+/** 删除若干测试点：直接从分组移除；编辑中的点被删时收起编辑器（不回存其内联文本）。 */
+function deleteCases(keys: string[]) {
+  const removed = new Set(keys)
+  for (const group of model.value.groups)
+    group.cases = group.cases.filter((item) => !removed.has(item.key))
+  if (selected.value && removed.has(selected.value.key)) {
+    selected.value = undefined
+    snapshot = undefined
+    pendingGroup = undefined
+  }
+  selectedCaseKeys.value = new Set([...selectedCaseKeys.value].filter((key) => !removed.has(key)))
+}
+
+function openCaseMenu(event: MouseEvent, key: string) {
+  event.preventDefault()
+  pendingDelete.value = null
+  caseMenu.value = { x: event.clientX, y: event.clientY, key }
+}
+
+/** 点击菜单/气泡外部或滚动时收起浮层。 */
+function onWindowMouseDown(event: MouseEvent) {
+  const target = event.target
+  if (!(target instanceof Element)) return
+  if (caseMenu.value && !target.closest('.case-context-menu')) caseMenu.value = null
+  if (pendingDelete.value && !target.closest('.case-delete-pop')) pendingDelete.value = null
+}
+
+function onWindowScrollClose() {
+  caseMenu.value = null
+  pendingDelete.value = null
+}
+
 watch(
   () => model.value,
   () => {
     pendingGroup = undefined
-    confirmDeleteCase.value = false
+    pendingDelete.value = null
+    caseMenu.value = null
     selected.value = undefined
   },
 )
@@ -725,9 +795,13 @@ watch(
         >
           <div
             class="case-table-row"
-            :class="{ 'case-tile--drop': dropCaseHint === item.key }"
+            :class="{
+              'case-tile--drop': dropCaseHint === item.key,
+              'case-table-row--selected': selectedCaseKeys.has(item.key),
+            }"
             :data-key="item.key"
             @click="editCase(group, item)"
+            @contextmenu.prevent="openCaseMenu($event, item.key)"
             @dragover="onCaseDragOver($event, item.key)"
             @dragleave="onCaseDragLeave(item.key)"
             @drop="onCaseDrop($event, index, caseIndex)"
@@ -767,6 +841,48 @@ watch(
                   : (group.score ?? 0) / (group.cases.length || 1),
               )
             }}</span>
+            <!-- 行尾删除（分数右侧）：点击弹出行下确认气泡 -->
+            <div class="case-row-actions">
+              <button
+                type="button"
+                class="case-row-del"
+                :title="$t('testdataWorkspace.deleteCase')"
+                :disabled="uploading"
+                @click.stop="requestDeleteCase(item.key)"
+              >
+                ✕
+              </button>
+              <Transition name="case-pop">
+                <div
+                  v-if="pendingDelete && pendingDelete.anchor === item.key"
+                  class="case-delete-pop"
+                  @click.stop
+                >
+                  <span>{{
+                    pendingDelete.keys.length > 1
+                      ? $t('testdataWorkspace.confirmDeleteSelected', { n: pendingDelete.keys.length })
+                      : $t('testdataWorkspace.confirmDeleteCase')
+                  }}</span>
+                  <span class="case-delete-pop-actions">
+                    <button
+                      type="button"
+                      class="secondary case-pop-btn"
+                      @click="pendingDelete = null"
+                    >
+                      {{ $t('common.cancel') }}
+                    </button>
+                    <button
+                      type="button"
+                      class="danger case-pop-btn case-pop-btn--confirm"
+                      :disabled="uploading"
+                      @click="confirmPendingDelete"
+                    >
+                      {{ $t('testdataWorkspace.confirmDeleteCaseYes') }}
+                    </button>
+                  </span>
+                </div>
+              </Transition>
+            </div>
           </div>
           <!-- 行内下拉：编辑中的测试点，面板紧贴其行下方（#2 → #2 与 #3 之间） -->
           <Transition name="case-expand">
@@ -811,43 +927,6 @@ watch(
                   :label="$t('testdata.caseOutput')"
                   @busy="busy"
                 />
-              </div>
-              <!-- 删除：红底按钮 + 按钮正下方的行内二次确认气泡 -->
-              <div class="case-delete-wrap">
-                <button
-                  type="button"
-                  class="danger case-delete-btn"
-                  :disabled="uploading"
-                  @click.stop="confirmDeleteCase = !confirmDeleteCase"
-                >
-                  {{ $t('testdataWorkspace.deleteCase') }}
-                </button>
-                <Transition name="case-pop">
-                  <div
-                    v-if="confirmDeleteCase"
-                    class="case-delete-pop"
-                    @click.stop
-                  >
-                    <span>{{ $t('testdataWorkspace.confirmDeleteCase') }}</span>
-                    <span class="case-delete-pop-actions">
-                      <button
-                        type="button"
-                        class="secondary case-pop-btn"
-                        @click="confirmDeleteCase = false"
-                      >
-                        {{ $t('common.cancel') }}
-                      </button>
-                      <button
-                        type="button"
-                        class="danger case-pop-btn case-pop-btn--confirm"
-                        :disabled="uploading"
-                        @click="deleteCase"
-                      >
-                        {{ $t('testdataWorkspace.confirmDeleteCaseYes') }}
-                      </button>
-                    </span>
-                  </div>
-                </Transition>
               </div>
             </div>
           </Transition>
@@ -914,6 +993,36 @@ watch(
     >
       + Subtask
     </button>
+    <!-- 测试点行右键菜单：删除该点 / 删除勾选的多个点（确认气泡挂回对应行） -->
+    <Teleport to="body">
+      <Transition name="case-pop">
+        <div
+          v-if="caseMenu"
+          class="case-context-menu"
+          :style="{ left: `${caseMenu.x}px`, top: `${caseMenu.y}px` }"
+          @click.stop
+          @contextmenu.prevent.stop
+        >
+          <button
+            type="button"
+            class="case-menu-item"
+            :disabled="uploading"
+            @click="menuDeleteThis"
+          >
+            {{ $t('testdataWorkspace.deleteThisCase') }}
+          </button>
+          <button
+            v-if="selectedCaseKeys.size > 0"
+            type="button"
+            class="case-menu-item case-menu-item--danger"
+            :disabled="uploading"
+            @click="menuDeleteChecked"
+          >
+            {{ $t('testdataWorkspace.deleteSelectedCases', { n: selectedCaseKeys.size }) }}
+          </button>
+        </div>
+      </Transition>
+    </Teleport>
     <dialog
       v-if="removingGroupIndex >= 0"
       open
@@ -1207,23 +1316,32 @@ watch(
     transition: none;
   }
 }
-.case-delete-wrap {
+/* 行尾删除按钮（分数右侧）：幽灵红样式，确认气泡挂在按钮正下方 */
+.case-row-actions {
   position: relative;
-  align-self: flex-start;
+  display: flex;
+  justify-content: flex-end;
 }
-.case-delete-btn {
-  background: #dc2626;
-  border-color: #dc2626;
-  color: #fff;
+.case-row-del {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+  color: #dc2626;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
 }
-.case-delete-btn:hover:not(:disabled) {
-  background: #b91c1c;
-  border-color: #b91c1c;
+.case-row-del:hover:not(:disabled) {
+  background: color-mix(in srgb, #dc2626 12%, transparent);
+  border-color: color-mix(in srgb, #dc2626 45%, transparent);
 }
 .case-delete-pop {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  right: 0;
   z-index: 30;
   display: flex;
   flex-direction: column;
@@ -1253,6 +1371,37 @@ watch(
 .case-pop-btn--confirm:hover:not(:disabled) {
   background: #b91c1c;
   border-color: #b91c1c;
+}
+/* 右键菜单：跟随光标的固定定位小卡片 */
+.case-context-menu {
+  position: fixed;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  min-width: 170px;
+  padding: 4px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 22%);
+}
+.case-menu-item {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.case-menu-item:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.case-menu-item--danger {
+  color: #dc2626;
+}
+.case-menu-item--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, #dc2626 12%, transparent);
 }
 .case-expand-head {
   display: flex;
