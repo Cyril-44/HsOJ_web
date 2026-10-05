@@ -93,10 +93,10 @@ export const problemApi = {
     unwrapResponse<List<DeletedProblemSummary>>(
       http.get('/admin/problems/trash', { params: query }),
     ),
-  /** 发起 LLM 翻译（202 任务；409 目标语言已存在；503 服务未配置）。 */
+  /** 发起 LLM 翻译（202 任务；429 普通用户超 1h/3 题；503 服务未配置）。 */
   translate: (
     slug: string,
-    payload: { targetLocale: string },
+    payload: { targetLocale: string; sourceBranch?: string },
   ) =>
     unwrapResponse<TranslationTask>(http.post(`/problems/${slug}/translate`, payload)),
   /** 轮询翻译任务直至 done/failed。 */

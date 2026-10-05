@@ -8,6 +8,7 @@ import AdminPage from '../pages/AdminPage.vue'
 import AdminPermissionsPage from '../pages/AdminPermissionsPage.vue'
 import AdminUsersPage from '../pages/AdminUsersPage.vue'
 import AdminLogsPage from '../pages/AdminLogsPage.vue'
+import AdminTranslatePage from '../pages/AdminTranslatePage.vue'
 import AdminTrashPage from '../pages/AdminTrashPage.vue'
 import DrivePage from '../pages/DrivePage.vue'
 import HomePage from '../pages/HomePage.vue'
@@ -104,6 +105,12 @@ const routes: RouteRecordRaw[] = [
         path: 'admin/logs',
         component: AdminLogsPage,
         meta: { title: 'adminLogs.title', authRequired: true },
+      },
+      // 翻译队列：实时排队/执行中的 LLM 翻译任务（管理员）。
+      {
+        path: 'admin/translate',
+        component: AdminTranslatePage,
+        meta: { title: 'adminTranslate.title', authRequired: true },
       },
       {
         path: 'admin/problems/trash',

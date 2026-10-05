@@ -304,12 +304,15 @@ export type LanguageCatalogEntry = {
 export type TranslationTask = {
   id: string
   problemSlug: string
+  sourceBranch?: string
   targetLocale: Locale
   actor: string
   status: 'pending' | 'running' | 'done' | 'failed'
   error?: string
   createdAt: string
   finishedAt?: string | null
+  /** pending 时的排队位置（1 = 下一个执行）；其余状态为 0/缺省。 */
+  queuePosition?: number
 }
 
 /** 翻译服务配置（openapi LLMConfig；GET 返回脱敏 apiKey）。 */

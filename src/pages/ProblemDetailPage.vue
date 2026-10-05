@@ -114,27 +114,18 @@ const mySubmissions = ref<SubmissionView[]>([])
 const relatedContests = ref<ContestRules[]>([])
 const translationTasks = ref<TranslationTask[]>([])
 /**
- * 翻译方向由题目现状决定：只有一种语言时补译另一种（中→英 / 英→中）；
- * 两种语言齐全或都没有时隐藏按钮。
+ * 可翻译目标语言：两个系统语言始终可选——重译已有语言、甚至同语言润色
+ * 都允许，全部交给 LLM 处理；源 = 当前打开的分支。
  */
-/** 可翻译方向：有非 AI 源分支即可发起；结果落为 AI-中译英-YYYYMMDD /
- * AI-英译中-YYYYMMDD 分支，同日重译覆盖同名分支。 */
 const translateTargets = computed<('zh-CN' | 'en-US')[]>(() => {
-  const sources = availableContents(
-    problem.value?.currentRevision.branches ?? [],
-  ).filter((item) => !item.branch.startsWith('AI-'))
-  if (sources.length === 0) return []
-  const hints = new Set(sources.map((item) => item.language ?? ''))
-  const targets: ('zh-CN' | 'en-US')[] = []
-  if (!hints.has('en-US')) targets.push('en-US')
-  if (!hints.has('zh-CN')) targets.push('zh-CN')
-  return targets
+  const source = content.value
+  return source && source.title.trim() ? ['zh-CN', 'en-US'] : []
 })
 const isTranslating = ref(false)
 const translateError = useNotificationMessage('error')
 const translateOk = useNotificationMessage('success')
 /**
- * 发起翻译。overwrite=true 仅用于重译已有语言（需确认）。
+ * 发起翻译：源分支 = 当前打开的分支，目标语言任意（含同语言润色）。
  * 任务后台执行：2s 轮询直至 done/failed；done 后刷新详情。
  */
 async function startTranslate(targetLocale: string) {
@@ -144,6 +135,7 @@ async function startTranslate(targetLocale: string) {
   try {
     const task = await problemApi.translate(slug.value, {
       targetLocale,
+      sourceBranch: selectedBranch.value,
     })
     translateOk.value = t('translation.queued')
     await pollTask(task.id)
@@ -175,6 +167,9 @@ async function pollTask(taskId: string) {
         error: task.error || t('translation.failedUnknown'),
       })
       return
+    }
+    if (task.status === 'pending' && task.queuePosition) {
+      translateOk.value = t('translation.queuedAt', { n: task.queuePosition })
     }
   }
 }

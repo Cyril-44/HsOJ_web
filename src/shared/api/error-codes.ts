@@ -36,6 +36,7 @@ export const API_ERROR_KEYS: Record<string, string> = {
   join_closed: 'apiError.join_closed',
   domain_blacklisted: 'apiError.domain_blacklisted',
   owner_immovable: 'apiError.owner_immovable',
+  translation_rate_limited: 'apiError.translation_rate_limited',
   rank_insufficient: 'apiError.rank_insufficient',
   promotion_requires_super_admin: 'apiError.promotion_requires_super_admin',
   permission_hierarchy_violation: 'apiError.permission_hierarchy_violation',

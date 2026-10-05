@@ -12,6 +12,9 @@
     <RouterLink to="/admin/logs">
       {{ $t('adminTabs.logs') }}
     </RouterLink>
+    <RouterLink to="/admin/translate">
+      {{ $t('adminTabs.translate') }}
+    </RouterLink>
     <RouterLink to="/admin/problems/trash">
       {{ $t('adminTabs.trash') }}
     </RouterLink>

@@ -1,0 +1,244 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '../features/auth/stores/auth'
+import { http, unwrapResponse } from '../shared/api/http'
+import { useUserNames } from '../shared/user-names/useUserNames'
+import AdminTabs from '../features/admin/components/AdminTabs.vue'
+import type { Locale } from '../shared/i18n/types'
+
+/**
+ * 管理后台 · 翻译队列（/admin/translate）：3s 轮询实时展示翻译任务——
+ * 排队（含队列位置）/执行中/完成/失败，源分支 → 目标语言、发起人、
+ * 错误信息与耗时。最多 3 并发；普通用户 1 小时 3 题（管理员不限）。
+ */
+type TranslateTaskView = {
+  id: string
+  problemSlug: string
+  sourceBranch?: string
+  targetLocale: Locale
+  actor: string
+  status: 'pending' | 'running' | 'done' | 'failed'
+  error?: string
+  createdAt: string
+  finishedAt?: string | null
+  queuePosition?: number
+}
+
+const { t } = useI18n()
+const auth = useAuthStore()
+const { resolve: resolveUserName } = useUserNames()
+
+const tasks = ref<TranslateTaskView[]>([])
+const isLoading = ref(true)
+const errorMessage = ref('')
+/** 只看进行中（排队 + 执行中）。 */
+const activeOnly = ref(false)
+let timer = 0
+let generation = 0
+
+const visibleTasks = computed(() =>
+  activeOnly.value
+    ? tasks.value.filter((task) => task.status === 'pending' || task.status === 'running')
+    : tasks.value,
+)
+const pendingCount = computed(
+  () => tasks.value.filter((task) => task.status === 'pending').length,
+)
+const runningCount = computed(
+  () => tasks.value.filter((task) => task.status === 'running').length,
+)
+
+async function load() {
+  const run = ++generation
+  try {
+    const result = await unwrapResponse<{ items: TranslateTaskView[] }>(
+      http.get('/admin/translate/tasks'),
+    )
+    if (run !== generation) return
+    tasks.value = result.items
+    errorMessage.value = ''
+  } catch (error) {
+    if (run === generation) errorMessage.value = String(error)
+  } finally {
+    if (run === generation) isLoading.value = false
+  }
+}
+
+function languageLabel(code: string): string {
+  return code === 'zh-CN' ? t('locale.zhCN') : t('locale.enUS')
+}
+
+function statusLabel(task: TranslateTaskView): string {
+  switch (task.status) {
+    case 'pending':
+      return task.queuePosition ? t('adminTranslate.queuedAt', { n: task.queuePosition }) : t('adminTranslate.pending')
+    case 'running':
+      return t('adminTranslate.running')
+    case 'done':
+      return t('adminTranslate.done')
+    default:
+      return t('adminTranslate.failed')
+  }
+}
+
+function statusClass(status: TranslateTaskView['status']): string {
+  return `translate-status translate-status--${status}`
+}
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleString()
+}
+
+/** 任务耗时（执行中 = 至今）。 */
+function duration(task: TranslateTaskView): string {
+  const end = task.finishedAt ? new Date(task.finishedAt).getTime() : Date.now()
+  const seconds = Math.max(0, Math.round((end - new Date(task.createdAt).getTime()) / 1000))
+  if (seconds < 60) return `${seconds}s`
+  return `${Math.floor(seconds / 60)}m${seconds % 60}s`
+}
+
+onMounted(() => {
+  void load()
+  timer = window.setInterval(() => void load(), 3000)
+})
+onBeforeUnmount(() => window.clearInterval(timer))
+void auth
+</script>
+
+<template>
+  <section class="page">
+    <AdminTabs />
+    <div class="page-heading">
+      <div>
+        <h1>{{ $t('adminTranslate.title') }}</h1>
+        <p class="muted">
+          {{ $t('adminTranslate.summary', { running: runningCount, pending: pendingCount }) }}
+        </p>
+      </div>
+      <label class="translate-filter">
+        <input
+          v-model="activeOnly"
+          type="checkbox"
+        >
+        {{ $t('adminTranslate.activeOnly') }}
+      </label>
+    </div>
+
+    <p
+      v-if="errorMessage"
+      class="error"
+    >
+      {{ errorMessage }}
+    </p>
+    <p
+      v-else-if="!isLoading && visibleTasks.length === 0"
+      class="muted"
+    >
+      {{ $t('adminTranslate.empty') }}
+    </p>
+
+    <div
+      v-else
+      class="card"
+    >
+      <table class="translate-table">
+        <thead>
+          <tr>
+            <th>{{ $t('adminTranslate.colStatus') }}</th>
+            <th>{{ $t('adminTranslate.colProblem') }}</th>
+            <th>{{ $t('adminTranslate.colDirection') }}</th>
+            <th>{{ $t('adminTranslate.colActor') }}</th>
+            <th>{{ $t('adminTranslate.colCreatedAt') }}</th>
+            <th>{{ $t('adminTranslate.colDuration') }}</th>
+            <th>{{ $t('adminTranslate.colError') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="task in visibleTasks"
+            :key="task.id"
+          >
+            <td>
+              <span :class="statusClass(task.status)">{{ statusLabel(task) }}</span>
+            </td>
+            <td>
+              <RouterLink :to="`/problems/${task.problemSlug}`">
+                {{ task.problemSlug }}
+              </RouterLink>
+            </td>
+            <td class="mono">
+              {{ task.sourceBranch || '—' }} → {{ languageLabel(task.targetLocale) }}
+            </td>
+            <td>{{ resolveUserName(task.actor) || task.actor.slice(0, 8) }}</td>
+            <td>{{ formatTime(task.createdAt) }}</td>
+            <td>{{ duration(task) }}</td>
+            <td
+              class="translate-error"
+              :title="task.error"
+            >
+              {{ task.error ? task.error.slice(0, 120) : '—' }}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.translate-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.translate-table {
+  width: 100%;
+  font-size: 13px;
+  border-collapse: collapse;
+}
+.translate-table th,
+.translate-table td {
+  padding: 6px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.translate-table th {
+  font-size: 11.5px;
+  opacity: 0.65;
+}
+.translate-status {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.translate-status--pending {
+  background: color-mix(in srgb, #f08c00 16%, transparent);
+  color: #b06800;
+}
+.translate-status--running {
+  background: color-mix(in srgb, #1971c2 16%, transparent);
+  color: #1864ab;
+}
+.translate-status--done {
+  background: color-mix(in srgb, #2f9e44 16%, transparent);
+  color: #2b8a3e;
+}
+.translate-status--failed {
+  background: color-mix(in srgb, #e03131 14%, transparent);
+  color: #c92a2a;
+}
+.translate-error {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #c92a2a;
+}
+</style>
