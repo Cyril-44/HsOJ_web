@@ -1,15 +1,18 @@
 export type JudgeAsset =
   { text: string; fileId?: never } | { fileId: string; text?: never }
+export type JudgeWrap = { prepend?: JudgeAsset; append?: JudgeAsset }
 export type JudgeConfig = {
   checker?:
     | { kind: 'default' | 'token'; source?: never }
     | { kind: 'testlib'; source: JudgeAsset }
   interactor?: JudgeAsset
   communication?:
-    | { mode: 'dual_source'; harness?: never }
-    | { mode: 'single_source'; harness: JudgeAsset }
+    | { mode: 'dual_source'; harness?: never; main?: JudgeWrap; partner?: JudgeWrap }
+    | { mode: 'single_source'; harness: JudgeAsset; main?: never; partner?: never }
   headers?: { name: string; source: JudgeAsset }[]
-  wrap?: { prepend?: JudgeAsset; append?: JudgeAsset }
+  wrap?: JudgeWrap
+  /** 传统题文件 IO：重定向 stdin/stdout 到指定文件名。 */
+  fileIO?: { input: string; output: string }
 }
 export const SOURCE_LIMIT = 1024 * 1024
 export function isDualSource(type: string, config?: JudgeConfig) {
@@ -22,6 +25,17 @@ export function defaultJudgeConfig(type: string): JudgeConfig {
   if (type === 'communication')
     return { interactor: { text: '' }, communication: { mode: 'dual_source' } }
   return {}
+}
+function wrapOf(wrap: JudgeWrap): JudgeWrap {
+  const out: JudgeWrap = {}
+  if (wrap.prepend) out.prepend = asset(wrap.prepend)
+  if (wrap.append) out.append = asset(wrap.append)
+  if (!out.prepend && !out.append) throw new Error('judgeConfig.wrapRequired')
+  return out
+}
+/** 文件 IO 名：裸文件名（可含目录？不允许），字母数字._-，防路径逃逸。 */
+function fileNameOk(name: string): boolean {
+  return /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/.test(name) && !name.includes('..')
 }
 function asset(value: JudgeAsset | undefined): JudgeAsset {
   if (!value || (value.text !== undefined) === (value.fileId !== undefined))
@@ -64,8 +78,23 @@ export function serializeJudgeConfig(
             mode: 'single_source',
             harness: asset(config.communication.harness),
           }
-        : { mode: 'dual_source' }
+        : {
+            mode: 'dual_source',
+            ...(config.communication.main ? { main: wrapOf(config.communication.main) } : {}),
+            ...(config.communication.partner ? { partner: wrapOf(config.communication.partner) } : {}),
+          }
   }
+  if (type === 'traditional' && config.fileIO) {
+    const input = config.fileIO.input.trim()
+    const output = config.fileIO.output.trim()
+    if (input || output) {
+      if (!fileNameOk(input) || !fileNameOk(output))
+        throw new Error('judgeConfig.fileIOName')
+      result.fileIO = { input, output }
+    }
+  }
+  // Output Only 不编译：头文件/包装片段即使残留也不下发。
+  if (type === 'output_only') return result
   if (config.headers?.length) {
     const names = new Set<string>()
     result.headers = config.headers.map((header) => {

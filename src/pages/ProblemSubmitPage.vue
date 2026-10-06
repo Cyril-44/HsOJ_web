@@ -221,14 +221,12 @@ async function submit() {
     })
     await router.push(`/submissions/${submission.id}`)
   } catch (error: unknown) {
-    // 语言门禁（400 invalid_input）：提示并回退到允许列表第一项。
-    if (
-      isAxiosError(error) &&
-      error.response?.status === 400 &&
-      (error.response.data as { error?: { code?: string } })?.error?.code ===
-        'invalid_input' &&
-      pinnedLanguages(problem.value)
-    ) {
+    const code = isAxiosError(error)
+      ? (error.response?.data as { error?: { code?: string } })?.error?.code
+      : undefined
+    // 仅真正的语言门禁提示并回退；其余（测试数据未发布/配置无效等）
+    // 走错误码目录给出准确文案。
+    if (code === 'unsupported_language') {
       errorMessage.value = t('problemSubmit.languageNotSupported')
       const first = firstLanguageRef(problem.value)
       if (first) fallbackTo(first)

@@ -19,6 +19,15 @@ defineProps<{ type: string; config: JudgeConfig }>()
     <p v-if="isDualSource(type, config)">
       {{ $t('judgeConfig.dualHint') }}
     </p>
+    <p v-if="isDualSource(type, config) && (config.communication?.main || config.communication?.partner)">
+      {{ $t('judgeConfig.perSourceWrapHint') }}
+      <template v-if="config.communication?.main">
+        {{ $t('judgeConfig.mainProgram') }}✓
+      </template>
+      <template v-if="config.communication?.partner">
+        {{ $t('judgeConfig.partnerProgram') }}✓
+      </template>
+    </p>
     <p v-if="config.headers?.length">
       {{ $t('judgeConfig.includeHint') }}
       <code

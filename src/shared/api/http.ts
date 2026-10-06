@@ -218,13 +218,16 @@ async function refreshAccessToken(): Promise<string> {
   if (usedToken !== null && usedToken !== readStoredToken())
     return readStoredToken() as string
   // 拿锁；拿不到说明别的标签正在刷 —— 轮询等它把新 token 写进 localStorage。
+  // 等锁超时绝不能无锁硬刷（和持锁标签抢同一次性 cookie，输家会把整
+  // 个会话判死）：宁可按瞬态错误上抛。
   const deadline = Date.now() + REFRESH_LOCK_TTL_MS + 2_000
   while (!acquireRefreshLock(tabOwnerId)) {
     await wait(120)
     const current = readStoredToken()
-    if (usedToken !== null && current && current !== usedToken && tokenUsable(current))
+    if (current && current !== usedToken && tokenUsable(current))
       return current
-    if (Date.now() > deadline) break
+    if (Date.now() > deadline)
+      throw new Error(i18n.global.t('errors.network') as string)
   }
   refreshInFlight = performRefresh()
   try {
@@ -376,8 +379,13 @@ http.interceptors.response.use(
       ) {
         clearFileResources()
         localStorage.removeItem('oj.accessToken')
+        return Promise.reject(error)
       }
-      return Promise.reject(error)
+      // 瞬态失败（后端重启/网络抖动）：把原始 401 换成可重试的网络错误
+      // 展示，避免误导性的“登录状态已失效”——会话本身仍然有效。
+      return Promise.reject(
+        new Error(i18n.global.t('errors.network') as string),
+      )
     }
   },
 )

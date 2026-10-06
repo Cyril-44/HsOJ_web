@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { JudgeConfig } from '../judge-config'
+import type { JudgeConfig, JudgeWrap } from '../judge-config'
 import JudgeAssetField from './JudgeAssetField.vue'
 const model = defineModel<JudgeConfig>({ required: true })
 defineProps<{ type: string; slug?: string }>()
@@ -29,6 +29,24 @@ function toggleWrap(field: 'prepend' | 'append', checked: boolean) {
       delete model.value.wrap
   }
 }
+/** 双源通信题：每份代码独立的编译包装片段。 */
+function toggleSourceWrap(role: 'main' | 'partner', field: 'prepend' | 'append', checked: boolean) {
+  const communication = model.value.communication
+  if (!communication || communication.mode !== 'dual_source') return
+  const wrap: JudgeWrap = (communication[role] ??= {})
+  if (checked) wrap[field] = { text: '' }
+  else {
+    delete wrap[field]
+    if (!wrap.prepend && !wrap.append) delete communication[role]
+  }
+}
+const fileIOEnabled = computed({
+  get: () => Boolean(model.value.fileIO),
+  set: (enabled: boolean) => {
+    if (enabled) model.value.fileIO = { input: '', output: '' }
+    else delete model.value.fileIO
+  },
+})
 </script>
 <template>
   <section class="judge-config">
@@ -73,8 +91,66 @@ function toggleWrap(field: 'prepend' | 'append', checked: boolean) {
         :slug="slug"
         @busy="emit('busy', $event)"
       />
+      <!-- 双源：每份代码各自的编译包装片段 -->
+      <template v-if="model.communication?.mode === 'dual_source'">
+        <div
+          v-for="role in ['main', 'partner'] as const"
+          :key="role"
+          class="card source-wrap"
+        >
+          <h4>{{ role === 'main' ? $t('judgeConfig.mainProgram') : $t('judgeConfig.partnerProgram') }}</h4>
+          <template
+            v-for="field in ['prepend', 'append'] as const"
+            :key="field"
+          >
+            <label class="checkbox-label"><input
+              type="checkbox"
+              :checked="!!model.communication[role]?.[field]"
+              @change="
+                toggleSourceWrap(role, field, ($event.target as HTMLInputElement).checked)
+              "
+            >{{ $t(`judgeConfig.${field}`) }}</label>
+            <JudgeAssetField
+              v-if="model.communication[role]?.[field]"
+              v-model="model.communication[role]![field]!"
+              :label="$t(`judgeConfig.${field}`)"
+              :slug="slug"
+              @busy="emit('busy', $event)"
+            />
+          </template>
+        </div>
+      </template>
     </template>
-    <h3>{{ $t('judgeConfig.headers') }}</h3>
+    <!-- 传统题：文件 IO 重定向 -->
+    <template v-if="type === 'traditional'">
+      <label class="checkbox-label"><input
+        v-model="fileIOEnabled"
+        type="checkbox"
+      >{{ $t('judgeConfig.fileIO') }}</label>
+      <div
+        v-if="model.fileIO"
+        class="card fileio-fields"
+      >
+        <label>{{ $t('judgeConfig.fileIOInput')
+        }}<input
+          v-model="model.fileIO.input"
+          placeholder="xxx.in"
+          maxlength="128"
+        ></label>
+        <label>{{ $t('judgeConfig.fileIOOutput')
+        }}<input
+          v-model="model.fileIO.output"
+          placeholder="xxx.out"
+          maxlength="128"
+        ></label>
+        <p class="muted">
+          {{ $t('judgeConfig.fileIOHint') }}
+        </p>
+      </div>
+    </template>
+    <!-- Output Only 不编译：不提供头文件与编译包装片段。 -->
+    <template v-if="type !== 'output_only'">
+      <h3>{{ $t('judgeConfig.headers') }}</h3>
     <div
       v-for="(header, index) in model.headers ?? []"
       :key="index"
@@ -107,7 +183,9 @@ function toggleWrap(field: 'prepend' | 'append', checked: boolean) {
     >
       {{ $t('judgeConfig.addHeader') }}
     </button>
-    <h3>{{ $t('judgeConfig.wrap') }}</h3>
+    </template>
+    <h3 v-if="type !== 'output_only'">{{ $t('judgeConfig.wrap') }}</h3>
+    <template v-if="type !== 'output_only'">
     <template
       v-for="field in ['prepend', 'append'] as const"
       :key="field"
@@ -127,6 +205,7 @@ function toggleWrap(field: 'prepend' | 'append', checked: boolean) {
         @busy="emit('busy', $event)"
       />
     </template>
+    </template>
   </section>
 </template>
 <style scoped>
@@ -140,4 +219,8 @@ function toggleWrap(field: 'prepend' | 'append', checked: boolean) {
 .header-field {
   padding: 16px;
 }
+.source-wrap h4 { margin: 0 0 8px; }
+.fileio-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.fileio-fields label { flex: 1 1 180px; display: flex; flex-direction: column; gap: 4px; }
+.fileio-fields .muted { flex-basis: 100%; margin: 0; }
 </style>
