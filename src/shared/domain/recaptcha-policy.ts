@@ -1,28 +1,38 @@
-export type RecaptchaPolicy = { version: 'v2' | 'v3'; action: string }
-
-/** Frontend policy: only sensitive auth writes use v2; other protected operations use v3. */
-export function recaptchaPolicy(
-  path: string,
-  method: string,
-): RecaptchaPolicy | null {
+/**
+ * API 层集中式 V3 验证码策略——唯一的「哪个请求需要哪个 action」清单。
+ *
+ * http 拦截器与裸 fetch/XHR 传输（文件上传）在发送时查询此表并静默注入
+ * X-Recaptcha-Token；页面与组件完全不感知验证码。仅两处例外由调用方
+ * 显式覆盖（URL 无法判断文件类别）：文件下载对 assets 跳过、对
+ * testdata/userdata 传 file_download。
+ *
+ * 登录是全站唯一的 V2 交互验证：LoginPage 内嵌 V2 组件并自带 token，
+ * 本表对 /auth/login 返回 null。
+ */
+export function recaptchaPolicy(path: string, method: string): string | null {
   const root = path.split('/')[1]
-  if (root === 'admin') return { version: 'v3', action: 'admin' }
-  if (!['post', 'put', 'patch', 'delete'].includes(method.toLowerCase()))
+  const verb = method.toLowerCase()
+
+  if (verb === 'get') {
+    if (root === 'admin') return 'admin'
+    // 测试点小文件预览（防抓取）与个人云盘下载需要 file_read/file_download；
+    // /files/{id}/raw 因类别不明交由调用方显式传入（见文件 api）。
+    if (/^\/problems\/[^/]+\/testdata\/files\/[^/]+\/preview$/.test(path))
+      return 'file_read'
+    if (/^\/drives\/me\/files\/[^/]+\/(raw|download-url)$/.test(path))
+      return 'file_download'
     return null
+  }
+  if (!['post', 'put', 'patch', 'delete'].includes(verb)) return null
   if (root === 'auth') {
-    // Session management is cookie-bearer and runs in the background
-    // (the 401 retry fires refresh automatically): demanding an
-    // interactive checkbox here pops the fullscreen challenge modal at
-    // arbitrary times and any dismissal logs the user out.
-    if (/^\/auth\/(refresh|logout)(?:\/|$)/.test(path)) return null
-    return { version: 'v2', action: 'auth' }
+    // login 的 V2 token 由登录页提供；refresh/logout 是后台 cookie 操作。
+    if (/^\/auth\/(login|refresh|logout)(?:\/|$)/.test(path)) return null
+    return 'auth'
   }
-  if (/^\/posts\/[^/]+\/comments(?:\/|$)/.test(path)) {
-    return { version: 'v3', action: 'comment_publish' }
-  }
-  if (path.startsWith('/teams/join'))
-    return { version: 'v3', action: 'team_join' }
+  if (/^\/posts\/[^/]+\/comments(?:\/|$)/.test(path)) return 'comment_publish'
+  if (path.startsWith('/teams/join')) return 'team_join'
   const actions: Record<string, string> = {
+    files: 'file_write',
     drives: 'file_write',
     domains: 'domain_admin',
     problems: 'problem_write',
@@ -36,5 +46,5 @@ export function recaptchaPolicy(
     'discussion-posts': 'discussion_publish',
     clipboard: 'content_publish',
   }
-  return actions[root] ? { version: 'v3', action: actions[root] } : null
+  return actions[root] ?? null
 }

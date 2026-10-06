@@ -1,6 +1,7 @@
 import { apiBaseUrl, createIdempotencyKey } from '../../shared/api/http'
 import { apiErrorMessageKey } from '../../shared/api/error-codes'
 import { ensureRecaptchaV3Token } from '../../shared/domain/useRecaptcha'
+import { recaptchaPolicy } from '../../shared/domain/recaptcha-policy'
 import { i18n } from '../../shared/i18n'
 import {
   clearFileResources,
@@ -51,7 +52,9 @@ export async function fileRequest(
   options: {
     method?: string
     payload?: unknown
-    action?: string
+    /** 缺省由集中验证码策略表按 path+method 推导；下载端点因类别不明
+     * 由调用方显式传入（assets 传 null 跳过，其余 file_download）。 */
+    action?: string | null
     /** 外链导入等慢请求需要放宽超时（默认 30s）。 */
     timeoutMs?: number
   } = {},
@@ -83,10 +86,12 @@ export async function fileRequest(
         i18n.global.t('files.loginRequired'),
       )
   }
+  // null 表示调用方明确豁免（assets）；undefined 才按策略表推导。
+  const action = options.action !== undefined ? options.action : recaptchaPolicy(path, options.method ?? 'GET')
   try {
     for (let attempt = 0; ; attempt++) {
-      if (options.action) {
-        const captcha = await ensureRecaptchaV3Token(options.action)
+      if (action) {
+        const captcha = await ensureRecaptchaV3Token(action)
         if (captcha) headers['X-Recaptcha-Token'] = captcha
       }
       checkSession()
@@ -122,7 +127,7 @@ export async function fileRequest(
         attempt === 0 &&
         response.status === 403 &&
         ['recaptcha_failed', 'recaptcha_required'].includes(code) &&
-        options.action
+        action
       )
         continue
       const keys: Record<number, string> = {
@@ -178,10 +183,11 @@ export const fileApi = {
     assertFileContent(payload)
     if (payload.category === 'testdata' && !payload.problemSlug.trim())
       throw new Error(i18n.global.t('files.problemRequired'))
+    // assets 上传后端免验证码：与后端豁免对齐，省一次 v3 execute。
     return fileJson<StoredFile>('/files', {
       method: 'POST',
       payload,
-      action: payload.category === 'assets' ? undefined : 'file_write',
+      action: payload.category === 'assets' ? null : undefined,
     })
   },
   /**
@@ -206,7 +212,7 @@ export const fileApi = {
       )
     const token = sessionToken()
     const generation = resourceGeneration.value
-    const action = payload.category === 'assets' ? undefined : 'file_write'
+    const action = payload.category === 'assets' ? null : recaptchaPolicy('/files/upload', 'POST')
     const send = (captchaToken: string | null) =>
       new Promise<{ status: number; code: string; body: string }>((resolve, reject) => {
         const form = new FormData()
@@ -280,19 +286,19 @@ export const fileApi = {
     return fileJson<StoredFile>('/files/import', {
       method: 'POST',
       payload,
-      action: payload.category === 'assets' ? undefined : 'file_write',
+      action: payload.category === 'assets' ? null : undefined,
       timeoutMs: 120_000,
     })
   },
   pointer: (id: string, category?: FileCategory) =>
     fileJson<FileDownload>(`${idPath(id)}/download-url`, {
-      action: category === 'assets' ? undefined : 'file_download',
+      action: category === 'assets' ? null : 'file_download',
     }),
   async blob(id: string, category?: FileCategory) {
     const token = sessionToken()
     const generation = resourceGeneration.value
     const response = await fileRequest(`${idPath(id)}/raw`, {
-      action: category === 'assets' ? undefined : 'file_download',
+      action: category === 'assets' ? null : 'file_download',
     })
     const blob = await response.blob()
     if (

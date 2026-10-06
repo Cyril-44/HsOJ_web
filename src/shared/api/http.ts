@@ -7,7 +7,6 @@ import {
   isRecaptchaV3Configured,
 } from '../domain/useRecaptcha'
 import { recaptchaPolicy } from '../domain/recaptcha-policy'
-import { requestRecaptchaV2Token } from '../domain/recaptcha-challenge'
 import { API_ERROR_REASON_KEYS, apiErrorMessageKey } from './error-codes'
 
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
@@ -97,21 +96,19 @@ http.interceptors.request.use(async (config) => {
   const target = new URL(http.getUri(config), window.location.origin)
   const basePath = base.pathname.replace(/\/$/, '')
   if (target.origin === base.origin && (!basePath || target.pathname.startsWith(`${basePath}/`))) {
-    const policy = recaptchaPolicy(target.pathname.slice(basePath.length), method || 'get')
-    ;(config as CaptchaRetryConfig)._captchaAction = policy?.version === 'v3' ? policy.action : undefined
-    if (policy && !config.headers['X-Recaptcha-Token']) {
+    const action = recaptchaPolicy(target.pathname.slice(basePath.length), method || 'get')
+    ;(config as CaptchaRetryConfig)._captchaAction = action ?? undefined
+    if (action && !config.headers['X-Recaptcha-Token']) {
       // token 获取失败不中止请求：无 token 照发，由后端给出精确的
       // recaptcha_required/failed 错误，而不是误导性的“无法连接 API”。
       // （连发多写时每次都要新 token；验证码网络慢不应吞掉整条请求链。）
       try {
-        const captcha = policy.version === 'v3'
-          ? await ensureRecaptchaV3Token(policy.action)
-          : await requestRecaptchaV2Token()
+        const captcha = await ensureRecaptchaV3Token(action)
         if (captcha) config.headers['X-Recaptcha-Token'] = captcha
       } catch (cause) {
         console.warn(
           'recaptcha token unavailable; sending without it',
-          policy.action,
+          action,
           cause instanceof Error ? cause.message : cause,
         )
       }

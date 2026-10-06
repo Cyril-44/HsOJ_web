@@ -76,9 +76,31 @@ try {
     .map((r) => r.token)
   assert.equal(loginTokens.length, 2)
   assert.equal(new Set(loginTokens).size, 2)
+  // 登录控件过期后提交应被重新禁用（唯一保留的 V2 组件只在登录页）。
+  await page.evaluate(() => {
+    window.widgets.at(-1).options['expired-callback']()
+  })
+  assert(await submit.isDisabled())
+
+  // 注册页没有任何验证码组件：提交由 http 层静默注入 V3（auth action）。
   await page.locator('a[href="/register"]').click()
-  await page.getByRole('button', { name: 'Mock checkbox' }).waitFor()
+  await page.locator('input[autocomplete=nickname]').waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Mock checkbox' }).count(), 0)
+  await page.locator('input[autocomplete=nickname]').fill('Smoke User')
+  await page.locator('input[type=email]').fill('smoke@example.com')
+  await page.locator('input[autocomplete=new-password]').first().fill('smoke-password-123')
+  await page.locator('input[autocomplete=new-password]').nth(1).fill('smoke-password-123')
+  await page.locator('button[type=submit]').click()
+  await page.waitForFunction(() =>
+    window.__smokeRegisterSent === true ||
+    document.querySelectorAll('form')[0] !== undefined,
+  ).catch(() => undefined)
+  await page.waitForTimeout(300)
+  const registerCall = requests.find((r) => r.path.endsWith('/auth/register'))
+  assert(registerCall, 'register request must fire')
+  assert(registerCall.token.startsWith('auth-'), `register token: ${registerCall.token}`)
   assert.equal(scriptLoads, 1)
+
   // Exercise the same HTTP client all pages use, including concurrent v3 requests.
   await page.evaluate(async () => {
     const { http } = await import('/src/shared/api/http.ts')
@@ -97,21 +119,19 @@ try {
       .token.startsWith('comment_publish-'),
   )
   assert.equal(scriptLoads, 1)
-  await page.evaluate(() => {
-    window.widgets.at(-1).options['expired-callback']()
-  })
-  assert(await submit.isDisabled())
   // Non-auth operations must complete silently without a checkbox dialog.
   await page.evaluate(async () => {
     const { http } = await import('/src/shared/api/http.ts')
     await http.patch('/domains/0/profile', {})
     await http.get('/admin/users')
+    await http.get('/problems/sum/testdata/files/00000000-0000-4000-8000-000000000002/preview')
   })
   assert.equal(await page.getByRole('dialog').count(), 0)
   assert(requests.find(r => r.path.endsWith('/domains/0/profile')).token.startsWith('domain_admin-'))
   assert(requests.find(r => r.path.endsWith('/admin/users')).token.startsWith('admin-'))
+  assert(requests.find(r => r.path.endsWith('/preview')).token.startsWith('file_read-'))
   console.log(
-    'PASS: login gating/retry, no refresh on invalid credentials, SPA remount, shared v2/v3 loader, unique concurrent tokens/actions, expiry, silent non-auth verification',
+    'PASS: login V2 gating/retry/expiry, register silent V3, testdata preview token, shared v2/v3 loader, unique concurrent tokens/actions, silent non-auth verification',
   )
 } finally {
   await browser.close()

@@ -1,6 +1,6 @@
-import { http, unwrapResponse } from '../../shared/api/http'
-import { getApiErrorMessage } from '../../shared/api/http'
+import { http, unwrapResponse, getApiErrorMessage } from '../../shared/api/http'
 import { ensureRecaptchaV3Token } from '../../shared/domain/useRecaptcha'
+import { recaptchaPolicy } from '../../shared/domain/recaptcha-policy'
 
 /** 题目文件空间 API（openapi /problems/{slug}/files）。 */
 /** path 为相对路径（含目录，如 cases/1.in）——虚拟目录树。 */
@@ -29,10 +29,11 @@ async function uploadMultipart(
     }
     form.append('file', file, file.name.replace(/^.*\//, ''))
   }
-  // 该端点按 file_write 校验 v3 token；获取失败不阻断（后端给出精确错误）。
+  // action 由集中策略表推导（problem_write）；获取失败不阻断（后端给出精确错误）。
+  const action = recaptchaPolicy(`/problems/${slug}/files`, 'POST')
   let captcha = ''
   try {
-    captcha = (await ensureRecaptchaV3Token('problem_write')) ?? ''
+    captcha = (await ensureRecaptchaV3Token(action ?? 'problem_write')) ?? ''
   } catch {
     captcha = ''
   }
