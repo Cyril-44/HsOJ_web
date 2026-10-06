@@ -26,11 +26,18 @@ export function selectContent(
   )
 }
 export type BranchDraft = {
+  /** 稳定选中标识：分支名可改，id 不随重命名变化（选中态/编辑器 key 都用它）。 */
+  id: string
   branch: string
   language: string
   title: string
   mode: StatementMode
   drafts: Partial<Record<StatementMode, LocalizedContent>>
+}
+let nextDraftId = 0
+/** 每个分支草稿一个稳定 id；改名不影响选中与编辑器挂载。 */
+export function newDraftId() {
+  return `branch-${Date.now().toString(36)}-${(nextDraftId++).toString(36)}`
 }
 export function createBranchDraft(
   branch: string,
@@ -38,6 +45,7 @@ export function createBranchDraft(
 ): BranchDraft {
   const mode = content?.statementMode ?? 'standard'
   return {
+    id: newDraftId(),
     branch,
     language: content?.language ?? '',
     title: content?.title ?? '',

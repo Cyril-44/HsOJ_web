@@ -36,9 +36,9 @@ import StatementEditor from '../features/problem/components/StatementEditor.vue'
 import TagInput from '../features/problem/components/TagInput.vue'
 import {
   createBranchDraft,
+  newDraftId,
   serializeBranches,
   serializeDraft,
-  selectContent,
   activeDraft,
   reconcileContent,
   validBranchName,
@@ -222,7 +222,8 @@ async function persistMeta() {
 }
 
 const branchForms = ref<BranchDraft[]>([])
-const selectedBranch = ref('')
+/** 选中态挂在稳定 id 上：重命名分支不会把面板甩回第一个分支。 */
+const selectedBranchId = ref('')
 
 const isLoading = ref(true)
 const isSaving = ref(false)
@@ -248,7 +249,7 @@ const normalizedBranches = computed(() => serializeBranches(branchForms.value))
 const historyOpen = ref(false)
 const selectedForm = computed(
   () =>
-    branchForms.value.find((item) => item.branch === selectedBranch.value) ??
+    branchForms.value.find((item) => item.id === selectedBranchId.value) ??
     branchForms.value[0],
 )
 function parseTypeConfig(): JudgeConfig {
@@ -280,14 +281,14 @@ function nextBranchName() {
 function addBranch() {
   const draft = createBranchDraft(nextBranchName())
   branchForms.value.push(draft)
-  selectedBranch.value = draft.branch
+  selectedBranchId.value = draft.id
 }
 function removeBranch(draft: BranchDraft) {
   if (branchForms.value.length <= 1) return
   const index = branchForms.value.indexOf(draft)
   branchForms.value.splice(index, 1)
-  if (selectedBranch.value === draft.branch)
-    selectedBranch.value = branchForms.value[Math.max(0, index - 1)].branch
+  if (selectedBranchId.value === draft.id)
+    selectedBranchId.value = branchForms.value[Math.max(0, index - 1)].id
 }
 /** 分支排序：分支页签横向排列，左右移动调整顺序（最左为默认分支）。 */
 function moveBranch(draft: BranchDraft, delta: -1 | 1) {
@@ -420,6 +421,13 @@ function applyRestoredDraft(raw: string) {
     if (Array.isArray(state.languageDraft))
       languageDraft.value = state.languageDraft
     branchForms.value = state.branchForms
+    // 旧版本手稿没有稳定 id：补齐并让选中态落回原名对应的分支。
+    for (const form of branchForms.value)
+      if (!form.id) form.id = newDraftId()
+    selectedBranchId.value =
+      branchForms.value.find(
+        (item) => item.branch === selectedForm.value?.branch,
+      )?.id ?? branchForms.value[0]?.id ?? ''
     restoredDraftAt.value = parsed.savedAt ?? Date.now()
     draftSavedSnapshot = JSON.stringify(serializeDraftState())
     draftSavedAt.value = restoredDraftAt.value
@@ -456,13 +464,16 @@ function applyProblem(detail: ProblemDetail) {
     const previous = branchForms.value.find(
       (item) => item.branch === draft.branch,
     )
+    if (previous) draft.id = previous.id
     if (previous && previous.mode === draft.mode)
       reconcileContent(activeDraft(previous), draft.drafts[draft.mode]!)
   }
   branchForms.value = nextForms
-  selectedBranch.value =
-    selectContent(revision.branches, selectedBranch.value)?.branch ??
-    (nextForms[0]?.branch ?? '')
+  if (!nextForms.some((item) => item.id === selectedBranchId.value))
+    selectedBranchId.value =
+      nextForms.find(
+        (item) => item.branch === selectedForm.value?.branch,
+      )?.id ?? nextForms[0]?.id ?? ''
   // 服务端已确认的内容落地后，手稿即失效。
   clearDraftStash()
 }
@@ -498,7 +509,7 @@ async function load() {
       const seed = createBranchDraft('Default')
       seed.language = locale.value
       branchForms.value = [seed]
-      selectedBranch.value = seed.branch
+      selectedBranchId.value = seed.id
       tagDraft.value = []
       difficulty.value = 0
       languageDraft.value = DEFAULT_LANGUAGES.map((l) => ({ ...l }))
@@ -1144,11 +1155,11 @@ onBeforeUnmount(() => {
         <div class="tabs language-tabs">
           <button
             v-for="form in branchForms"
-            :key="form.branch"
-            :class="{ active: selectedBranch === form.branch }"
+            :key="form.id"
+            :class="{ active: selectedForm?.id === form.id }"
             type="button"
             :title="form.branch"
-            @click="selectedBranch = form.branch"
+            @click="selectedBranchId = form.id"
           >
             {{ form.branch }}
           </button>
@@ -1240,7 +1251,7 @@ onBeforeUnmount(() => {
             {{ $t('statement.branchHint') }}
           </p>
           <StatementEditor
-            :key="selectedForm.branch"
+            :key="selectedForm.id"
             v-model="branchForms[branchForms.indexOf(selectedForm)]"
           />
         </section>
