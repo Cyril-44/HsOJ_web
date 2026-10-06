@@ -390,64 +390,77 @@ onBeforeUnmount(() => releaseDrag(true))
               ↕ {{ section.title?.trim() || typeLabel(section.type) }}
             </div>
             <div class="ordered-item-body">
-              <button
-                type="button"
-                @click="insert(index, section.type)"
-              >
-                {{ $t('statement.insertAbove') }}
-              </button>
-              <div class="inline-toolbar">
-                <button
-                  type="button"
-                  class="drag-handle"
-                  :aria-label="$t('statement.drag')"
-                  @pointerdown="startDrag($event, 'section', index)"
+              <!-- 板块头：标题输入（Subtask 同款底部横线）+ 全部操作同行，插入按钮靠最右 -->
+              <div class="section-head">
+                <input
+                  v-model="section.title"
+                  class="section-title-input"
+                  :placeholder="typeLabel(section.type)"
+                  maxlength="255"
+                  :aria-label="$t('statement.sectionTitle')"
                 >
-                  ↕ {{ index + 1 }}
-                </button>
-                <button
-                  type="button"
-                  :disabled="index === 0"
-                  @click="moveItem(current.sections!, index, index - 1)"
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  :disabled="index === current.sections!.length - 1"
-                  @click="moveItem(current.sections!, index, index + 1)"
-                >
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  :disabled="current.sections!.length <= 1"
-                  @click="current.sections!.splice(index, 1)"
-                >
-                  {{ $t('statement.remove') }}
-                </button>
-                <select
-                  class="section-type"
-                  :value="section.type"
-                  :aria-label="$t('statement.sectionType')"
-                  @change="requestTypeChange($event, section)"
-                >
-                  <option value="markdown">
-                    Markdown
-                  </option>
-                  <option value="pdf">
-                    PDF
-                  </option>
-                  <option value="sample">
-                    {{ $t('statement.samples') }}
-                  </option>
-                </select>
+                <div class="inline-toolbar">
+                  <button
+                    type="button"
+                    class="drag-handle"
+                    :aria-label="$t('statement.drag')"
+                    @pointerdown="startDrag($event, 'section', index)"
+                  >
+                    ↕ {{ index + 1 }}
+                  </button>
+                  <button
+                    type="button"
+                    :disabled="index === 0"
+                    @click="moveItem(current.sections!, index, index - 1)"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    :disabled="index === current.sections!.length - 1"
+                    @click="moveItem(current.sections!, index, index + 1)"
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    :disabled="current.sections!.length <= 1"
+                    @click="current.sections!.splice(index, 1)"
+                  >
+                    {{ $t('statement.remove') }}
+                  </button>
+                  <select
+                    class="section-type"
+                    :value="section.type"
+                    :aria-label="$t('statement.sectionType')"
+                    @change="requestTypeChange($event, section)"
+                  >
+                    <option value="markdown">
+                      Markdown
+                    </option>
+                    <option value="pdf">
+                      PDF
+                    </option>
+                    <option value="sample">
+                      {{ $t('statement.samples') }}
+                    </option>
+                  </select>
+                  <button
+                    type="button"
+                    class="section-insert"
+                    @click="insert(index, section.type)"
+                  >
+                    {{ $t('statement.insertAbove') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="section-insert"
+                    @click="insert(index + 1, section.type)"
+                  >
+                    {{ $t('statement.insertBelow') }}
+                  </button>
+                </div>
               </div>
-              <label>{{ $t('statement.sectionTitle')
-              }}<input
-                v-model="section.title"
-                maxlength="255"
-              ></label>
               <MarkdownEditor
                 v-if="section.type === 'markdown'"
                 v-model="section.markdown"
@@ -461,12 +474,6 @@ onBeforeUnmount(() => releaseDrag(true))
                 :sample="section.sample"
                 editing
               />
-              <button
-                type="button"
-                @click="insert(index + 1, section.type)"
-              >
-                {{ $t('statement.insertBelow') }}
-              </button>
             </div>
           </section>
         </TransitionGroup>
@@ -520,6 +527,31 @@ onBeforeUnmount(() => releaseDrag(true))
 }
 .section-type {
   width: auto;
+}
+/* 板块头：与 Subtask 组头同款——标题输入只带底部横线，操作按钮同行右侧。 */
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.section-title-input {
+  flex: 1 1 160px;
+  min-width: 140px;
+  border: none;
+  border-bottom: 2px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.section-title-input:focus {
+  outline: none;
+  border-bottom-color: var(--primary, #2563eb);
+}
+.section-insert {
+  margin-left: auto;
 }
 .empty-sections {
   display: flex;

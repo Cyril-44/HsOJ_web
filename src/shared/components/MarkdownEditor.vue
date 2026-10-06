@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, useId } from 'vue'
+import { computed, defineAsyncComponent, useId } from 'vue'
 import 'md-editor-v3/lib/style.css'
 import FileUploadField from '../../features/file/FileUploadField.vue'
-import MarkdownRenderer from './MarkdownRenderer.vue'
 import { sanitizedResourceHtml } from '../files/markdown-assets'
 import { useI18n } from 'vue-i18n'
 import { useTheme } from '../theme/useTheme'
@@ -58,7 +57,6 @@ function sanitizePreview(html: string): string {
   return sanitizedResourceHtml(html)
 }
 const { t } = useI18n()
-const showPreview = ref(false)
 /** 插入 markdown 引用：栅格图加 ! 前缀，label 交给调用方决定。 */
 function insertAttachment(id: string, contentType: string, label: string) {
   const raster = [
@@ -74,7 +72,6 @@ function insertAttachment(id: string, contentType: string, label: string) {
     'update:modelValue',
     `${props.modelValue}\n${raster ? '!' : ''}[${safe}](/files/${id}/raw)\n`,
   )
-  showPreview.value = true
 }
 function insertAttachmentByUrl(id: string, contentType: string) {
   insertAttachment(id, contentType, id)
@@ -94,14 +91,8 @@ function insertAttachmentByUrl(id: string, contentType: string) {
               : insertAttachmentByUrl(file.id, 'application/octet-stream')
         "
       />
-      <button
-        type="button"
-        class="small-button"
-        @click="showPreview = !showPreview"
-      >
-        {{ t('files.preview') }}
-      </button>
     </div>
+    <!-- 预览使用插件原生分屏（左编辑右预览）：工具栏眼睛按钮切换，本组件不再自绘预览。 -->
     <MdEditor
       :id="resolvedId"
       :model-value="modelValue ?? ''"
@@ -110,17 +101,10 @@ function insertAttachmentByUrl(id: string, contentType: string) {
       :sanitize="sanitizePreview"
       :no-prettier="true"
       :no-upload-img="true"
-      :preview="false"
-      :toolbars-exclude="['preview', 'htmlPreview']"
       :no-mermaid="true"
       :placeholder="placeholder"
       :style="{ height, width: '100%' }"
       @update:model-value="(value: string) => emit('update:modelValue', value)"
-    />
-    <MarkdownRenderer
-      v-if="showPreview"
-      :source="modelValue ?? ''"
-      class="card"
     />
   </div>
 </template>
