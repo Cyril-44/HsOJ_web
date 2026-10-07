@@ -15,6 +15,7 @@ import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import ReplyList from '../shared/content/ReplyList.vue'
 import ReplyComposer from '../shared/content/ReplyComposer.vue'
 import { useDomain } from '../shared/domain/useDomain'
+import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
 
@@ -33,6 +34,7 @@ const discussionId = computed(() => String(route.params.id ?? ''))
 const floors = computed(() => floorsApi(discussionId.value))
 
 const discussion = ref<Discussion | null>(null)
+usePageTitle(() => discussion.value?.title)
 const revisions = ref<DiscussionRevision[]>([])
 const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')

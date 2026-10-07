@@ -252,8 +252,6 @@ export default {
     filterByTag: 'Click to filter by this tag',
     difficultyUnrated: 'Unrated',
     selectTags: 'Choose tags…',
-    advancedSearch: 'Advanced',
-    advancedHint: 'Combinable: keywords match slug/titles/tags; difficulty is exact; all selected tags must be present.',
     removeTag: 'Remove tag {name}',
     state: 'State',
     myStatus: {
@@ -1188,6 +1186,8 @@ export default {
     colCreatedAt: 'Created',
     colDuration: 'Duration',
     colError: 'Error',
+    stop: 'Stop',
+    retry: 'Retry',
   },
   trash: {
     title: 'Problem recycle bin',

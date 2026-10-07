@@ -252,8 +252,6 @@ export default {
     filterByTag: '点击按此标签筛选',
     difficultyUnrated: '未评级',
     selectTags: '选择标签…',
-    advancedSearch: '高级',
-    advancedHint: '可组合使用：关键词匹配题号/标题/标签；难度为精确匹配；标签需全部命中。',
     removeTag: '移除标签 {name}',
     state: '状态',
     myStatus: {
@@ -1188,6 +1186,8 @@ export default {
     colCreatedAt: '发起时间',
     colDuration: '耗时',
     colError: '错误',
+    stop: '停止',
+    retry: '重试',
   },
   trash: {
     title: '题目回收站',

@@ -23,6 +23,7 @@ import { useUserNames } from '../shared/user-names/useUserNames'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
+import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { problemVisibilityLabelKey } from '../shared/domain/object-visibility'
 import { canManageProblem } from '../features/problem/can-manage'
 import { submissionApi } from '../features/submission/api'
@@ -58,6 +59,7 @@ const currentRevision = computed(() => problem.value?.currentRevision)
 const content = computed(() =>
   selectContent(currentRevision.value?.branches ?? [], selectedBranch.value),
 )
+usePageTitle(() => content.value?.title)
 const availableBranches = computed(() =>
   availableContents(currentRevision.value?.branches ?? []).map(
     (item) => item.branch,

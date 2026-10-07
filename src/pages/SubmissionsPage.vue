@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
@@ -22,7 +22,6 @@ const scope = ref<ScopeTab>('public')
 const keyword = ref('')
 const userQuery = ref('')
 const updatedAt = ref('')
-let refreshTimer = 0
 
 const SCOPE_TABS: Array<{ value: ScopeTab; labelKey: string }> = [
   { value: 'public', labelKey: 'submission.scope.public' },
@@ -77,11 +76,8 @@ useDebouncedSearch([keyword, userQuery], 300, () => void load(1))
 
 onMounted(async () => {
   await load(1)
-  refreshTimer = window.setInterval(() => {
-    void load(page.value)
-  }, 5000)
 })
-onUnmounted(() => window.clearInterval(refreshTimer))
+
 </script>
 
 <template>

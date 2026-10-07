@@ -46,7 +46,6 @@ function nonNegativeInt(value: unknown): number | null {
   return Number.isInteger(n) && n >= 0 ? n : null
 }
 const difficulty = ref<number | null>(nonNegativeInt(route.query.difficulty))
-const showAdvanced = ref(false)
 
 /**
  * 题库多选筛选：默认只选主题库（isPrimary）；全部取消选择时视为
@@ -340,14 +339,16 @@ onMounted(async () => {
           </label>
         </div>
       </div>
-      <button
-        class="secondary"
-        type="button"
-        :class="{ 'advanced-toggle-open': showAdvanced }"
-        @click="showAdvanced = !showAdvanced"
-      >
-        {{ $t('problem.advancedSearch') }}
-      </button>
+      <label class="difficulty-filter">
+        {{ $t('problem.difficulty') }}
+        <input
+          v-model.number="difficulty"
+          type="number"
+          min="0"
+          step="1"
+          :placeholder="$t('problem.difficultyUnrated')"
+        >
+      </label>
       <button
         class="secondary"
         type="button"
@@ -355,24 +356,6 @@ onMounted(async () => {
       >
         {{ $t('common.retry') }}
       </button>
-      <div
-        v-if="showAdvanced"
-        class="advanced-panel"
-      >
-        <label>
-          {{ $t('problem.difficulty') }}
-          <input
-            v-model.number="difficulty"
-            type="number"
-            min="0"
-            step="1"
-            :placeholder="$t('problem.difficultyUnrated')"
-          >
-        </label>
-        <p class="muted advanced-hint">
-          {{ $t('problem.advancedHint') }}
-        </p>
-      </div>
     </form>
 
     <div
@@ -525,29 +508,6 @@ onMounted(async () => {
 .bank-chip input {
   margin: 0;
   accent-color: var(--primary);
-}
-.advanced-toggle-open {
-  border-color: var(--primary);
-  color: var(--primary);
-}
-.advanced-panel {
-  display: flex;
-  align-items: end;
-  gap: 16px;
-  grid-column: 1 / -1;
-  padding: 10px 12px;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
-  background: var(--surface-muted);
-}
-.advanced-panel label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 160px;
-}
-.advanced-hint {
-  font-size: 0.8rem;
 }
 .tag-chip-remove {
   display: inline-flex;

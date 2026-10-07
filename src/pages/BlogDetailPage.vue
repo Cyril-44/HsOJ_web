@@ -12,6 +12,7 @@ import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import ReplyList from '../shared/content/ReplyList.vue'
 import ReplyComposer from '../shared/content/ReplyComposer.vue'
 import { useDomain } from '../shared/domain/useDomain'
+import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
 
@@ -27,6 +28,7 @@ const slug = computed(() => String(route.params.slug ?? ''))
 const comments = computed(() => commentsApi(slug.value))
 
 const post = ref<Post | null>(null)
+usePageTitle(() => post.value?.title)
 const revisions = ref<PostRevision[]>([])
 const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')

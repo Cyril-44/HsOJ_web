@@ -14,7 +14,9 @@ export function recaptchaPolicy(path: string, method: string): string | null {
   const verb = method.toLowerCase()
 
   if (verb === 'get') {
-    if (root === 'admin') return 'admin'
+    // 后台只有用户目录的 GET 挂了验证码；其余后台读（日志/翻译队列/
+    // LLM 配置）不需要，避免队列 3s 轮询白白消耗 token。
+    if (/^\/admin\/users(?:\/|$)/.test(path)) return 'admin'
     // 测试点小文件预览（防抓取）与个人云盘下载需要 file_read/file_download；
     // /files/{id}/raw 因类别不明交由调用方显式传入（见文件 api）。
     if (/^\/problems\/[^/]+\/testdata\/files\/[^/]+\/preview$/.test(path))
@@ -32,6 +34,7 @@ export function recaptchaPolicy(path: string, method: string): string | null {
   if (/^\/posts\/[^/]+\/comments(?:\/|$)/.test(path)) return 'comment_publish'
   if (path.startsWith('/teams/join')) return 'team_join'
   const actions: Record<string, string> = {
+    admin: 'admin',
     files: 'file_write',
     drives: 'file_write',
     domains: 'domain_admin',

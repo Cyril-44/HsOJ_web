@@ -11,6 +11,7 @@ describe('request CAPTCHA policy', () => {
     ['/auth/profile', 'patch', 'auth'],
     ['/domains/0/profile', 'patch', 'domain_admin'],
     ['/admin/users', 'get', 'admin'],
+    ['/admin/users/00000000-0000-4000-8000-000000000001', 'patch', 'admin'],
     ['/submissions', 'post', 'submission'],
     ['/submissions/1/rejudge', 'post', 'submission'],
     ['/problems/a/testdata-revisions', 'post', 'problem_write'],
@@ -33,6 +34,8 @@ describe('request CAPTCHA policy', () => {
   it.each([
     '/auth/me',
     '/domains/0/me',
+    '/admin/logs',
+    '/admin/translate/tasks',
     '/submissions',
     '/problems/a',
     '/posts/a/comments',

@@ -22,6 +22,7 @@ import ContestScoreboard from '../features/contest/components/ContestScoreboard.
 import CodeEditor from '../shared/components/CodeEditor.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import { useDomain } from '../shared/domain/useDomain'
+import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
 
@@ -41,6 +42,7 @@ const { domainId, domainPath, role } = useDomain()
 const contestId = computed(() => String(route.params.contestId ?? ''))
 
 const contest = ref<ContestRules | null>(null)
+usePageTitle(() => contest.value?.name)
 const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
 const actionMessage = useNotificationMessage('success')

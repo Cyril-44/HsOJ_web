@@ -37,6 +37,7 @@ import TagInput from '../features/problem/components/TagInput.vue'
 import {
   createBranchDraft,
   newDraftId,
+  selectContent,
   serializeBranches,
   serializeDraft,
   activeDraft,
@@ -48,6 +49,7 @@ import ReasonAction from '../shared/components/ReasonAction.vue'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
+import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { visibilityConceptFor } from '../shared/domain/object-visibility'
 import { GLOBAL_DOMAIN_ID } from '../shared/domain/types'
 import { canManageProblem } from '../features/problem/can-manage'
@@ -121,6 +123,7 @@ function goBack() {
 const banks = ref<ProblemBank[]>([])
 const types = ref<ProblemType[]>([])
 const problem = ref<ProblemDetail | null>(null)
+usePageTitle(() => selectContent(problem.value?.currentRevision?.branches ?? [], '').title)
 const slugValue = ref('')
 const bankId = ref('')
 const typeCode = ref('traditional')

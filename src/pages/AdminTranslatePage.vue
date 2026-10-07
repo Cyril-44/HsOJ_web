@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
-import { http, unwrapResponse } from '../shared/api/http'
+import { http, unwrapResponse, getApiErrorMessage } from '../shared/api/http'
 import { useUserNames } from '../shared/user-names/useUserNames'
 import AdminTabs from '../features/admin/components/AdminTabs.vue'
 import type { Locale } from '../shared/i18n/types'
@@ -30,6 +30,7 @@ const auth = useAuthStore()
 const { resolve: resolveUserName } = useUserNames()
 
 const tasks = ref<TranslateTaskView[]>([])
+const acting = ref('')
 const isLoading = ref(true)
 const errorMessage = ref('')
 /** 只看进行中（排队 + 执行中）。 */
@@ -48,6 +49,36 @@ const pendingCount = computed(
 const runningCount = computed(
   () => tasks.value.filter((task) => task.status === 'running').length,
 )
+
+async function cancelTask(task: TranslateTaskView) {
+  acting.value = task.id
+  errorMessage.value = ''
+  try {
+    await unwrapResponse<TranslateTaskView>(
+      http.post(`/admin/translate/tasks/${task.id}/cancel`),
+    )
+    await load()
+  } catch (error) {
+    errorMessage.value = getApiErrorMessage(error)
+  } finally {
+    acting.value = ''
+  }
+}
+
+async function retryTask(task: TranslateTaskView) {
+  acting.value = task.id
+  errorMessage.value = ''
+  try {
+    await unwrapResponse<TranslateTaskView>(
+      http.post(`/admin/translate/tasks/${task.id}/retry`),
+    )
+    await load()
+  } catch (error) {
+    errorMessage.value = getApiErrorMessage(error)
+  } finally {
+    acting.value = ''
+  }
+}
 
 async function load() {
   const run = ++generation
@@ -152,6 +183,7 @@ void auth
             <th>{{ $t('adminTranslate.colCreatedAt') }}</th>
             <th>{{ $t('adminTranslate.colDuration') }}</th>
             <th>{{ $t('adminTranslate.colError') }}</th>
+            <th>{{ $t('common.actions') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -178,6 +210,26 @@ void auth
               :title="task.error"
             >
               {{ task.error ? task.error.slice(0, 120) : '—' }}
+            </td>
+            <td class="translate-actions">
+              <button
+                v-if="task.status === 'pending' || task.status === 'running'"
+                type="button"
+                class="secondary translate-action-btn"
+                :disabled="acting === task.id"
+                @click="cancelTask(task)"
+              >
+                {{ $t('adminTranslate.stop') }}
+              </button>
+              <button
+                v-if="task.status === 'failed' || task.status === 'done'"
+                type="button"
+                class="secondary translate-action-btn"
+                :disabled="acting === task.id"
+                @click="retryTask(task)"
+              >
+                {{ $t('adminTranslate.retry') }}
+              </button>
             </td>
           </tr>
         </tbody>
@@ -233,6 +285,13 @@ void auth
 .translate-status--failed {
   background: color-mix(in srgb, #e03131 14%, transparent);
   color: #c92a2a;
+}
+.translate-actions {
+  white-space: nowrap;
+}
+.translate-action-btn {
+  padding: 2px 10px;
+  font-size: 12px;
 }
 .translate-error {
   max-width: 320px;

@@ -38,6 +38,7 @@ import { useLanguageTemplate } from '../features/problem/use-language-template'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
+import { usePageTitle } from '../shared/navigation/usePageTitle'
 
 const route = useRoute()
 const router = useRouter()
@@ -46,6 +47,7 @@ const { locale } = useLocale()
 const { domainPath } = useDomain()
 const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
+usePageTitle(() => selectContent(problem.value?.currentRevision?.branches ?? [], '').title)
 const teams = ref<TeamProfile[]>([])
 const language = ref<SourceLanguage>(defaultSourceLanguage)
 /** 语言引用（钉死列表 'cpp/17'；旧语义同步为 'cpp17' 等）。 */
