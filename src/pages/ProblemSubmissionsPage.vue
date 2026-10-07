@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
 import { useDomain } from '../shared/domain/useDomain'
+import { formatScore } from '../shared/format/score'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
@@ -159,7 +160,7 @@ onMounted(() => load(1))
             :status="item.currentRevision.status"
           />
         </span>
-        <span>{{ item.currentRevision.score }} pts</span>
+        <span>{{ formatScore(item.currentRevision.score) }} pts</span>
         <span>{{ item.currentRevision.totalTimeMs }} ms</span>
         <span>{{ Math.round(item.currentRevision.peakMemoryKb / 1024) }} MiB</span>
         <span>{{ $t('common.view') }}</span>

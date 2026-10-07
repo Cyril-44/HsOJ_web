@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
+import { formatScore } from '../shared/format/score'
 import { computed, onMounted, ref } from 'vue'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
@@ -157,7 +158,7 @@ onMounted(() => {
               :status="item.currentRevision.status"
             />
           </span>
-          <span>{{ item.currentRevision.score }} pts</span>
+          <span>{{ formatScore(item.currentRevision.score) }} pts</span>
           <span>{{ item.currentRevision.totalTimeMs }} ms</span>
           <span>{{ Math.round(item.currentRevision.peakMemoryKb / 1024) }} MiB</span>
           <span>{{ $t('common.view') }}</span>

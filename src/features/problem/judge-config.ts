@@ -11,6 +11,10 @@ export type JudgeConfig = {
     | { mode: 'single_source'; harness: JudgeAsset; main?: never; partner?: never }
   headers?: { name: string; source: JudgeAsset }[]
   wrap?: JudgeWrap
+  /** 交互/通信题：由 interactor.cpp 直接判题（quitp 给分）。 */
+  judgeInInteractor?: boolean
+  /** quitp 分数上界（默认 1 = [0,1] 比例；可设 [0,x]）。 */
+  scoreMax?: number
   /** 传统题文件 IO：重定向 stdin/stdout 到指定文件名。 */
   fileIO?: { input: string; output: string }
 }
@@ -95,6 +99,11 @@ export function serializeJudgeConfig(
   }
   // Output Only 不编译：头文件/包装片段即使残留也不下发。
   if (type === 'output_only') return result
+  if (type === 'interactive' || type === 'communication') {
+    if (config.judgeInInteractor) result.judgeInInteractor = true
+    if (config.scoreMax !== undefined && config.scoreMax > 0)
+      result.scoreMax = config.scoreMax
+  }
   if (config.headers?.length) {
     const names = new Set<string>()
     result.headers = config.headers.map((header) => {

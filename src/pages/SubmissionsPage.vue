@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
+import { formatScore } from '../shared/format/score'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
@@ -198,7 +199,7 @@ onMounted(async () => {
           />
         </span>
         <span class="submission-score">
-          {{ submission.currentRevision.score }}<template v-if="submission.currentRevision.maxScore !== undefined"> / {{ submission.currentRevision.maxScore }}</template> pts
+          {{ formatScore(submission.currentRevision.score) }}<template v-if="submission.currentRevision.maxScore !== undefined"> / {{ formatScore(submission.currentRevision.maxScore) }}</template> pts
         </span>
         <span>{{ submission.currentRevision.totalTimeMs }} ms</span>
         <span>{{

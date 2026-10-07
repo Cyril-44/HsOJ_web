@@ -31,6 +31,41 @@ const { resolve: resolveUserName } = useUserNames()
 
 const tasks = ref<TranslateTaskView[]>([])
 const acting = ref('')
+const concurrency = ref(0)
+const concurrencyDraft = ref<number | ''>('')
+const concurrencySaved = ref(false)
+
+async function loadConcurrency() {
+  try {
+    const result = await unwrapResponse<{ concurrency: number }>(
+      http.get('/admin/translate/concurrency'),
+    )
+    concurrency.value = result.concurrency
+    concurrencyDraft.value = result.concurrency
+  } catch {
+    // 队列快照仍可用；并发数留空。
+  }
+}
+
+async function saveConcurrency() {
+  const value = Number(concurrencyDraft.value)
+  if (!Number.isInteger(value) || value < 1 || value > 16) {
+    errorMessage.value = t('adminTranslate.concurrencyRange')
+    return
+  }
+  errorMessage.value = ''
+  try {
+    const result = await unwrapResponse<{ concurrency: number }>(
+      http.put('/admin/translate/concurrency', { concurrency: value }),
+    )
+    concurrency.value = result.concurrency
+    concurrencyDraft.value = result.concurrency
+    concurrencySaved.value = true
+    setTimeout(() => (concurrencySaved.value = false), 2000)
+  } catch (error) {
+    errorMessage.value = getApiErrorMessage(error)
+  }
+}
 const isLoading = ref(true)
 const errorMessage = ref('')
 /** 只看进行中（排队 + 执行中）。 */
@@ -131,6 +166,7 @@ function duration(task: TranslateTaskView): string {
 
 onMounted(() => {
   void load()
+  void loadConcurrency()
   timer = window.setInterval(() => void load(), 3000)
 })
 onBeforeUnmount(() => window.clearInterval(timer))
@@ -153,6 +189,28 @@ void auth
           type="checkbox"
         >
         {{ $t('adminTranslate.activeOnly') }}
+      </label>
+      <label
+        class="translate-filter"
+        :title="$t('adminTranslate.concurrencyTitle')"
+      >
+        {{ $t('adminTranslate.concurrency') }}
+        <input
+          v-model="concurrencyDraft"
+          type="number"
+          min="1"
+          max="16"
+          step="1"
+          style="width: 64px"
+        >
+        <button
+          type="button"
+          class="secondary"
+          :disabled="acting !== ''"
+          @click="saveConcurrency"
+        >
+          {{ concurrencySaved ? '✓' : $t('common.save') }}
+        </button>
       </label>
     </div>
 

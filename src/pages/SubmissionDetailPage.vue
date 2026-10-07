@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { downloadFile } from '../features/file/api'
 import { useNotificationMessage } from '../shared/notifications/notifications'
+import { formatScore } from '../shared/format/score'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -290,7 +291,7 @@ async function downloadCompileOutput() {
           <div class="summary-stat summary-stat--score">
             <span>{{ $t('submission.totalScore') }}</span>
             <strong>
-              {{ revision.score }}
+              {{ formatScore(revision.score) }}
               <template v-if="revision.maxScore !== undefined">
                 / {{ revision.maxScore }}
               </template>
@@ -447,7 +448,7 @@ async function downloadCompileOutput() {
               :status="item.status"
             />
           </span>
-          <span>{{ item.score }}</span>
+          <span>{{ formatScore(item.score) }}</span>
           <span>{{ formatTime(item.createdAt) }}</span>
           <span>
             {{ formatTime(item.finishedAt) }}

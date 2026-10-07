@@ -40,6 +40,24 @@ function toggleSourceWrap(role: 'main' | 'partner', field: 'prepend' | 'append',
     if (!wrap.prepend && !wrap.append) delete communication[role]
   }
 }
+const judgeInInteractor = computed({
+  get: () => Boolean(model.value.judgeInInteractor),
+  set: (enabled: boolean) => {
+    if (enabled) model.value.judgeInInteractor = true
+    else {
+      delete model.value.judgeInInteractor
+      delete model.value.scoreMax
+    }
+  },
+})
+const scoreMaxDraft = computed({
+  get: () => model.value.scoreMax ?? 1,
+  set: (value: number) => {
+    if (Number.isFinite(value) && value > 0 && value !== 1)
+      model.value.scoreMax = value
+    else delete model.value.scoreMax
+  },
+})
 const fileIOEnabled = computed({
   get: () => Boolean(model.value.fileIO),
   set: (enabled: boolean) => {
@@ -120,6 +138,27 @@ const fileIOEnabled = computed({
           </template>
         </div>
       </template>
+    </template>
+    <!-- 交互/通信：interactor 判题模式 -->
+    <template v-if="type === 'interactive' || type === 'communication'">
+      <label class="checkbox-label"><input
+        v-model="judgeInInteractor"
+        type="checkbox"
+      >{{ $t('judgeConfig.judgeInInteractor') }}</label>
+      <label v-if="model.judgeInInteractor">{{ $t('judgeConfig.scoreMax')
+      }}<input
+        v-model.number="scoreMaxDraft"
+        type="number"
+        min="0"
+        step="any"
+        placeholder="1"
+      ></label>
+      <p
+        v-if="model.judgeInInteractor"
+        class="muted"
+      >
+        {{ $t('judgeConfig.judgeInInteractorHint') }}
+      </p>
     </template>
     <!-- 传统题：文件 IO 重定向 -->
     <template v-if="type === 'traditional'">
