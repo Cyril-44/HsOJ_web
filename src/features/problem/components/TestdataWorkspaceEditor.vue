@@ -19,6 +19,7 @@ import type { TestAsset } from '../types'
 import { autoAssetName } from '../file-tree'
 import { formatScoreInput, parseScoreInput } from '../testdata-draft'
 import { problemFilesApi } from '../problem-files-api'
+import { fileApi } from '../../file/api'
 import { notify } from '../../../shared/notifications/notifications'
 import TestdataAssetEditor from './TestdataAssetEditor.vue'
 const model = defineModel<TestdataDocument>({ required: true })
@@ -245,6 +246,17 @@ function addCase(group: DraftGroup) {
 const saving = ref(false)
 
 const selectedCaseKeys = ref<Set<string>>(new Set())
+const allCasesSelected = computed(() => {
+  const total = model.value.groups.reduce((sum, g) => sum + g.cases.length, 0)
+  return total > 0 && selectedCaseKeys.value.size === total
+})
+function toggleSelectAllCases() {
+  if (allCasesSelected.value) selectedCaseKeys.value = new Set()
+  else
+    selectedCaseKeys.value = new Set(
+      model.value.groups.flatMap((g) => g.cases.map((item) => item.key)),
+    )
+}
 function toggleCaseSelected(key: string, event: MouseEvent) {
   const next = new Set(selectedCaseKeys.value)
   if (next.has(key) && !event.ctrlKey && !event.metaKey) next.delete(key)
@@ -494,6 +506,58 @@ function requestDeleteChecked(anchorKey: string) {
   const keys = [...selectedCaseKeys.value]
   if (keys.length === 0) return
   pendingDelete.value = { keys, anchor: anchorKey }
+}
+
+/** 取资产内容：文件引用经文件 api 拉取（附带 file_download 验证码令牌），
+ * 内联文本直接编码；文本统一补结尾换行，与评测落盘语义一致。 */
+async function assetBytes(asset: { fileId?: string; text?: string } | undefined): Promise<Uint8Array> {
+  if (asset?.fileId) {
+    const blob = await fileApi.blob(asset.fileId, 'testdata')
+    return new Uint8Array(await blob.arrayBuffer())
+  }
+  const text = asset?.text ? (asset.text.endsWith('\n') ? asset.text : asset.text + '\n') : ''
+  return new TextEncoder().encode(text)
+}
+
+/** 下载若干测试点：{包名-编号}.in/.ans 打包为 {题号}-testdata.zip。 */
+async function downloadCases(keys: string[]) {
+  if (!props.slug || keys.length === 0) return
+  const { default: JSZip } = await import('jszip')
+  const zip = new JSZip()
+  const used = new Map<string, number>()
+  for (const group of model.value.groups) {
+    for (const [index, item] of group.cases.entries()) {
+      if (!keys.includes(item.key)) continue
+      let stem = `${group.name}-${index + 1}`.replace(/[^A-Za-z0-9._-]+/g, '-')
+      const seen = used.get(stem) ?? 0
+      used.set(stem, seen + 1)
+      if (seen > 0) stem = `${stem}-${seen + 1}`
+      zip.file(`${stem}.in`, await assetBytes(item.input))
+      zip.file(`${stem}.ans`, await assetBytes(item.expectedOutput))
+    }
+  }
+  const blob = await zip.generateAsync({ type: 'blob' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `${props.slug}-testdata.zip`
+  document.body.append(anchor)
+  anchor.click()
+  anchor.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+async function menuDownloadCase() {
+  const menu = caseMenu.value
+  caseMenu.value = null
+  if (menu) await downloadCases([menu.key])
+}
+
+async function menuDownloadChecked() {
+  const menu = caseMenu.value
+  caseMenu.value = null
+  const keys = [...selectedCaseKeys.value]
+  if (menu && keys.length > 0) await downloadCases(keys)
 }
 
 function menuDeleteThis() {
@@ -746,7 +810,15 @@ watch(
       <!-- 紧凑表格（唯一视图）：顶部统一设置行 + 行内时空编辑 + 只读分数列 -->
       <div class="case-table">
         <div class="case-table-row case-table-row--head">
-          <span class="case-check" />
+          <span
+            class="case-check"
+            :class="{ 'case-check--on': allCasesSelected }"
+            role="checkbox"
+            :aria-checked="allCasesSelected"
+            :aria-label="$t('testdataWorkspace.selectAllCases')"
+            :title="$t('testdataWorkspace.selectAllCases')"
+            @click="toggleSelectAllCases"
+          >{{ allCasesSelected ? '☑' : '☐' }}</span>
           <span>#</span>
           <span>{{ $t('testdataWorkspace.colCaseInput') }}</span>
           <span>{{ $t('testdataWorkspace.colCaseAnswer') }}</span>
@@ -1003,6 +1075,23 @@ watch(
           @click.stop
           @contextmenu.prevent.stop
         >
+          <button
+            type="button"
+            class="case-menu-item"
+            :disabled="uploading"
+            @click="menuDownloadCase"
+          >
+            {{ $t('testdataWorkspace.downloadCase') }}
+          </button>
+          <button
+            v-if="selectedCaseKeys.size > 0"
+            type="button"
+            class="case-menu-item"
+            :disabled="uploading"
+            @click="menuDownloadChecked"
+          >
+            {{ $t('testdataWorkspace.downloadSelectedCases') }}
+          </button>
           <button
             type="button"
             class="case-menu-item"
