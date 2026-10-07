@@ -1262,8 +1262,8 @@ export default {
       },
     },
     contests: {
-      created: '我放出的',
-      participating: '我参加的',
+      created: '放出的比赛',
+      participating: '参加的比赛',
       participatingPending: '「我参加的」筛选依赖后端 participantId 参数（designed），尚未上线',
     },
   },
