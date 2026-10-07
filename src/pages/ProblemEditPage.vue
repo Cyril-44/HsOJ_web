@@ -123,7 +123,7 @@ function goBack() {
 const banks = ref<ProblemBank[]>([])
 const types = ref<ProblemType[]>([])
 const problem = ref<ProblemDetail | null>(null)
-usePageTitle(() => selectContent(problem.value?.currentRevision?.branches ?? [], '').title)
+usePageTitle(() => selectContent(problem.value?.currentRevision?.branches ?? [], '')?.title)
 const slugValue = ref('')
 const bankId = ref('')
 const typeCode = ref('traditional')

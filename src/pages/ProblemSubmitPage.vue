@@ -47,7 +47,7 @@ const { locale } = useLocale()
 const { domainPath } = useDomain()
 const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
-usePageTitle(() => selectContent(problem.value?.currentRevision?.branches ?? [], '').title)
+usePageTitle(() => selectContent(problem.value?.currentRevision?.branches ?? [], '')?.title)
 const teams = ref<TeamProfile[]>([])
 const language = ref<SourceLanguage>(defaultSourceLanguage)
 /** 语言引用（钉死列表 'cpp/17'；旧语义同步为 'cpp17' 等）。 */

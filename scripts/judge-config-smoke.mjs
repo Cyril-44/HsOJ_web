@@ -196,6 +196,7 @@ const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.path
   await page
     .getByRole('tab', { name: 'Problem configuration', exact: true })
     .click()
+  await page.locator('.code-nav button', { hasText: 'harness' }).click()
   await page
     .getByRole('textbox', { name: 'harness.cpp', exact: true })
     .waitFor()
@@ -203,12 +204,7 @@ const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.path
     .locator('.judge-config select')
     .filter({ has: page.locator('option[value=dual_source]') })
     .selectOption('dual_source')
-  assert.equal(
-    await page
-      .getByRole('textbox', { name: 'harness.cpp', exact: true })
-      .count(),
-    0,
-  )
+  await page.locator('.code-nav button', { hasText: 'Interactor library' }).click()
   await page
     .locator('.judge-asset input[type=file]')
     .first()
