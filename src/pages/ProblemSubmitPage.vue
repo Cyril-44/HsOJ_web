@@ -66,6 +66,7 @@ const disableAdvancedEditor = ref(
   localStorage.getItem('oj.submission.disableAdvancedEditor') === 'true',
 )
 const sourceFileInput = ref<HTMLInputElement | null>(null)
+const partnerFileInput = ref<HTMLInputElement | null>(null)
 const isLoading = ref(true)
 const isSubmitting = ref(false)
 const errorMessage = useNotificationMessage('error')
@@ -332,7 +333,10 @@ onMounted(load)
           >
           {{ $t('problemSubmit.disableAdvancedEditor') }}
         </label>
-        <div class="cpp-upload">
+        <div
+          v-if="!dualSource"
+          class="cpp-upload"
+        >
           <button
             class="secondary"
             type="button"
@@ -347,7 +351,8 @@ onMounted(load)
           >
           <small class="muted">{{
             $t('problemSubmit.uploadSourceHint')
-          }}</small>
+ }}
+          </small>
         </div>
         <p class="muted">
           {{ $t('problemSubmit.openSourceHint') }}
@@ -388,11 +393,6 @@ onMounted(load)
           class="card editor-card"
         >
           <h2>{{ $t('judgeConfig.partnerProgram') }}</h2>
-          <label>{{ $t('problemSubmit.uploadSource')
-          }}<input
-            type="file"
-            @change="uploadSourceFile($event, true)"
-          ></label>
           <CodeEditor
             v-if="!disableAdvancedEditor"
             v-model="partnerSource"
@@ -406,6 +406,42 @@ onMounted(load)
             :aria-label="$t('judgeConfig.partnerProgram')"
           />
         </section>
+      </div>
+
+      <!-- 双源通信题：两份源程序的上传按钮统一放在编辑器下方 -->
+      <div
+        v-if="dualSource"
+        class="card dual-upload"
+      >
+        <div class="cpp-upload">
+          <button
+            class="secondary"
+            type="button"
+            @click="sourceFileInput?.click()"
+          >
+            {{ $t('problemSubmit.uploadSource') }} · {{ $t('judgeConfig.mainProgram') }}
+          </button>
+          <input
+            ref="sourceFileInput"
+            type="file"
+            @change="uploadSourceFile($event)"
+          >
+        </div>
+        <div class="cpp-upload">
+          <button
+            class="secondary"
+            type="button"
+            @click="partnerFileInput?.click()"
+          >
+            {{ $t('problemSubmit.uploadSource') }} · {{ $t('judgeConfig.partnerProgram') }}
+          </button>
+          <input
+            ref="partnerFileInput"
+            type="file"
+            @change="uploadSourceFile($event, true)"
+          >
+        </div>
+        <small class="muted">{{ $t('problemSubmit.uploadSourceHint') }}</small>
       </div>
 
       <!-- 切换语言且已有修改：确认替换为对应模板 -->
@@ -423,6 +459,12 @@ onMounted(load)
 </template>
 
 <style scoped>
+.dual-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
 .submission-editors {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
