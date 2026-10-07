@@ -2,6 +2,7 @@ import TeamCreatePage from '../pages/TeamCreatePage.vue'
 import type { RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHistory } from 'vue-router'
 import { i18n } from '../shared/i18n'
+import { applyRouteTitle } from '../shared/navigation/usePageTitle'
 import { useAuthStore } from '../features/auth/stores/auth'
 import AppLayout from '../layouts/AppLayout.vue'
 import AdminPage from '../pages/AdminPage.vue'
@@ -196,7 +197,8 @@ router.beforeEach(async (to) => {
 })
 
 router.afterEach((to) => {
-  document.title = `${i18n.global.t(String(to.meta.title ?? 'common.appName'))} · HsOJ`
+  // 基础标题；详情（题目名/博客名…）由 usePageTitle 登记并随行。
+  applyRouteTitle(`${i18n.global.t(String(to.meta.title ?? 'common.appName'))} · HsOJ`)
 })
 
 export default router
