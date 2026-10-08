@@ -36,7 +36,12 @@ async function loadLlm() {
 }
 
 async function saveLlm() {
-  if (!llm.value.provider.trim() || !llm.value.baseUrl.trim() || !llm.value.model.trim() || !llm.value.apiKey.trim()) {
+  const codex = llm.value.provider.trim() === 'codex'
+  if (
+    !llm.value.provider.trim() ||
+    (!codex && (!llm.value.baseUrl.trim() || !llm.value.apiKey.trim())) ||
+    (codex && !llm.value.model.trim())
+  ) {
     llmError.value = t('adminLlm.required')
     return
   }
@@ -151,13 +156,12 @@ onMounted(load)
         <div class="admin-llm-grid">
           <label>
             {{ $t('adminLlm.provider') }}
-            <input
-              v-model="llm.provider"
-              type="text"
-              maxlength="128"
-            >
+            <select v-model="llm.provider">
+              <option value="codex">codex（本地 CLI）</option>
+              <option value="openai-compatible">openai-compatible（HTTP）</option>
+            </select>
           </label>
-          <label>
+          <label v-if="llm.provider !== 'codex'">
             {{ $t('adminLlm.baseUrl') }}
             <input
               v-model="llm.baseUrl"
@@ -172,9 +176,10 @@ onMounted(load)
               v-model="llm.model"
               type="text"
               maxlength="128"
+              :placeholder="llm.provider === 'codex' ? 'gpt-6-luna' : ''"
             >
           </label>
-          <label>
+          <label v-if="llm.provider !== 'codex'">
             {{ $t('adminLlm.apiKey') }}
             <input
               v-model="llm.apiKey"
@@ -184,6 +189,12 @@ onMounted(load)
             >
           </label>
         </div>
+        <p
+          v-if="llm.provider === 'codex'"
+          class="muted"
+        >
+          {{ $t('adminLlm.codexHint') }}
+        </p>
         <div class="button-row">
           <button
             class="primary"

@@ -977,6 +977,7 @@ export default {
     hint: 'Pick from the tag dictionary as you type; press Enter to create a new one (max 32 characters)',
   },
   adminLlm: {
+    codexHint: 'Local codex mode: the server shells out to the codex CLI (prompt on stdin, answer on stdout); no baseUrl/apiKey needed, model defaults to gpt-6-luna.',
     title: 'LLM translation service',
     hint: 'Configure an OpenAI-compatible provider for the problem translation queue. The API key is masked after saving.',
     provider: 'Provider label',

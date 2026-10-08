@@ -977,6 +977,7 @@ export default {
     hint: '输入关键词从标签字典中选择；没有合适的标签时直接回车新建（最长 32 字符）',
   },
   adminLlm: {
+    codexHint: '本地 codex 模式：服务器直接调用 codex CLI（stdin 送提示词、stdout 取结果），无需 baseUrl/apiKey；模型默认 gpt-6-luna。',
     title: 'LLM 翻译服务',
     hint: '配置 OpenAI 兼容服务，用于题目翻译队列。API Key 保存后仅回显脱敏值。',
     provider: '服务商名称',
