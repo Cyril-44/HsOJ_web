@@ -219,12 +219,12 @@ try {
       .locator('.page-heading button')
       .filter({ hasText: /Save & publish/ })
       .click()
+    // 保存完成的页面信号：状态行不再显示「有未保存的更改」。
     await page.waitForFunction(
-      (previous) =>
-        document
-          .querySelector('.locale-editor .section-heading')
-          ?.textContent.includes('#' + (previous + 1)),
-      previous,
+      () =>
+        !document
+          .querySelector('.editor-status')
+          ?.textContent.includes('Unsaved'),
     )
     assert.equal(
       sequence,
@@ -233,7 +233,7 @@ try {
     )
   }
   const language = (name) =>
-    page.locator('.language-tabs button').filter({ hasText: name }).click()
+    page.locator('.language-tabs .branch-tab').filter({ hasText: name }).click()
   await title().waitFor()
   await language('Default')
   await title().fill('中文标准')
@@ -473,10 +473,8 @@ try {
   assert.equal(detail.currentRevision.branches.length, 1)
   assert.equal(
     await page
-      .locator('.language-tabs .active')
-      .textContent()
-      .then((s) => s.trim()),
-    'Branch 2',
+      .locator('.language-tabs .active .branch-tab-name')
+      .textContent(), 'Branch 2',
   )
   await page.evaluate(() => window.router.push('/problems/sum'))
   await page.locator('.problem-detail select').waitFor()
@@ -504,7 +502,7 @@ try {
   await page.getByRole('tab', { name: 'Statement', exact: true }).click()
   await page.waitForFunction(() =>
     document
-      .querySelector('.language-tabs .active')
+      .querySelector('.language-tabs .active .branch-tab-name')
       ?.textContent.includes('Default'),
   )
   assert.deepEqual(detail.currentRevision.branches, original.branches)
