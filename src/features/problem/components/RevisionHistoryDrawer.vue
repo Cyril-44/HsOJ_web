@@ -127,6 +127,26 @@ const totalCases = computed(
       0,
     ) ?? 0,
 )
+/* 左缘拉伸条：向左拖动加宽抽屉（最小 420px，最大 94vw）。 */
+const drawerWidth = ref(Math.min(520, Math.round(window.innerWidth * 0.94)))
+let resizeSession: { startX: number; startWidth: number } | null = null
+function startResize(event: PointerEvent) {
+  event.preventDefault()
+  resizeSession = { startX: event.clientX, startWidth: drawerWidth.value }
+  const onMove = (move: PointerEvent) => {
+    if (!resizeSession) return
+    const max = Math.round(window.innerWidth * 0.94)
+    const next = resizeSession.startWidth + (resizeSession.startX - move.clientX)
+    drawerWidth.value = Math.min(max, Math.max(420, next))
+  }
+  const onUp = () => {
+    resizeSession = null
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+  }
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+}
 </script>
 
 <template>
@@ -136,9 +156,16 @@ const totalCases = computed(
       class="history-drawer-backdrop"
       @click="emit('close')"
     />
+    <div
+      v-if="open"
+      class="history-resizer"
+      :style="{ right: `${drawerWidth}px` }"
+      @pointerdown="startResize"
+    />
     <aside
       v-if="open"
       class="history-drawer"
+      :style="{ width: `${drawerWidth}px` }"
       :aria-label="$t('problemEditor.revisionHistory')"
     >
       <header class="history-drawer-head">
@@ -342,6 +369,20 @@ const totalCases = computed(
 </template>
 
 <style scoped>
+.history-resizer {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  z-index: 42;
+  width: 10px;
+  margin-right: -5px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.history-resizer:hover,
+.history-resizer:active {
+  background: color-mix(in srgb, var(--primary, #2563eb) 30%, transparent);
+}
 .history-drawer-backdrop {
   position: fixed;
   inset: 0;
@@ -355,6 +396,7 @@ const totalCases = computed(
   bottom: 0;
   z-index: 41;
   width: min(520px, 94vw);
+  max-width: 94vw;
   display: flex;
   flex-direction: column;
   background: var(--surface, #fff);

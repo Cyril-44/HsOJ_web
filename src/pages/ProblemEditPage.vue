@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { notify, useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   onBeforeRouteLeave,
   onBeforeRouteUpdate,
@@ -225,6 +225,31 @@ async function persistMeta() {
 }
 
 const branchForms = ref<BranchDraft[]>([])
+/* 页签内联改名：双击进入编辑，Enter/失焦提交，Esc 取消。 */
+const renamingId = ref('')
+const renameDraft = ref('')
+function startRename(form: BranchDraft) {
+  renamingId.value = form.id
+  renameDraft.value = form.branch
+  nextTick(() => {
+    const inputs = document.querySelectorAll<HTMLInputElement>('.branch-rename-input')
+    inputs[inputs.length - 1]?.focus()
+    inputs[inputs.length - 1]?.select()
+  })
+}
+function commitRename() {
+  const form = branchForms.value.find((item) => item.id === renamingId.value)
+  const name = renameDraft.value.trim()
+  if (form && name && !branchForms.value.some((item) => item.id !== form.id && item.branch === name)) {
+    form.branch = name
+  } else if (form && !name) {
+    // 空名不提交：保留原名。
+  }
+  renamingId.value = ''
+}
+function cancelRename() {
+  renamingId.value = ''
+}
 /** 选中态挂在稳定 id 上：重命名分支不会把面板甩回第一个分支。 */
 const selectedBranchId = ref('')
 
@@ -927,13 +952,6 @@ onBeforeUnmount(() => {
         <template v-else-if="revisionDirty || metaChanged() || testdataPanel?.dirty">
           {{ $t('problemEditor.status.unsaved') }}
         </template>
-        <template v-else-if="serverAutosavedAt">
-          {{ $t('problemEditor.status.autosavedAt', { time: serverAutosavedAt.toLocaleTimeString() }) }}
-        </template>
-        <template v-else>
-          {{ $t('problemEditor.status.saved') }}
-        </template>
-        <span v-if="problem?.currentRevision"> · #{{ problem.currentRevision.revisionNo }}</span>
       </p>
       <div class="heading-actions editor-save-actions">
         <button
@@ -1156,16 +1174,42 @@ onBeforeUnmount(() => {
           >
         </label>
         <div class="tabs language-tabs">
-          <button
+          <div
             v-for="form in branchForms"
             :key="form.id"
-            :class="{ active: selectedForm?.id === form.id }"
-            type="button"
-            :title="form.branch"
+            class="branch-tab"
+            :class="{ active: selectedForm?.id === form.id, editing: renamingId === form.id }"
             @click="selectedBranchId = form.id"
+            @dblclick.prevent="startRename(form)"
           >
-            {{ form.branch }}
-          </button>
+            <template v-if="renamingId === form.id">
+              <input
+                ref="renameInputs"
+                v-model="renameDraft"
+                class="branch-rename-input"
+                maxlength="64"
+                @keydown.enter.prevent="commitRename"
+                @keydown.esc.prevent="cancelRename"
+                @blur="commitRename"
+                @click.stop
+              >
+            </template>
+            <template v-else>
+              <span
+                class="branch-tab-name"
+                :title="$t('problemEditor.renameHint')"
+              >{{ form.branch }}</span>
+              <span
+                v-if="form.language"
+                class="branch-tab-lang"
+              >{{ form.language }}</span>
+              <span
+                class="branch-tab-close"
+                :title="$t('problemEditor.removeBranch')"
+                @click.stop="removeBranch(form)"
+              >×</span>
+            </template>
+          </div>
           <button
             type="button"
             class="branch-add"
@@ -1182,11 +1226,21 @@ onBeforeUnmount(() => {
         >
           <div class="section-heading">
             <h2>{{ selectedForm.branch }}</h2>
-            <span class="muted">
-              {{ $t('problemEditor.currentRevision') }}: #{{
-                problem?.currentRevision.revisionNo ?? '—'
-              }}
-            </span>
+            <select
+              v-model="selectedForm.language"
+              class="branch-lang-select"
+              :title="$t('problemEditor.branchLanguage')"
+            >
+              <option value="">
+                {{ $t('problemEditor.branchLanguageNone') }}
+              </option>
+              <option value="zh-CN">
+                {{ $t('locale.zhCN') }}
+              </option>
+              <option value="en-US">
+                {{ $t('locale.enUS') }}
+              </option>
+            </select>
             <span class="branch-tools">
               <button
                 type="button"
@@ -1206,40 +1260,7 @@ onBeforeUnmount(() => {
               >
                 →
               </button>
-              <button
-                type="button"
-                class="secondary"
-                :disabled="branchForms.length <= 1"
-                :title="$t('problemEditor.removeBranch')"
-                @click="removeBranch(selectedForm)"
-              >
-                ×
-              </button>
             </span>
-          </div>
-
-          <div class="branch-meta">
-            <label>
-              {{ $t('problemEditor.branchName') }}
-              <input
-                v-model="selectedForm.branch"
-                maxlength="64"
-              >
-            </label>
-            <label>
-              {{ $t('problemEditor.branchLanguage') }}
-              <select v-model="selectedForm.language">
-                <option value="">
-                  {{ $t('problemEditor.branchLanguageNone') }}
-                </option>
-                <option value="zh-CN">
-                  {{ $t('locale.zhCN') }}
-                </option>
-                <option value="en-US">
-                  {{ $t('locale.enUS') }}
-                </option>
-              </select>
-            </label>
           </div>
 
           <label>
@@ -1247,12 +1268,10 @@ onBeforeUnmount(() => {
             <input
               v-model="selectedForm.title"
               maxlength="255"
+              :placeholder="$t('problemEditor.fields.titlePlaceholder')"
+              required
             >
           </label>
-
-          <p class="muted">
-            {{ $t('statement.branchHint') }}
-          </p>
           <StatementEditor
             :key="selectedForm.id"
             v-model="branchForms[branchForms.indexOf(selectedForm)]"
@@ -1397,5 +1416,74 @@ onBeforeUnmount(() => {
   margin: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+/* 分支页签：名称 + 语言徽标 + 快速删除；双击改名 */
+.branch-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--button-radius, 8px);
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 13px;
+}
+.branch-tab.active {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: white;
+}
+.branch-tab-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.branch-tab-lang {
+  font-size: 10.5px;
+  font-weight: 500;
+  opacity: 0.75;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 0 6px;
+  line-height: 16px;
+}
+.branch-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 12px;
+  opacity: 0.6;
+}
+.branch-tab-close:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.18);
+}
+.branch-tab.editing {
+  border-color: var(--primary);
+  background: var(--primary-soft, rgba(37, 99, 235, 0.1));
+  color: inherit;
+}
+.branch-rename-input {
+  width: 140px;
+  padding: 2px 6px;
+  font: inherit;
+  color: inherit;
+  background: var(--surface, #fff);
+  border: 1px solid var(--primary);
+  border-radius: 6px;
+  outline: none;
+}
+.branch-lang-select {
+  width: auto;
+  margin-inline-start: auto;
+}
+.section-heading .branch-lang-select {
+  margin-inline-start: 0;
 }
 </style>

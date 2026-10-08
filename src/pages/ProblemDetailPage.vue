@@ -633,10 +633,6 @@ onMounted(loadProblem)
                 <dd>{{ $t(visibilityLabelKey) }}</dd>
               </div>
               <div>
-                <dt>{{ $t('problem.currentRevision') }}</dt>
-                <dd>#{{ problem.currentRevision.revisionNo }}</dd>
-              </div>
-              <div>
                 <dt>{{ $t('problem.updatedAt') }}</dt>
                 <dd>{{ formatDateTime(problem.updatedAt) }}</dd>
               </div>

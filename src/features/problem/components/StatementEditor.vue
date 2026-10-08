@@ -558,44 +558,30 @@ onBeforeUnmount(() => releaseDrag(true))
   flex-wrap: wrap;
   gap: 0.6rem;
 }
-/* 拖动期间：列表内所有板块统一收拢为窄条（仅标题，约原条高 4 倍），
- * 整表紧凑化，重排一目了然；被拖的那条再叠加透视毛玻璃效果。 */
 .drag-chip {
   display: none;
 }
-.is-reordering .ordered-item {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0;
-  min-height: 140px;
-  padding: 10px 16px;
-}
-.is-reordering .drag-chip {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 1.3rem;
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.is-reordering .ordered-item-body {
-  display: none;
-}
-/* 被拖的窄条：半透明毛玻璃透视，被排斥滑动的板块从它底下透出来。 */
+/* 拖动期间：板块保持原样不动，被拖的板块边缘高亮，
+ * 其余板块背景虚化（内容隐约可见、不再抢焦点）。 */
 .is-dragging {
   position: relative;
   z-index: 6;
   border-color: var(--primary);
+  outline: 2px solid color-mix(in srgb, var(--primary, #2563eb) 65%, transparent);
+  outline-offset: -2px;
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
-  background: color-mix(in srgb, var(--surface, #fff) 42%, transparent);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
   user-select: none;
+}
+.is-reordering .ordered-item:not(.is-dragging) {
+  opacity: 0.45;
+  filter: blur(2px) saturate(0.7);
+  transition:
+    opacity 0.18s ease,
+    filter 0.18s ease;
+}
+.is-reordering .ordered-item.is-dragging {
+  opacity: 1;
+  filter: none;
 }
 /* 板块进出场/重排：过冲弹性曲线（cubic-bezier > 1），给出灵动的“积木”手感。 */
 .block-enter-active {
