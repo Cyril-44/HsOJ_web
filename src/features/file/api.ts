@@ -125,9 +125,10 @@ export async function fileRequest(
       // Only explicit CAPTCHA failures are retried, once, with the same JSON and idempotency key.
       if (
         attempt === 0 &&
-        response.status === 403 &&
-        ['recaptcha_failed', 'recaptcha_required'].includes(code) &&
-        action
+        action &&
+        ((response.status === 403 &&
+          ['recaptcha_failed', 'recaptcha_required'].includes(code)) ||
+          (response.status === 503 && code === 'recaptcha_unavailable'))
       )
         continue
       const keys: Record<number, string> = {
@@ -253,9 +254,10 @@ export const fileApi = {
         }
         if (
           attempt === 0 &&
-          response.status === 403 &&
-          ['recaptcha_failed', 'recaptcha_required'].includes(response.code) &&
-          action
+          action &&
+          ((response.status === 403 &&
+            ['recaptcha_failed', 'recaptcha_required'].includes(response.code)) ||
+            (response.status === 503 && response.code === 'recaptcha_unavailable'))
         ) {
           captchaToken = await ensureRecaptchaV3Token(action)
           continue
