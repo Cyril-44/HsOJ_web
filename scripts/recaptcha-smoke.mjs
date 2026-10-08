@@ -82,23 +82,23 @@ try {
   })
   assert(await submit.isDisabled())
 
-  // 注册页没有任何验证码组件：提交由 http 层静默注入 V3（auth action）。
+  // 注册页同样是 V2：勾选复选框后才能提交，token 由页面组件提供。
   await page.locator('a[href="/register"]').click()
-  await page.locator('input[autocomplete=nickname]').waitFor()
-  assert.equal(await page.getByRole('button', { name: 'Mock checkbox' }).count(), 0)
+  await page.getByRole('button', { name: 'Mock checkbox' }).waitFor()
+  const registerSubmit = page.locator('button[type=submit]')
+  assert(await registerSubmit.isDisabled(), 'register submit must stay disabled until V2 verified')
   await page.locator('input[autocomplete=nickname]').fill('Smoke User')
   await page.locator('input[type=email]').fill('smoke@example.com')
   await page.locator('input[autocomplete=new-password]').first().fill('smoke-password-123')
   await page.locator('input[autocomplete=new-password]').nth(1).fill('smoke-password-123')
-  await page.locator('button[type=submit]').click()
-  await page.waitForFunction(() =>
-    window.__smokeRegisterSent === true ||
-    document.querySelectorAll('form')[0] !== undefined,
-  ).catch(() => undefined)
-  await page.waitForTimeout(300)
+  await page.getByRole('button', { name: 'Mock checkbox' }).click()
+  await page.waitForTimeout(200)
+  assert(!(await registerSubmit.isDisabled()), 'register submit enables after V2 verified')
+  await registerSubmit.click()
+  await page.waitForTimeout(400)
   const registerCall = requests.find((r) => r.path.endsWith('/auth/register'))
   assert(registerCall, 'register request must fire')
-  assert(registerCall.token.startsWith('auth-'), `register token: ${registerCall.token}`)
+  assert(registerCall.token.startsWith('v2-'), `register token: ${registerCall.token}`)
   assert.equal(scriptLoads, 1)
 
   // Exercise the same HTTP client all pages use, including concurrent v3 requests.
@@ -131,7 +131,7 @@ try {
   assert(requests.find(r => r.path.endsWith('/admin/users')).token.startsWith('admin-'))
   assert(requests.find(r => r.path.endsWith('/preview')).token.startsWith('file_read-'))
   console.log(
-    'PASS: login V2 gating/retry/expiry, register silent V3, testdata preview token, shared v2/v3 loader, unique concurrent tokens/actions, silent non-auth verification',
+    'PASS: login/register V2 gating, testdata preview token, shared v2/v3 loader, unique concurrent tokens/actions, silent non-auth verification',
   )
 } finally {
   await browser.close()

@@ -6,7 +6,6 @@ describe('request CAPTCHA policy', () => {
     ['/drives/me/nodes', 'post', 'file_write'],
     ['/drives/me/nodes/1', 'delete', 'file_write'],
     ['/drives/me/files/1/raw', 'get', 'file_download'],
-    ['/auth/register', 'post', 'auth'],
     ['/auth/password', 'patch', 'auth'],
     ['/auth/profile', 'patch', 'auth'],
     ['/domains/0/profile', 'patch', 'domain_admin'],
@@ -46,8 +45,8 @@ describe('request CAPTCHA policy', () => {
   it('does not assign policies to unrelated paths', () => {
     expect(recaptchaPolicy('/unknown', 'post')).toBeNull()
   })
-  // 登录是全站唯一的 V2：token 由 LoginPage 显式提供，本表返回 null。
-  it.each(['/auth/login', '/auth/refresh', '/auth/logout'])(
+  // 登录与注册使用 V2：token 由页面组件显式提供，本表返回 null。
+  it.each(['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'])(
     'stays out of the http layer (page-level or background): %s',
     (path) => {
       expect(recaptchaPolicy(path, 'post')).toBeNull()

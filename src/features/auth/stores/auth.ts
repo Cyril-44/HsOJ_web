@@ -26,10 +26,10 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function register(payload: RegisterRequest) {
+  async function register(payload: RegisterRequest, captchaToken?: string) {
     isLoading.value = true
     try {
-      applyAuth(await authApi.register(payload))
+      applyAuth(await authApi.register(payload, captchaToken))
     } finally {
       isLoading.value = false
     }

@@ -6,7 +6,7 @@
  * 显式覆盖（URL 无法判断文件类别）：文件下载对 assets 跳过、对
  * testdata/userdata 传 file_download。
  *
- * 登录是全站唯一的 V2 交互验证：LoginPage 内嵌 V2 组件并自带 token，
+ * 登录与注册使用 V2 交互验证：页面内嵌 V2 组件并自带 token，
  * 本表对 /auth/login 返回 null。
  */
 export function recaptchaPolicy(path: string, method: string): string | null {
@@ -27,8 +27,9 @@ export function recaptchaPolicy(path: string, method: string): string | null {
   }
   if (!['post', 'put', 'patch', 'delete'].includes(verb)) return null
   if (root === 'auth') {
-    // login 的 V2 token 由登录页提供；refresh/logout 是后台 cookie 操作。
-    if (/^\/auth\/(login|refresh|logout)(?:\/|$)/.test(path)) return null
+    // login/register 的 V2 token 由页面组件提供；refresh/logout 是后台
+    // cookie 操作。
+    if (/^\/auth\/(login|register|refresh|logout)(?:\/|$)/.test(path)) return null
     return 'auth'
   }
   if (/^\/posts\/[^/]+\/comments(?:\/|$)/.test(path)) return 'comment_publish'
