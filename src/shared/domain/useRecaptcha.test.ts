@@ -43,6 +43,7 @@ describe('shared reCAPTCHA loader and token lifecycle', () => {
     }
     const first = captcha.ensureRecaptchaV3Token('submission')
     const second = captcha.ensureRecaptchaV3Token('comment_publish')
+    await Promise.resolve()
     expect(appendChild).toHaveBeenCalledTimes(1)
     window.__hsojRecaptchaOnload?.()
     expect(execute).not.toHaveBeenCalled()

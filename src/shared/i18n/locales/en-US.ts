@@ -6,7 +6,8 @@ export default {
   },
   judgeConfig: {
     title: 'Judge configuration',
-    privateHint: 'Judge source is for problem management. Readers see only compilation and submission requirements.',
+    privateHint:
+      'Judge source is for problem management. Readers see only compilation and submission requirements.',
     checker: 'Answer checker',
     default: 'Built-in comparison',
     token: 'Ignore whitespace',
@@ -19,8 +20,10 @@ export default {
     fileIO: 'File IO (redirect stdin/stdout)',
     fileIOInput: 'Input file name',
     fileIOOutput: 'Output file name',
-    fileIOHint: 'When enabled, the program reads input from and writes output to these files instead of stdin/stdout. Plain file names only (letters, digits, ._-).',
-    fileIOName: 'File IO names must be plain file names (letters, digits, ._-; no ..)',
+    fileIOHint:
+      'When enabled, the program reads input from and writes output to these files instead of stdin/stdout. Plain file names only (letters, digits, ._-).',
+    fileIOName:
+      'File IO names must be plain file names (letters, digits, ._-; no ..)',
     judgeInInteractor: 'Judge inside Interactor.cpp',
     scoreMax: 'Score upper bound',
     secInteractor: 'Interactor library',
@@ -34,24 +37,35 @@ export default {
     enableAsset: 'Enable',
     clearAsset: 'Clear',
     removeHeader: 'Remove header',
-    judgeInInteractorHint: 'Only the case input (plus out1 for dual-source) is passed to the interactor; partial scores come from quitp — default range [0,1], or normalized to [0,1] first when a bound is set, then multiplied by the case score. _ac/_wa style exits still map to full/zero.',
-    fileBadgeHint: 'Stored as a file, shown inline here; edits are re-uploaded as a new file automatically.',
+    judgeInInteractorHint:
+      'Only the case input (plus out1 for dual-source) is passed to the interactor; partial scores come from quitp — default range [0,1], or normalized to [0,1] first when a bound is set, then multiplied by the case score. _ac/_wa style exits still map to full/zero.',
+    fileBadgeHint:
+      'Stored as a file, shown inline here; edits are re-uploaded as a new file automatically.',
     loadingFile: 'Loading file content…',
     binaryFile: 'File is not valid UTF-8 text and cannot be shown inline.',
     upload: 'Upload {name}',
-    createFileHint: 'Before the problem is created, selected files are read as inline source. After creation they can be uploaded as restricted file references.',
-    assetInvalid: 'Provide non-empty source (at most 1 MiB) or a valid file UUID, never both.',
+    createFileHint:
+      'Before the problem is created, selected files are read as inline source. After creation they can be uploaded as restricted file references.',
+    assetInvalid:
+      'Provide non-empty source (at most 1 MiB) or a valid file UUID, never both.',
     modeRequired: 'Select the single-source or dual-source communication mode.',
-    headerInvalid: 'Use a unique plain file name of at most 128 letters, digits, underscores, dots or hyphens; no paths or .. sequences.',
+    headerInvalid:
+      'Use a unique plain file name of at most 128 letters, digits, underscores, dots or hyphens; no paths or .. sequences.',
     wrapRequired: 'Provide at least one prepend or append fragment.',
-    invalid: 'Check the required judge source, communication mode, file names and code asset format.',
-    sourceSize: 'The main program must be non-empty and no larger than 1 MiB in UTF-8.',
-    partnerRequired: 'Dual-source communication requires a partner program of 1 byte to 1 MiB in UTF-8.',
-    partnerRejected: 'Check that this is a dual-source communication problem and provide two valid programs: main and partner.',
-    noPartner: 'This problem does not require two programs. Check the submission requirements.',
+    invalid:
+      'Check the required judge source, communication mode, file names and code asset format.',
+    sourceSize:
+      'The main program must be non-empty and no larger than 1 MiB in UTF-8.',
+    partnerRequired:
+      'Dual-source communication requires a partner program of 1 byte to 1 MiB in UTF-8.',
+    partnerRejected:
+      'Check that this is a dual-source communication problem and provide two valid programs: main and partner.',
+    noPartner:
+      'This problem does not require two programs. Check the submission requirements.',
     mainProgram: 'Main program',
     partnerProgram: 'Partner program',
-    orchestrated: 'This is an interactive/communication problem, orchestrated by an interactor.',
+    orchestrated:
+      'This is an interactive/communication problem, orchestrated by an interactor.',
     dualHint: 'Submit two programs: main and partner.',
     perSourceWrapHint: 'Per-source compile wrap fragments are configured for:',
     includeHint: 'Available #include files:',
@@ -67,13 +81,16 @@ export default {
     groupInherited: 'Inherited: effective value {value}',
     caseExpanded: 'Case #{n}',
     problemLevel: 'Problem-level limits',
-    problemLevelHint: 'Top level; groups and cases without overrides inherit this',
-    problemLimitsReason: 'Set problem-level time/memory limits (testdata workspace)',
+    problemLevelHint:
+      'Top level; groups and cases without overrides inherit this',
+    problemLimitsReason:
+      'Set problem-level time/memory limits (testdata workspace)',
     problemLimitsSaved: 'Problem-level limits updated',
     groupLimitsSaved: 'Group limits set; cases inherit along the chain',
     minCaseScoreHint: 'Min group: worth this score (weakest case decides)',
     removeGroupTitle: 'Remove group',
-    removeGroupHint: 'Removes this group and its {count} cases; recoverable by discarding edits before saving.',
+    removeGroupHint:
+      'Removes this group and its {count} cases; recoverable by discarding edits before saving.',
     unifiedRow: 'Set all',
     currentMin: 'Currently Min (weakest case gates the group)',
     currentSum: 'Currently Sum (cases add up, evenly split)',
@@ -88,7 +105,8 @@ export default {
     caseMemory: 'Memory KB',
     batchApply: 'Apply',
     inlineText: 'inline text',
-    limitRangeError: 'Time must be 100-60000ms and memory 1024-8388608KB integers (blank = inherit).',
+    limitRangeError:
+      'Time must be 100-60000ms and memory 1024-8388608KB integers (blank = inherit).',
     scoreFormatError: 'Bad score format: use 10, 0.33, or a fraction like 1/3.',
     subtasks: 'Enable subtasks',
     deps: 'Deps:',
@@ -104,7 +122,8 @@ export default {
     confirmDeleteCase: 'Delete this test case?',
     confirmDeleteSelected: 'Delete {n} selected test case(s)?',
     confirmDeleteCaseYes: 'Delete',
-    smallOnly: 'Only UTF-8 text smaller than 1 KiB can be previewed and edited. Replace other files by uploading.',
+    smallOnly:
+      'Only UTF-8 text smaller than 1 KiB can be previewed and edited. Replace other files by uploading.',
     restore: 'Restore draft',
     saving: 'Saving…',
     unsaved: 'Unsaved changes',
@@ -112,10 +131,13 @@ export default {
     published: 'Draft saved and published',
     restored: 'Historical draft restored',
     waitUpload: 'Wait for file uploads before leaving.',
-    savePaused: 'Autosave paused. Check your connection and save, or restore from history. Version conflicts never overwrite other edits.',
+    savePaused:
+      'Autosave paused. Check your connection and save, or restore from history. Version conflicts never overwrite other edits.',
     recoveredLocal: 'Recovered edits left unsaved on your last visit.',
-    recoveryConflict: 'The recovered local draft conflicts with the server version. Restore a version from history to avoid overwriting other edits.',
-    recoveryStorageFailed: 'Could not retain a recovery copy. Keep this page open and save your draft.',
+    recoveryConflict:
+      'The recovered local draft conflicts with the server version. Restore a version from history to avoid overwriting other edits.',
+    recoveryStorageFailed:
+      'Could not retain a recovery copy. Keep this page open and save your draft.',
     reasons: {
       auto: 'Autosave: testdata edits changed',
       leave: 'Autosave: leaving testdata editor',
@@ -127,7 +149,11 @@ export default {
     },
   },
   statement: {
-    mode: 'Statement mode',
+    selectPreset: 'Choose a preset template',
+    presetTitle: 'Replace the current statement',
+    presetConfirm:
+      'Applying "{template}" replaces all statement sections in the current branch with a blank template. Save any content you need to keep first. Continue?',
+    applyPreset: 'Replace statement',
     modes: {
       standard: 'Standard template',
       markdown: 'Full Markdown',
@@ -144,23 +170,29 @@ export default {
     sampleNumber: 'Sample {n}',
     constraints: 'Constraints',
     addSample: 'Add sample',
-    samplesNote: 'These samples are for the statement, not judge testcases. All input/output whitespace is preserved.',
+    samplesNote:
+      'These samples are for the statement, not judge testcases. All input/output whitespace is preserved.',
     sectionTitle: 'Section title (optional)',
     sectionType: 'Section type',
     changeTypeTitle: 'Change section type',
-    changeTypeConfirm: 'Switching to "{type}" clears this section\'s current content (the title is kept). This cannot be undone. Continue?',
+    changeTypeConfirm:
+      'Switching to "{type}" clears this section\'s current content (the title is kept). This cannot be undone. Continue?',
     insertAbove: 'Insert above',
     insertBelow: 'Insert below',
     remove: 'Remove',
+    removeConfirm: 'Delete this section?',
+    confirmRemove: 'Confirm removal',
     drag: 'Drag to reorder',
     convert: 'Convert current content to custom sections',
     preview: 'Preview',
-    branchRequired: 'Keep at least one branch with a non-blank title.',
+    branchRequired: 'Keep at least one branch.',
+    titleRequired: 'Title is required. Enter a title for this branch.',
     sectionRequired: 'A custom statement needs at least one section.',
     uploadPdf: 'Upload PDF',
     pdfId: 'PDF file ID',
     pdfOnly: 'Choose an application/pdf PDF file.',
-    pdfFailed: 'PDF preview failed. Check whether the file is valid or deleted.',
+    pdfFailed:
+      'PDF preview failed. Check whether the file is valid or deleted.',
   },
   locale: {
     zhCN: '简体中文',
@@ -228,7 +260,8 @@ export default {
     confirmPassword: 'Confirm password',
     register: 'Register',
     backToLogin: 'Back to login',
-    firstUserHint: 'Fresh deployment? The first registered account automatically becomes the site administrator.',
+    firstUserHint:
+      'Fresh deployment? The first registered account automatically becomes the site administrator.',
     displayName: 'Display name',
     emailPasswordRequired: 'Enter your email and password',
     loginFailed: 'Login failed',
@@ -291,10 +324,12 @@ export default {
     revisionRestored: 'The revision was restored as the current version',
     delete: 'Delete problem',
     deleteConfirmTitle: 'Delete this problem?',
-    deleteConfirmMessage: '"{title}" will be moved to the problem recycle bin. The full revision history is preserved and admins can restore it at any time.',
+    deleteConfirmMessage:
+      '"{title}" will be moved to the problem recycle bin. The full revision history is preserved and admins can restore it at any time.',
     deleted: 'The problem was deleted; find it in the recycle bin',
     restored: 'The problem was restored with a new current revision',
-    isGloballyExposed: 'Promoted to site-wide visibility by a platform administrator',
+    isGloballyExposed:
+      'Promoted to site-wide visibility by a platform administrator',
     revokeExpose: 'Restore domain boundary',
     exposeUpdated: {
       exposed: 'The problem is now exposed site-wide',
@@ -324,8 +359,10 @@ export default {
     startsAt: 'Starts at',
     endsAt: 'Ends at',
     problems: 'Problems',
-    problemsPlaceholder: 'One per line: label problem-slug, e.g.\nA two-sum\nB graph-walk',
-    problemsRequired: 'At least one problem is required (label + slug per line)',
+    problemsPlaceholder:
+      'One per line: label problem-slug, e.g.\nA two-sum\nB graph-walk',
+    problemsRequired:
+      'At least one problem is required (label + slug per line)',
     formRequired: 'Name, start and end times are required',
     problemCount: '{n} problem(s)',
     globalVisibility: 'Exposed site-wide',
@@ -338,7 +375,8 @@ export default {
     registered: 'Registered',
     withdrawn: 'Registration withdrawn',
     inContestSubmit: 'Submit in contest',
-    submitHint: 'Registered participants may submit during the contest; team-private problems gain temporary in-contest access.',
+    submitHint:
+      'Registered participants may submit during the contest; team-private problems gain temporary in-contest access.',
     problemLabel: 'Problem',
     maxSubmissions: 'Submission cap',
     submitted: 'Submitted; judging',
@@ -377,9 +415,11 @@ export default {
     introTitle: 'Site intro',
     introEmpty: 'The administrators have not written a site intro yet.',
     notice: {
-      global: 'Created in the global domain: visible site-wide. Visibility follows the owning domain and cannot be chosen.',
+      global:
+        'Created in the global domain: visible site-wide. Visibility follows the owning domain and cannot be chosen.',
       team: 'Created in a team domain: visible inside the team only. Going site-wide requires an administrator to expose it (the object still belongs to this team).',
-      personal: 'Created in your personal domain: visible to you only. Going site-wide requires an administrator to expose it (the object stays in your creation center).',
+      personal:
+        'Created in your personal domain: visible to you only. Going site-wide requires an administrator to expose it (the object stays in your creation center).',
     },
     badge: 'Domain',
   },
@@ -517,9 +557,11 @@ export default {
   },
   permissions: {
     panelTitle: 'User permissions',
-    panelLocked: 'Your role ({role}) is below the admin threshold and cannot manage permissions',
+    panelLocked:
+      'Your role ({role}) is below the admin threshold and cannot manage permissions',
     deniedTooltip: 'Insufficient permission, action disabled',
-    suspendedByAdmin: 'Your "{label}" permission has been suspended by an administrator',
+    suspendedByAdmin:
+      'Your "{label}" permission has been suspended by an administrator',
     cannotManageSelf: 'You cannot change your own permissions',
     rankInsufficient: 'Your role is below this user and cannot manage them',
     inherit: 'Inherits default',
@@ -553,7 +595,8 @@ export default {
       triStateHint: 'Unchecked = inherit role defaults',
       conflict: 'A permission cannot be both allowed and denied',
       reason: 'Reason (audited)',
-      reasonPlaceholder: 'Describe why (1-2048 chars); recorded in the admin audit log',
+      reasonPlaceholder:
+        'Describe why (1-2048 chars); recorded in the admin audit log',
       applied: 'Applied to {count} user(s)',
     },
     group: {
@@ -588,8 +631,10 @@ export default {
     generatedAt: 'Generated at',
     frozen: 'Frozen · live updates paused until the contest ends',
     frozenBypassed: 'Manager view: live board (freeze not masked)',
-    cspHidden: 'Results will be announced after the contest; only your last submission counts',
-    noiHidden: 'NOI format: the ranking is hidden; check per-problem scores on the problem pages',
+    cspHidden:
+      'Results will be announced after the contest; only your last submission counts',
+    noiHidden:
+      'NOI format: the ranking is hidden; check per-problem scores on the problem pages',
     ownScores: 'My per-problem scores',
     noiQuota: 'Submission quota',
     participant: 'Participant',
@@ -598,14 +643,17 @@ export default {
     totalScore: 'Total',
   },
   files: {
-    invalidBase64: 'Binary content must be standard base64 without a data URL prefix',
+    invalidBase64:
+      'Binary content must be standard base64 without a data URL prefix',
     category: 'File category',
     userdata: 'User files',
     assets: 'Images and attachments',
     testdata: 'Testdata',
     loginRequired: 'Please sign in again to access files',
-    forbidden: 'File access denied. Check problem management permissions or the download policy.',
-    captchaFailed: 'CAPTCHA verification failed for this file operation. Retry; if it persists, check backend verification settings.',
+    forbidden:
+      'File access denied. Check problem management permissions or the download policy.',
+    captchaFailed:
+      'CAPTCHA verification failed for this file operation. Retry; if it persists, check backend verification settings.',
     notFound: 'File does not exist or has been deleted',
     unavailable: 'CAPTCHA verification is unavailable. Please try later',
     requestFailed: 'File request failed',
@@ -616,15 +664,18 @@ export default {
     uploadAsset: 'Upload image / attachment',
     preview: 'Preview',
     chooseFile: 'Choose a file (or enter text below)',
-    downloadNote: 'Downloads require login and are subject to ownership or testdata policy.',
+    downloadNote:
+      'Downloads require login and are subject to ownership or testdata policy.',
     downloadTestdata: 'Download testdata',
     uploadedReference: 'Uploaded. Use this UUID in a test case: {id}',
-    referenceHint: 'After uploading, use its UUID in the input or answer file reference. Files must belong to this problem.',
+    referenceHint:
+      'After uploading, use its UUID in the input or answer file reference. Files must belong to this problem.',
     existingId: 'Existing testdata UUID (this problem)',
     uploadTestdata: 'Upload testdata file',
     testdataFiles: 'Testdata files and download permissions',
     uploadMissingName: 'A name is required for a new drive file',
-    tooLarge: 'Upload JSON, including base64, must not exceed 2 MiB. Chunked uploads are not supported.',
+    tooLarge:
+      'Upload JSON, including base64, must not exceed 2 MiB. Chunked uploads are not supported.',
   },
   toast: {
     region: 'Notifications',
@@ -654,7 +705,8 @@ export default {
     newVersion: 'New version',
     versions: 'Versions',
     currentVersion: 'Current',
-    versionRestored: 'Restored as v{version} (history kept, new version produced)',
+    versionRestored:
+      'Restored as v{version} (history kept, new version produced)',
     deleted: 'File deleted (history kept)',
     deletedTag: 'deleted',
     showDeleted: 'Show deleted files',
@@ -678,7 +730,10 @@ export default {
       user: 'Account security',
       permissions: 'Permissions',
       admin: 'Admin operations',
-      problem: 'Problems',
+      problem: 'Problem edits',
+      team: 'Team operations',
+      blog: 'Blog operations',
+      contest: 'Contest operations',
     },
   },
   adminUsers: {
@@ -693,7 +748,7 @@ export default {
     searchPlaceholder: 'Email / display name…',
     cannotModifySelf: 'Administrators cannot modify their own account',
     changeRole: 'Change role to {role}',
-    roleUpdated: 'Updated {name}\'s role',
+    roleUpdated: "Updated {name}'s role",
     suspended: '{name} suspended and signed out',
     activated: '{name} activated',
   },
@@ -722,7 +777,8 @@ export default {
     publishedOnly: 'Published (no new changes)',
     draftSaved: 'Draft saved',
     history: {
-      testdataNote: 'Test data autosaves with the editor; its version history lives in the Test data tab. Below is the current draft summary.',
+      testdataNote:
+        'Test data autosaves with the editor; its version history lives in the Test data tab. Below is the current draft summary.',
     },
     editorTabs: {
       label: 'Problem editor sections',
@@ -733,7 +789,8 @@ export default {
     },
     draft: {
       savedAt: 'Draft autosaved at {time}',
-      restored: 'Restored an autosaved draft from {time}. Use the button on the right to discard it.',
+      restored:
+        'Restored an autosaved draft from {time}. Use the button on the right to discard it.',
       discard: 'Discard draft',
     },
     revisionHistory: 'Revision history',
@@ -745,11 +802,14 @@ export default {
     reason: 'Reason',
     noChanges: 'No changes detected; no new problem revision was created',
     metaSaved: 'Tags/difficulty saved',
-    languagesHint: 'Pick the language versions this problem accepts for submission and IDE runs; optionally set compile options and a starter template per entry. Leaving everything unchecked falls back to the legacy set (Python 3 / Go / C++ 17). Saved together with tags/difficulty as metadata — no revision is created.',
+    languagesHint:
+      'Pick the language versions this problem accepts for submission and IDE runs; optionally set compile options and a starter template per entry. Leaving everything unchecked falls back to the legacy set (Python 3 / Go / C++ 17). Saved together with tags/difficulty as metadata — no revision is created.',
     languageOptions: 'Compile options (optional)',
     languageTemplate: 'Template (optional)',
-    languageTemplateHint: 'Initial code for the submit page and the online IDE; TopCoder problems may use a full class skeleton',
-    languagesEmpty: 'No languages pinned — submissions and IDE runs fall back to the legacy set (Python 3 / Go / C++ 17).',
+    languageTemplateHint:
+      'Initial code for the submit page and the online IDE; TopCoder problems may use a full class skeleton',
+    languagesEmpty:
+      'No languages pinned — submissions and IDE runs fall back to the legacy set (Python 3 / Go / C++ 17).',
     revisionRestored: 'The selected revision was restored and became current',
     reasons: {
       draft: 'Save draft',
@@ -757,7 +817,8 @@ export default {
       autosave: 'Autosave (1 minute)',
       autoActivate: 'Automatically published as current after save',
       restore: 'Restore to history #{revisionNo}',
-      autoRetract: 'Delete the problem and retain complete history (recycle bin)',
+      autoRetract:
+        'Delete the problem and retain complete history (recycle bin)',
       autoRestoreProblem: 'Restore the problem with a new current revision',
     },
     fields: {
@@ -773,7 +834,8 @@ export default {
       languages: 'Available languages',
     },
     errors: {
-      branchNameInvalid: 'Branch name must be 1-64 characters without / or control characters.',
+      branchNameInvalid:
+        'Branch name must be 1-64 characters without / or control characters.',
       branchNameDuplicate: 'Branch name "{branch}" is duplicated.',
       notLoaded: 'Problem data has not loaded yet',
       validation: 'Form validation failed',
@@ -781,7 +843,8 @@ export default {
       saveFailed: 'Failed to save the problem',
       restoreFailed: 'Failed to restore the revision',
       metaSaveFailed: 'Failed to save tags/difficulty',
-      forbidden: 'You do not have permission to edit this problem; saving is disabled',
+      forbidden:
+        'You do not have permission to edit this problem; saving is disabled',
     },
     manage: {
       title: 'Problem management',
@@ -809,13 +872,15 @@ export default {
     passwordMax: 'The password must be at most {max} characters',
     displayNameMax: 'The display name must be at most {max} characters',
     passwordMismatch: 'The passwords do not match',
-    slugInvalid: 'The slug must match ^[a-z0-9][a-z0-9_-]{1,127}$ (lowercase letters/digits first, - and _ allowed)',
+    slugInvalid:
+      'The slug must match ^[a-z0-9][a-z0-9_-]{1,127}$ (lowercase letters/digits first, - and _ allowed)',
     uuidInvalid: 'Not a valid UUID',
   },
   problemFiles: {
     title: 'Problem files',
     upload: 'Upload',
-    empty: 'No files yet. Upload a problem package (unzipped is fine), select entries and convert to test data.',
+    empty:
+      'No files yet. Upload a problem package (unzipped is fine), select entries and convert to test data.',
     importSelected: 'Convert to test data ({count})',
     uploaded: 'Uploaded {count} file(s)',
     imported: 'Detected {format}: {cases} test case(s)',
@@ -826,14 +891,16 @@ export default {
     setUploadDir: 'Set as upload folder',
     newPath: 'New path (directories allowed)',
     dragGhost: '{count} file(s)',
-    dragHint: 'Select files and drag them onto a group on the right to compose test cases; drop folders here to upload.',
+    dragHint:
+      'Select files and drag them onto a group on the right to compose test cases; drop folders here to upload.',
     caseFilled: 'Case now references the dropped file',
     dropped: 'Created {count} test case(s)',
     writebackFailed: 'Saving the edited file failed; kept as inline text',
     menuSetInteractor: 'Set as interactor',
     menuSetPrepend: 'Set as prepend code',
     menuSetAppend: 'Set as append code',
-    judgeAssetSet: '{path} wired into the judge config (unsaved; applies on next save)',
+    judgeAssetSet:
+      '{path} wired into the judge config (unsaved; applies on next save)',
     menuUpload: 'Upload files…',
     menuMkdir: 'New folder',
     menuRename: 'Rename / move…',
@@ -842,7 +909,8 @@ export default {
     menuEnter: 'Open folder',
     menuDeleteDir: 'Delete folder (all contents)',
     referenced: '{count} refs',
-    referencedTitle: 'Referenced by test cases; one file may back several cases',
+    referencedTitle:
+      'Referenced by test cases; one file may back several cases',
     viewTree: 'Tree view',
     viewList: 'Compact list',
     breadcrumb: 'Location',
@@ -878,15 +946,22 @@ export default {
     provider0x0: '0x0.st',
     pickFile: 'Choose file',
     submitHost: 'Upload & import',
-    tooLarge: 'The file exceeds the 200 MB import limit; compress it or pick another.',
-    noteFileio: 'file.io links are one-time: the original link stops working once the server import succeeds.',
-    noteSee: 's.ee requires an API key, so browser upload is unavailable: upload on their site and paste the direct link.',
-    note0x0: '0x0.st does not allow cross-origin browser uploads: upload on their site and paste the direct link.',
-    noteTmpfile: 'tmpfile.link does not send CORS headers either: upload on their site and paste the direct link.',
+    tooLarge:
+      'The file exceeds the 200 MB import limit; compress it or pick another.',
+    noteFileio:
+      'file.io links are one-time: the original link stops working once the server import succeeds.',
+    noteSee:
+      's.ee requires an API key, so browser upload is unavailable: upload on their site and paste the direct link.',
+    note0x0:
+      '0x0.st does not allow cross-origin browser uploads: upload on their site and paste the direct link.',
+    noteTmpfile:
+      'tmpfile.link does not send CORS headers either: upload on their site and paste the direct link.',
     providerDirect: 'Direct upload to server',
     uploaded: 'Uploaded: {name}',
   },
   apiError: {
+    history_conflict:
+      'Later changes prevent this rollback. Restore a revision from the corresponding content.',
     invalid_input: 'Invalid request input',
     unauthorized: 'Your session has expired; please sign in again',
     forbidden: 'You do not have permission to perform this action',
@@ -898,15 +973,20 @@ export default {
     reason_required: 'A reason is required for this action',
     slug_exists: 'This slug is already taken; please choose another',
     email_exists: 'This email is already registered',
-    already_registered: 'Already registered: you have signed up for this contest',
+    already_registered:
+      'Already registered: you have signed up for this contest',
     invalid_credentials: 'Incorrect email or password',
-    import_invalid_url: 'Only https direct links on supported file hosts are accepted',
+    import_invalid_url:
+      'Only https direct links on supported file hosts are accepted',
     import_html_page: 'Paste the direct download link, not a web page address',
-    import_not_found: 'The link has expired; upload again and generate a new one',
-    import_forbidden: 'The file host refused this link (it may require access or was deleted)',
+    import_not_found:
+      'The link has expired; upload again and generate a new one',
+    import_forbidden:
+      'The file host refused this link (it may require access or was deleted)',
     import_rate_limited: 'The file host is rate-limiting; try again later',
     import_too_large: 'The file exceeds the 200 MB import limit',
-    import_unreachable: 'Cannot reach the file host; check the link or try again later',
+    import_unreachable:
+      'Cannot reach the file host; check the link or try again later',
     import_upstream_error: 'The file host is having trouble; try again later',
     unknown: 'Request failed (code {code})',
     reason: {
@@ -917,13 +997,17 @@ export default {
     },
     draft_conflict: 'The draft was modified elsewhere; refresh and retry',
     invalid_idempotency_key: 'Invalid idempotency key',
-    idempotency_key_reused: 'The idempotency key was already used for another request',
+    idempotency_key_reused:
+      'The idempotency key was already used for another request',
     idempotency_in_progress: 'An identical request is in progress; please wait',
     recaptcha_required: 'Human verification is required',
     recaptcha_failed: 'Human verification failed; please retry',
-    recaptcha_unavailable: 'The verification service is unavailable; please retry later',
-    recaptcha_frontend_unconfigured: 'The backend requires reCAPTCHA, but this frontend bundle was built without the site key (.env missing at build/startup time). Fix .env, restart the dev server and rebuild the deployment.',
-    recaptcha_unconfigured: 'Human verification is not configured; contact an administrator',
+    recaptcha_unavailable:
+      'The verification service is unavailable; please retry later',
+    recaptcha_frontend_unconfigured:
+      'The backend requires reCAPTCHA, but this frontend bundle was built without the site key (.env missing at build/startup time). Fix .env, restart the dev server and rebuild the deployment.',
+    recaptcha_unconfigured:
+      'Human verification is not configured; contact an administrator',
     judge_unavailable: 'The judge is unavailable; please retry later',
     submission_limit_exceeded: 'Submission limit reached; slow down',
     scoreboard_hidden: 'The scoreboard is frozen or hidden',
@@ -933,15 +1017,19 @@ export default {
     join_closed: 'This team is not accepting joins',
     domain_blacklisted: 'You are blacklisted from this domain',
     owner_immovable: 'The owner cannot be removed',
-    translation_rate_limited: 'Translation rate limit reached: non-admin users may translate 3 problems per hour',
+    translation_rate_limited:
+      'Translation rate limit reached: non-admin users may translate 3 problems per hour',
     unsupported_language: 'This problem does not support the selected language',
     problem_not_ready: 'The problem revision is not published yet',
-    judge_config_invalid: 'The judge configuration is invalid (e.g. missing interactor); contact the author',
+    judge_config_invalid:
+      'The judge configuration is invalid (e.g. missing interactor); contact the author',
     partner_source_mismatch: 'Dual-source communication requires both sources',
-    testdata_unpublished: 'The problem has no published test data yet; the author must publish it first',
+    testdata_unpublished:
+      'The problem has no published test data yet; the author must publish it first',
     rank_insufficient: 'Your role rank is insufficient',
     promotion_requires_super_admin: 'This action requires a super admin',
-    permission_hierarchy_violation: 'Permission hierarchy violation: you cannot manage equal or higher roles',
+    permission_hierarchy_violation:
+      'Permission hierarchy violation: you cannot manage equal or higher roles',
     conflicting_masks: 'The allow/deny/clear permission sets must be disjoint',
     invalid_problem_revision_state: 'Invalid problem revision state',
     remote_bank_unavailable: 'The remote problem bank is unavailable',
@@ -973,7 +1061,8 @@ export default {
     hint: 'Pick from the tag dictionary as you type; press Enter to create a new one (max 32 characters)',
   },
   adminLlm: {
-    codexHint: 'Local codex mode: the server shells out to the codex CLI (prompt on stdin, answer on stdout); no baseUrl/apiKey needed, model defaults to gpt-6-luna.',
+    codexHint:
+      'Local codex mode: the server shells out to the codex CLI (prompt on stdin, answer on stdout); no baseUrl/apiKey needed, model defaults to gpt-6-luna.',
     title: 'LLM translation service',
     hint: 'Configure an OpenAI-compatible provider for the problem translation queue. The API key is masked after saving.',
     provider: 'Provider label',
@@ -982,6 +1071,19 @@ export default {
     apiKey: 'API Key',
     required: 'All four fields are required',
     saved: 'Translation service configuration saved',
+  },
+  adminLogin: {
+    title: 'Login persistence',
+    hint: 'Stay signed in for 30 days by default, including after closing the browser. Each successful login or renewal restarts the lifetime. Changes apply on the next login or renewal.',
+    days: 'Days to stay signed in',
+    invalidDays: 'Enter a whole number of days from 1 to 3650',
+    saved: 'Login persistence settings saved',
+    saveReason: 'Set login persistence to {days} days',
+    history: 'Settings history',
+    revision: 'Revision {revision} · {days} days',
+    current: 'Current revision',
+    restore: 'Restore',
+    restoreReason: 'Restore login settings revision {revision}',
   },
   translation: {
     running: 'Translation task in progress…',
@@ -1003,7 +1105,8 @@ export default {
     stdout: 'Output',
     stderr: 'Stderr',
     compileError: 'Compilation error',
-    timeout: 'The run exceeded 60 seconds and we stopped waiting. Review your code and retry.',
+    timeout:
+      'The run exceeded 60 seconds and we stopped waiting. Review your code and retry.',
     addSample: 'Add sample',
     customTab: 'Custom #{n}',
     removeSample: 'Remove sample {label}',
@@ -1012,18 +1115,22 @@ export default {
     language: 'Language',
     version: 'Version',
     pinnedOptions: 'Server-pinned compile options (not editable)',
-    languageNotSupported: 'This problem does not support the selected language; switched to an available one',
+    languageNotSupported:
+      'This problem does not support the selected language; switched to an available one',
     switchTitle: 'Switch language?',
-    switchReplace: 'Switching will replace the current code with the template for that language. Continue?',
+    switchReplace:
+      'Switching will replace the current code with the template for that language. Continue?',
     team: 'Team (optional)',
     personal: 'Personal submission',
     openSource: 'Open-source this submission',
     openSourceHint: 'If unchecked, your account default will be used.',
     disableAdvancedEditor: 'Do not load the advanced editor',
     uploadSource: 'Upload source file',
-    uploadSourceHint: 'Maximum 1 MiB; C++, Python and Go are detected by extension. Other files use the selected language.',
+    uploadSourceHint:
+      'Maximum 1 MiB; C++, Python and Go are detected by extension. Other files use the selected language.',
     codeRequired: 'Code is required',
-    sourceTooLarge: 'The source file must be no larger than 1 MiB (current size: {size} KB)',
+    sourceTooLarge:
+      'The source file must be no larger than 1 MiB (current size: {size} KB)',
     sourceRead: 'Read {name} ({size} bytes)',
     sourceReadFailed: 'Failed to read the source file',
   },
@@ -1039,12 +1146,14 @@ export default {
       groupNameEmpty: 'A group is missing its name',
       groupNameDuplicate: 'Duplicate group names found',
       emptyGroup: 'A group has no test cases',
-      dependencyMissing: 'A dependency group name does not exist (update dependencies after renaming a group)',
+      dependencyMissing:
+        'A dependency group name does not exist (update dependencies after renaming a group)',
     },
   },
   grants: {
     advanced: 'Advanced subjects (team / role)',
-    batchUserOnly: 'Batch grants support user subjects only; add advanced kinds one at a time.',
+    batchUserOnly:
+      'Batch grants support user subjects only; add advanced kinds one at a time.',
     batchCreated: 'Granted {count} users',
     batchFailed: '{count} operations failed (others succeeded)',
     batchDelete: 'Revoke selected ({count})',
@@ -1080,7 +1189,8 @@ export default {
     userSearch: 'Submitter search',
     userSearchPlaceholder: 'Name fragment or user UUID',
     viewCases: 'View',
-    historyBanner: 'Viewing historical record #{n} ({time}): test data may have changed since; input/answer remain preview-only, downloads are unavailable.',
+    historyBanner:
+      'Viewing historical record #{n} ({time}): test data may have changed since; input/answer remain preview-only, downloads are unavailable.',
     historyBack: 'Back to latest',
     compileOutput: 'Compile output',
     liveUpdate: 'Live update',
@@ -1117,7 +1227,8 @@ export default {
       truncated: 'truncated (first 1 KiB)',
       download: 'Download full',
       noPreview: '(no preview)',
-      historyDownloadsDisabled: 'Historical record: input/answer are preview-only, downloads are unavailable.',
+      historyDownloadsDisabled:
+        'Historical record: input/answer are preview-only, downloads are unavailable.',
     },
     reasons: {
       submit: 'Submit code',
@@ -1125,7 +1236,8 @@ export default {
     },
   },
   home: {
-    heroSubtitle: 'A workbench for algorithm learning and online judging: problem revisions, test data, grants, submissions, live verdicts and teamwork.',
+    heroSubtitle:
+      'A workbench for algorithm learning and online judging: problem revisions, test data, grants, submissions, live verdicts and teamwork.',
     apiHealth: 'API health',
     apiOk: 'OK',
     loginState: 'Sign-in state',
@@ -1180,10 +1292,12 @@ export default {
   },
   adminTranslate: {
     title: 'Translation queue',
-    summary: '{running} running · {pending} queued (3 concurrent; non-admins 3 problems/hour)',
+    summary:
+      '{running} running · {pending} queued (3 concurrent; non-admins 3 problems/hour)',
     activeOnly: 'Active only',
     concurrency: 'Concurrency',
-    concurrencyTitle: 'Translation worker pool size (1-16); applies immediately and persists',
+    concurrencyTitle:
+      'Translation worker pool size (1-16); applies immediately and persists',
     concurrencyRange: 'Concurrency must be an integer in [1, 16]',
     empty: 'No translation tasks.',
     queuedAt: 'Queued #{n}',
@@ -1226,12 +1340,14 @@ export default {
     language: 'UI / account language',
     defaultCodeOpen: 'Open-source new submissions by default',
     emailTitle: 'Change email',
-    emailHint: 'Verify your current password before updating your sign-in email.',
+    emailHint:
+      'Verify your current password before updating your sign-in email.',
     currentPassword: 'Current password',
     newEmail: 'New email',
     updateEmail: 'Update email',
     passwordTitle: 'Change password',
-    passwordHint: 'Use at least 12 characters. Updating rotates your sign-in sessions.',
+    passwordHint:
+      'Use at least 12 characters. Updating rotates your sign-in sessions.',
     newPassword: 'New password',
     confirmNewPassword: 'Confirm new password',
     updatePassword: 'Update password',
@@ -1276,7 +1392,8 @@ export default {
     contests: {
       created: 'Hosted',
       participating: 'Participating',
-      participatingPending: 'The "participating" filter needs the backend participantId parameter (designed); not live yet',
+      participatingPending:
+        'The "participating" filter needs the backend participantId parameter (designed); not live yet',
     },
   },
   visibility: {
@@ -1293,7 +1410,8 @@ export default {
     title: 'Operation reason',
     automatic: 'Automatic reason',
     useManual: 'Enter a reason manually',
-    placeholder: 'Enter the reason for this revision or lifecycle action (maximum 2,048 characters)',
+    placeholder:
+      'Enter the reason for this revision or lifecycle action (maximum 2,048 characters)',
   },
   team: {
     title: 'Team',
@@ -1345,7 +1463,8 @@ export default {
     blacklistEmpty: 'Blacklist is empty',
     unblacklist: 'Remove from blacklist',
     subjectTeam: 'Team subject',
-    submissionsHint: 'Members personal submissions plus team-subject submissions of this team only',
+    submissionsHint:
+      'Members personal submissions plus team-subject submissions of this team only',
     unblacklisted: 'Removed from blacklist',
     reasons: {
       changeRole: 'Change member role',
@@ -1358,5 +1477,51 @@ export default {
     requestFailed: 'Request failed, please try again later',
     network: 'Cannot reach the API; check the service status',
     httpStatus: 'Request failed (HTTP {status})',
+  },
+  operationHistory: {
+    title: 'Operation history and rollback',
+    hint: 'Rollback records a new operation. Later changes are protected; restore the content revision when a conflict occurs.',
+    change: 'Data change',
+    restore: 'Roll back operation',
+    reason: 'Restore the state before this operation',
+    actions: {
+      CreateTeam: 'Create team',
+      UpdateTeam: 'Edit team',
+      RemoveMember: 'Remove member',
+      JoinByUUID: 'Join team',
+      BatchUpdatePermissions: 'Change permissions',
+      ChangeMemberRole: 'Change member role',
+      TransferOwner: 'Transfer team ownership',
+      Blacklist: 'Add to blacklist',
+      Unblacklist: 'Remove from blacklist',
+      CreateProblem: 'Create problem',
+      UpdateProblem: 'Edit problem',
+      DeleteProblem: 'Hide problem',
+      RestoreProblem: 'Restore problem',
+      RestoreRevision: 'Restore problem revision',
+      CreatePost: 'Publish blog',
+      UpdatePost: 'Edit blog',
+      DeletePost: 'Hide blog',
+      CreateComment: 'Post comment',
+      UpdateComment: 'Edit comment',
+      DeleteComment: 'Hide comment',
+      CreateDiscussion: 'Create discussion',
+      SetDiscussionLock: 'Lock discussion',
+      SetDiscussionPin: 'Pin discussion',
+      CreateContest: 'Create contest',
+      UpdateContest: 'Edit contest',
+      DeleteContest: 'Hide contest',
+      Register: 'Register for contest',
+      Withdraw: 'Withdraw from contest',
+      rollback: 'Roll back operation',
+    },
+  },
+  fileHistory: {
+    changes: 'File changes',
+    title: 'File history',
+    hint: 'Hidden files are retained and can be restored.',
+    hidden: 'Hidden',
+    restore: 'Restore file',
+    reason: 'Restore historical file',
   },
 }

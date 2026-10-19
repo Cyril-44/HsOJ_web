@@ -3,13 +3,16 @@ import { recaptchaPolicy } from './recaptcha-policy'
 
 describe('request CAPTCHA policy', () => {
   it.each([
+    ['/problems/a', 'get', 'read'],
+    ['/posts/a/comments', 'get', 'search'],
+    ['/files/download-batch', 'post', 'file_download'],
     ['/drives/me/nodes', 'post', 'file_write'],
     ['/drives/me/nodes/1', 'delete', 'file_write'],
     ['/drives/me/files/1/raw', 'get', 'file_download'],
     ['/auth/password', 'patch', 'auth'],
     ['/auth/profile', 'patch', 'auth'],
     ['/domains/0/profile', 'patch', 'domain_admin'],
-    ['/admin/users', 'get', 'admin'],
+    ['/admin/users', 'get', 'search'],
     ['/admin/users/00000000-0000-4000-8000-000000000001', 'patch', 'admin'],
     ['/submissions', 'post', 'submission'],
     ['/submissions/1/rejudge', 'post', 'submission'],
@@ -36,8 +39,6 @@ describe('request CAPTCHA policy', () => {
     '/admin/logs',
     '/admin/translate/tasks',
     '/submissions',
-    '/problems/a',
-    '/posts/a/comments',
     '/files/1/raw', // 类别不明：由文件 api 按类别显式传入
   ])('leaves ordinary reads alone: %s', (path) => {
     expect(recaptchaPolicy(path, 'get')).toBeNull()

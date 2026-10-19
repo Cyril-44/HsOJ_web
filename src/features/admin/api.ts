@@ -4,6 +4,7 @@ import type {
   BatchPermissionsResult,
   SiteAdminUser,
   LLMConfig,
+  LoginSettingsRevision,
 } from './types'
 
 /** 站点用户目录与管理（openapi /admin/users，平台管理员 + 静默 v3 验证）。 */
@@ -60,4 +61,13 @@ export const llmAdminApi = {
   get: () => unwrapResponse<LLMConfig>(http.get('/admin/llm')),
   put: (payload: LLMConfig) =>
     unwrapResponse<LLMConfig>(http.put('/admin/llm', payload)),
+}
+
+export const loginSettingsApi = {
+  get: () => unwrapResponse<LoginSettingsRevision>(http.get('/admin/auth/settings')),
+  update: (persistenceDays: number, reason: string) =>
+    unwrapResponse<LoginSettingsRevision>(http.patch('/admin/auth/settings', { persistenceDays, reason })),
+  history: () => unwrapResponse<{ items: LoginSettingsRevision[] }>(http.get('/admin/auth/settings/revisions')),
+  restore: (id: string, reason: string) =>
+    unwrapResponse<LoginSettingsRevision>(http.post(`/admin/auth/settings/revisions/${id}/restore`, { reason })),
 }

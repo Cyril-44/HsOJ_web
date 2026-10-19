@@ -19,7 +19,8 @@ export default {
     fileIO: '文件 IO（重定向 stdin/stdout）',
     fileIOInput: '输入文件名',
     fileIOOutput: '输出文件名',
-    fileIOHint: '勾选后评测时程序从该文件读输入、把输出写到该文件（而不是标准输入输出）。文件名只能是裸文件名（字母数字._-）。',
+    fileIOHint:
+      '勾选后评测时程序从该文件读输入、把输出写到该文件（而不是标准输入输出）。文件名只能是裸文件名（字母数字._-）。',
     fileIOName: '文件 IO 的文件名只能是裸文件名（字母数字._-，且不能包含 ..）',
     judgeInInteractor: '在 Interactor.cpp 中判题',
     scoreMax: '分数上界',
@@ -34,20 +35,28 @@ export default {
     enableAsset: '启用',
     clearAsset: '清除',
     removeHeader: '删除头文件',
-    judgeInInteractorHint: '系统只传测试点输入（双源通信另传 out1）给 interactor；部分分用 quitp 返回，默认按 [0,1] 比例计分，配置上界后先折算到 [0,1] 再乘该测试点分数；_ac/_wa 等退出码仍按全对/零分处理。',
-    fileBadgeHint: '该资产以文件形式存储，此处内联展示其内容；编辑后会自动重新上传为新文件。',
+    judgeInInteractorHint:
+      '系统只传测试点输入（双源通信另传 out1）给 interactor；部分分用 quitp 返回，默认按 [0,1] 比例计分，配置上界后先折算到 [0,1] 再乘该测试点分数；_ac/_wa 等退出码仍按全对/零分处理。',
+    fileBadgeHint:
+      '该资产以文件形式存储，此处内联展示其内容；编辑后会自动重新上传为新文件。',
     loadingFile: '正在读取文件内容…',
     binaryFile: '文件不是有效的 UTF-8 文本，无法内联展示。',
     upload: '上传 {name}',
-    createFileHint: '新题目尚未创建，选取的文件会读为内联源码；创建后可上传为受限文件引用。',
-    assetInvalid: '代码资产必须填写非空源码（最多 1 MiB）或有效文件 UUID，二者只能选一项。',
+    createFileHint:
+      '新题目尚未创建，选取的文件会读为内联源码；创建后可上传为受限文件引用。',
+    assetInvalid:
+      '代码资产必须填写非空源码（最多 1 MiB）或有效文件 UUID，二者只能选一项。',
     modeRequired: '请选择通信题的单源码或双源码模式。',
-    headerInvalid: '头文件名只能包含字母、数字、下划线、点和横线，不能包含 ..、路径或重复名称，最多 128 字符。',
+    headerInvalid:
+      '头文件名只能包含字母、数字、下划线、点和横线，不能包含 ..、路径或重复名称，最多 128 字符。',
     wrapRequired: '包装至少需要前置或后置片段。',
-    invalid: '请检查评测配置：所选题型的必填源码、通信模式、文件名和代码资产格式。',
+    invalid:
+      '请检查评测配置：所选题型的必填源码、通信模式、文件名和代码资产格式。',
     sourceSize: '主程序不能为空，且 UTF-8 编码后不能超过 1 MiB。',
-    partnerRequired: '双源通信题必须填写伙伴程序，UTF-8 编码后为 1 字节至 1 MiB。',
-    partnerRejected: '请确认本题为双源通信题，并提供两份有效源码（主程序和伙伴程序）。',
+    partnerRequired:
+      '双源通信题必须填写伙伴程序，UTF-8 编码后为 1 字节至 1 MiB。',
+    partnerRejected:
+      '请确认本题为双源通信题，并提供两份有效源码（主程序和伙伴程序）。',
     noPartner: '本题不需两份代码，请检查当前提交要求。',
     mainProgram: '主程序',
     partnerProgram: '伙伴程序',
@@ -73,7 +82,8 @@ export default {
     groupLimitsSaved: '组级时空已设置，组内测试点按继承链生效',
     minCaseScoreHint: 'Min 组：整组取此分（最弱测试点决定）',
     removeGroupTitle: '删除分组',
-    removeGroupHint: '将删除该分组及其下 {count} 个测试点，此操作在保存前可通过放弃编辑恢复。',
+    removeGroupHint:
+      '将删除该分组及其下 {count} 个测试点，此操作在保存前可通过放弃编辑恢复。',
     unifiedRow: '统一设置',
     currentMin: '当前为 Min（整组取最弱通过率）',
     currentSum: '当前为 Sum（按测试点累加，平均分摊）',
@@ -88,7 +98,8 @@ export default {
     caseMemory: '内存 KB',
     batchApply: '应用',
     inlineText: '内联文本',
-    limitRangeError: '时间需为 100-60000ms、内存需为 1024-8388608KB 的整数（留空表示继承）。',
+    limitRangeError:
+      '时间需为 100-60000ms、内存需为 1024-8388608KB 的整数（留空表示继承）。',
     scoreFormatError: '分数格式不正确：支持 10、0.33 或 1/3 这样的分数写法。',
     subtasks: '启用 Subtask 模式',
     deps: '依赖：',
@@ -112,9 +123,11 @@ export default {
     published: '草稿已保存并发布',
     restored: '历史草稿已恢复',
     waitUpload: '请等待文件上传完成后再离开。',
-    savePaused: '自动保存已暂停。请检查网络后保存草稿，或从历史恢复；版本冲突不会覆盖其他修改。',
+    savePaused:
+      '自动保存已暂停。请检查网络后保存草稿，或从历史恢复；版本冲突不会覆盖其他修改。',
     recoveredLocal: '已找回上次离开时未保存的本地草稿。',
-    recoveryConflict: '本地恢复草稿与服务端版本冲突；请从历史恢复需要的版本，避免覆盖其他修改。',
+    recoveryConflict:
+      '本地恢复草稿与服务端版本冲突；请从历史恢复需要的版本，避免覆盖其他修改。',
     recoveryStorageFailed: '无法保留本地恢复副本，请保持页面打开并保存草稿。',
     reasons: {
       auto: '自动保存：测试数据编辑内容发生变化',
@@ -127,7 +140,11 @@ export default {
     },
   },
   statement: {
-    mode: '题面模式',
+    selectPreset: '选取预设模板',
+    presetTitle: '覆盖当前题面',
+    presetConfirm:
+      '应用「{template}」将用空白模板替换当前分支的所有题面板块。请先保存需要保留的内容，确定覆盖吗？',
+    applyPreset: '覆盖题面',
     modes: {
       standard: '标准模板',
       markdown: '整篇 Markdown',
@@ -144,18 +161,23 @@ export default {
     sampleNumber: '样例 {n}',
     constraints: '约定',
     addSample: '添加样例',
-    samplesNote: '这里的样例仅用于题面展示，不是评测测试点。输入输出保留全部空格和换行。',
+    samplesNote:
+      '这里的样例仅用于题面展示，不是评测测试点。输入输出保留全部空格和换行。',
     sectionTitle: '板块标题（可选）',
     sectionType: '板块类型',
     changeTypeTitle: '更改板块类型',
-    changeTypeConfirm: '切换到「{type}」将清空该板块的当前内容（标题保留），此操作无法撤销。确定继续吗？',
+    changeTypeConfirm:
+      '切换到「{type}」将清空该板块的当前内容（标题保留），此操作无法撤销。确定继续吗？',
     insertAbove: '在上方插入',
     insertBelow: '在下方插入',
     remove: '删除',
+    removeConfirm: '是否确认删除这个板块？',
+    confirmRemove: '确认删除',
     drag: '拖动排序',
     convert: '将当前内容转换为自定义板块',
     preview: '预览',
-    branchRequired: '至少保留一个非空标题的分支。',
+    branchRequired: '至少保留一个分支。',
+    titleRequired: '标题不能为空，请填写当前分支的标题。',
     sectionRequired: '自定义题面至少需要一个板块。',
     uploadPdf: '上传 PDF',
     pdfId: 'PDF 文件 ID',
@@ -291,7 +313,8 @@ export default {
     revisionRestored: '修订已恢复为最新版本',
     delete: '删除题目',
     deleteConfirmTitle: '确认要删除吗？',
-    deleteConfirmMessage: '「{title}」将被删除并进入题目回收站；完整修订历史会保留，管理员可以随时恢复。',
+    deleteConfirmMessage:
+      '「{title}」将被删除并进入题目回收站；完整修订历史会保留，管理员可以随时恢复。',
     deleted: '题目已删除，可在回收站中找回',
     restored: '题目已恢复，并创建新的当前修订',
     isGloballyExposed: '已由平台管理员设为全站公开',
@@ -324,7 +347,8 @@ export default {
     startsAt: '开始时间',
     endsAt: '结束时间',
     problems: '题目',
-    problemsPlaceholder: '每行一道题：标签 题目slug，例如\nA two-sum\nB graph-walk',
+    problemsPlaceholder:
+      '每行一道题：标签 题目slug，例如\nA two-sum\nB graph-walk',
     problemsRequired: '至少需要一道题目（每行：标签 题目slug）',
     formRequired: '请填写名称、开始与结束时间',
     problemCount: '{n} 道题',
@@ -338,7 +362,8 @@ export default {
     registered: '报名成功',
     withdrawn: '已退出报名',
     inContestSubmit: '赛内提交',
-    submitHint: '已报名选手在比赛期间可提交；团队私有题在赛内自动获得临时权限。',
+    submitHint:
+      '已报名选手在比赛期间可提交；团队私有题在赛内自动获得临时权限。',
     problemLabel: '题目',
     maxSubmissions: '提交上限',
     submitted: '提交成功，正在评测',
@@ -379,7 +404,8 @@ export default {
     notice: {
       global: '创建于全域：全站公开。可见性由对象所在的域决定，不可选择。',
       team: '创建于团队域：仅团队内可见。可见性由所在域决定；公开到全站需管理员映像（公开后仍属于本团队）。',
-      personal: '创建于个人域：仅自己可见。可见性由所在域决定；公开到全站需管理员映像（公开后仍保留在你的创作中心）。',
+      personal:
+        '创建于个人域：仅自己可见。可见性由所在域决定；公开到全站需管理员映像（公开后仍保留在你的创作中心）。',
     },
     badge: '域',
   },
@@ -605,7 +631,8 @@ export default {
     testdata: '测试数据',
     loginRequired: '登录已失效，请重新登录后访问文件',
     forbidden: '无权下载或操作此文件，请检查题目管理权限或下载策略',
-    captchaFailed: '文件操作的人机验证未通过，请重试；持续失败请检查后端验证配置',
+    captchaFailed:
+      '文件操作的人机验证未通过，请重试；持续失败请检查后端验证配置',
     notFound: '文件不存在或已删除',
     unavailable: '人机验证服务暂不可用，请稍后重试',
     requestFailed: '文件请求失败',
@@ -619,7 +646,8 @@ export default {
     downloadNote: '文件下载需要登录，并按所属用户或测试数据下载策略检查权限。',
     downloadTestdata: '下载测试数据',
     uploadedReference: '文件已上传，可在测试点中使用 UUID：{id}',
-    referenceHint: '上传文件后，将 UUID 填入对应输入或答案的文件引用。引用必须属于当前题目。',
+    referenceHint:
+      '上传文件后，将 UUID 填入对应输入或答案的文件引用。引用必须属于当前题目。',
     existingId: '已有测试数据文件 UUID（当前题目）',
     uploadTestdata: '上传测试数据文件',
     testdataFiles: '测试数据文件与下载权限',
@@ -678,7 +706,10 @@ export default {
       user: '账号安全',
       permissions: '权限变更',
       admin: '后台操作',
-      problem: '题目管理',
+      problem: '题目编辑',
+      team: '团队操作',
+      blog: '博客操作',
+      contest: '比赛操作',
     },
   },
   adminUsers: {
@@ -722,7 +753,8 @@ export default {
     publishedOnly: '已发布（无新更改）',
     draftSaved: '草稿已保存',
     history: {
-      testdataNote: '测试数据随编辑页自动保存草稿；历史版本请在「测试数据」页的恢复历史中管理。以下为当前草稿的结构摘要。',
+      testdataNote:
+        '测试数据随编辑页自动保存草稿；历史版本请在「测试数据」页的恢复历史中管理。以下为当前草稿的结构摘要。',
     },
     editorTabs: {
       label: '题目编辑区域',
@@ -733,7 +765,8 @@ export default {
     },
     draft: {
       savedAt: '手稿已于 {time} 自动保存',
-      restored: '已恢复 {time} 自动保存的手稿；如需舍弃服务器版本，请点击右侧按钮。',
+      restored:
+        '已恢复 {time} 自动保存的手稿；如需舍弃服务器版本，请点击右侧按钮。',
       discard: '放弃手稿',
     },
     revisionHistory: '修订历史',
@@ -745,11 +778,14 @@ export default {
     reason: '原因',
     noChanges: '没有检测到修改内容，未创建新的题目修订',
     metaSaved: '标签/难度已保存',
-    languagesHint: '勾选该题允许提交与运行的语言版本，可逐条填写编译选项与模板；全部不选时回退为旧语义（Python 3 / Go / C++ 17）。保存与标签/难度一同写入元数据，不产生题目修订。',
+    languagesHint:
+      '勾选该题允许提交与运行的语言版本，可逐条填写编译选项与模板；全部不选时回退为旧语义（Python 3 / Go / C++ 17）。保存与标签/难度一同写入元数据，不产生题目修订。',
     languageOptions: '编译选项（可选）',
     languageTemplate: '模板（可选）',
-    languageTemplateHint: '提交页与在线 IDE 的初始代码；TopCoder 题可填完整 class 骨架',
-    languagesEmpty: '尚未钉死任何语言——提交与在线 IDE 将回退为旧语义（Python 3 / Go / C++ 17）。',
+    languageTemplateHint:
+      '提交页与在线 IDE 的初始代码；TopCoder 题可填完整 class 骨架',
+    languagesEmpty:
+      '尚未钉死任何语言——提交与在线 IDE 将回退为旧语义（Python 3 / Go / C++ 17）。',
     revisionRestored: '已恢复所选修订，并创建为当前版本',
     reasons: {
       draft: '保存草稿',
@@ -809,13 +845,15 @@ export default {
     passwordMax: '密码最长 {max} 个字符',
     displayNameMax: '显示名称最长 {max} 个字符',
     passwordMismatch: '两次输入的密码不一致',
-    slugInvalid: '标识符需匹配 ^[a-z0-9][a-z0-9_-]{1,127}$（小写字母/数字开头，可含 - 和 _）',
+    slugInvalid:
+      '标识符需匹配 ^[a-z0-9][a-z0-9_-]{1,127}$（小写字母/数字开头，可含 - 和 _）',
     uuidInvalid: '不是有效的 UUID',
   },
   problemFiles: {
     title: '题目文件',
     upload: '上传文件',
-    empty: '暂无文件。上传题库数据包（zip 解压后的文件即可），勾选后导成测试数据。',
+    empty:
+      '暂无文件。上传题库数据包（zip 解压后的文件即可），勾选后导成测试数据。',
     importSelected: '导成测试数据（{count}）',
     uploaded: '已上传 {count} 个文件',
     imported: '识别为 {format}：生成 {cases} 个测试点',
@@ -887,6 +925,8 @@ export default {
     uploaded: '上传成功：{name}',
   },
   apiError: {
+    history_conflict:
+      '相关数据已有后续修改，无法回滚此操作。请在对应内容中恢复历史版本。',
     invalid_input: '请求参数不合法',
     unauthorized: '登录状态已失效，请重新登录',
     forbidden: '没有执行此操作的权限',
@@ -922,7 +962,8 @@ export default {
     recaptcha_required: '需要人机验证',
     recaptcha_failed: '人机验证未通过，请重试',
     recaptcha_unavailable: '人机验证服务暂不可用，请稍后重试',
-    recaptcha_frontend_unconfigured: '后端已启用人机验证，但当前前端未加载 reCAPTCHA 站点密钥（构建/启动时 .env 未配置）。请检查 .env 后重启开发服务器并重新构建部署。',
+    recaptcha_frontend_unconfigured:
+      '后端已启用人机验证，但当前前端未加载 reCAPTCHA 站点密钥（构建/启动时 .env 未配置）。请检查 .env 后重启开发服务器并重新构建部署。',
     recaptcha_unconfigured: '人机验证未配置，请联系管理员',
     judge_unavailable: '评测机暂不可用，请稍后重试',
     submission_limit_exceeded: '提交过于频繁，已达限制',
@@ -933,12 +974,14 @@ export default {
     join_closed: '该团队未开放加入',
     domain_blacklisted: '你已被该域列入黑名单',
     owner_immovable: '所有者不能被移出',
-    translation_rate_limited: '翻译频率超限：普通用户每小时最多翻译 3 道题，请稍后再试',
+    translation_rate_limited:
+      '翻译频率超限：普通用户每小时最多翻译 3 道题，请稍后再试',
     unsupported_language: '该题不支持所选语言',
     problem_not_ready: '题目尚未发布，暂不能提交',
     judge_config_invalid: '题目评测配置无效（如缺少 interactor），请联系出题人',
     partner_source_mismatch: '双源通信题需要同时提交两份代码（或都不提交）',
-    testdata_unpublished: '该题还没有发布测试数据，请出题人在「测试数据」页发布后再提交',
+    testdata_unpublished:
+      '该题还没有发布测试数据，请出题人在「测试数据」页发布后再提交',
     rank_insufficient: '你的角色等级不足',
     promotion_requires_super_admin: '该操作需要超级管理员',
     permission_hierarchy_violation: '权限层级违规：不能管理同级或更高角色',
@@ -973,7 +1016,8 @@ export default {
     hint: '输入关键词从标签字典中选择；没有合适的标签时直接回车新建（最长 32 字符）',
   },
   adminLlm: {
-    codexHint: '本地 codex 模式：服务器直接调用 codex CLI（stdin 送提示词、stdout 取结果），无需 baseUrl/apiKey；模型默认 gpt-6-luna。',
+    codexHint:
+      '本地 codex 模式：服务器直接调用 codex CLI（stdin 送提示词、stdout 取结果），无需 baseUrl/apiKey；模型默认 gpt-6-luna。',
     title: 'LLM 翻译服务',
     hint: '配置 OpenAI 兼容服务，用于题目翻译队列。API Key 保存后仅回显脱敏值。',
     provider: '服务商名称',
@@ -982,6 +1026,19 @@ export default {
     apiKey: 'API Key',
     required: '四项配置均必填',
     saved: '翻译服务配置已保存',
+  },
+  adminLogin: {
+    title: '登录持久化',
+    hint: '默认保持登录 30 天。每次成功登录或续期都会重新计算有效期，关闭浏览器后仍可恢复登录。调整天数在下次登录或续期时生效。',
+    days: '保持登录的天数',
+    invalidDays: '请输入 1 到 3650 之间的整数天数',
+    saved: '登录持久化配置已保存',
+    saveReason: '调整登录持久化为 {days} 天',
+    history: '配置历史',
+    revision: '版本 {revision} · {days} 天',
+    current: '当前版本',
+    restore: '恢复',
+    restoreReason: '恢复登录持久化配置版本 {revision}',
   },
   translation: {
     running: '翻译任务执行中…',
@@ -1021,7 +1078,8 @@ export default {
     openSourceHint: '不选择时使用账户默认开源偏好。',
     disableAdvancedEditor: '不加载高级编辑器',
     uploadSource: '上传源文件',
-    uploadSourceHint: '最大 1 MiB；按后缀识别 C++、Python、Go，其他文件使用当前选择的语言',
+    uploadSourceHint:
+      '最大 1 MiB；按后缀识别 C++、Python、Go，其他文件使用当前选择的语言',
     codeRequired: '代码不能为空',
     sourceTooLarge: '源文件大小不能超过 1 MiB（当前 {size} KB）',
     sourceRead: '已读取 {name}（{size} bytes）',
@@ -1080,7 +1138,8 @@ export default {
     userSearch: '提交人搜索',
     userSearchPlaceholder: '姓名片段或用户 UUID',
     viewCases: '浏览',
-    historyBanner: '正在浏览历史评测记录 #{n}（{time}）：测试数据可能已更新，输入/答案仅保留预览，不提供下载。',
+    historyBanner:
+      '正在浏览历史评测记录 #{n}（{time}）：测试数据可能已更新，输入/答案仅保留预览，不提供下载。',
     historyBack: '返回最新评测',
     compileOutput: '编译输出',
     liveUpdate: '实时更新',
@@ -1117,7 +1176,8 @@ export default {
       truncated: '已截断（仅前 1KiB）',
       download: '下载完整文件',
       noPreview: '（无预览内容）',
-      historyDownloadsDisabled: '历史评测记录：输入/答案仅保留预览，不提供下载。',
+      historyDownloadsDisabled:
+        '历史评测记录：输入/答案仅保留预览，不提供下载。',
     },
     reasons: {
       submit: '提交代码',
@@ -1125,7 +1185,8 @@ export default {
     },
   },
   home: {
-    heroSubtitle: '面向算法学习与在线评测的操作台：题目修订、测试数据、授权、代码提交、实时评测结果与团队协作。',
+    heroSubtitle:
+      '面向算法学习与在线评测的操作台：题目修订、测试数据、授权、代码提交、实时评测结果与团队协作。',
     apiHealth: 'API 健康',
     apiOk: '可用',
     loginState: '登录状态',
@@ -1180,7 +1241,8 @@ export default {
   },
   adminTranslate: {
     title: '翻译队列',
-    summary: '执行中 {running} · 排队 {pending}（最多 3 并发；普通用户 1 小时 3 题）',
+    summary:
+      '执行中 {running} · 排队 {pending}（最多 3 并发；普通用户 1 小时 3 题）',
     activeOnly: '只看进行中',
     concurrency: '并发数',
     concurrencyTitle: '翻译 worker 池大小（1–16），保存后立即生效并持久化',
@@ -1276,7 +1338,8 @@ export default {
     contests: {
       created: '放出的比赛',
       participating: '参加的比赛',
-      participatingPending: '「我参加的」筛选依赖后端 participantId 参数（designed），尚未上线',
+      participatingPending:
+        '「我参加的」筛选依赖后端 participantId 参数（designed），尚未上线',
     },
   },
   visibility: {
@@ -1358,5 +1421,51 @@ export default {
     requestFailed: '请求失败，请稍后重试',
     network: '无法连接 API，请检查服务状态',
     httpStatus: '请求失败（HTTP {status}）',
+  },
+  operationHistory: {
+    title: '操作历史与回滚',
+    hint: '回滚会生成新记录。相关数据已有后续修改时，系统会拒绝覆盖，请在对应内容中恢复历史版本。',
+    change: '数据变更',
+    restore: '回滚此操作',
+    reason: '恢复操作之前的状态',
+    actions: {
+      CreateTeam: '创建团队',
+      UpdateTeam: '编辑团队',
+      RemoveMember: '移除成员',
+      JoinByUUID: '加入团队',
+      BatchUpdatePermissions: '变更权限',
+      ChangeMemberRole: '变更成员角色',
+      TransferOwner: '转移团队所有者',
+      Blacklist: '加入黑名单',
+      Unblacklist: '移出黑名单',
+      CreateProblem: '创建题目',
+      UpdateProblem: '编辑题目',
+      DeleteProblem: '隐藏题目',
+      RestoreProblem: '恢复题目',
+      RestoreRevision: '恢复题目版本',
+      CreatePost: '发布博客',
+      UpdatePost: '编辑博客',
+      DeletePost: '隐藏博客',
+      CreateComment: '发布评论',
+      UpdateComment: '编辑评论',
+      DeleteComment: '隐藏评论',
+      CreateDiscussion: '创建讨论',
+      SetDiscussionLock: '锁定讨论',
+      SetDiscussionPin: '置顶讨论',
+      CreateContest: '创建比赛',
+      UpdateContest: '编辑比赛',
+      DeleteContest: '隐藏比赛',
+      Register: '报名比赛',
+      Withdraw: '退出比赛',
+      rollback: '回滚操作',
+    },
+  },
+  fileHistory: {
+    changes: '文件操作记录',
+    title: '文件历史',
+    hint: '隐藏的文件仍然保留，可以随时恢复。',
+    hidden: '已隐藏',
+    restore: '恢复文件',
+    reason: '恢复历史文件',
   },
 }

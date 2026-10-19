@@ -29,7 +29,7 @@ const mixed: LocalizedContent = {
   sections: [{ type: 'markdown', markdown: 'custom' }],
 }
 describe('statement contract', () => {
-  it('omits disabled languages, chooses a matching visible language and supports removing one', () => {
+  it('preserves blank-title drafts and their content instead of silently removing branches', () => {
     const drafts = [
       createBranchDraft('Default-中文', mixed),
       createBranchDraft('English', {
@@ -40,17 +40,33 @@ describe('statement contract', () => {
     ]
     expect(serializeBranches(drafts).map((item) => item.branch)).toEqual([
       'Default-中文',
+      'English',
     ])
+    expect(serializeBranches(drafts)[1]).toMatchObject({
+      title: '',
+      statement: 'hidden',
+    })
     drafts[1].title = 'English'
     drafts[0].title = ''
     const saved = serializeBranches(drafts)
     expect(selectContent(saved, 'Default-中文')?.branch).toBe('English')
-    expect(availableContents([mixed, { branch: 'English', title: ' ' }])).toEqual(
-      [mixed],
-    )
-    expect(serializeDraft(drafts[0])).toEqual({ branch: 'Default-中文', language: 'zh-CN', title: '' })
+    expect(
+      availableContents([mixed, { branch: 'English', title: ' ' }]),
+    ).toEqual([mixed])
+    expect(serializeDraft(drafts[0])).toMatchObject({
+      branch: 'Default-中文',
+      language: 'zh-CN',
+      title: '',
+      statement: 'body',
+      samples: mixed.samples,
+    })
     drafts[1].title = ''
-    expect(serializeBranches(drafts)).toEqual([])
+    expect(serializeBranches(drafts)).toHaveLength(2)
+    drafts[0].title = 'Corrected title'
+    expect(serializeDraft(drafts[0])).toMatchObject({
+      title: 'Corrected title',
+      statement: 'body',
+    })
   })
   it.each<StatementMode>(['standard', 'markdown', 'pdf', 'custom'])(
     'whitelists %s fields and roundtrips',

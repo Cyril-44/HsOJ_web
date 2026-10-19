@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { http, unwrapResponse } from '../shared/api/http'
 import { useUserNames } from '../shared/user-names/useUserNames'
+import OperationHistoryPanel from '../features/admin/components/OperationHistoryPanel.vue'
 import AdminTabs from '../features/admin/components/AdminTabs.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
@@ -101,27 +102,23 @@ onMounted(() => void load(1))
         </p>
         <h1>{{ $t('adminLogs.title') }}</h1>
       </div>
-      <button
-        class="secondary"
-        type="button"
-        @click="load(page)"
-      >
+      <button class="secondary" type="button" @click="load(page)">
         {{ $t('common.retry') }}
       </button>
     </div>
 
     <AdminTabs />
 
-    <div
-      v-if="!isPlatformAdmin"
-      class="card status-card"
-    >
+    <div v-if="!isPlatformAdmin" class="card status-card">
       {{ $t('adminLogs.adminOnly') }}
     </div>
     <template v-else>
+      <OperationHistoryPanel />
       <!-- 日志类型：多选复选框（全不选 = 全部类型） -->
       <div class="card admin-logs-sources">
-        <span class="admin-logs-sources-label">{{ $t('adminLogs.sources') }}</span>
+        <span class="admin-logs-sources-label">{{
+          $t('adminLogs.sources')
+        }}</span>
         <label
           v-for="source in availableSources"
           :key="source"
@@ -133,7 +130,7 @@ onMounted(() => void load(1))
             @change="
               toggleSource(source, ($event.target as HTMLInputElement).checked)
             "
-          >
+          />
           {{ $t(sourceLabelKey(source)) }}
         </label>
         <span class="muted admin-logs-sources-hint">
@@ -141,37 +138,21 @@ onMounted(() => void load(1))
         </span>
       </div>
 
-      <div
-        v-if="isLoading"
-        class="card status-card"
-      >
+      <div v-if="isLoading" class="card status-card">
         {{ $t('common.loading') }}
       </div>
-      <div
-        v-else-if="hasError"
-        class="card status-card"
-      >
+      <div v-else-if="hasError" class="card status-card">
         <p role="alert">
           {{ $t('errors.requestFailed') }}
         </p>
-        <button
-          class="primary"
-          type="button"
-          @click="load(page)"
-        >
+        <button class="primary" type="button" @click="load(page)">
           {{ $t('common.retry') }}
         </button>
       </div>
-      <div
-        v-else-if="events.length === 0"
-        class="card status-card"
-      >
+      <div v-else-if="events.length === 0" class="card status-card">
         {{ $t('common.empty') }}
       </div>
-      <div
-        v-else
-        class="card data-table"
-      >
+      <div v-else class="card data-table">
         <div class="data-row data-head admin-log-grid">
           <span>{{ $t('adminLogs.col.time') }}</span>
           <span>{{ $t('adminLogs.col.source') }}</span>
@@ -190,13 +171,14 @@ onMounted(() => void load(1))
               {{ $t(sourceLabelKey(event.source)) }}
             </span>
           </span>
-          <span>{{ resolveUserName(event.actorId) ?? event.actorId.slice(0, 8) }}</span>
+          <span>{{
+            resolveUserName(event.actorId) ?? event.actorId.slice(0, 8)
+          }}</span>
           <span class="admin-log-summary">
             {{ event.summary }}
-            <span
-              v-if="event.targetId"
-              class="muted mono"
-            >{{ event.targetId.slice(0, 12) }}</span>
+            <span v-if="event.targetId" class="muted mono">{{
+              event.targetId.slice(0, 12)
+            }}</span>
           </span>
           <span class="table-note">
             {{ event.reason || '—' }}

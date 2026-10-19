@@ -1,10 +1,17 @@
-import { apiBaseUrl, createIdempotencyKey } from '../../shared/api/http'
+import { isAxiosError } from 'axios'
+import {
+  apiBaseUrl,
+  createIdempotencyKey,
+  getValidAccessToken,
+  refreshAccessToken,
+} from '../../shared/api/http'
+import { sameAuthSession } from '../../shared/auth/token'
 import { apiErrorMessageKey } from '../../shared/api/error-codes'
+import { recaptchaHeaders } from '../../shared/api/recaptcha'
 import { ensureRecaptchaV3Token } from '../../shared/domain/useRecaptcha'
 import { recaptchaPolicy } from '../../shared/domain/recaptcha-policy'
 import { i18n } from '../../shared/i18n'
 import {
-  clearFileResources,
   createResourceUrl,
   registerFileRequest,
   releaseResourceUrl,
@@ -46,7 +53,31 @@ function sessionToken() {
   return token
 }
 
-/** File requests never follow redirects, refresh auth interactively, or use anonymous fallbacks. */
+async function fileAccessToken(rejectedToken?: string) {
+  const previous = sessionToken()
+  try {
+    const token = rejectedToken
+      ? await refreshAccessToken(rejectedToken)
+      : await getValidAccessToken()
+    if (!token || !sameAuthSession(previous, token))
+      throw new FileRequestError(
+        401,
+        'session_changed',
+        i18n.global.t('files.loginRequired'),
+      )
+    return token
+  } catch (error) {
+    if (isAxiosError(error) && error.response?.status === 401)
+      throw new FileRequestError(
+        401,
+        'unauthorized',
+        i18n.global.t('files.loginRequired'),
+      )
+    throw error
+  }
+}
+
+/** File requests renew auth silently and never follow redirects or use anonymous fallbacks. */
 export async function fileRequest(
   path: string,
   options: {
@@ -59,8 +90,8 @@ export async function fileRequest(
     timeoutMs?: number
   } = {},
 ): Promise<Response> {
-  const token = sessionToken()
   const generation = resourceGeneration.value
+  let token = await fileAccessToken()
   const body =
     options.payload === undefined ? undefined : JSON.stringify(options.payload)
   if (body !== undefined) assertUploadSize(options.payload)
@@ -78,7 +109,7 @@ export async function fileRequest(
   const checkSession = () => {
     if (
       generation !== resourceGeneration.value ||
-      token !== localStorage.getItem('oj.accessToken')
+      !sameAuthSession(token, localStorage.getItem('oj.accessToken'))
     )
       throw new FileRequestError(
         401,
@@ -87,12 +118,16 @@ export async function fileRequest(
       )
   }
   // null 表示调用方明确豁免（assets）；undefined 才按策略表推导。
-  const action = options.action !== undefined ? options.action : recaptchaPolicy(path, options.method ?? 'GET')
+  const action =
+    options.action !== undefined
+      ? options.action
+      : recaptchaPolicy(path, options.method ?? 'GET')
   try {
-    for (let attempt = 0; ; attempt++) {
+    let authRetried = false
+    let captchaRetried = false
+    for (;;) {
       if (action) {
-        const captcha = await ensureRecaptchaV3Token(action)
-        if (captcha) headers['X-Recaptcha-Token'] = captcha
+        Object.assign(headers, await recaptchaHeaders(action, captchaRetried))
       }
       checkSession()
       const response = await fetch(`${apiBaseUrl}${path}`, {
@@ -117,20 +152,23 @@ export async function fileRequest(
         error?: { code?: string; message?: string }
       }
       const code = payload.error?.code ?? ''
-      if (response.status === 401) {
-        localStorage.removeItem('oj.accessToken')
-        clearFileResources()
-        window.dispatchEvent(new Event('oj:session-expired'))
+      if (response.status === 401 && !authRetried) {
+        authRetried = true
+        token = await fileAccessToken(token)
+        headers.Authorization = `Bearer ${token}`
+        continue
       }
       // Only explicit CAPTCHA failures are retried, once, with the same JSON and idempotency key.
       if (
-        attempt === 0 &&
+        !captchaRetried &&
         action &&
         ((response.status === 403 &&
           ['recaptcha_failed', 'recaptcha_required'].includes(code)) ||
           (response.status === 503 && code === 'recaptcha_unavailable'))
-      )
+      ) {
+        captchaRetried = true
         continue
+      }
       const keys: Record<number, string> = {
         401: 'loginRequired',
         403: 'forbidden',
@@ -140,9 +178,7 @@ export async function fileRequest(
       // 无通用状态文案的错误码（如 import_*、draft_conflict）优先走错误码
       // 目录的本地化文案；import_too_large 的 details.limit 已含在文案语义里。
       const catalogKey =
-        keys[response.status] === undefined
-          ? apiErrorMessageKey(code)
-          : null
+        keys[response.status] === undefined ? apiErrorMessageKey(code) : null
       throw new FileRequestError(
         response.status,
         code,
@@ -167,7 +203,7 @@ export async function fileJson<T>(
 }
 function readErrorCode(body: string): string {
   try {
-    return ((JSON.parse(body) as { error?: { code?: string } }).error?.code ?? '')
+    return (JSON.parse(body) as { error?: { code?: string } }).error?.code ?? ''
   } catch {
     return ''
   }
@@ -179,7 +215,19 @@ function idPath(id: string) {
     throw new Error(i18n.global.t('files.invalidId'))
   return `/files/${id}`
 }
+export type DownloadEntry = { name: string } & (
+  { fileId: string; text?: never } | { text: string; fileId?: never }
+)
 export const fileApi = {
+  async batch(entries: DownloadEntry[]): Promise<Blob> {
+    const response = await fileRequest('/files/download-batch', {
+      method: 'POST',
+      payload: { entries },
+      action: 'file_download',
+      timeoutMs: 120_000,
+    })
+    return response.blob()
+  },
   upload(payload: FileUpload) {
     assertFileContent(payload)
     if (payload.category === 'testdata' && !payload.problemSlug.trim())
@@ -196,7 +244,7 @@ export const fileApi = {
    * 突破 JSON base64 的 2 MiB 上限（服务端 200 MiB）。带真实上传进度；
    * 幂等缓存不适用于大 body，不发送 Idempotency-Key。
    */
-  uploadMultipart(
+  async uploadMultipart(
     payload: {
       file: File
       name?: string
@@ -209,57 +257,112 @@ export const fileApi = {
   ): Promise<StoredFile> {
     if (payload.category === 'testdata' && !payload.problemSlug?.trim())
       return Promise.reject(
-        new FileRequestError(400, 'invalid_input', i18n.global.t('files.problemRequired')),
+        new FileRequestError(
+          400,
+          'invalid_input',
+          i18n.global.t('files.problemRequired'),
+        ),
       )
-    const token = sessionToken()
     const generation = resourceGeneration.value
-    const action = payload.category === 'assets' ? null : recaptchaPolicy('/files/upload', 'POST')
+    let token = await fileAccessToken()
+    const action =
+      payload.category === 'assets'
+        ? null
+        : recaptchaPolicy('/files/upload', 'POST')
     const send = (captchaToken: string | null) =>
-      new Promise<{ status: number; code: string; body: string }>((resolve, reject) => {
-        const form = new FormData()
-        form.append('category', payload.category)
-        if (payload.category === 'testdata')
-          form.append('problemSlug', payload.problemSlug)
-        if (payload.name) form.append('name', payload.name)
-        if (payload.contentType) form.append('contentType', payload.contentType)
-        form.append('file', payload.file, payload.file.name)
-        const xhr = new XMLHttpRequest()
-        xhr.open('POST', `${apiBaseUrl}/files/upload`)
-        xhr.timeout = 600_000
-        xhr.setRequestHeader('Authorization', `Bearer ${token}`)
-        if (captchaToken) xhr.setRequestHeader('X-Recaptcha-Token', captchaToken)
-        xhr.upload.onprogress = (event) => {
-          if (event.lengthComputable)
-            onProgress(Math.round((event.loaded / event.total) * 100))
-        }
-        xhr.onload = () =>
-          resolve({ status: xhr.status, code: readErrorCode(xhr.responseText), body: xhr.responseText })
-        xhr.onerror = () => reject(new FileRequestError(0, 'network', i18n.global.t('errors.network')))
-        xhr.ontimeout = () => reject(new FileRequestError(0, 'timeout', i18n.global.t('errors.network')))
-        xhr.send(form)
-      })
+      new Promise<{ status: number; code: string; body: string }>(
+        (resolve, reject) => {
+          const form = new FormData()
+          form.append('category', payload.category)
+          if (payload.category === 'testdata')
+            form.append('problemSlug', payload.problemSlug)
+          if (payload.name) form.append('name', payload.name)
+          if (payload.contentType)
+            form.append('contentType', payload.contentType)
+          form.append('file', payload.file, payload.file.name)
+          const xhr = new XMLHttpRequest()
+          xhr.open('POST', `${apiBaseUrl}/files/upload`)
+          xhr.withCredentials = true
+          xhr.timeout = 600_000
+          xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+          if (captchaToken)
+            xhr.setRequestHeader('X-Recaptcha-Token', captchaToken)
+          xhr.upload.onprogress = (event) => {
+            if (event.lengthComputable)
+              onProgress(Math.round((event.loaded / event.total) * 100))
+          }
+          xhr.onload = () =>
+            resolve({
+              status: xhr.status,
+              code: readErrorCode(xhr.responseText),
+              body: xhr.responseText,
+            })
+          xhr.onerror = () =>
+            reject(
+              new FileRequestError(
+                0,
+                'network',
+                i18n.global.t('errors.network'),
+              ),
+            )
+          xhr.ontimeout = () =>
+            reject(
+              new FileRequestError(
+                0,
+                'timeout',
+                i18n.global.t('errors.network'),
+              ),
+            )
+          xhr.send(form)
+        },
+      )
     const run = async () => {
       let captchaToken: string | null = null
+      let authRetried = false
+      let captchaRetried = false
       if (action) captchaToken = await ensureRecaptchaV3Token(action)
-      for (let attempt = 0; ; attempt++) {
+      for (;;) {
         if (
           generation !== resourceGeneration.value ||
-          token !== localStorage.getItem('oj.accessToken')
+          !sameAuthSession(token, localStorage.getItem('oj.accessToken'))
         )
-          throw new FileRequestError(401, 'session_changed', i18n.global.t('files.loginRequired'))
+          throw new FileRequestError(
+            401,
+            'session_changed',
+            i18n.global.t('files.loginRequired'),
+          )
         const response = await send(captchaToken)
+        if (
+          generation !== resourceGeneration.value ||
+          !sameAuthSession(token, localStorage.getItem('oj.accessToken'))
+        )
+          throw new FileRequestError(
+            401,
+            'session_changed',
+            i18n.global.t('files.loginRequired'),
+          )
         if (response.status >= 200 && response.status < 300) {
           const parsed = JSON.parse(response.body) as { data: StoredFile }
           return parsed.data
         }
         if (
-          attempt === 0 &&
+          !captchaRetried &&
           action &&
           ((response.status === 403 &&
-            ['recaptcha_failed', 'recaptcha_required'].includes(response.code)) ||
-            (response.status === 503 && response.code === 'recaptcha_unavailable'))
+            ['recaptcha_failed', 'recaptcha_required'].includes(
+              response.code,
+            )) ||
+            (response.status === 503 &&
+              response.code === 'recaptcha_unavailable'))
         ) {
+          captchaRetried = true
           captchaToken = await ensureRecaptchaV3Token(action)
+          continue
+        }
+        if (response.status === 401 && !authRetried) {
+          authRetried = true
+          token = await fileAccessToken(token)
+          captchaToken = action ? await ensureRecaptchaV3Token(action) : null
           continue
         }
         const key =
@@ -294,7 +397,7 @@ export const fileApi = {
   },
   pointer: (id: string, category?: FileCategory) =>
     fileJson<FileDownload>(`${idPath(id)}/download-url`, {
-      action: category === 'assets' ? null : 'file_download',
+      action: null,
     }),
   async blob(id: string, category?: FileCategory) {
     const token = sessionToken()
@@ -305,7 +408,7 @@ export const fileApi = {
     const blob = await response.blob()
     if (
       generation !== resourceGeneration.value ||
-      token !== localStorage.getItem('oj.accessToken')
+      !sameAuthSession(token, localStorage.getItem('oj.accessToken'))
     )
       throw new Error(i18n.global.t('files.loginRequired'))
     return blob

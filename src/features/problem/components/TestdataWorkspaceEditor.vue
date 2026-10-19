@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import {
-  computed,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  toRaw,
-  watch,
-} from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { TestdataDocument } from '../testdata-workspace'
 import type { DraftGroup, DraftCase } from '../testdata-draft'
@@ -41,7 +34,7 @@ const props = defineProps<{
   } | null
 }>()
 const emit = defineEmits<{
-  'problemLimits': [value: { timeLimitMs: number; memoryLimitKb: number }]
+  problemLimits: [value: { timeLimitMs: number; memoryLimitKb: number }]
   busy: [value: boolean]
   fileWritten: []
 }>()
@@ -136,11 +129,12 @@ function onWindowPointerUp(event: PointerEvent) {
   const hit = hitDropTarget(event.clientX, event.clientY)
   dropHint.value = null
   dropCaseHint.value = null
-  if (hit) props.panel.applyDroppedFiles(
-    hit.groupIndex,
-    props.panel.draggedFiles(),
-    hit.caseIndex,
-  )
+  if (hit)
+    props.panel.applyDroppedFiles(
+      hit.groupIndex,
+      props.panel.draggedFiles(),
+      hit.caseIndex,
+    )
 }
 onMounted(() => {
   window.addEventListener('pointermove', onWindowPointerMove)
@@ -167,7 +161,8 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
   if (!selected.value || uploading.value) return
-  if (!(event.target instanceof Node) || !rootEl.value?.contains(event.target)) return
+  if (!(event.target instanceof Node) || !rootEl.value?.contains(event.target))
+    return
   event.stopPropagation()
   discard()
 }
@@ -217,7 +212,9 @@ async function open(item: DraftCase) {
         const path = props.panel?.pathOf?.(asset.fileId)
         originalPaths.set(asset, {
           ...(originalPaths.get(asset) ?? {}),
-          ...(item.input === asset ? { input: path, inputId: asset.fileId } : { answer: path, answerId: asset.fileId }),
+          ...(item.input === asset
+            ? { input: path, inputId: asset.fileId }
+            : { answer: path, answerId: asset.fileId }),
         })
       }
     }
@@ -264,9 +261,12 @@ function toggleCaseSelected(key: string, event: MouseEvent) {
   selectedCaseKeys.value = next
 }
 /** 文件引用显示名（路径优先）。 */
-function assetLabel(asset: { fileId?: string; text?: string } | undefined): string {
+function assetLabel(
+  asset: { fileId?: string; text?: string } | undefined,
+): string {
   if (!asset) return '—'
-  if (asset.fileId) return props.panel?.pathOf?.(asset.fileId) ?? `#${asset.fileId.slice(0, 8)}`
+  if (asset.fileId)
+    return props.panel?.pathOf?.(asset.fileId) ?? `#${asset.fileId.slice(0, 8)}`
   return t('testdataWorkspace.inlineText')
 }
 
@@ -277,22 +277,35 @@ function asText(value: unknown): string {
 }
 const unifiedTime = ref<Record<string, string>>({}),
   unifiedMemory = ref<Record<string, string>>({})
-function parseLimit(text: string, kind: 'time' | 'memory'): number | undefined | null {
+function parseLimit(
+  text: string,
+  kind: 'time' | 'memory',
+): number | undefined | null {
   if (text === '') return undefined
   const value = Number(text)
-  if (kind === 'time' && (!Number.isInteger(value) || value < 100 || value > 60000)) return null
-  if (kind === 'memory' && (!Number.isInteger(value) || value < 1024 || value > 8388608)) return null
+  if (
+    kind === 'time' &&
+    (!Number.isInteger(value) || value < 100 || value > 60000)
+  )
+    return null
+  if (
+    kind === 'memory' &&
+    (!Number.isInteger(value) || value < 1024 || value > 8388608)
+  )
+    return null
   return value
 }
 
 /** 继承基准：题目级时空（缺省回退平台默认 1000ms / 256MB）。 */
 const problemTime = computed(() => props.problemLimits?.timeLimitMs ?? 1000)
-const problemMemory = computed(() => props.problemLimits?.memoryLimitKb ?? 262144)
+const problemMemory = computed(
+  () => props.problemLimits?.memoryLimitKb ?? 262144,
+)
 /** 组级时空实际生效值（组 → 题目）。 */
 function groupLimit(group: DraftGroup, kind: 'time' | 'memory'): number {
   return kind === 'time'
-    ? group.timeLimitMs ?? problemTime.value
-    : group.memoryLimitKb ?? problemMemory.value
+    ? (group.timeLimitMs ?? problemTime.value)
+    : (group.memoryLimitKb ?? problemMemory.value)
 }
 
 /* ── 题目级时空行（最高层级，Subtask 列表上方；Enter/✓ 写入题目修订） ── */
@@ -317,7 +330,10 @@ function commitProblemLimits() {
  * 测试点继承该值；已是题目级的继承链保持不变。 */
 function applyUnified(group: DraftGroup) {
   const time = parseLimit(asText(unifiedTime.value[group.key]).trim(), 'time')
-  const memory = parseLimit(asText(unifiedMemory.value[group.key]).trim(), 'memory')
+  const memory = parseLimit(
+    asText(unifiedMemory.value[group.key]).trim(),
+    'memory',
+  )
   if (time === null || memory === null) {
     notify(t('testdataWorkspace.limitRangeError'), 'error')
     return
@@ -464,7 +480,10 @@ function uniqueAutoName(role: 'input' | 'answer') {
   const stem = slash >= 0 ? base.slice(slash + 1) : base
   const suffix = Math.random().toString(36).slice(2, 6)
   const dot = stem.lastIndexOf('.')
-  const renamed = dot > 0 ? `${stem.slice(0, dot)}-${suffix}${stem.slice(dot)}` : `${stem}-${suffix}`
+  const renamed =
+    dot > 0
+      ? `${stem.slice(0, dot)}-${suffix}${stem.slice(dot)}`
+      : `${stem}-${suffix}`
   return dir + renamed
 }
 
@@ -508,22 +527,23 @@ function requestDeleteChecked(anchorKey: string) {
   pendingDelete.value = { keys, anchor: anchorKey }
 }
 
-/** 取资产内容：文件引用经文件 api 拉取（附带 file_download 验证码令牌），
- * 内联文本直接编码；文本统一补结尾换行，与评测落盘语义一致。 */
-async function assetBytes(asset: { fileId?: string; text?: string } | undefined): Promise<Uint8Array> {
-  if (asset?.fileId) {
-    const blob = await fileApi.blob(asset.fileId, 'testdata')
-    return new Uint8Array(await blob.arrayBuffer())
-  }
-  const text = asset?.text ? (asset.text.endsWith('\n') ? asset.text : asset.text + '\n') : ''
-  return new TextEncoder().encode(text)
-}
-
 /** 下载若干测试点：{包名-编号}.in/.ans 打包为 {题号}-testdata.zip。 */
 async function downloadCases(keys: string[]) {
   if (!props.slug || keys.length === 0) return
-  const { default: JSZip } = await import('jszip')
-  const zip = new JSZip()
+  const entries: import('../../file/api').DownloadEntry[] = []
+  const addAsset = (
+    name: string,
+    asset: { fileId?: string; text?: string } | undefined,
+  ) => {
+    if (asset?.fileId) entries.push({ name, fileId: asset.fileId })
+    else {
+      const text = asset?.text ?? ''
+      entries.push({
+        name,
+        text: text && !text.endsWith('\n') ? text + '\n' : text,
+      })
+    }
+  }
   const used = new Map<string, number>()
   for (const group of model.value.groups) {
     for (const [index, item] of group.cases.entries()) {
@@ -532,11 +552,11 @@ async function downloadCases(keys: string[]) {
       const seen = used.get(stem) ?? 0
       used.set(stem, seen + 1)
       if (seen > 0) stem = `${stem}-${seen + 1}`
-      zip.file(`${stem}.in`, await assetBytes(item.input))
-      zip.file(`${stem}.ans`, await assetBytes(item.expectedOutput))
+      addAsset(`${stem}.in`, item.input)
+      addAsset(`${stem}.ans`, item.expectedOutput)
     }
   }
-  const blob = await zip.generateAsync({ type: 'blob' })
+  const blob = await fileApi.batch(entries)
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
@@ -589,7 +609,9 @@ function deleteCases(keys: string[]) {
     snapshot = undefined
     pendingGroup = undefined
   }
-  selectedCaseKeys.value = new Set([...selectedCaseKeys.value].filter((key) => !removed.has(key)))
+  selectedCaseKeys.value = new Set(
+    [...selectedCaseKeys.value].filter((key) => !removed.has(key)),
+  )
 }
 
 function openCaseMenu(event: MouseEvent, key: string) {
@@ -602,8 +624,10 @@ function openCaseMenu(event: MouseEvent, key: string) {
 function onWindowMouseDown(event: MouseEvent) {
   const target = event.target
   if (!(target instanceof Element)) return
-  if (caseMenu.value && !target.closest('.case-context-menu')) caseMenu.value = null
-  if (pendingDelete.value && !target.closest('.case-delete-pop')) pendingDelete.value = null
+  if (caseMenu.value && !target.closest('.case-context-menu'))
+    caseMenu.value = null
+  if (pendingDelete.value && !target.closest('.case-delete-pop'))
+    pendingDelete.value = null
 }
 
 function onWindowScrollClose() {
@@ -622,31 +646,32 @@ watch(
 )
 </script>
 <template>
-  <div
-    ref="rootEl"
-    class="workspace-editor"
-  >
+  <div ref="rootEl" class="workspace-editor">
     <!-- 题目统一设置栏：题目级时空（Enter/✓ 写入题目修订）+ 最右侧「启用 Subtask」 -->
     <div class="problem-limits-bar">
       <strong>{{ $t('testdataWorkspace.problemLevel') }}</strong>
-      <label>{{ $t('testdataWorkspace.caseTime') }}<input
-        v-model="problemTimeDraft"
-        class="limit-input"
-        type="number"
-        min="100"
-        max="60000"
-        :placeholder="String(problemTime)"
-        @keydown.enter.prevent="commitProblemLimits"
-      ></label>
-      <label>{{ $t('testdataWorkspace.caseMemory') }}<input
-        v-model="problemMemoryDraft"
-        class="limit-input"
-        type="number"
-        min="1024"
-        max="8388608"
-        :placeholder="String(problemMemory)"
-        @keydown.enter.prevent="commitProblemLimits"
-      ></label>
+      <label
+        >{{ $t('testdataWorkspace.caseTime')
+        }}<input
+          v-model="problemTimeDraft"
+          class="limit-input"
+          type="number"
+          min="100"
+          max="60000"
+          :placeholder="String(problemTime)"
+          @keydown.enter.prevent="commitProblemLimits"
+      /></label>
+      <label
+        >{{ $t('testdataWorkspace.caseMemory')
+        }}<input
+          v-model="problemMemoryDraft"
+          class="limit-input"
+          type="number"
+          min="1024"
+          max="8388608"
+          :placeholder="String(problemMemory)"
+          @keydown.enter.prevent="commitProblemLimits"
+      /></label>
       <button
         type="button"
         class="secondary"
@@ -655,13 +680,19 @@ watch(
       >
         ✓
       </button>
-      <span class="muted problem-limits-note">{{ $t('testdataWorkspace.problemLevelHint') }}</span>
-      <span class="muted">{{ $t('testdataWorkspace.count', { n: total }) }}</span>
-      <label class="toolbar-field toolbar-field--check subtask-toggle"><input
-        v-model="model.subtaskMode"
-        type="checkbox"
-        @change="toggleSubtasks"
-      >{{ $t('testdataWorkspace.subtasks') }}</label>
+      <span class="muted problem-limits-note">{{
+        $t('testdataWorkspace.problemLevelHint')
+      }}</span>
+      <span class="muted">{{
+        $t('testdataWorkspace.count', { n: total })
+      }}</span>
+      <label class="toolbar-field toolbar-field--check subtask-toggle"
+        ><input
+          v-model="model.subtaskMode"
+          type="checkbox"
+          @change="toggleSubtasks"
+        />{{ $t('testdataWorkspace.subtasks') }}</label
+      >
     </div>
 
     <div
@@ -674,23 +705,24 @@ watch(
       @dragleave="onGroupDragLeave(index)"
       @drop="onGroupDrop($event, index)"
     >
-      <div
-        v-if="model.subtaskMode"
-        class="subtask-head"
-      >
+      <div v-if="model.subtaskMode" class="subtask-head">
         <input
           v-model="group.name"
           class="subtask-name"
           :aria-label="$t('testdata.name')"
-        >
+        />
         <input
           class="subtask-score-input"
           :value="scoreDraft(group)"
           :placeholder="$t('testdataWorkspace.scorePlaceholder')"
           :aria-label="$t('testdataWorkspace.score')"
-          @input="groupScoreDraft[group.key] = ($event.target as HTMLInputElement).value"
+          @input="
+            groupScoreDraft[group.key] = (
+              $event.target as HTMLInputElement
+            ).value
+          "
           @keydown.enter.prevent="commitScore(group)"
-        >
+        />
         <button
           type="button"
           class="secondary subtask-score-commit"
@@ -702,22 +734,30 @@ watch(
         <button
           type="button"
           class="secondary subtask-scoring-toggle"
-          :title="group.scoringType === 'group_min' ? $t('testdataWorkspace.currentMin') : $t('testdataWorkspace.currentSum')"
-          @click="group.scoringType = group.scoringType === 'group_min' ? 'sum' : 'group_min'"
+          :title="
+            group.scoringType === 'group_min'
+              ? $t('testdataWorkspace.currentMin')
+              : $t('testdataWorkspace.currentSum')
+          "
+          @click="
+            group.scoringType =
+              group.scoringType === 'group_min' ? 'sum' : 'group_min'
+          "
         >
           {{ group.scoringType === 'group_min' ? 'Min' : 'Sum' }}
         </button>
-        <div
-          v-if="otherGroupNames(group).length > 0"
-          class="subtask-deps"
-        >
-          <span class="subtask-deps-label">{{ $t('testdataWorkspace.deps') }}</span>
+        <div v-if="otherGroupNames(group).length > 0" class="subtask-deps">
+          <span class="subtask-deps-label">{{
+            $t('testdataWorkspace.deps')
+          }}</span>
           <button
             v-for="name in otherGroupNames(group)"
             :key="name"
             type="button"
             class="subtask-dep-chip"
-            :class="{ 'subtask-dep-chip--on': group.dependencyGroupNames.includes(name) }"
+            :class="{
+              'subtask-dep-chip--on': group.dependencyGroupNames.includes(name),
+            }"
             :title="$t('testdataWorkspace.depsToggle', { name })"
             @click="toggleDependency(group, name)"
           >
@@ -753,18 +793,19 @@ watch(
           ×
         </button>
       </div>
-      <div
-        v-else
-        class="group-plain-head"
-      >
+      <div v-else class="group-plain-head">
         <input
           class="subtask-score-input"
           :value="scoreDraft(group)"
           :placeholder="$t('testdataWorkspace.scorePlaceholder')"
           :aria-label="$t('testdataWorkspace.score')"
-          @input="groupScoreDraft[group.key] = ($event.target as HTMLInputElement).value"
+          @input="
+            groupScoreDraft[group.key] = (
+              $event.target as HTMLInputElement
+            ).value
+          "
           @keydown.enter.prevent="commitScore(group)"
-        >
+        />
         <button
           type="button"
           class="secondary subtask-score-commit"
@@ -776,8 +817,15 @@ watch(
         <button
           type="button"
           class="secondary subtask-scoring-toggle"
-          :title="group.scoringType === 'group_min' ? $t('testdataWorkspace.currentMin') : $t('testdataWorkspace.currentSum')"
-          @click="group.scoringType = group.scoringType === 'group_min' ? 'sum' : 'group_min'"
+          :title="
+            group.scoringType === 'group_min'
+              ? $t('testdataWorkspace.currentMin')
+              : $t('testdataWorkspace.currentSum')
+          "
+          @click="
+            group.scoringType =
+              group.scoringType === 'group_min' ? 'sum' : 'group_min'
+          "
         >
           {{ group.scoringType === 'group_min' ? 'Min' : 'Sum' }}
         </button>
@@ -818,7 +866,8 @@ watch(
             :aria-label="$t('testdataWorkspace.selectAllCases')"
             :title="$t('testdataWorkspace.selectAllCases')"
             @click="toggleSelectAllCases"
-          >{{ allCasesSelected ? '☑' : '☐' }}</span>
+            >{{ allCasesSelected ? '☑' : '☐' }}</span
+          >
           <span>#</span>
           <span>{{ $t('testdataWorkspace.colCaseInput') }}</span>
           <span>{{ $t('testdataWorkspace.colCaseAnswer') }}</span>
@@ -838,20 +887,28 @@ watch(
             type="number"
             min="100"
             max="60000"
-            :placeholder="group.timeLimitMs ? String(group.timeLimitMs) : String(problemTime)"
+            :placeholder="
+              group.timeLimitMs
+                ? String(group.timeLimitMs)
+                : String(problemTime)
+            "
             :aria-label="$t('testdataWorkspace.caseTime')"
             @keydown.enter.prevent="applyUnified(group)"
-          >
+          />
           <input
             v-model="unifiedMemory[group.key]"
             class="cell-input"
             type="number"
             min="1024"
             max="8388608"
-            :placeholder="group.memoryLimitKb ? String(group.memoryLimitKb) : String(problemMemory)"
+            :placeholder="
+              group.memoryLimitKb
+                ? String(group.memoryLimitKb)
+                : String(problemMemory)
+            "
             :aria-label="$t('testdataWorkspace.caseMemory')"
             @keydown.enter.prevent="applyUnified(group)"
-          >
+          />
           <button
             type="button"
             class="secondary cell-commit"
@@ -861,10 +918,7 @@ watch(
             ✓
           </button>
         </div>
-        <template
-          v-for="(item, caseIndex) in group.cases"
-          :key="item.key"
-        >
+        <template v-for="(item, caseIndex) in group.cases" :key="item.key">
           <div
             class="case-table-row"
             :class="{
@@ -882,37 +936,55 @@ watch(
               class="case-check"
               :class="{ 'case-check--on': selectedCaseKeys.has(item.key) }"
               @click.stop="toggleCaseSelected(item.key, $event)"
-            >{{ selectedCaseKeys.has(item.key) ? '☑' : '☐' }}</span>
+              >{{ selectedCaseKeys.has(item.key) ? '☑' : '☐' }}</span
+            >
             <span class="mono">{{ caseIndex + 1 }}</span>
-            <span
-              class="case-asset"
-              :title="assetLabel(item.input)"
-            >{{ assetLabel(item.input) }}</span>
-            <span
-              class="case-asset"
-              :title="assetLabel(item.expectedOutput)"
-            >{{ assetLabel(item.expectedOutput) }}</span>
+            <span class="case-asset" :title="assetLabel(item.input)">{{
+              assetLabel(item.input)
+            }}</span>
+            <span class="case-asset" :title="assetLabel(item.expectedOutput)">{{
+              assetLabel(item.expectedOutput)
+            }}</span>
             <!-- 组级时空（继承=浅色实际值；显式=实心）与每点分数：全部只读展示 -->
             <span
               class="cell-static"
               :class="{ 'cell-static--inherited': !group.timeLimitMs }"
-              :title="group.timeLimitMs ? $t('testdataWorkspace.groupOverride') : $t('testdataWorkspace.groupInherited', { value: groupLimit(group, 'time') })"
-            >{{ groupLimit(group, 'time') }}ms</span>
+              :title="
+                group.timeLimitMs
+                  ? $t('testdataWorkspace.groupOverride')
+                  : $t('testdataWorkspace.groupInherited', {
+                      value: groupLimit(group, 'time'),
+                    })
+              "
+              >{{ groupLimit(group, 'time') }}ms</span
+            >
             <span
               class="cell-static"
               :class="{ 'cell-static--inherited': !group.memoryLimitKb }"
-              :title="group.memoryLimitKb ? $t('testdataWorkspace.groupOverride') : $t('testdataWorkspace.groupInherited', { value: groupLimit(group, 'memory') })"
-            >{{ Math.round(groupLimit(group, 'memory') / 1024) }}M</span>
+              :title="
+                group.memoryLimitKb
+                  ? $t('testdataWorkspace.groupOverride')
+                  : $t('testdataWorkspace.groupInherited', {
+                      value: groupLimit(group, 'memory'),
+                    })
+              "
+              >{{ Math.round(groupLimit(group, 'memory') / 1024) }}M</span
+            >
             <span
               class="case-score"
-              :title="group.scoringType === 'group_min' ? $t('testdataWorkspace.minCaseScoreHint') : $t('testdataWorkspace.sumAverageHint')"
-            >{{
-              formatScoreInput(
+              :title="
                 group.scoringType === 'group_min'
-                  ? (group.score ?? 0)
-                  : (group.score ?? 0) / (group.cases.length || 1),
-              )
-            }}</span>
+                  ? $t('testdataWorkspace.minCaseScoreHint')
+                  : $t('testdataWorkspace.sumAverageHint')
+              "
+              >{{
+                formatScoreInput(
+                  group.scoringType === 'group_min'
+                    ? (group.score ?? 0)
+                    : (group.score ?? 0) / (group.cases.length || 1),
+                )
+              }}</span
+            >
             <!-- 行尾删除（分数右侧）：点击弹出行下确认气泡 -->
             <div class="case-row-actions">
               <button
@@ -932,7 +1004,9 @@ watch(
                 >
                   <span>{{
                     pendingDelete.keys.length > 1
-                      ? $t('testdataWorkspace.confirmDeleteSelected', { n: pendingDelete.keys.length })
+                      ? $t('testdataWorkspace.confirmDeleteSelected', {
+                          n: pendingDelete.keys.length,
+                        })
                       : $t('testdataWorkspace.confirmDeleteCase')
                   }}</span>
                   <span class="case-delete-pop-actions">
@@ -964,7 +1038,9 @@ watch(
               @click.stop
             >
               <div class="case-expand-head">
-                <strong class="mono">{{ $t('testdataWorkspace.caseExpanded', { n: caseNo }) }}</strong>
+                <strong class="mono">{{
+                  $t('testdataWorkspace.caseExpanded', { n: caseNo })
+                }}</strong>
                 <span class="case-expand-actions">
                   <button
                     type="button"
@@ -1011,7 +1087,9 @@ watch(
             @click.stop
           >
             <div class="case-expand-head">
-              <strong class="mono">{{ $t('testdataWorkspace.caseExpanded', { n: caseNo }) }}</strong>
+              <strong class="mono">{{
+                $t('testdataWorkspace.caseExpanded', { n: caseNo })
+              }}</strong>
               <span class="case-expand-actions">
                 <button
                   type="button"
@@ -1058,11 +1136,7 @@ watch(
         </button>
       </div>
     </div>
-    <button
-      v-if="model.subtaskMode"
-      type="button"
-      @click="addGroup"
-    >
+    <button v-if="model.subtaskMode" type="button" @click="addGroup">
       + Subtask
     </button>
     <!-- 测试点行右键菜单：删除该点 / 删除勾选的多个点（确认气泡挂回对应行） -->
@@ -1107,22 +1181,26 @@ watch(
             :disabled="uploading"
             @click="menuDeleteChecked"
           >
-            {{ $t('testdataWorkspace.deleteSelectedCases', { n: selectedCaseKeys.size }) }}
+            {{
+              $t('testdataWorkspace.deleteSelectedCases', {
+                n: selectedCaseKeys.size,
+              })
+            }}
           </button>
         </div>
       </Transition>
     </Teleport>
-    <dialog
-      v-if="removingGroupIndex >= 0"
-      open
-      class="case-dialog"
-    >
+    <dialog v-if="removingGroupIndex >= 0" open class="case-dialog">
       <div class="case-window">
         <div class="case-window-head">
           <h2>{{ $t('testdataWorkspace.removeGroupTitle') }}</h2>
         </div>
         <p class="muted">
-          {{ $t('testdataWorkspace.removeGroupHint', { count: model.groups[removingGroupIndex]?.cases.length ?? 0 }) }}
+          {{
+            $t('testdataWorkspace.removeGroupHint', {
+              count: model.groups[removingGroupIndex]?.cases.length ?? 0,
+            })
+          }}
         </p>
         <div class="button-row">
           <button
@@ -1132,11 +1210,7 @@ watch(
           >
             {{ $t('common.cancel') }}
           </button>
-          <button
-            type="button"
-            class="primary"
-            @click="confirmRemoveGroup"
-          >
+          <button type="button" class="primary" @click="confirmRemoveGroup">
             {{ $t('common.delete') }}
           </button>
         </div>
@@ -1510,7 +1584,10 @@ watch(
 }
 .case-table-row {
   display: grid;
-  grid-template-columns: 26px 30px minmax(90px, 1.4fr) minmax(90px, 1.4fr) 64px 56px 64px 40px;
+  grid-template-columns: 26px 30px minmax(90px, 1.4fr) minmax(
+      90px,
+      1.4fr
+    ) 64px 56px 64px 40px;
   gap: 6px;
   align-items: center;
   padding: 3px 6px;
@@ -1558,7 +1635,9 @@ watch(
   border: 1px solid var(--border);
   border-radius: 6px;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
 
   display: flex;
   align-items: center;

@@ -185,8 +185,7 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore()
   if (
     to.meta.authRequired &&
-    !auth.isAuthenticated &&
-    localStorage.getItem('oj.accessToken')
+    !auth.isAuthenticated
   ) {
     await auth.loadCurrentUser()
   }

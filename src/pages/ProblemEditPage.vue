@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { notify, useNotificationMessage } from '../shared/notifications/notifications'
+import {
+  notify,
+  useNotificationMessage,
+} from '../shared/notifications/notifications'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   onBeforeRouteLeave,
@@ -53,7 +56,6 @@ import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { visibilityConceptFor } from '../shared/domain/object-visibility'
 import { GLOBAL_DOMAIN_ID } from '../shared/domain/types'
 import { canManageProblem } from '../features/problem/can-manage'
-import { warmV3Tokens } from '../shared/domain/useRecaptcha'
 import RevisionHistoryDrawer from '../features/problem/components/RevisionHistoryDrawer.vue'
 import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
 
@@ -123,7 +125,10 @@ function goBack() {
 const banks = ref<ProblemBank[]>([])
 const types = ref<ProblemType[]>([])
 const problem = ref<ProblemDetail | null>(null)
-usePageTitle(() => selectContent(problem.value?.currentRevision?.branches ?? [], '')?.title)
+usePageTitle(
+  () =>
+    selectContent(problem.value?.currentRevision?.branches ?? [], '')?.title,
+)
 const slugValue = ref('')
 const bankId = ref('')
 const typeCode = ref('traditional')
@@ -178,7 +183,9 @@ const DEFAULT_LANGUAGES: ProblemLanguage[] = [
   { language: 'cpp', version: '17' },
   { language: 'python', version: '3' },
 ]
-const languageDraft = ref<ProblemLanguage[]>(DEFAULT_LANGUAGES.map((l) => ({ ...l })))
+const languageDraft = ref<ProblemLanguage[]>(
+  DEFAULT_LANGUAGES.map((l) => ({ ...l })),
+)
 const languageCatalog = ref<LanguageCatalogEntry[]>([])
 
 function metaChanged(): boolean {
@@ -232,7 +239,9 @@ function startRename(form: BranchDraft) {
   renamingId.value = form.id
   renameDraft.value = form.branch
   nextTick(() => {
-    const inputs = document.querySelectorAll<HTMLInputElement>('.branch-rename-input')
+    const inputs = document.querySelectorAll<HTMLInputElement>(
+      '.branch-rename-input',
+    )
     inputs[inputs.length - 1]?.focus()
     inputs[inputs.length - 1]?.select()
   })
@@ -240,7 +249,13 @@ function startRename(form: BranchDraft) {
 function commitRename() {
   const form = branchForms.value.find((item) => item.id === renamingId.value)
   const name = renameDraft.value.trim()
-  if (form && name && !branchForms.value.some((item) => item.id !== form.id && item.branch === name)) {
+  if (
+    form &&
+    name &&
+    !branchForms.value.some(
+      (item) => item.id !== form.id && item.branch === name,
+    )
+  ) {
     form.branch = name
   } else if (form && !name) {
     // 空名不提交：保留原名。
@@ -252,6 +267,7 @@ function cancelRename() {
 }
 /** 选中态挂在稳定 id 上：重命名分支不会把面板甩回第一个分支。 */
 const selectedBranchId = ref('')
+const titleInput = ref<HTMLInputElement | null>(null)
 
 const isLoading = ref(true)
 const isSaving = ref(false)
@@ -263,7 +279,10 @@ const revisionDirty = computed(() => {
   if (!revision) return false
   if (typeCode.value !== revision.typeCode) return true
   return (
-    sameJson(normalizedBranches.value, serializeBranches(buildBranchDrafts(revision.branches))) === false
+    sameJson(
+      normalizedBranches.value,
+      serializeBranches(buildBranchDrafts(revision.branches)),
+    ) === false
   )
 })
 /** 出题人/管理员/被授权者才可保存（后端仍是最终权威）。 */
@@ -329,8 +348,14 @@ function moveBranch(draft: BranchDraft, delta: -1 | 1) {
   ]
 }
 function validateLocaleForms() {
-  if (!branchForms.value.some((item) => item.title.trim()))
-    throw new Error(t('statement.branchRequired'))
+  if (!branchForms.value.length) throw new Error(t('statement.branchRequired'))
+  const untitled = branchForms.value.find((item) => !item.title.trim())
+  if (untitled) {
+    selectedBranchId.value = untitled.id
+    editorPanel.value = 'statement'
+    void nextTick(() => titleInput.value?.focus())
+    throw new Error(t('statement.titleRequired'))
+  }
   const names = new Set<string>()
   for (const draft of branchForms.value) {
     if (!validBranchName(draft.branch))
@@ -450,12 +475,13 @@ function applyRestoredDraft(raw: string) {
       languageDraft.value = state.languageDraft
     branchForms.value = state.branchForms
     // 旧版本手稿没有稳定 id：补齐并让选中态落回原名对应的分支。
-    for (const form of branchForms.value)
-      if (!form.id) form.id = newDraftId()
+    for (const form of branchForms.value) if (!form.id) form.id = newDraftId()
     selectedBranchId.value =
       branchForms.value.find(
         (item) => item.branch === selectedForm.value?.branch,
-      )?.id ?? branchForms.value[0]?.id ?? ''
+      )?.id ??
+      branchForms.value[0]?.id ??
+      ''
     restoredDraftAt.value = parsed.savedAt ?? Date.now()
     draftSavedSnapshot = JSON.stringify(serializeDraftState())
     draftSavedAt.value = restoredDraftAt.value
@@ -499,9 +525,10 @@ function applyProblem(detail: ProblemDetail) {
   branchForms.value = nextForms
   if (!nextForms.some((item) => item.id === selectedBranchId.value))
     selectedBranchId.value =
-      nextForms.find(
-        (item) => item.branch === selectedForm.value?.branch,
-      )?.id ?? nextForms[0]?.id ?? ''
+      nextForms.find((item) => item.branch === selectedForm.value?.branch)
+        ?.id ??
+      nextForms[0]?.id ??
+      ''
   // 服务端已确认的内容落地后，手稿即失效。
   clearDraftStash()
 }
@@ -615,6 +642,7 @@ function serverAutosaveTick() {
     restoringRevisionId.value ||
     configUploads.value > 0 ||
     isNew.value ||
+    branchForms.value.some((draft) => !draft.title.trim()) ||
     pausedForTests()
   )
     return
@@ -677,9 +705,7 @@ async function save(reason: string, publish: boolean) {
         reason: reason.trim() || publishReason(),
       })
       applyProblem(
-        publish
-          ? await ensureCurrentRevisionIsPublished(created)
-          : created,
+        publish ? await ensureCurrentRevisionIsPublished(created) : created,
       )
       // 标签/难度不进 create body（后端 decode 严格拒绝未知字段），创建成功后
       // 立即写入元数据；该端点未上线时报错但题目本体已创建成功。
@@ -814,8 +840,7 @@ const isExposing = ref(false)
 const deleteDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 const deleteConfirmMessage = computed(() =>
   t('problem.deleteConfirmMessage', {
-    title:
-      selectedForm.value?.title || problem.value?.slug || '',
+    title: selectedForm.value?.title || problem.value?.slug || '',
   }),
 )
 
@@ -905,28 +930,20 @@ onBeforeRouteUpdate(async (to) => {
 })
 
 let serverAutosaveTimer = 0
-let stopWarm: (() => void) | null = null
 onMounted(() => {
   void load()
   draftTimer = window.setInterval(autosaveTick, DRAFT_INTERVAL_MS)
   serverAutosaveTimer = window.setInterval(serverAutosaveTick, 60_000)
-  // 编辑页连发多笔写请求：后台保温 problem_write 的 v3 token。
-  stopWarm = warmV3Tokens('problem_write')
 })
 onBeforeUnmount(() => {
   window.clearInterval(draftTimer)
   window.clearInterval(serverAutosaveTimer)
-  stopWarm?.()
 })
 </script>
 
 <template>
   <section class="page problem-editor-page">
-    <a
-      class="back-link"
-      href="javascript:void(0)"
-      @click.prevent="goBack"
-    >
+    <a class="back-link" href="javascript:void(0)" @click.prevent="goBack">
       ← {{ isNew ? $t('problem.list') : $t('problem.detail') }}
     </a>
 
@@ -938,18 +955,19 @@ onBeforeUnmount(() => {
         <h1>
           {{ isNew ? $t('personalProblem.new') : $t('personalProblem.edit') }}
         </h1>
-        <p
-          v-if="draftSavedAt"
-          class="muted draft-hint"
-        >
-          {{ $t('problemEditor.draft.savedAt', { time: formatDateTime(new Date(draftSavedAt).toISOString()) }) }}
+        <p v-if="draftSavedAt" class="muted draft-hint">
+          {{
+            $t('problemEditor.draft.savedAt', {
+              time: formatDateTime(new Date(draftSavedAt).toISOString()),
+            })
+          }}
         </p>
       </div>
       <p class="muted editor-status">
-        <template v-if="isSaving">
-          {{ $t('common.loading') }}…
-        </template>
-        <template v-else-if="revisionDirty || metaChanged() || testdataPanel?.dirty">
+        <template v-if="isSaving"> {{ $t('common.loading') }}… </template>
+        <template
+          v-else-if="revisionDirty || metaChanged() || testdataPanel?.dirty"
+        >
           {{ $t('problemEditor.status.unsaved') }}
         </template>
       </p>
@@ -964,14 +982,18 @@ onBeforeUnmount(() => {
           {{ $t('problemEditor.historyToggle') }}
         </button>
         <ReasonAction
-          :action-label="isSaving ? $t('common.loading') : $t('problemEditor.saveDraft')"
+          :action-label="
+            isSaving ? $t('common.loading') : $t('problemEditor.saveDraft')
+          "
           :auto-reason="draftReason()"
           button-class="secondary"
           :disabled="isLoading || isSaving || configUploads > 0"
           @run="(reason: string) => save(reason, false)"
         />
         <ReasonAction
-          :action-label="isSaving ? $t('common.loading') : $t('problemEditor.savePublish')"
+          :action-label="
+            isSaving ? $t('common.loading') : $t('problemEditor.savePublish')
+          "
           :auto-reason="publishReason()"
           button-class="primary"
           :disabled="isLoading || isSaving || configUploads > 0"
@@ -980,27 +1002,20 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div
-      v-if="restoredDraftAt"
-      class="card draft-restored"
-      role="status"
-    >
+    <div v-if="restoredDraftAt" class="card draft-restored" role="status">
       <span>
-        {{ $t('problemEditor.draft.restored', { time: formatDateTime(new Date(restoredDraftAt).toISOString()) }) }}
+        {{
+          $t('problemEditor.draft.restored', {
+            time: formatDateTime(new Date(restoredDraftAt).toISOString()),
+          })
+        }}
       </span>
-      <button
-        type="button"
-        class="secondary"
-        @click="discardDraft"
-      >
+      <button type="button" class="secondary" @click="discardDraft">
         {{ $t('problemEditor.draft.discard') }}
       </button>
     </div>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
     <template v-else>
@@ -1073,19 +1088,12 @@ onBeforeUnmount(() => {
                 pattern="[a-z0-9][a-z0-9_\-]+"
                 minlength="2"
                 maxlength="128"
-              >
+              />
             </label>
             <label>
               {{ $t('problemEditor.fields.bank') }}
-              <select
-                v-model="bankId"
-                :disabled="!isNew"
-              >
-                <option
-                  v-for="bank in banks"
-                  :key="bank.id"
-                  :value="bank.id"
-                >
+              <select v-model="bankId" :disabled="!isNew">
+                <option v-for="bank in banks" :key="bank.id" :value="bank.id">
                   {{ bank.displayName }}
                 </option>
               </select>
@@ -1109,7 +1117,7 @@ onBeforeUnmount(() => {
                 type="number"
                 min="0"
                 step="1"
-              >
+              />
             </label>
           </div>
         </div>
@@ -1121,11 +1129,10 @@ onBeforeUnmount(() => {
           </p>
         </div>
         <div class="editor-field span-2">
-          <span class="field-label">{{ $t('problemEditor.fields.languages') }}</span>
-          <LanguageManager
-            v-model="languageDraft"
-            :catalog="languageCatalog"
-          />
+          <span class="field-label">{{
+            $t('problemEditor.fields.languages')
+          }}</span>
+          <LanguageManager v-model="languageDraft" :catalog="languageCatalog" />
           <p class="muted field-hint">
             {{ $t('problemEditor.languagesHint') }}
           </p>
@@ -1145,40 +1152,43 @@ onBeforeUnmount(() => {
         v-else-if="editorPanel === 'testdata'"
         ref="testdataPanel"
         :slug="slug"
-        :problem-limits="{ timeLimitMs: timeLimitMs, memoryLimitKb: memoryLimitKb }"
-        :problem-type="typeCode"
-        @problem-limits-changed="(v) => {
-          timeLimitMs = v.timeLimitMs
-          memoryLimitKb = v.memoryLimitKb
+        :problem-limits="{
+          timeLimitMs: timeLimitMs,
+          memoryLimitKb: memoryLimitKb,
         }"
+        :problem-type="typeCode"
+        @problem-limits-changed="
+          (v) => {
+            timeLimitMs = v.timeLimitMs
+            memoryLimitKb = v.memoryLimitKb
+          }
+        "
         @set-judge-asset="applyJudgeAsset"
       />
 
-      <ProblemGrantsPanel
-        v-else-if="editorPanel === 'grants'"
-        :slug="slug"
-      />
+      <ProblemGrantsPanel v-else-if="editorPanel === 'grants'" :slug="slug" />
 
       <template v-else-if="editorPanel === 'statement'">
         <!-- 新建态：本页只收集 slug + 题面，其余配置创建后在完整编辑页填。 -->
-        <label
-          v-if="isNew"
-          class="new-problem-slug"
-        >
+        <label v-if="isNew" class="new-problem-slug">
           {{ $t('problemEditor.fields.slug') }}
           <input
             v-model="slugValue"
             pattern="[a-z0-9][a-z0-9_\-]+"
             maxlength="64"
             required
-          >
+          />
         </label>
         <div class="tabs language-tabs">
           <div
             v-for="form in branchForms"
             :key="form.id"
             class="branch-tab"
-            :class="{ active: selectedForm?.id === form.id, editing: renamingId === form.id }"
+            :class="{
+              active: selectedForm?.id === form.id,
+              editing: renamingId === form.id,
+              'has-title-error': !form.title.trim(),
+            }"
             @click="selectedBranchId = form.id"
             @dblclick.prevent="startRename(form)"
           >
@@ -1192,22 +1202,23 @@ onBeforeUnmount(() => {
                 @keydown.esc.prevent="cancelRename"
                 @blur="commitRename"
                 @click.stop
-              >
+              />
             </template>
             <template v-else>
               <span
                 class="branch-tab-name"
                 :title="$t('problemEditor.renameHint')"
-              >{{ form.branch }}</span>
-              <span
-                v-if="form.language"
-                class="branch-tab-lang"
-              >{{ form.language }}</span>
+                >{{ form.branch }}</span
+              >
+              <span v-if="form.language" class="branch-tab-lang">{{
+                form.language
+              }}</span>
               <span
                 class="branch-tab-close"
                 :title="$t('problemEditor.removeBranch')"
                 @click.stop="removeBranch(form)"
-              >×</span>
+                >×</span
+              >
             </template>
           </div>
           <button
@@ -1220,62 +1231,75 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <section
-          v-if="selectedForm"
-          class="card locale-editor"
-        >
-          <div class="section-heading">
-            <h2>{{ selectedForm.branch }}</h2>
-            <select
-              v-model="selectedForm.language"
-              class="branch-lang-select"
-              :title="$t('problemEditor.branchLanguage')"
-            >
-              <option value="">
-                {{ $t('problemEditor.branchLanguageNone') }}
-              </option>
-              <option value="zh-CN">
-                {{ $t('locale.zhCN') }}
-              </option>
-              <option value="en-US">
-                {{ $t('locale.enUS') }}
-              </option>
-            </select>
-            <span class="branch-tools">
-              <button
-                type="button"
-                class="secondary"
-                :disabled="branchForms.indexOf(selectedForm) === 0"
-                :title="$t('problemEditor.moveBranchLeft')"
-                @click="moveBranch(selectedForm, -1)"
-              >
-                ←
-              </button>
-              <button
-                type="button"
-                class="secondary"
-                :disabled="branchForms.indexOf(selectedForm) === branchForms.length - 1"
-                :title="$t('problemEditor.moveBranchRight')"
-                @click="moveBranch(selectedForm, 1)"
-              >
-                →
-              </button>
-            </span>
-          </div>
-
-          <label>
-            {{ $t('problemEditor.fields.title') }}
+        <section v-if="selectedForm" class="card locale-editor">
+          <div
+            class="statement-title"
+            :class="{ 'has-title-error': !selectedForm.title.trim() }"
+          >
             <input
+              ref="titleInput"
               v-model="selectedForm.title"
+              class="statement-title-input"
               maxlength="255"
+              :aria-label="$t('problemEditor.fields.title')"
               :placeholder="$t('problemEditor.fields.titlePlaceholder')"
+              :aria-invalid="!selectedForm.title.trim()"
+              :aria-describedby="
+                !selectedForm.title.trim() ? 'statement-title-error' : undefined
+              "
               required
-            >
-          </label>
+            />
+          </div>
+          <p
+            v-if="!selectedForm.title.trim()"
+            id="statement-title-error"
+            class="title-error"
+            role="alert"
+          >
+            {{ $t('statement.titleRequired') }}
+          </p>
           <StatementEditor
             :key="selectedForm.id"
             v-model="branchForms[branchForms.indexOf(selectedForm)]"
-          />
+          >
+            <template #branch-language>
+              <select
+                v-model="selectedForm.language"
+                class="branch-lang-select"
+                :aria-label="$t('problemEditor.branchLanguage')"
+              >
+                <option value="">
+                  {{ $t('problemEditor.branchLanguageNone') }}
+                </option>
+                <option value="zh-CN">{{ $t('locale.zhCN') }}</option>
+                <option value="en-US">{{ $t('locale.enUS') }}</option>
+              </select>
+            </template>
+            <template #branch-actions>
+              <span class="branch-tools">
+                <button
+                  type="button"
+                  class="secondary"
+                  :disabled="branchForms.indexOf(selectedForm) === 0"
+                  :title="$t('problemEditor.moveBranchLeft')"
+                  @click="moveBranch(selectedForm, -1)"
+                >
+                  ←
+                </button>
+                <button
+                  type="button"
+                  class="secondary"
+                  :disabled="
+                    branchForms.indexOf(selectedForm) === branchForms.length - 1
+                  "
+                  :title="$t('problemEditor.moveBranchRight')"
+                  @click="moveBranch(selectedForm, 1)"
+                >
+                  →
+                </button>
+              </span>
+            </template>
+          </StatementEditor>
         </section>
       </template>
 
@@ -1283,7 +1307,10 @@ onBeforeUnmount(() => {
         :open="historyOpen"
         :problem="problem"
         :slug="slug"
-        @restore="(revision: ProblemRevision, reason: string) => restoreRevision(revision, reason)"
+        @restore="
+          (revision: ProblemRevision, reason: string) =>
+            restoreRevision(revision, reason)
+        "
         @close="historyOpen = false"
       />
     </template>
@@ -1294,10 +1321,7 @@ onBeforeUnmount(() => {
       class="card problem-management"
     >
       <h2>{{ $t('problemEditor.manage.title') }}</h2>
-      <p
-        v-if="actionMessage"
-        class="success-note"
-      >
+      <p v-if="actionMessage" class="success-note">
         {{ actionMessage }}
       </p>
       <div class="button-row">
@@ -1308,11 +1332,7 @@ onBeforeUnmount(() => {
         >
           {{ $t('problemEditor.manage.testdata') }}
         </button>
-        <button
-          type="button"
-          class="secondary"
-          @click="editorPanel = 'grants'"
-        >
+        <button type="button" class="secondary" @click="editorPanel = 'grants'">
           {{ $t('problemEditor.manage.grants') }}
         </button>
         <button
@@ -1363,6 +1383,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.problem-editor-page {
+  --title-error: light-dark(#b91c1c, #f87171);
+}
 .editor-tabs {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
@@ -1435,6 +1458,11 @@ onBeforeUnmount(() => {
   background: var(--primary);
   color: white;
 }
+.branch-tab.has-title-error {
+  border-color: var(--title-error);
+  color: var(--title-error);
+  background: color-mix(in srgb, var(--title-error) 12%, var(--surface));
+}
 .branch-tab-name {
   max-width: 180px;
   overflow: hidden;
@@ -1481,9 +1509,38 @@ onBeforeUnmount(() => {
 }
 .branch-lang-select {
   width: auto;
-  margin-inline-start: auto;
 }
-.section-heading .branch-lang-select {
-  margin-inline-start: 0;
+.statement-title {
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid var(--border);
+}
+.statement-title:focus-within {
+  border-bottom-color: var(--primary);
+}
+.statement-title.has-title-error {
+  border-bottom-color: var(--title-error);
+  background: color-mix(in srgb, var(--title-error) 8%, transparent);
+}
+.title-error {
+  color: var(--title-error);
+  margin: -8px 0 16px;
+  font-size: 0.875rem;
+}
+.statement-title-input {
+  width: 100%;
+  padding: 2px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.statement-title-input:focus {
+  outline: none;
+}
+.branch-tools {
+  display: inline-flex;
+  gap: 8px;
 }
 </style>

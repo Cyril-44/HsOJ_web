@@ -6,6 +6,7 @@
  * 与 reference-audit 的 DYNAMIC_PREFIXES 保持同步。
  */
 export const API_ERROR_KEYS: Record<string, string> = {
+  history_conflict: 'apiError.history_conflict',
   invalid_input: 'apiError.invalid_input',
   unauthorized: 'apiError.unauthorized',
   forbidden: 'apiError.forbidden',

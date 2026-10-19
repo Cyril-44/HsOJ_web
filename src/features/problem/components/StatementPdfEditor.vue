@@ -6,19 +6,16 @@ const model = defineModel<string>({ default: '' })
 <template>
   <div class="stack">
     <FileUploadField
+      compact
       accept="application/pdf,.pdf"
       name="statement.pdf"
       content-type="application/pdf"
       :button-label="$t('statement.uploadPdf')"
       @uploaded="(file) => (model = file.id)"
     />
-    <label>{{ $t('statement.pdfId') }}<input
-      v-model="model"
-      placeholder="UUID"
-    ></label>
-    <StatementPdf
-      v-if="model"
-      :file-id="model"
-    />
+    <label
+      >{{ $t('statement.pdfId') }}<input v-model="model" placeholder="UUID"
+    /></label>
+    <StatementPdf v-if="model" :file-id="model" />
   </div>
 </template>

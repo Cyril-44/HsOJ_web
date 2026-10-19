@@ -1,5 +1,14 @@
-import { http, unwrapResponse, getApiErrorMessage } from '../../shared/api/http'
+import { fileApi } from '../file/api'
+import {
+  http,
+  unwrapResponse,
+  getApiErrorMessage,
+  getValidAccessToken,
+  refreshAccessToken,
+  apiBaseUrl,
+} from '../../shared/api/http'
 import { ensureRecaptchaV3Token } from '../../shared/domain/useRecaptcha'
+import { sameAuthSession } from '../../shared/auth/token'
 import { recaptchaPolicy } from '../../shared/domain/recaptcha-policy'
 
 /** 题目文件空间 API（openapi /problems/{slug}/files）。 */
@@ -11,6 +20,7 @@ export type ProblemFileEntry = {
   size: number
   checksum: string
   createdAt: string
+  deleted?: boolean
 }
 
 async function uploadMultipart(
@@ -18,7 +28,8 @@ async function uploadMultipart(
   files: Array<{ file: File; dir: string }>,
   onProgress: (percent: number) => void = () => undefined,
 ): Promise<ProblemFileEntry[]> {
-  const token = localStorage.getItem('oj.accessToken')
+  let token = await getValidAccessToken()
+  const initialSession = token
   const form = new FormData()
   // 目录通过 path 字段传递（Go 端会剥掉 filename 的路径段）。
   let lastDir: string | null = null
@@ -29,41 +40,73 @@ async function uploadMultipart(
     }
     form.append('file', file, file.name.replace(/^.*\//, ''))
   }
-  // action 由集中策略表推导（problem_write）；获取失败不阻断（后端给出精确错误）。
   const action = recaptchaPolicy(`/problems/${slug}/files`, 'POST')
-  let captcha = ''
-  try {
-    captcha = (await ensureRecaptchaV3Token(action ?? 'problem_write')) ?? ''
-  } catch {
-    captcha = ''
-  }
-  return new Promise<ProblemFileEntry[]>((resolve, reject) => {
-    const xhr = new XMLHttpRequest()
-    xhr.open('POST', `/api/problems/${encodeURIComponent(slug)}/files`)
-    xhr.timeout = 600_000
-    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
-    if (captcha) xhr.setRequestHeader('X-Recaptcha-Token', captcha)
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable)
-        onProgress(Math.round((event.loaded / event.total) * 100))
-    }
-    xhr.onload = () => {
-      try {
-        const parsed = JSON.parse(xhr.responseText) as {
-          data?: { items: ProblemFileEntry[] }
-          error?: { message?: string }
-        }
-        if (xhr.status >= 200 && xhr.status < 300)
-          resolve(parsed.data?.items ?? [])
-        else reject(new Error(parsed.error?.message ?? `HTTP ${xhr.status}`))
-      } catch {
-        reject(new Error(`HTTP ${xhr.status}`))
+  let authRetried = false
+  let captchaRetried = false
+  const send = async (): Promise<ProblemFileEntry[]> => {
+    const captcha = action ? await ensureRecaptchaV3Token(action) : null
+    if (
+      !sameAuthSession(initialSession, localStorage.getItem('oj.accessToken'))
+    )
+      throw new Error('Login session changed')
+    return new Promise<ProblemFileEntry[]>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open(
+        'POST',
+        `${apiBaseUrl}/problems/${encodeURIComponent(slug)}/files`,
+      )
+      xhr.withCredentials = true
+      xhr.timeout = 600_000
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+      if (captcha) xhr.setRequestHeader('X-Recaptcha-Token', captcha)
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable)
+          onProgress(Math.round((event.loaded / event.total) * 100))
       }
-    }
-    xhr.onerror = () => reject(new Error(getApiErrorMessage(null)))
-    xhr.ontimeout = () => reject(new Error(getApiErrorMessage(null)))
-    xhr.send(form)
-  })
+      xhr.onload = async () => {
+        if (
+          !sameAuthSession(
+            initialSession,
+            localStorage.getItem('oj.accessToken'),
+          )
+        ) {
+          reject(new Error('Login session changed'))
+          return
+        }
+        try {
+          const parsed = JSON.parse(xhr.responseText) as {
+            data?: { items: ProblemFileEntry[] }
+            error?: { message?: string; code?: string }
+          }
+          if (xhr.status >= 200 && xhr.status < 300)
+            resolve(parsed.data?.items ?? [])
+          else if (xhr.status === 401 && !authRetried) {
+            authRetried = true
+            token = await refreshAccessToken(token ?? undefined)
+            resolve(await send())
+          } else if (
+            xhr.status === 403 &&
+            !captchaRetried &&
+            ['recaptcha_required', 'recaptcha_failed'].includes(
+              parsed.error?.code ?? '',
+            )
+          ) {
+            captchaRetried = true
+            resolve(await send())
+          } else
+            reject(new Error(parsed.error?.message ?? `HTTP ${xhr.status}`))
+        } catch (error) {
+          reject(
+            error instanceof Error ? error : new Error(`HTTP ${xhr.status}`),
+          )
+        }
+      }
+      xhr.onerror = () => reject(new Error(getApiErrorMessage(null)))
+      xhr.ontimeout = () => reject(new Error(getApiErrorMessage(null)))
+      xhr.send(form)
+    })
+  }
+  return send()
 }
 
 export const problemFilesApi = {
@@ -72,6 +115,26 @@ export const problemFilesApi = {
       http.get(`/problems/${encodeURIComponent(slug)}/files`),
     ),
   upload: uploadMultipart,
+  history: (slug: string) =>
+    unwrapResponse<{ items: ProblemFileEntry[] }>(
+      http.get(`/problems/${encodeURIComponent(slug)}/files/history`),
+    ),
+  metadataHistory: (slug: string, id: string) =>
+    unwrapResponse<{
+      items: Array<{
+        revision: number
+        path: string
+        hidden: boolean
+        occurredAt: string
+      }>
+    }>(http.get(`/problems/${encodeURIComponent(slug)}/files/${id}/history`)),
+  restore: (slug: string, id: string, reason: string, revision?: number) =>
+    unwrapResponse<ProblemFileEntry>(
+      http.post(`/problems/${encodeURIComponent(slug)}/files/${id}/restore`, {
+        reason,
+        revision,
+      }),
+    ),
   remove: (slug: string, fileId: string) =>
     unwrapResponse<{ deleted: boolean }>(
       http.delete(`/problems/${encodeURIComponent(slug)}/files/${fileId}`),
@@ -101,15 +164,10 @@ export const problemFilesApi = {
     ),
   /** 元数据内容（小文件直接全文读取，供包格式识别）。 */
   text: async (slug: string, fileId: string) => {
-    const token = localStorage.getItem('oj.accessToken')
-    const response = await fetch(
-      `/api/files/${fileId}/raw`,
-      {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        credentials: 'include',
-      },
-    )
-    if (!response.ok) return null
-    return response.text()
+    try {
+      return await (await fileApi.blob(fileId, 'testdata')).text()
+    } catch {
+      return null
+    }
   },
 }

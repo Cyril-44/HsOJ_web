@@ -10,6 +10,7 @@ import type {
 import { getApiErrorMessage } from '../shared/api/http'
 import { useAuthStore } from '../features/auth/stores/auth'
 import AdminTabs from '../features/admin/components/AdminTabs.vue'
+import LoginSettingsPanel from '../features/admin/components/LoginSettingsPanel.vue'
 import { llmAdminApi } from '../features/admin/api'
 import type { LLMConfig } from '../features/admin/types'
 
@@ -104,6 +105,8 @@ onMounted(load)
     </div>
 
     <AdminTabs />
+
+    <LoginSettingsPanel v-if="auth.user?.role === 'admin'" />
 
     <div
       v-if="isLoading"

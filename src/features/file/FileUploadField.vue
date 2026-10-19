@@ -142,12 +142,17 @@ async function transferLink(link: string, file?: File): Promise<boolean> {
   phase.value = 'transfer'
   try {
     if (props.target === 'problem-files') {
-      const [entry] = (await problemFilesApi.importUrl(
-        props.problemSlug,
-        link,
-        props.uploadDir,
-      )).items
-      notify(t('fileImport.imported', { id: entry.path ?? entry.id }), 'success')
+      const [entry] = (
+        await problemFilesApi.importUrl(
+          props.problemSlug,
+          link,
+          props.uploadDir,
+        )
+      ).items
+      notify(
+        t('fileImport.imported', { id: entry.path ?? entry.id }),
+        'success',
+      )
       url.value = ''
       pickedFiles.value = []
       emit('uploaded', entry, 'link', file)
@@ -195,7 +200,9 @@ async function submit() {
     await transferLink(link)
     return
   }
-  const queue = props.multiple ? pickedFiles.value : pickedFiles.value.slice(0, 1)
+  const queue = props.multiple
+    ? pickedFiles.value
+    : pickedFiles.value.slice(0, 1)
   if (queue.length === 0) return
   if (props.target !== 'local') {
     for (const file of queue)
@@ -213,7 +220,10 @@ async function submit() {
       const record = await uploadOne(file, share)
       emit('uploaded', record, 'direct', file)
       if (props.target !== 'local')
-        notify(t('fileImport.uploaded', { name: record.path ?? record.id }), 'success')
+        notify(
+          t('fileImport.uploaded', { name: record.path ?? record.id }),
+          'success',
+        )
     }
     pickedFiles.value = []
   } catch (error) {
@@ -226,10 +236,7 @@ async function submit() {
 </script>
 
 <template>
-  <div
-    class="upload-field"
-    :class="{ 'upload-field--compact': compact }"
-  >
+  <div class="upload-field" :class="{ 'upload-field--compact': compact }">
     <div class="upload-row">
       <!-- 选文件控件（无文字标签）；链接方式下显示站点跳转 + 链接框 -->
       <template v-if="method === 'direct'">
@@ -241,7 +248,9 @@ async function submit() {
           :disabled="busy"
           @click="openPicker"
         >
-          <span aria-hidden="true">{{ phase === 'uploading' ? progress + '%' : '📁' }}</span>
+          <span aria-hidden="true">{{
+            phase === 'uploading' ? progress + '%' : '📁'
+          }}</span>
         </button>
         <input
           ref="fileInput"
@@ -252,7 +261,7 @@ async function submit() {
           :webkitdirectory="directory || undefined"
           :disabled="busy"
           @change="pick"
-        >
+        />
       </template>
       <template v-else>
         <a
@@ -262,7 +271,8 @@ async function submit() {
           target="_blank"
           rel="noopener noreferrer"
           class="upload-site-link"
-        >↗ {{ site.siteName || t(site.labelKey) }}</a>
+          >↗ {{ site.siteName || t(site.labelKey) }}</a
+        >
         <input
           v-model="url"
           type="url"
@@ -270,7 +280,7 @@ async function submit() {
           :placeholder="t('fileImport.placeholder')"
           :disabled="busy"
           spellcheck="false"
-        >
+        />
       </template>
       <select
         v-model="method"
@@ -281,10 +291,7 @@ async function submit() {
         <option value="direct">
           {{ t('fileImport.providerDirect') }}
         </option>
-        <option
-          v-if="linkAvailable"
-          value="link"
-        >
+        <option v-if="linkAvailable" value="link">
           {{ t('fileImport.providerLink') }}
         </option>
       </select>
@@ -305,15 +312,6 @@ async function submit() {
     >
       {{ progress }}%
     </progress>
-    <p
-      v-if="method === 'link' && siteLinks.some((site) => site.noteKey)"
-      class="muted upload-hint"
-    >
-      <span
-        v-for="site in siteLinks.filter((item) => item.noteKey)"
-        :key="site.id"
-      >{{ t(site.noteKey!) }}</span>
-    </p>
   </div>
 </template>
 
@@ -331,7 +329,50 @@ async function submit() {
   flex-wrap: wrap;
 }
 .upload-field--compact .upload-row {
-  flex-wrap: nowrap;
+  width: fit-content;
+  max-width: 100%;
+  gap: 0;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  border-radius: 4px;
+  background: var(--primary-soft);
+}
+.upload-field--compact
+  .upload-row
+  > :is(button, select, input:not([type='file'])) {
+  min-height: 28px;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 8px;
+  border: none;
+  border-inline-end: 1px solid
+    color-mix(in srgb, var(--primary) 25%, transparent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--primary);
+  box-shadow: none;
+  font-size: 12px;
+  line-height: 18px;
+}
+.upload-field--compact .upload-row > :last-child {
+  border-inline-end: none;
+}
+.upload-field--compact .upload-row > :is(button, select):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  box-shadow: none;
+}
+.upload-field--compact .upload-row > :is(button, select, input):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.upload-field--compact .upload-row > :disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.upload-field--compact .upload-row > .upload-url {
+  min-width: 160px;
+}
+.upload-field--compact .upload-site-link {
+  padding: 4px 8px;
 }
 .upload-pick {
   flex: none;
@@ -365,13 +406,6 @@ async function submit() {
 .upload-url {
   flex: 1;
   min-width: 200px;
-}
-.upload-hint {
-  margin: 0;
-  font-size: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 progress {
   width: 100%;

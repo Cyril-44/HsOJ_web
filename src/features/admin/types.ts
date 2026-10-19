@@ -53,3 +53,12 @@ export type LLMConfig = {
   model: string
   apiKey: string
 }
+
+export type LoginSettingsRevision = {
+  id: string
+  revisionNo: number
+  persistenceDays: number
+  changedBy: string
+  reason: string
+  createdAt: string
+}

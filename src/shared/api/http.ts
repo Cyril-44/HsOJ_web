@@ -1,11 +1,10 @@
+import { recaptchaHeaders } from './recaptcha'
 import axios, { type InternalAxiosRequestConfig } from 'axios'
 import { assertUploadSize } from '../files/payload'
 import { clearFileResources } from '../files/resources'
+import { sameAuthSession, tokenUsable } from '../auth/token'
 import { i18n } from '../i18n'
-import {
-  ensureRecaptchaV3Token,
-  isRecaptchaV3Configured,
-} from '../domain/useRecaptcha'
+import { isRecaptchaV3Configured } from '../domain/useRecaptcha'
 import { recaptchaPolicy } from '../domain/recaptcha-policy'
 import { API_ERROR_REASON_KEYS, apiErrorMessageKey } from './error-codes'
 
@@ -72,17 +71,9 @@ http.interceptors.request.use(async (config) => {
   // 懒刷新：access 过期（或临期）时先换新再发请求，省掉一次必败的 401
   // 往返；登录/注册/刷新本身不参与。失败不阻断——交由 401 兜底路径处理。
   const requestPath = config.url ?? ''
-  if (!/\/auth\/(login|register|refresh)(?:[?]|$)/.test(requestPath)) {
-    const stored = readStoredToken()
-    if (stored && !tokenUsable(stored)) {
-      try {
-        config.headers.Authorization = `Bearer ${await refreshAccessToken()}`
-      } catch {
-        config.headers.Authorization = `Bearer ${stored}`
-      }
-    } else if (stored) {
-      config.headers.Authorization = `Bearer ${stored}`
-    }
+  if (!/\/auth\/(login|register|refresh|logout)(?:[?]|$)/.test(requestPath)) {
+    const token = await getValidAccessToken()
+    if (token) config.headers.Authorization = `Bearer ${token}`
   }
 
   const method = config.method?.toLowerCase()
@@ -90,28 +81,29 @@ http.interceptors.request.use(async (config) => {
     if (!config.headers['Idempotency-Key']) {
       config.headers['Idempotency-Key'] = createIdempotencyKey()
     }
-    if (config.data && typeof config.data === 'object') assertUploadSize(config.data)
+    if (config.data && typeof config.data === 'object')
+      assertUploadSize(config.data)
   }
   const base = new URL(apiBaseUrl, window.location.origin)
   const target = new URL(http.getUri(config), window.location.origin)
   const basePath = base.pathname.replace(/\/$/, '')
-  if (target.origin === base.origin && (!basePath || target.pathname.startsWith(`${basePath}/`))) {
-    const action = recaptchaPolicy(target.pathname.slice(basePath.length), method || 'get')
+  if (
+    target.origin === base.origin &&
+    (!basePath || target.pathname.startsWith(`${basePath}/`))
+  ) {
+    const action = recaptchaPolicy(
+      target.pathname.slice(basePath.length),
+      method || 'get',
+    )
     ;(config as CaptchaRetryConfig)._captchaAction = action ?? undefined
-    if (action && !config.headers['X-Recaptcha-Token']) {
-      // token 获取失败不中止请求：无 token 照发，由后端给出精确的
-      // recaptcha_required/failed 错误，而不是误导性的“无法连接 API”。
-      // （连发多写时每次都要新 token；验证码网络慢不应吞掉整条请求链。）
-      try {
-        const captcha = await ensureRecaptchaV3Token(action)
-        if (captcha) config.headers['X-Recaptcha-Token'] = captcha
-      } catch (cause) {
-        console.warn(
-          'recaptcha token unavailable; sending without it',
-          action,
-          cause instanceof Error ? cause.message : cause,
-        )
-      }
+    if (
+      action &&
+      !config.headers['X-Recaptcha-Token'] &&
+      !config.headers['X-Recaptcha-Proof']
+    ) {
+      const headers = await recaptchaHeaders(action)
+      for (const [key, value] of Object.entries(headers))
+        config.headers.set(key, value)
     }
   }
   return config
@@ -134,8 +126,6 @@ let refreshInFlight: Promise<string> | null = null
 
 const REFRESH_LOCK_KEY = 'oj.refresh.lock'
 const REFRESH_LOCK_TTL_MS = 10_000
-/** Refresh slightly before expiry so in-flight requests never see a dead token. */
-const TOKEN_PRE_REFRESH_MS = 30_000
 
 let tabOwnerId = ''
 
@@ -143,25 +133,15 @@ function readStoredToken(): string | null {
   return localStorage.getItem('oj.accessToken')
 }
 
-/** Access tokens are JWTs; unparseable values are treated as "unknown". */
-function tokenExpiryMs(token: string | null): number | null {
-  const parts = token?.split('.') ?? []
-  if (parts.length !== 3 || !parts[1]) return null
-  try {
-    const payload = JSON.parse(
-      atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')),
-    ) as { exp?: unknown }
-    return typeof payload.exp === 'number' ? payload.exp * 1000 : null
-  } catch {
-    return null
-  }
+export async function getValidAccessToken(): Promise<string | null> {
+  const token = readStoredToken()
+  return token && !tokenUsable(token) ? refreshAccessToken(token) : token
 }
 
-function tokenUsable(token: string | null): boolean {
-  if (!token) return false
-  const expiry = tokenExpiryMs(token)
-  if (expiry === null) return true
-  return Date.now() < expiry - TOKEN_PRE_REFRESH_MS
+export function expireSession() {
+  clearFileResources()
+  localStorage.removeItem('oj.accessToken')
+  window.dispatchEvent?.(new Event('oj:session-expired'))
 }
 
 function acquireRefreshLock(owner: string): boolean {
@@ -169,7 +149,10 @@ function acquireRefreshLock(owner: string): boolean {
   if (raw) {
     try {
       const lock = JSON.parse(raw) as { owner?: string; at?: number }
-      if (lock.owner !== owner && Date.now() - (lock.at ?? 0) < REFRESH_LOCK_TTL_MS)
+      if (
+        lock.owner !== owner &&
+        Date.now() - (lock.at ?? 0) < REFRESH_LOCK_TTL_MS
+      )
         return false
     } catch {
       // Corrupted lock entry: overwrite it below.
@@ -197,39 +180,55 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function performRefresh(): Promise<string> {
-  return http
-    .post<unknown>('/auth/refresh')
-    .then((response) => {
-      const payload = unwrapEnvelope<{ accessToken?: string }>(response.data)
-      const accessToken = payload?.accessToken
-      if (!accessToken)
-        throw new Error('Refresh response did not include an access token')
-      localStorage.setItem('oj.accessToken', accessToken)
-      return accessToken
-    })
+function performRefresh(usedToken: string | null): Promise<string> {
+  return http.post<unknown>('/auth/refresh').then((response) => {
+    const payload = unwrapEnvelope<{ accessToken?: string }>(response.data)
+    const accessToken = payload?.accessToken
+    if (!accessToken)
+      throw new Error('Refresh response did not include an access token')
+    if (
+      readStoredToken() !== usedToken &&
+      !sameAuthSession(usedToken, readStoredToken())
+    )
+      throw new Error('Session changed during refresh')
+    localStorage.setItem('oj.accessToken', accessToken)
+    return accessToken
+  })
 }
 
-async function refreshAccessToken(): Promise<string> {
+export async function refreshAccessToken(
+  rejectedToken?: string,
+): Promise<string> {
+  const current = readStoredToken()
+  if (
+    rejectedToken &&
+    current &&
+    current !== rejectedToken &&
+    tokenUsable(current)
+  )
+    return current
   if (refreshInFlight) return refreshInFlight
   const usedToken = readStoredToken()
   if (!tabOwnerId) tabOwnerId = createIdempotencyKey()
-  // 另一个标签可能刚完成刷新：token 已换新就直接采用，不再消耗 cookie。
-  if (usedToken !== null && usedToken !== readStoredToken())
-    return readStoredToken() as string
   // 拿锁；拿不到说明别的标签正在刷 —— 轮询等它把新 token 写进 localStorage。
   // 等锁超时绝不能无锁硬刷（和持锁标签抢同一次性 cookie，输家会把整
   // 个会话判死）：宁可按瞬态错误上抛。
-  const deadline = Date.now() + REFRESH_LOCK_TTL_MS + 2_000
-  while (!acquireRefreshLock(tabOwnerId)) {
-    await wait(120)
-    const current = readStoredToken()
-    if (current && current !== usedToken && tokenUsable(current))
-      return current
-    if (Date.now() > deadline)
-      throw new Error(i18n.global.t('errors.network') as string)
-  }
-  refreshInFlight = performRefresh()
+  refreshInFlight = (async () => {
+    const deadline = Date.now() + REFRESH_LOCK_TTL_MS + 2_000
+    while (!acquireRefreshLock(tabOwnerId)) {
+      await wait(120)
+      const current = readStoredToken()
+      if (current && current !== usedToken && tokenUsable(current))
+        return current
+      if (Date.now() > deadline)
+        throw new Error(i18n.global.t('errors.network') as string)
+    }
+    try {
+      return await performRefresh(usedToken)
+    } finally {
+      releaseRefreshLock(tabOwnerId)
+    }
+  })()
   try {
     return await refreshInFlight
   } catch (error) {
@@ -237,9 +236,14 @@ async function refreshAccessToken(): Promise<string> {
     // 否则原样抛出，由调用方决定是否清会话。
     const current = readStoredToken()
     if (current && current !== usedToken && tokenUsable(current)) return current
+    if (
+      axios.isAxiosError(error) &&
+      error.response?.status === 401 &&
+      current === usedToken
+    )
+      expireSession()
     throw error
   } finally {
-    releaseRefreshLock(tabOwnerId)
     refreshInFlight = null
   }
 }
@@ -292,9 +296,11 @@ export function getApiErrorMessage(
     return error instanceof Error ? error.message : fallback
   const payload = error.response?.data
   if (typeof payload === 'object' && payload !== null && 'error' in payload) {
-    const apiError = (payload as {
-      error?: { code?: string; message?: string; details?: unknown }
-    }).error
+    const apiError = (
+      payload as {
+        error?: { code?: string; message?: string; details?: unknown }
+      }
+    ).error
     // 语境覆盖：后端把「凭据错误」与「会话过期」都归为 401 unauthorized。
     // 鉴权类端点上 unauthorized 的含义是凭据错误，与会话过期文案必须区分。
     if (apiError?.code === 'unauthorized') {
@@ -326,7 +332,9 @@ export function getApiErrorMessage(
       }) as string
   }
   if (!error.response) return i18n.global.t('errors.network') as string
-  return (i18n.global.t('errors.httpStatus', { status: error.response.status }) as string)
+  return i18n.global.t('errors.httpStatus', {
+    status: error.response.status,
+  }) as string
 }
 
 http.interceptors.response.use(
@@ -334,8 +342,8 @@ http.interceptors.response.use(
   async (error: unknown) => {
     if (axios.isAxiosError(error) && error.response?.status === 403) {
       const config = error.config as CaptchaRetryConfig | undefined
-      const code = (error.response.data as { error?: { code?: string } })
-        ?.error?.code
+      const code = (error.response.data as { error?: { code?: string } })?.error
+        ?.code
       if (
         config &&
         !config._captchaRetry &&
@@ -345,9 +353,12 @@ http.interceptors.response.use(
         // token 缺失/失效（例如慢网下获取失败后裸发）：现场重取一次再重试。
         config._captchaRetry = true
         try {
-          const fresh = await ensureRecaptchaV3Token(config._captchaAction)
-          if (fresh) {
-            config.headers.set('X-Recaptcha-Token', fresh)
+          const fresh = await recaptchaHeaders(config._captchaAction, true)
+          if (Object.keys(fresh).length) {
+            config.headers.delete('X-Recaptcha-Token')
+            config.headers.delete('X-Recaptcha-Proof')
+            for (const [key, value] of Object.entries(fresh))
+              config.headers.set(key, value)
             return http(config)
           }
         } catch {
@@ -358,12 +369,20 @@ http.interceptors.response.use(
     if (!axios.isAxiosError(error) || error.response?.status !== 401)
       return Promise.reject(error)
     const config = error.config as RetryConfig | undefined
-    if (!config || config._retry || /\/auth\/(login|register|refresh)(?:[?]|$)/.test(config.url || '')) {
+    if (
+      !config ||
+      config._retry ||
+      /\/auth\/(login|register|refresh)(?:[?]|$)/.test(config.url || '')
+    ) {
       return Promise.reject(error)
     }
     config._retry = true
     try {
-      const accessToken = await refreshAccessToken()
+      const rejectedToken = String(config.headers.Authorization ?? '').replace(
+        /^Bearer /,
+        '',
+      )
+      const accessToken = await refreshAccessToken(rejectedToken)
       config.headers.Authorization = `Bearer ${accessToken}`
       config.headers.delete('X-Recaptcha-Token')
       return http(config)
@@ -377,8 +396,6 @@ http.interceptors.response.use(
         axios.isAxiosError(refreshError) &&
         refreshError.response?.status === 401
       ) {
-        clearFileResources()
-        localStorage.removeItem('oj.accessToken')
         return Promise.reject(error)
       }
       // 瞬态失败（后端重启/网络抖动）：把原始 401 换成可重试的网络错误

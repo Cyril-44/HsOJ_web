@@ -16,6 +16,7 @@ import {
   type TreeNode,
 } from '../file-tree'
 import FileTreeNode from './FileTreeNode.vue'
+import ReasonAction from '../../../shared/components/ReasonAction.vue'
 
 /**
  * 题目文件管理（LOJ 风格文件空间）：
@@ -31,15 +32,66 @@ const props = defineProps<{
   /** 当前题目类型（交互库菜单仅交互/通信题显示）。 */
   problemType?: string
   /** fileId → 引用列表（宿主按当前草稿计算）。 */
-  references?: Record<string, Array<{ source: string; group: string; caseNo: number; role: string }>>
+  references?: Record<
+    string,
+    Array<{ source: string; group: string; caseNo: number; role: string }>
+  >
 }>()
 const emit = defineEmits<{
   imported: [plan: ImportPlan]
   /** 右键「设为交互库 / 前置 / 后置代码」：交宿主写入评测配置草稿。 */
-  setJudgeAsset: [role: 'interactor' | 'prepend' | 'append', file: { id: string; path: string }]
+  setJudgeAsset: [
+    role: 'interactor' | 'prepend' | 'append',
+    file: { id: string; path: string },
+  ]
 }>()
 const { t } = useI18n()
 
+const history = ref<ProblemFileEntry[]>([])
+const metadataHistory = ref<
+  Record<
+    string,
+    Array<{
+      revision: number
+      path: string
+      hidden: boolean
+      occurredAt: string
+    }>
+  >
+>({})
+async function loadMetadata(id: string, event: Event) {
+  if (!(event.target as HTMLDetailsElement).open) return
+  try {
+    metadataHistory.value[id] = (
+      await problemFilesApi.metadataHistory(props.slug, id)
+    ).items
+  } catch (cause) {
+    errorMessage.value = getApiErrorMessage(cause)
+  }
+}
+const historyOpen = ref(false)
+const restoring = ref(false)
+async function loadHistory() {
+  historyOpen.value = !historyOpen.value
+  if (!historyOpen.value) return
+  try {
+    history.value = (await problemFilesApi.history(props.slug)).items
+  } catch (cause) {
+    errorMessage.value = getApiErrorMessage(cause)
+  }
+}
+async function restoreFile(id: string, reason: string, revision?: number) {
+  restoring.value = true
+  try {
+    await problemFilesApi.restore(props.slug, id, reason, revision)
+    await load()
+    history.value = (await problemFilesApi.history(props.slug)).items
+  } catch (cause) {
+    errorMessage.value = getApiErrorMessage(cause)
+  } finally {
+    restoring.value = false
+  }
+}
 const files = ref<ProblemFileEntry[]>([])
 const isLoading = ref(false)
 const errorMessage = ref('')
@@ -76,7 +128,10 @@ const treeFiles = computed(() =>
 const root = computed(() => buildTree(treeFiles.value))
 const selectedFiles = computed(() =>
   treeFiles.value.filter(
-    (f) => selected.value.has(f.id) && !f.path.endsWith('/.keep') && f.path !== '.keep',
+    (f) =>
+      selected.value.has(f.id) &&
+      !f.path.endsWith('/.keep') &&
+      f.path !== '.keep',
   ),
 )
 
@@ -89,7 +144,9 @@ const listDirs = computed(() => {
     const rest = f.path.slice(prefix.length)
     if (rest.includes('/')) names.add(rest.split('/')[0]!)
   }
-  return [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  return [...names].sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true }),
+  )
 })
 const listFiles = computed(() => {
   const prefix = currentDir.value ? currentDir.value + '/' : ''
@@ -249,19 +306,42 @@ function openMenu(event: MouseEvent, target: MenuTarget) {
     items.push(
       { key: 'upload', label: t('problemFiles.menuUpload'), icon: '⬆' },
       { key: 'mkdir', label: t('problemFiles.menuMkdir'), icon: '＋' },
-      { key: 'import', label: t('problemFiles.importSelected', { count: selectedFiles.value.length }), icon: '⚙', disabled: selectedFiles.value.length === 0 },
+      {
+        key: 'import',
+        label: t('problemFiles.importSelected', {
+          count: selectedFiles.value.length,
+        }),
+        icon: '⚙',
+        disabled: selectedFiles.value.length === 0,
+      },
     )
   } else if (target.kind === 'file') {
     const isSource = /\.(cc|cpp|cxx|hpp|h)$/i.test(target.path)
-    const interactive = props.problemType === 'interactive' || props.problemType === 'communication'
+    const interactive =
+      props.problemType === 'interactive' ||
+      props.problemType === 'communication'
     items.push(
       ...(isSource
         ? [
             ...(interactive
-              ? [{ key: 'set-interactor', label: t('problemFiles.menuSetInteractor'), icon: '🧩' }]
+              ? [
+                  {
+                    key: 'set-interactor',
+                    label: t('problemFiles.menuSetInteractor'),
+                    icon: '🧩',
+                  },
+                ]
               : []),
-            { key: 'set-prepend', label: t('problemFiles.menuSetPrepend'), icon: '⬅' },
-            { key: 'set-append', label: t('problemFiles.menuSetAppend'), icon: '➡' },
+            {
+              key: 'set-prepend',
+              label: t('problemFiles.menuSetPrepend'),
+              icon: '⬅',
+            },
+            {
+              key: 'set-append',
+              label: t('problemFiles.menuSetAppend'),
+              icon: '➡',
+            },
           ]
         : []),
       { key: 'rename', label: t('problemFiles.menuRename'), icon: '✎' },
@@ -273,7 +353,9 @@ function openMenu(event: MouseEvent, target: MenuTarget) {
       },
       {
         key: 'references',
-        label: t('problemFiles.menuReferences', { count: referenceCounts.value[target.id] ?? 0 }),
+        label: t('problemFiles.menuReferences', {
+          count: referenceCounts.value[target.id] ?? 0,
+        }),
         icon: '🔗',
       },
       { key: 'delete', label: t('common.delete'), icon: '🗑', danger: true },
@@ -283,7 +365,12 @@ function openMenu(event: MouseEvent, target: MenuTarget) {
       { key: 'enter', label: t('problemFiles.menuEnter'), icon: '→' },
       { key: 'setdir', label: t('problemFiles.setUploadDir'), icon: '⬆' },
       { key: 'rename-dir', label: t('problemFiles.menuRename'), icon: '✎' },
-      { key: 'delete-dir', label: t('problemFiles.menuDeleteDir'), icon: '🗑', danger: true },
+      {
+        key: 'delete-dir',
+        label: t('problemFiles.menuDeleteDir'),
+        icon: '🗑',
+        danger: true,
+      },
     )
   }
   menu.value?.open(event.clientX, event.clientY, items)
@@ -370,8 +457,8 @@ async function commitRename() {
       // 目录重命名 = 前缀替换搬移其下全部文件。
       const from = renamePathOriginal.value
       if (!from || from === target) return
-      const under = files.value.filter((f) =>
-        f.path === from || f.path.startsWith(from + '/'),
+      const under = files.value.filter(
+        (f) => f.path === from || f.path.startsWith(from + '/'),
       )
       for (const file of under)
         await problemFilesApi.move(
@@ -431,7 +518,9 @@ async function extract(id: string) {
 /* ── 查看引用 ── */
 const refsOpen = ref(false),
   refsPath = ref(''),
-  refsList = ref<Array<{ source: string; group: string; caseNo: number; role: string }>>([])
+  refsList = ref<
+    Array<{ source: string; group: string; caseNo: number; role: string }>
+  >([])
 function showReferences(id: string, path: string) {
   refsPath.value = path
   refsList.value = props.references?.[id] ?? []
@@ -450,8 +539,7 @@ async function importSelected() {
         byPath.get(name) ??
         [...byPath.values()].find(
           (f) =>
-            f.path.replace(/^.*\//, '') === name ||
-            f.path.endsWith('/' + name),
+            f.path.replace(/^.*\//, '') === name || f.path.endsWith('/' + name),
         )
       return file ? problemFilesApi.text(props.slug, file.id) : null
     }
@@ -497,7 +585,10 @@ function onDragMove(event: PointerEvent) {
   moveGhost(event)
 }
 function moveGhost(event: PointerEvent) {
-  ghostStyle.value = { left: `${event.clientX + 12}px`, top: `${event.clientY + 12}px` }
+  ghostStyle.value = {
+    left: `${event.clientX + 12}px`,
+    top: `${event.clientY + 12}px`,
+  }
 }
 function onDragUp() {
   dragging.value = false
@@ -559,6 +650,43 @@ defineExpose({ isDragging, selectedFiles, files, reload })
       </div>
     </div>
 
+    <button class="secondary" type="button" @click="loadHistory">
+      {{ t('fileHistory.title') }}
+    </button>
+    <div v-if="historyOpen" class="stack-form">
+      <p class="muted">{{ t('fileHistory.hint') }}</p>
+      <div v-for="file in history" :key="file.id">
+        <span
+          >{{ file.path }} ·
+          {{ new Date(file.createdAt).toLocaleString() }}</span
+        >
+        <span v-if="file.deleted" class="muted">
+          · {{ t('fileHistory.hidden') }}</span
+        >
+        <ReasonAction
+          :action-label="t('fileHistory.restore')"
+          :auto-reason="t('fileHistory.reason')"
+          :disabled="restoring"
+          @run="restoreFile(file.id, $event)"
+        />
+        <details @toggle="loadMetadata(file.id, $event)">
+          <summary>{{ t('fileHistory.changes') }}</summary>
+          <div
+            v-for="revision in metadataHistory[file.id] ?? []"
+            :key="revision.revision"
+          >
+            {{ revision.path }} ·
+            {{ new Date(revision.occurredAt).toLocaleString() }}
+            <ReasonAction
+              :action-label="t('fileHistory.restore')"
+              :auto-reason="t('fileHistory.reason')"
+              :disabled="restoring"
+              @run="restoreFile(file.id, $event, revision.revision)"
+            />
+          </div>
+        </details>
+      </div>
+    </div>
     <FileUploadField
       ref="uploadPicker"
       target="problem-files"
@@ -570,21 +698,18 @@ defineExpose({ isDragging, selectedFiles, files, reload })
     />
 
     <p class="muted problem-files-dir">
-      {{ currentDir ? $t('problemFiles.currentDir', { dir: currentDir }) : $t('problemFiles.rootDir') }}
+      {{
+        currentDir
+          ? $t('problemFiles.currentDir', { dir: currentDir })
+          : $t('problemFiles.rootDir')
+      }}
     </p>
 
-    <p
-      v-if="errorMessage"
-      class="problem-files-error"
-      role="alert"
-    >
+    <p v-if="errorMessage" class="problem-files-error" role="alert">
       {{ errorMessage }}
     </p>
 
-    <div
-      v-if="isLoading"
-      class="muted"
-    >
+    <div v-if="isLoading" class="muted">
       {{ $t('common.loading') }}
     </div>
 
@@ -605,7 +730,15 @@ defineExpose({ isDragging, selectedFiles, files, reload })
         @toggle-dir="toggleDir"
         @toggle-file="toggleFile"
         @toggle-dir-select="toggleDirSelect"
-        @contextmenu="(event: MouseEvent, node: TreeNode) => openMenu(event, node.file ? { kind: 'file', id: node.file.id, path: node.file.path } : { kind: 'dir', path: node.path })"
+        @contextmenu="
+          (event: MouseEvent, node: TreeNode) =>
+            openMenu(
+              event,
+              node.file
+                ? { kind: 'file', id: node.file.id, path: node.file.path }
+                : { kind: 'dir', path: node.path },
+            )
+        "
       />
     </ul>
 
@@ -615,18 +748,9 @@ defineExpose({ isDragging, selectedFiles, files, reload })
       class="problem-files-list"
       @pointerdown="startDrag"
     >
-      <nav
-        class="files-breadcrumb"
-        :aria-label="$t('problemFiles.breadcrumb')"
-      >
-        <template
-          v-for="(crumb, index) in breadcrumbs"
-          :key="crumb.path"
-        >
-          <span
-            v-if="index > 0"
-            class="muted"
-          >/</span>
+      <nav class="files-breadcrumb" :aria-label="$t('problemFiles.breadcrumb')">
+        <template v-for="(crumb, index) in breadcrumbs" :key="crumb.path">
+          <span v-if="index > 0" class="muted">/</span>
           <button
             type="button"
             class="crumb"
@@ -648,7 +772,11 @@ defineExpose({ isDragging, selectedFiles, files, reload })
           v-if="currentDir"
           type="button"
           class="files-row"
-          @click="currentDir = currentDir.includes('/') ? currentDir.slice(0, currentDir.lastIndexOf('/')) : ''"
+          @click="
+            currentDir = currentDir.includes('/')
+              ? currentDir.slice(0, currentDir.lastIndexOf('/'))
+              : ''
+          "
         >
           <span class="file-name">📁 ..</span>
           <span class="muted" />
@@ -662,8 +790,15 @@ defineExpose({ isDragging, selectedFiles, files, reload })
           role="button"
           tabindex="0"
           @dblclick="currentDir = currentDir ? `${currentDir}/${dir}` : dir"
-          @keydown.enter="currentDir = currentDir ? `${currentDir}/${dir}` : dir"
-          @contextmenu.prevent.stop="openMenu($event, { kind: 'dir', path: currentDir ? `${currentDir}/${dir}` : dir })"
+          @keydown.enter="
+            currentDir = currentDir ? `${currentDir}/${dir}` : dir
+          "
+          @contextmenu.prevent.stop="
+            openMenu($event, {
+              kind: 'dir',
+              path: currentDir ? `${currentDir}/${dir}` : dir,
+            })
+          "
         >
           <span class="file-name">📁 {{ dir }}</span>
           <span class="muted" />
@@ -680,27 +815,26 @@ defineExpose({ isDragging, selectedFiles, files, reload })
           :title="entry.path"
           @click="toggleFile(entry.id, !selected.has(entry.id))"
           @dblclick="showReferences(entry.id, entry.path)"
-          @contextmenu.prevent.stop="openMenu($event, { kind: 'file', id: entry.id, path: entry.path })"
+          @contextmenu.prevent.stop="
+            openMenu($event, { kind: 'file', id: entry.id, path: entry.path })
+          "
         >
-          <span class="file-name">📄 {{ entry.path.slice(entry.path.lastIndexOf('/') + 1) }}</span>
+          <span class="file-name"
+            >📄 {{ entry.path.slice(entry.path.lastIndexOf('/') + 1) }}</span
+          >
           <span class="muted">{{ formatSize(entry.size) }}</span>
-          <span class="muted">{{ new Date(entry.createdAt).toLocaleDateString() }}</span>
-          <span
-            v-if="referenceCounts[entry.id]"
-            class="tree-ref"
-          >{{ referenceCounts[entry.id] }}</span>
-          <span
-            v-else
-            class="muted"
-          />
+          <span class="muted">{{
+            new Date(entry.createdAt).toLocaleDateString()
+          }}</span>
+          <span v-if="referenceCounts[entry.id]" class="tree-ref">{{
+            referenceCounts[entry.id]
+          }}</span>
+          <span v-else class="muted" />
         </div>
       </div>
     </div>
 
-    <p
-      v-else
-      class="muted problem-files-empty"
-    >
+    <p v-else class="muted problem-files-empty">
       {{ $t('problemFiles.empty') }}
     </p>
 
@@ -710,16 +844,17 @@ defineExpose({ isDragging, selectedFiles, files, reload })
       :disabled="importing || selectedFiles.length === 0"
       @click="importSelected"
     >
-      {{ importing ? $t('common.loading') : $t('problemFiles.importSelected', { count: selectedFiles.length }) }}
+      {{
+        importing
+          ? $t('common.loading')
+          : $t('problemFiles.importSelected', { count: selectedFiles.length })
+      }}
     </button>
     <p class="muted problem-files-hint">
       {{ $t('problemFiles.dragHint') }}
     </p>
 
-    <ContextMenu
-      ref="menu"
-      @select="onMenuSelect"
-    />
+    <ContextMenu ref="menu" @select="onMenuSelect" />
 
     <!-- 新建目录 -->
     <dialog
@@ -732,25 +867,13 @@ defineExpose({ isDragging, selectedFiles, files, reload })
         <h3>{{ $t('problemFiles.menuMkdir') }}</h3>
         <label>
           {{ $t('problemFiles.dirname') }}
-          <input
-            v-model="mkdirName"
-            maxlength="200"
-            autofocus
-          >
+          <input v-model="mkdirName" maxlength="200" autofocus />
         </label>
         <div class="files-dialog-actions">
-          <button
-            type="button"
-            class="secondary"
-            @click="mkdirOpen = false"
-          >
+          <button type="button" class="secondary" @click="mkdirOpen = false">
             {{ $t('common.cancel') }}
           </button>
-          <button
-            type="submit"
-            class="primary"
-            :disabled="!mkdirName.trim()"
-          >
+          <button type="submit" class="primary" :disabled="!mkdirName.trim()">
             {{ $t('common.create') }}
           </button>
         </div>
@@ -768,25 +891,13 @@ defineExpose({ isDragging, selectedFiles, files, reload })
         <h3>{{ $t('problemFiles.menuRename') }}</h3>
         <label>
           {{ $t('problemFiles.newPath') }}
-          <input
-            v-model="renamePath"
-            maxlength="512"
-            autofocus
-          >
+          <input v-model="renamePath" maxlength="512" autofocus />
         </label>
         <div class="files-dialog-actions">
-          <button
-            type="button"
-            class="secondary"
-            @click="renameOpen = false"
-          >
+          <button type="button" class="secondary" @click="renameOpen = false">
             {{ $t('common.cancel') }}
           </button>
-          <button
-            type="submit"
-            class="primary"
-            :disabled="!renamePath.trim()"
-          >
+          <button type="submit" class="primary" :disabled="!renamePath.trim()">
             {{ $t('common.save') }}
           </button>
         </div>
@@ -794,38 +905,23 @@ defineExpose({ isDragging, selectedFiles, files, reload })
     </dialog>
 
     <!-- 查看引用 -->
-    <dialog
-      v-if="refsOpen"
-      open
-      class="files-dialog"
-      @close="refsOpen = false"
-    >
+    <dialog v-if="refsOpen" open class="files-dialog" @close="refsOpen = false">
       <h3>{{ $t('problemFiles.referencesTitle', { path: refsPath }) }}</h3>
-      <p
-        v-if="refsList.length === 0"
-        class="muted"
-      >
+      <p v-if="refsList.length === 0" class="muted">
         {{ $t('problemFiles.referencesEmpty') }}
       </p>
-      <ul
-        v-else
-        class="refs-list"
-      >
-        <li
-          v-for="(item, index) in refsList"
-          :key="index"
-        >
+      <ul v-else class="refs-list">
+        <li v-for="(item, index) in refsList" :key="index">
           {{ $t(`problemFiles.refSource.${item.source}`) }} ·
-          {{ $t('problemFiles.refCase', { group: item.group, no: item.caseNo }) }} ·
+          {{
+            $t('problemFiles.refCase', { group: item.group, no: item.caseNo })
+          }}
+          ·
           {{ $t(`problemFiles.refRole.${item.role}`) }}
         </li>
       </ul>
       <div class="files-dialog-actions">
-        <button
-          type="button"
-          class="secondary"
-          @click="refsOpen = false"
-        >
+        <button type="button" class="secondary" @click="refsOpen = false">
           {{ $t('common.close') }}
         </button>
       </div>

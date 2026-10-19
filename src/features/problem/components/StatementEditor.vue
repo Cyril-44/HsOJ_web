@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { StatementMode, StatementSection } from '../types'
+import { NPopconfirm } from 'naive-ui'
+import type { StatementSection } from '../types'
 import {
   activeDraft,
+  applyStatementPreset,
   convertToSections,
   moveItem,
-  statementModes,
+  statementPresets,
   switchMode,
   type BranchDraft,
+  type StatementPreset,
 } from '../statement'
 import MarkdownEditor from '../../../shared/components/MarkdownEditor.vue'
 import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
@@ -31,7 +34,7 @@ function keyOf(item: object) {
   if (key === undefined) {
     key = ++nextItemKey
     itemKeys.set(item, key)
-    }
+  }
   return key
 }
 function blankSection(type: SectionKind): StatementSection {
@@ -39,11 +42,28 @@ function blankSection(type: SectionKind): StatementSection {
   if (type === 'sample') return { type, sample: { input: '', output: '' } }
   return { type, markdown: '' }
 }
-function changeMode(event: Event) {
-  switchMode(
-    model.value,
-    (event.target as HTMLSelectElement).value as StatementMode,
-  )
+const presetDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
+const pendingPreset = ref<StatementPreset | null>(null)
+function requestPreset(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const preset = select.value as StatementPreset
+  select.value = ''
+  if (!statementPresets.includes(preset)) return
+  pendingPreset.value = preset
+  presetDialog.value?.show()
+}
+function confirmPreset() {
+  if (!pendingPreset.value) return
+  releaseDrag()
+  clearMoveHighlight()
+  applyStatementPreset(model.value, pendingPreset.value, {
+    statement: t('problem.statement'),
+    input: t('problem.input'),
+    output: t('problem.output'),
+    constraints: t('statement.constraints'),
+  })
+  pendingPreset.value = null
+  preview.value = false
 }
 function convert() {
   // Explicit conversion is offered only before a custom draft exists.
@@ -74,8 +94,8 @@ function sectionHasContent(section: StatementSection) {
   if (section.type === 'pdf') return Boolean(section.pdfFileId.trim())
   return Boolean(
     section.sample.input.trim() ||
-      section.sample.output.trim() ||
-      section.sample.explanation?.trim(),
+    section.sample.output.trim() ||
+    section.sample.explanation?.trim(),
   )
 }
 function typeLabel(type: SectionKind) {
@@ -126,9 +146,8 @@ function cancelTypeChange() {
   pendingType.value = null
 }
 /**
- * 指针拖拽（替代 HTML5 drag&drop）：拖动中页面仍可滚动（滚轮/触控板不受阻，
- * 指针贴近视口上下缘时自动滚动）。拖动开始时板块收拢成一条窄的“拖影条”
- * （只显示标题，半透明毛玻璃，可透视看到后方板块），跟随指针移动；
+ * 拖拽保留手柄上的抓取位置，滚轮/触控板只滚动页面；板块内部暂时不可交互。
+ * 拖动板块保持原有大小、边框高亮，内容清晰，经过的背景由 backdrop-filter 虚化；
  * 指针越过相邻板块中点时立即重排数组，其余板块经 FLIP 弹簧动画被“排斥”滑开。
  */
 type DragState = {
@@ -140,14 +159,64 @@ type DragState = {
   listEl: HTMLElement
   pointerId: number
   pointerY: number
+  grabOffsetY: number
   raf: number
 }
 const drag = ref<DragState | null>(null)
 const draggingItem = computed(() => drag.value?.item ?? null)
+const movingItem = ref<object | null>(null)
+let moveTimer: ReturnType<typeof setTimeout> | undefined
+let moveScrollFrame = 0
+function clearMoveHighlight() {
+  clearTimeout(moveTimer)
+  cancelAnimationFrame(moveScrollFrame)
+  movingItem.value = null
+}
 function itemsOf(kind: 'sample' | 'section'): object[] {
   return (
     (kind === 'sample' ? current.value.samples : current.value.sections) ?? []
   )
+}
+function removeBlock(kind: 'sample' | 'section', item: object) {
+  const items = itemsOf(kind)
+  if (kind === 'section' && items.length <= 1) return
+  const index = items.indexOf(item)
+  if (index < 0) return
+  releaseDrag()
+  clearMoveHighlight()
+  items.splice(index, 1)
+}
+async function moveBlock(
+  kind: 'sample' | 'section',
+  index: number,
+  delta: -1 | 1,
+  event: MouseEvent,
+) {
+  const items = itemsOf(kind)
+  const target = index + delta
+  if (index < 0 || target < 0 || target >= items.length) return
+  const button = event.currentTarget as HTMLElement
+  const anchorY = button.getBoundingClientRect().top
+  const item = items[index]
+  clearMoveHighlight()
+  movingItem.value = item
+  moveItem(items, index, target)
+  moveTimer = setTimeout(clearMoveHighlight, 550)
+  await nextTick()
+  if (movingItem.value !== item) return
+  const reducedMotion = window.matchMedia(
+    '(prefers-reduced-motion: reduce)',
+  ).matches
+  function followBlock() {
+    if (movingItem.value !== item || !button.isConnected) return
+    // 按板块的实际动画位置同步滚动，让操作按钮保持在点击时的视口位置。
+    window.scrollBy({
+      top: button.getBoundingClientRect().top - anchorY,
+      behavior: 'instant',
+    })
+    if (!reducedMotion) moveScrollFrame = requestAnimationFrame(followBlock)
+  }
+  followBlock()
 }
 function onDragMove(event: PointerEvent) {
   const state = drag.value
@@ -156,8 +225,15 @@ function onDragMove(event: PointerEvent) {
   // 拖动中页面可滚：指针贴近视口上下缘时自动滚动。
   const margin = 64
   if (event.clientY < margin) window.scrollBy(0, -14)
-  else if (event.clientY > window.innerHeight - margin)
-    window.scrollBy(0, 14)
+  else if (event.clientY > window.innerHeight - margin) window.scrollBy(0, 14)
+}
+function onDragWheel(event: WheelEvent) {
+  if (!drag.value || event.ctrlKey) return
+  // 捕获滚轮，避免滚动透过拖动板块落到下面的 Markdown 编辑器。
+  event.preventDefault()
+  const unit =
+    event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
+  window.scrollBy(event.deltaX * unit, event.deltaY * unit)
 }
 function dragFrame() {
   const state = drag.value
@@ -165,10 +241,10 @@ function dragFrame() {
   // offsetTop 不含 transform：拿未变换的布局位置，避免 FLIP 动画干扰判定。
   const listTop = state.listEl.getBoundingClientRect().top
   const flowTop = listTop + state.el.offsetTop
-  // 拖影条以指针为中线跟随（板块已收拢为窄条，中心对指针最自然）。
-  const dy = state.pointerY - flowTop - state.el.offsetHeight / 2
+  // 保留按下手柄时的偏移，重排或页面滚动后抓取点仍在指针下方。
+  const dy = state.pointerY - flowTop - state.grabOffsetY
   state.el.style.transform = `translateY(${dy}px)`
-  const center = state.pointerY
+  const center = state.pointerY - state.grabOffsetY + state.el.offsetHeight / 2
   let target = 0
   for (const item of state.listEl.querySelectorAll(':scope > .ordered-item')) {
     if (item === state.el) continue
@@ -200,15 +276,21 @@ function releaseDrag(cancel = false) {
   window.removeEventListener('pointermove', onDragMove)
   window.removeEventListener('pointerup', onDragUp)
   window.removeEventListener('pointercancel', onDragCancel)
+  window.removeEventListener('wheel', onDragWheel, true)
   drag.value = null
 }
-function startDrag(event: PointerEvent, kind: 'sample' | 'section', index: number) {
+function startDrag(
+  event: PointerEvent,
+  kind: 'sample' | 'section',
+  index: number,
+) {
   if (event.pointerType === 'mouse' && event.button !== 0) return
   const handle = event.currentTarget as HTMLElement
   const el = handle.closest('.ordered-item') as HTMLElement | null
   const listEl = el?.closest('.section-list') as HTMLElement | null
   if (!el || !listEl) return
   event.preventDefault()
+  clearMoveHighlight()
   const state: DragState = {
     kind,
     item: itemsOf(kind)?.[index] ?? el,
@@ -218,6 +300,7 @@ function startDrag(event: PointerEvent, kind: 'sample' | 'section', index: numbe
     listEl,
     pointerId: event.pointerId,
     pointerY: event.clientY,
+    grabOffsetY: event.clientY - el.getBoundingClientRect().top,
     raf: 0,
   }
   drag.value = state
@@ -226,27 +309,21 @@ function startDrag(event: PointerEvent, kind: 'sample' | 'section', index: numbe
   window.addEventListener('pointermove', onDragMove)
   window.addEventListener('pointerup', onDragUp)
   window.addEventListener('pointercancel', onDragCancel)
+  window.addEventListener('wheel', onDragWheel, {
+    capture: true,
+    passive: false,
+  })
   state.raf = requestAnimationFrame(dragFrame)
 }
-onBeforeUnmount(() => releaseDrag(true))
-
+onBeforeUnmount(() => {
+  releaseDrag(true)
+  clearMoveHighlight()
+})
 </script>
 <template>
   <div class="statement-editor stack">
-    <label>{{ $t('statement.mode')
-    }}<select
-      :value="model.mode"
-      @change="changeMode"
-    >
-      <option
-        v-for="mode in statementModes"
-        :key="mode"
-        :value="mode"
-      >
-        {{ $t(`statement.modes.${mode}`) }}
-      </option>
-    </select></label>
-    <div class="inline-toolbar">
+    <div class="statement-toolbar">
+      <slot name="branch-language" />
       <button
         v-if="model.mode !== 'custom' && !model.drafts.custom"
         type="button"
@@ -254,12 +331,27 @@ onBeforeUnmount(() => releaseDrag(true))
       >
         {{ $t('statement.convert') }}
       </button>
-      <button
-        type="button"
-        @click="preview = !preview"
-      >
+      <button type="button" @click="preview = !preview">
         {{ $t('statement.preview') }}
       </button>
+      <div class="branch-controls">
+        <select
+          class="preset-picker"
+          value=""
+          :aria-label="$t('statement.selectPreset')"
+          @change="requestPreset"
+        >
+          <option value="" disabled>{{ $t('statement.selectPreset') }}</option>
+          <option
+            v-for="preset in statementPresets"
+            :key="preset"
+            :value="preset"
+          >
+            {{ $t(`statement.modes.${preset}`) }}
+          </option>
+        </select>
+        <slot name="branch-actions" />
+      </div>
     </div>
     <StatementRenderer
       v-if="preview"
@@ -267,17 +359,14 @@ onBeforeUnmount(() => releaseDrag(true))
     />
     <template v-else>
       <template v-if="model.mode === 'standard' || model.mode === 'markdown'">
-        <label>{{ $t('problem.statement') }}</label><MarkdownEditor v-model="current.statement" />
+        <label>{{ $t('problem.statement') }}</label
+        ><MarkdownEditor v-model="current.statement" />
       </template>
       <template v-if="model.mode === 'standard'">
-        <label>{{ $t('problem.input') }}</label><MarkdownEditor
-          v-model="current.inputSpec"
-          height="220px"
-        />
-        <label>{{ $t('problem.output') }}</label><MarkdownEditor
-          v-model="current.outputSpec"
-          height="220px"
-        />
+        <label>{{ $t('problem.input') }}</label
+        ><MarkdownEditor v-model="current.inputSpec" height="220px" />
+        <label>{{ $t('problem.output') }}</label
+        ><MarkdownEditor v-model="current.outputSpec" height="220px" />
         <h3>{{ $t('statement.samples') }}</h3>
         <p class="muted">
           {{ $t('statement.samplesNote') }}
@@ -292,13 +381,14 @@ onBeforeUnmount(() => releaseDrag(true))
             v-for="(sample, index) in current.samples ?? []"
             :key="keyOf(sample)"
             class="card ordered-item"
-            :class="{ 'is-dragging': draggingItem === sample }"
+            :class="{
+              'is-dragging': draggingItem === sample,
+              'is-moving': movingItem === sample,
+            }"
+            :inert="draggingItem === sample"
           >
-            <div class="drag-chip">
-              ↕ {{ $t('statement.sampleNumber', { n: index + 1 }) }}
-            </div>
             <div class="ordered-item-body">
-              <div class="inline-toolbar">
+              <div class="section-actions">
                 <button
                   type="button"
                   class="drag-handle"
@@ -310,28 +400,33 @@ onBeforeUnmount(() => releaseDrag(true))
                 <button
                   type="button"
                   :disabled="index === 0"
-                  @click="moveItem(current.samples!, index, index - 1)"
+                  @click="moveBlock('sample', index, -1, $event)"
                 >
                   ↑
                 </button>
                 <button
                   type="button"
                   :disabled="index === current.samples!.length - 1"
-                  @click="moveItem(current.samples!, index, index + 1)"
+                  @click="moveBlock('sample', index, 1, $event)"
                 >
                   ↓
                 </button>
-                <button
-                  type="button"
-                  @click="current.samples!.splice(index, 1)"
+                <NPopconfirm
+                  placement="bottom"
+                  internal-trap-focus
+                  :positive-text="$t('statement.confirmRemove')"
+                  :negative-text="$t('common.cancel')"
+                  :positive-button-props="{ type: 'error', size: 'small' }"
+                  :negative-button-props="{ size: 'small' }"
+                  @positive-click="removeBlock('sample', sample)"
                 >
-                  {{ $t('statement.remove') }}
-                </button>
+                  <template #trigger>
+                    <button type="button">{{ $t('statement.remove') }}</button>
+                  </template>
+                  {{ $t('statement.removeConfirm') }}
+                </NPopconfirm>
               </div>
-              <StatementSample
-                :sample="sample"
-                editing
-              />
+              <StatementSample :sample="sample" editing />
             </div>
           </section>
         </TransitionGroup>
@@ -341,36 +436,20 @@ onBeforeUnmount(() => releaseDrag(true))
         >
           {{ $t('statement.addSample') }}
         </button>
-        <label>{{ $t('statement.constraints') }}</label><MarkdownEditor
-          v-model="current.constraints"
-          height="220px"
-        />
+        <label>{{ $t('statement.constraints') }}</label
+        ><MarkdownEditor v-model="current.constraints" height="220px" />
       </template>
       <StatementPdfEditor
         v-else-if="model.mode === 'pdf'"
         v-model="current.pdfFileId"
       />
       <template v-else-if="model.mode === 'custom'">
-        <div
-          v-if="!(current.sections?.length)"
-          class="empty-sections"
-        >
-          <button
-            type="button"
-            @click="insert(0, 'markdown')"
-          >
+        <div v-if="!current.sections?.length" class="empty-sections">
+          <button type="button" @click="insert(0, 'markdown')">
             ＋ Markdown
           </button>
-          <button
-            type="button"
-            @click="insert(0, 'pdf')"
-          >
-            ＋ PDF
-          </button>
-          <button
-            type="button"
-            @click="insert(0, 'sample')"
-          >
+          <button type="button" @click="insert(0, 'pdf')">＋ PDF</button>
+          <button type="button" @click="insert(0, 'sample')">
             ＋ {{ $t('statement.samples') }}
           </button>
         </div>
@@ -384,13 +463,14 @@ onBeforeUnmount(() => releaseDrag(true))
             v-for="(section, index) in current.sections ?? []"
             :key="keyOf(section)"
             class="card ordered-item"
-            :class="{ 'is-dragging': draggingItem === section }"
+            :class="{
+              'is-dragging': draggingItem === section,
+              'is-moving': movingItem === section,
+            }"
+            :inert="draggingItem === section"
           >
-            <div class="drag-chip">
-              ↕ {{ section.title?.trim() || typeLabel(section.type) }}
-            </div>
             <div class="ordered-item-body">
-              <!-- 板块头：标题输入（Subtask 同款底部横线）+ 全部操作同行，插入按钮靠最右 -->
+              <!-- 标题与连续操作栏；窄屏允许操作栏换行。 -->
               <div class="section-head">
                 <input
                   v-model="section.title"
@@ -398,8 +478,8 @@ onBeforeUnmount(() => releaseDrag(true))
                   :placeholder="typeLabel(section.type)"
                   maxlength="255"
                   :aria-label="$t('statement.sectionTitle')"
-                >
-                <div class="inline-toolbar">
+                />
+                <div class="section-actions">
                   <button
                     type="button"
                     class="drag-handle"
@@ -411,50 +491,54 @@ onBeforeUnmount(() => releaseDrag(true))
                   <button
                     type="button"
                     :disabled="index === 0"
-                    @click="moveItem(current.sections!, index, index - 1)"
+                    @click="moveBlock('section', index, -1, $event)"
                   >
                     ↑
                   </button>
                   <button
                     type="button"
                     :disabled="index === current.sections!.length - 1"
-                    @click="moveItem(current.sections!, index, index + 1)"
+                    @click="moveBlock('section', index, 1, $event)"
                   >
                     ↓
                   </button>
-                  <button
-                    type="button"
+                  <NPopconfirm
+                    placement="bottom"
+                    internal-trap-focus
                     :disabled="current.sections!.length <= 1"
-                    @click="current.sections!.splice(index, 1)"
+                    :positive-text="$t('statement.confirmRemove')"
+                    :negative-text="$t('common.cancel')"
+                    :positive-button-props="{ type: 'error', size: 'small' }"
+                    :negative-button-props="{ size: 'small' }"
+                    @positive-click="removeBlock('section', section)"
                   >
-                    {{ $t('statement.remove') }}
-                  </button>
+                    <template #trigger>
+                      <button
+                        type="button"
+                        :disabled="current.sections!.length <= 1"
+                      >
+                        {{ $t('statement.remove') }}
+                      </button>
+                    </template>
+                    {{ $t('statement.removeConfirm') }}
+                  </NPopconfirm>
                   <select
                     class="section-type"
                     :value="section.type"
                     :aria-label="$t('statement.sectionType')"
                     @change="requestTypeChange($event, section)"
                   >
-                    <option value="markdown">
-                      Markdown
-                    </option>
-                    <option value="pdf">
-                      PDF
-                    </option>
+                    <option value="markdown">Markdown</option>
+                    <option value="pdf">PDF</option>
                     <option value="sample">
                       {{ $t('statement.samples') }}
                     </option>
                   </select>
-                  <button
-                    type="button"
-                    class="section-insert"
-                    @click="insert(index, section.type)"
-                  >
+                  <button type="button" @click="insert(index, section.type)">
                     {{ $t('statement.insertAbove') }}
                   </button>
                   <button
                     type="button"
-                    class="section-insert"
                     @click="insert(index + 1, section.type)"
                   >
                     {{ $t('statement.insertBelow') }}
@@ -469,16 +553,25 @@ onBeforeUnmount(() => releaseDrag(true))
                 v-else-if="section.type === 'pdf'"
                 v-model="section.pdfFileId"
               />
-              <StatementSample
-                v-else
-                :sample="section.sample"
-                editing
-              />
+              <StatementSample v-else :sample="section.sample" editing />
             </div>
           </section>
         </TransitionGroup>
       </template>
     </template>
+    <ConfirmDialog
+      ref="presetDialog"
+      :title="$t('statement.presetTitle')"
+      :message="
+        $t('statement.presetConfirm', {
+          template: pendingPreset ? $t(`statement.modes.${pendingPreset}`) : '',
+        })
+      "
+      :confirm-label="$t('statement.applyPreset')"
+      danger
+      @confirm="confirmPreset"
+      @cancel="pendingPreset = null"
+    />
     <ConfirmDialog
       ref="typeDialog"
       :title="$t('statement.changeTypeTitle')"
@@ -503,6 +596,21 @@ onBeforeUnmount(() => releaseDrag(true))
     border-color 0.25s ease,
     box-shadow 0.25s ease;
 }
+.statement-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.branch-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-inline-start: auto;
+}
+.preset-picker {
+  width: auto;
+}
 .section-list {
   position: relative;
   display: flex;
@@ -513,12 +621,12 @@ onBeforeUnmount(() => releaseDrag(true))
 .section-list:empty {
   display: none;
 }
-.drag-handle {
+.section-actions .drag-handle {
   cursor: grab;
   /* 指针拖拽：手柄上禁用浏览器原生触控滚动，滚动交给滚轮/自动滚动。 */
   touch-action: none;
 }
-.drag-handle:active {
+.section-actions .drag-handle:active {
   cursor: grabbing;
 }
 .is-reordering {
@@ -528,12 +636,72 @@ onBeforeUnmount(() => releaseDrag(true))
 .section-type {
   width: auto;
 }
-/* 板块头：与 Subtask 组头同款——标题输入只带底部横线，操作按钮同行右侧。 */
 .section-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+.section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0;
+  max-width: 100%;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  border-radius: 4px;
+  background: var(--primary-soft);
+}
+.section-actions > :is(button, select) {
+  flex: 0 0 auto;
+  min-height: 30px;
+  margin: 0;
+  padding: 5px 9px;
+  border: none;
+  border-inline-end: 1px solid
+    color-mix(in srgb, var(--primary) 25%, transparent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--primary);
+  box-shadow: none;
+  font-size: 0.8125rem;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.section-actions > :last-child {
+  border-inline-end: none;
+}
+.section-actions > :is(button, select):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+}
+.section-actions > :is(button, select):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.section-actions > :disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.section-type option {
+  color: var(--text);
+  background: var(--surface);
+}
+.statement-toolbar > button,
+.statement-editor > button,
+.empty-sections > button {
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  border-radius: 4px;
+  color: var(--primary);
+  background: var(--primary-soft);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.statement-toolbar > button:hover,
+.statement-editor > button:hover,
+.empty-sections > button:hover {
+  background: color-mix(in srgb, var(--primary) 22%, var(--surface));
 }
 .section-title-input {
   flex: 1 1 160px;
@@ -543,45 +711,39 @@ onBeforeUnmount(() => releaseDrag(true))
   border-radius: 0;
   background: transparent;
   padding: 2px 4px;
-  font-size: 14px;
+  font-size: 1.125rem;
   font-weight: 700;
 }
 .section-title-input:focus {
   outline: none;
   border-bottom-color: var(--primary, #2563eb);
 }
-.section-insert {
-  margin-left: auto;
-}
 .empty-sections {
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
 }
-.drag-chip {
-  display: none;
-}
-/* 拖动期间：板块保持原样不动，被拖的板块边缘高亮，
- * 其余板块背景虚化（内容隐约可见、不再抢焦点）。 */
-.is-dragging {
+/* 毛玻璃作用于经过的背景，板块文字和编辑器本身保持清晰。 */
+.is-dragging,
+.is-moving {
   position: relative;
   z-index: 6;
   border-color: var(--primary);
-  outline: 2px solid color-mix(in srgb, var(--primary, #2563eb) 65%, transparent);
+  outline: 2px solid
+    color-mix(in srgb, var(--primary, #2563eb) 65%, transparent);
   outline-offset: -2px;
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  backdrop-filter: blur(8px);
   user-select: none;
 }
-.is-reordering .ordered-item:not(.is-dragging) {
-  opacity: 0.45;
-  filter: blur(2px) saturate(0.7);
-  transition:
-    opacity 0.18s ease,
-    filter 0.18s ease;
+.is-dragging :deep(.md-editor),
+.is-moving :deep(.md-editor) {
+  --md-bk-color: transparent;
+  --md-bk-color-outstand: transparent;
 }
-.is-reordering .ordered-item.is-dragging {
-  opacity: 1;
-  filter: none;
+.is-dragging {
+  pointer-events: none;
 }
 /* 板块进出场/重排：过冲弹性曲线（cubic-bezier > 1），给出灵动的“积木”手感。 */
 .block-enter-active {

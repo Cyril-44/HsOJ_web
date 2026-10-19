@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { sameAuthSession } from '../auth/token'
 
 export const resourceGeneration = ref(0)
 const urls = new Set<string>()
@@ -25,7 +26,7 @@ export function clearFileResources() {
 }
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
-    if (event.key === 'oj.accessToken' || event.key === null)
+    if (event.key === null || (event.key === 'oj.accessToken' && !sameAuthSession(event.oldValue, event.newValue)))
       clearFileResources()
   })
 }

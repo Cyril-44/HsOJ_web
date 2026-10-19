@@ -10,26 +10,18 @@
  * 本表对 /auth/login 返回 null。
  */
 export function recaptchaPolicy(path: string, method: string): string | null {
+  path = path.split(/[?#]/, 1)[0] ?? path
   const root = path.split('/')[1]
   const verb = method.toLowerCase()
 
-  if (verb === 'get') {
-    // 后台只有用户目录的 GET 挂了验证码；其余后台读（日志/翻译队列/
-    // LLM 配置）不需要，避免队列 3s 轮询白白消耗 token。
-    if (/^\/admin\/users(?:\/|$)/.test(path)) return 'admin'
-    // 测试点小文件预览（防抓取）与个人云盘下载需要 file_read/file_download；
-    // /files/{id}/raw 因类别不明交由调用方显式传入（见文件 api）。
-    if (/^\/problems\/[^/]+\/testdata\/files\/[^/]+\/preview$/.test(path))
-      return 'file_read'
-    if (/^\/drives\/me\/files\/[^/]+\/(raw|download-url)$/.test(path))
-      return 'file_download'
-    return null
-  }
+  if (verb === 'get') return readRecaptchaPolicy(path)
+  if (path === '/files/download-batch') return 'file_download'
   if (!['post', 'put', 'patch', 'delete'].includes(verb)) return null
   if (root === 'auth') {
     // login/register 的 V2 token 由页面组件提供；refresh/logout 是后台
     // cookie 操作。
-    if (/^\/auth\/(login|register|refresh|logout)(?:\/|$)/.test(path)) return null
+    if (/^\/auth\/(login|register|refresh|logout)(?:\/|$)/.test(path))
+      return null
     return 'auth'
   }
   if (/^\/posts\/[^/]+\/comments(?:\/|$)/.test(path)) return 'comment_publish'
@@ -51,4 +43,27 @@ export function recaptchaPolicy(path: string, method: string): string | null {
     clipboard: 'content_publish',
   }
   return actions[root] ?? null
+}
+
+/** Only business content is protected; session bootstrap and live polling stay quiet. */
+export function readRecaptchaPolicy(path: string): string | null {
+  if (/^\/problems\/[^/]+\/testdata\/files\/[^/]+\/preview$/.test(path))
+    return 'file_read'
+  if (/^\/drives\/me\/files\/[^/]+\/raw$/.test(path)) return 'file_download'
+  if (/^\/admin\/users(?:\/|$)/.test(path)) return 'search'
+  if (
+    /^\/(problems|posts|discussions|contests|teams|domains|users|tags|problem-banks)$/.test(
+      path,
+    ) ||
+    /\/(search|members|users|comments|posts|files)$/.test(path)
+  )
+    return 'search'
+  if (
+    /^\/(problems|posts|discussions|contests|teams|domains|users)\//.test(
+      path,
+    ) &&
+    !/\/(me|scoreboard)$/.test(path)
+  )
+    return 'read'
+  return null
 }

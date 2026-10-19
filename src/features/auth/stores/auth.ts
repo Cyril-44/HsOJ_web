@@ -1,15 +1,26 @@
 import { computed, ref } from 'vue'
+import { isAxiosError } from 'axios'
 import { defineStore } from 'pinia'
 import { clearFileResources } from '../../../shared/files/resources'
 import { authApi } from '../api'
+import { refreshAccessToken } from '../../../shared/api/http'
+import { sameAuthSession } from '../../../shared/auth/token'
 import type { AuthResponse, RegisterRequest, User } from '../types'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
   const isLoading = ref(false)
   const isAuthenticated = computed(() => user.value !== null)
+  let currentUserPromise: Promise<void> | null = null
+  let sessionChecked = false
 
   window.addEventListener('oj:session-expired', () => { user.value = null })
+  window.addEventListener('storage', (event) => {
+    if (event.key === null || (event.key === 'oj.accessToken' && !sameAuthSession(event.oldValue, event.newValue))) {
+      user.value = null
+      if (event.newValue) void loadCurrentUser()
+    }
+  })
 
   function applyAuth(response: AuthResponse) {
     if (user.value?.id !== response.user.id) clearFileResources()
@@ -36,17 +47,26 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function loadCurrentUser() {
-    if (!localStorage.getItem('oj.accessToken')) return
-    isLoading.value = true
-    try {
-      user.value = await authApi.me()
-    } catch {
-      clearFileResources()
-      user.value = null
-      localStorage.removeItem('oj.accessToken')
-    } finally {
-      isLoading.value = false
-    }
+    if (currentUserPromise) return currentUserPromise
+    if (sessionChecked && !localStorage.getItem('oj.accessToken')) return
+    currentUserPromise = (async () => {
+      isLoading.value = true
+      try {
+        if (!localStorage.getItem('oj.accessToken')) await refreshAccessToken()
+        const token = localStorage.getItem('oj.accessToken')
+        const currentUser = await authApi.me()
+        if (sameAuthSession(token, localStorage.getItem('oj.accessToken'))) user.value = currentUser
+        sessionChecked = true
+      } catch (cause) {
+        // Network errors keep the persisted session; only a rejected refresh
+        // clears it in the shared HTTP layer.
+        if (!localStorage.getItem('oj.accessToken')) user.value = null
+        sessionChecked = isAxiosError(cause) && cause.response?.status === 401
+      } finally {
+        isLoading.value = false
+      }
+    })()
+    try { await currentUserPromise } finally { currentUserPromise = null }
   }
 
   async function logout() {
@@ -57,6 +77,7 @@ export const useAuthStore = defineStore('auth', () => {
       clearFileResources()
       user.value = null
       localStorage.removeItem('oj.accessToken')
+      sessionChecked = true
     }
   }
 

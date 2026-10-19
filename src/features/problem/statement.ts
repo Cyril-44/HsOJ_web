@@ -5,25 +5,16 @@ import type {
   StatementSection,
 } from './types'
 
-export const statementModes: StatementMode[] = [
-  'standard',
-  'markdown',
-  'pdf',
-  'custom',
-]
+export const statementPresets = ['standard', 'markdown', 'pdf'] as const
+export type StatementPreset = (typeof statementPresets)[number]
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value))
 export function availableContents(contents: LocalizedContent[]) {
   return contents.filter((item) => item.branch && item.title.trim())
 }
 /** 按分支名选择题面版本；未命中或未指定时回退到第一个可用分支。 */
-export function selectContent(
-  contents: LocalizedContent[],
-  preferred: string,
-) {
+export function selectContent(contents: LocalizedContent[], preferred: string) {
   const available = availableContents(contents)
-  return (
-    available.find((item) => item.branch === preferred) ?? available[0]
-  )
+  return available.find((item) => item.branch === preferred) ?? available[0]
 }
 export type BranchDraft = {
   /** 稳定选中标识：分支名可改，id 不随重命名变化（选中态/编辑器 key 都用它）。 */
@@ -51,9 +42,7 @@ export function createBranchDraft(
     title: content?.title ?? '',
     mode,
     drafts: {
-      [mode]: clone(
-        content ?? { branch, title: '', statementMode: mode },
-      ),
+      [mode]: clone(content ?? { branch, title: '', statementMode: mode }),
     },
   }
 }
@@ -94,7 +83,6 @@ export function serializeContent(content: LocalizedContent): LocalizedContent {
     language: content.language || undefined,
     title: content.title.trim(),
   }
-  if (!base.title) return base
   const statementMode = content.statementMode ?? 'standard'
   switch (statementMode) {
     case 'markdown':
@@ -148,7 +136,7 @@ export function serializeDraft(draft: BranchDraft) {
   })
 }
 export function serializeBranches(drafts: BranchDraft[]) {
-  return drafts.filter((draft) => draft.title.trim()).map(serializeDraft)
+  return drafts.map(serializeDraft)
 }
 export function convertToSections(
   content: LocalizedContent,
@@ -192,6 +180,32 @@ export function convertToSections(
     },
   ]
 }
+/** Presets replace the statement with editable sections, retaining branch metadata. */
+export function applyStatementPreset(
+  draft: BranchDraft,
+  preset: StatementPreset,
+  headings: Parameters<typeof convertToSections>[1],
+) {
+  const content: LocalizedContent = {
+    branch: draft.branch,
+    language: draft.language,
+    title: draft.title,
+    statementMode: 'custom',
+    sections: convertToSections(
+      {
+        branch: draft.branch,
+        title: draft.title,
+        statementMode: preset,
+        ...(preset === 'standard'
+          ? { samples: [{ input: '', output: '' }] }
+          : {}),
+      },
+      headings,
+    ),
+  }
+  draft.drafts = { custom: content }
+  draft.mode = 'custom'
+}
 export function moveItem<T>(items: T[], from: number, to: number) {
   if (
     from < 0 ||
@@ -216,12 +230,24 @@ export function reconcileContent(
   previous: LocalizedContent,
   next: LocalizedContent,
 ): void {
-  if (previous.sections && next.sections && previous.sections.length === next.sections.length)
+  if (
+    previous.sections &&
+    next.sections &&
+    previous.sections.length === next.sections.length
+  )
     next.sections = next.sections.map((section, index) =>
-      sameJson(section, previous.sections![index]) ? previous.sections![index] : section,
+      sameJson(section, previous.sections![index])
+        ? previous.sections![index]
+        : section,
     )
-  if (previous.samples && next.samples && previous.samples.length === next.samples.length)
+  if (
+    previous.samples &&
+    next.samples &&
+    previous.samples.length === next.samples.length
+  )
     next.samples = next.samples.map((sample, index) =>
-      sameJson(sample, previous.samples![index]) ? previous.samples![index] : sample,
+      sameJson(sample, previous.samples![index])
+        ? previous.samples![index]
+        : sample,
     )
 }

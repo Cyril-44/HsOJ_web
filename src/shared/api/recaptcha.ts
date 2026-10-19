@@ -1,0 +1,56 @@
+import { ensureRecaptchaV3Token } from '../domain/useRecaptcha'
+import { tokenClaims, sameAuthSession } from '../auth/token'
+
+const reusableActions = new Set(['read', 'search', 'file_read'])
+const proofs = new Map<string, { proof: string; until: number }>()
+const pending = new Map<string, Promise<Record<string, string>>>()
+
+/** Google tokens are single-use. Only server-issued read proofs are reusable. */
+export async function recaptchaHeaders(
+  action: string,
+  force = false,
+): Promise<Record<string, string>> {
+  if (!reusableActions.has(action)) {
+    const token = await ensureRecaptchaV3Token(action)
+    return token ? { 'X-Recaptcha-Token': token } : {}
+  }
+  const access = localStorage.getItem('oj.accessToken')
+  const owner = tokenClaims(access)?.sub ?? access ?? ''
+  const key = `${owner}:${action}`
+  if (force) proofs.delete(key)
+  const cached = proofs.get(key)
+  if (cached && cached.until > Date.now())
+    return { 'X-Recaptcha-Proof': cached.proof }
+  if (pending.has(key)) return pending.get(key)!
+  const operation = (async (): Promise<Record<string, string>> => {
+    const token = await ensureRecaptchaV3Token(action)
+    if (!token) return {}
+    const base = import.meta.env.VITE_API_BASE_URL || '/api'
+    const response = await fetch(`${base}/security/recaptcha/${action}`, {
+      method: 'POST',
+      credentials: 'include',
+      redirect: 'error',
+      headers: {
+        Authorization: `Bearer ${access}`,
+        'X-Recaptcha-Token': token,
+      },
+    })
+    if (!response.ok) throw new Error('reCAPTCHA verification failed')
+    const { data } = (await response.json()) as {
+      data: { proof: string; expiresIn: number }
+    }
+    if (!sameAuthSession(access, localStorage.getItem('oj.accessToken')))
+      throw new Error('Session changed during verification')
+    proofs.set(key, {
+      proof: data.proof,
+      until: Date.now() + Math.max(0, data.expiresIn - 5) * 1000,
+    })
+    return { 'X-Recaptcha-Proof': data.proof }
+  })()
+  pending.set(key, operation)
+  try {
+    return await operation
+  } finally {
+    pending.delete(key)
+  }
+}

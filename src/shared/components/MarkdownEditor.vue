@@ -80,18 +80,20 @@ function insertAttachmentByUrl(id: string, contentType: string) {
 
 <template>
   <div class="markdown-editor-shell">
-    <div class="button-row">
-      <FileUploadField
-        compact
-        :button-label="t('files.uploadAsset')"
-        @uploaded="
-          (file, via, source) =>
-            via === 'direct'
-              ? insertAttachment(file.id, source?.type || 'application/octet-stream', file.name ?? file.id)
-              : insertAttachmentByUrl(file.id, 'application/octet-stream')
-        "
-      />
-    </div>
+    <FileUploadField
+      compact
+      :button-label="t('files.uploadAsset')"
+      @uploaded="
+        (file, via, source) =>
+          via === 'direct'
+            ? insertAttachment(
+                file.id,
+                source?.type || 'application/octet-stream',
+                file.name ?? file.id,
+              )
+            : insertAttachmentByUrl(file.id, 'application/octet-stream')
+      "
+    />
     <!-- 预览使用插件原生分屏（左编辑右预览）：工具栏眼睛按钮切换，本组件不再自绘预览。 -->
     <MdEditor
       :id="resolvedId"
@@ -108,3 +110,12 @@ function insertAttachmentByUrl(id: string, contentType: string) {
     />
   </div>
 </template>
+
+<style scoped>
+.markdown-editor-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+</style>

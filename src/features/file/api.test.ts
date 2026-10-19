@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AxiosError, AxiosHeaders } from 'axios'
 vi.mock('../../shared/api/http', () => ({
   apiBaseUrl: 'https://api.test',
   createIdempotencyKey: () => 'same-request-key',
+  getValidAccessToken: vi.fn(),
+  refreshAccessToken: vi.fn(),
 }))
+import { getValidAccessToken, refreshAccessToken } from '../../shared/api/http'
 vi.mock('../../shared/domain/useRecaptcha', () => ({
   ensureRecaptchaV3Token: vi.fn(),
 }))
@@ -46,6 +50,12 @@ beforeEach(() => {
   vi.stubGlobal('window', { dispatchEvent: vi.fn() })
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockReset()
+  vi.mocked(getValidAccessToken).mockReset().mockImplementation(async () => localStorage.getItem('oj.accessToken'))
+  vi.mocked(refreshAccessToken).mockReset().mockImplementation(async () => {
+    throw new AxiosError('expired', '401', undefined, undefined, {
+      status: 401, data: {}, statusText: '', headers: new AxiosHeaders(), config: { headers: new AxiosHeaders() },
+    })
+  })
   captcha.mockReset()
   let count = 0
   captcha.mockImplementation(async (action) => `${action}-${++count}`)
@@ -56,6 +66,42 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 describe('authenticated file transport', () => {
+  it('renews a rejected access token instead of logging out, preserving the upload and request key', async () => {
+    const token = (exp: number) => `header.${btoa(JSON.stringify({ sub: 'same-user', exp }))}.signature`
+    const old = token(Math.floor(Date.now() / 1000) - 60)
+    const fresh = token(Math.floor(Date.now() / 1000) + 3600)
+    localStorage.setItem('oj.accessToken', old)
+    const attempts: Array<{ auth: string; body: string; key: string; captcha: string }> = []
+    vi.mocked(refreshAccessToken).mockImplementation(async () => {
+      localStorage.setItem('oj.accessToken', fresh)
+      return fresh
+    })
+    fetchMock.mockImplementation(async (_url, options) => {
+      attempts.push({ auth: options.headers.Authorization, body: options.body, key: options.headers['Idempotency-Key'], captcha: options.headers['X-Recaptcha-Token'] })
+      return attempts.length === 1 ? failure(401, 'unauthorized') : json({ id }, 201)
+    })
+    await fileApi.upload({ category: 'testdata', problemSlug: 'a', content: '123' })
+    expect(attempts).toHaveLength(2)
+    expect(attempts[1].auth).toBe(`Bearer ${fresh}`)
+    expect(attempts[1].body).toBe(attempts[0].body)
+    expect(attempts[1].key).toBe(attempts[0].key)
+    expect(attempts[1].captcha).not.toBe(attempts[0].captcha)
+    expect(localStorage.getItem('oj.accessToken')).toBe(fresh)
+  })
+
+  it('allows an asset download to finish after renewal in the same account', async () => {
+    const token = (exp: number) => `header.${btoa(JSON.stringify({ sub: 'same-user', exp }))}.signature`
+    localStorage.setItem('oj.accessToken', token(1))
+    vi.mocked(getValidAccessToken).mockImplementation(async () => {
+      const fresh = token(Math.floor(Date.now() / 1000) + 3600)
+      localStorage.setItem('oj.accessToken', fresh)
+      return fresh
+    })
+    fetchMock.mockResolvedValue(new Response('asset'))
+    expect(await (await fileApi.blob(id, 'assets')).text()).toBe('asset')
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
   it.each(['assets', 'userdata', 'testdata'] as const)(
     'rejects anonymous %s access before network or CAPTCHA',
     async (category) => {
@@ -102,7 +148,7 @@ describe('authenticated file transport', () => {
     expect(captcha).not.toHaveBeenCalled()
     await fileApi.pointer(id, 'userdata')
     await fileApi.blob(id, 'userdata')
-    expect(captcha.mock.calls).toEqual([['file_download'], ['file_download']])
+    expect(captcha.mock.calls).toEqual([['file_download']])
     expect(fetchMock.mock.calls[1][1].headers['X-Recaptcha-Token']).not.toBe(
       fetchMock.mock.calls[2][1].headers['X-Recaptcha-Token'],
     )
@@ -161,6 +207,7 @@ describe('authenticated file transport', () => {
         }),
     )
     const pending = fileRequest(`/files/${id}/raw`)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
     clearFileResources()
     localStorage.setItem('oj.accessToken', 'user-b')
     finish(new Response('old user bytes'))

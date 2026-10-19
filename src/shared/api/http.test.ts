@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+vi.mock('./recaptcha', () => ({ recaptchaHeaders: vi.fn().mockResolvedValue({}) }))
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, AxiosHeaders, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
 import { createIdempotencyKey, http } from './http'
 
@@ -212,6 +213,29 @@ describe('懒刷新与跨标签协调', () => {
     expect(refreshCalls).toBe(1)
     // 只发出一次业务请求（无 401 后的重放）。
     expect(calls.filter((c) => c.path === '/submissions')).toHaveLength(1)
+  })
+
+  it('过期 access 遇到临时断网不清会话，也不发送失效的业务请求', async () => {
+    const expired = jwtWithExp(Math.floor(Date.now() / 1000) - 60)
+    storage.set('oj.accessToken', expired)
+    const calls = installAdapter(({ path }) => {
+      if (path === '/auth/refresh') throw new Error('temporarily offline')
+      throw new Error('business request must wait for a valid token')
+    })
+    await expect(http.get('/auth/me')).rejects.toThrow('temporarily offline')
+    expect(storage.get('oj.accessToken')).toBe(expired)
+    expect(calls.map((call) => call.path)).toEqual(['/auth/refresh'])
+  })
+
+  it('刷新 Cookie 确认过期时同步清除会话并通知界面', async () => {
+    storage.set('oj.accessToken', jwtWithExp(Math.floor(Date.now() / 1000) - 60))
+    const dispatch = vi.fn()
+    Object.assign(window, { dispatchEvent: dispatch })
+    installAdapter(() => ({ status: 401, body: { error: { code: 'unauthorized' } } }))
+    await expect(http.get('/auth/me')).rejects.toMatchObject({ response: { status: 401 } })
+    expect(storage.has('oj.accessToken')).toBe(false)
+    expect(dispatch).toHaveBeenCalledOnce()
+    expect(dispatch.mock.calls[0][0].type).toBe('oj:session-expired')
   })
 
   it('其他标签持锁刷新时等待并直接采用新 token，不再消耗刷新 cookie', async () => {
