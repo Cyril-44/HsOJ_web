@@ -26,7 +26,9 @@ export async function recaptchaHeaders(
   const operation = (async (): Promise<Record<string, string>> => {
     const token = await ensureRecaptchaV3Token(action)
     if (!token) return {}
-    const base = import.meta.env.VITE_API_BASE_URL || '/api'
+    const base = (
+      import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8080'
+    ).replace(/\/+$/, '')
     const response = await fetch(`${base}/security/recaptcha/${action}`, {
       method: 'POST',
       credentials: 'include',

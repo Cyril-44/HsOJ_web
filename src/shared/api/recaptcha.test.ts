@@ -11,20 +11,29 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: () => 'account-access-token' })
   vi.stubGlobal(
     'fetch',
-    vi
-      .fn()
-      .mockImplementation(
-        async () =>
-          new Response(
-            JSON.stringify({
-              data: { proof: 'server-read-proof', expiresIn: 60 },
-            }),
-          ),
-      ),
+    vi.fn().mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: { proof: 'server-read-proof', expiresIn: 60 },
+          }),
+        ),
+    ),
   )
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+})
+
+it('normalizes a trailing slash in the API prefix for read proof exchange', async () => {
+  vi.stubEnv('VITE_API_BASE_URL', '/api/')
+  const { recaptchaHeaders } = await import('./recaptcha')
+  await recaptchaHeaders('search')
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/security/recaptcha/search',
+    expect.any(Object),
+  )
 })
 
 describe('read verification fan-out', () => {

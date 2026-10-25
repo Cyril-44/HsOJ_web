@@ -6,4 +6,4 @@ npm run build
 python3 ci/nginx-upload.py
 bash ci/browser/run.sh
 
-BROWSER_RECAPTCHA_SITE_KEY=fixture bash ci/browser/run.sh ci/browser/admin-settings.mjs
+BROWSER_RECAPTCHA_SITE_KEY=fixture bash ci/browser/run.sh ci/browser/admin-settings.mjs ci/browser/problem-list-loading.mjs

@@ -1,0 +1,96 @@
+// Local fixtures only: no Google requests, real accounts or business writes.
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+
+const base = process.env.SMOKE_URL
+assert(base)
+const user = { id: '00000000-0000-4000-8000-000000000001', displayName: 'Reader', role: 'user', isActive: true }
+const bank = { id: '00000000-0000-4000-8000-000000000002', slug: 'main', displayName: 'Main', isEnabled: true, isPrimary: true }
+const token = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
+const catalog = [
+  { id: 'problem_list', group: 'search', action: 'search', version: 3, methods: ['GET'], pattern: '^/(problems|problem-banks|tags)$', defaultEnabled: true },
+  { id: 'other_reads', group: 'read', action: 'read', version: 3, methods: ['GET'], pattern: '^/.*$', defaultEnabled: false },
+]
+let enabled = false
+const settings = () => ({ revision: { revisionNo: enabled ? 2 : 3, enabled: { problem_list: enabled, other_reads: false } }, catalog, groups: ['search', 'read'], deploymentEnabled: true })
+const requests = [], errors = []
+let scripts = 0
+const browser = await chromium.launch({ headless: true })
+try {
+  const context = await browser.newContext()
+  await context.addInitScript(({ token }) => {
+    localStorage.setItem('oj.accessToken', token)
+    localStorage.setItem('oj.locale', 'zh-CN')
+    window.__captchaCalls = []
+    window.grecaptcha = {
+      ready: callback => callback(),
+      render: () => 0,
+      execute: async (_key, { action }) => { window.__captchaCalls.push(action); return 'fixture-token' },
+    }
+  }, { token })
+  await context.route('https://www.recaptcha.net/recaptcha/api.js*', route => {
+    scripts++
+    return route.fulfill({ contentType: 'application/javascript', body: 'window.__hsojRecaptchaOnload()' })
+  })
+  await context.route(/\/api\//, async route => {
+    const request = route.request(), url = new URL(request.url()), path = url.pathname.slice(4)
+    if (!url.pathname.startsWith('/api/')) return route.continue()
+    requests.push({ path, query: url.searchParams, headers: request.headers() })
+    let data = { items: [] }
+    if (path === '/auth/me') data = user
+    else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
+    else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, role: 'member', allowPermissions: [], denyPermissions: [] }
+    else if (path === '/security/recaptcha-policy') data = settings()
+    else if (path === '/security/recaptcha/search') {
+      assert.equal(request.headers()['x-recaptcha-token'], 'fixture-token')
+      data = { proof: 'fixture-proof', expiresIn: 60 }
+    } else if (['/problems', '/problem-banks', '/tags'].includes(path)) {
+      if (enabled && request.headers()['x-recaptcha-proof'] !== 'fixture-proof') {
+        return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: { code: 'recaptcha_required' } }) })
+      }
+      if (path === '/problem-banks') data = { items: [bank] }
+      if (path === '/problems') data = { total: 1, items: [{ id: 'p', slug: 'directory-fixture', bank, domainId: '0', ownerId: user.id, tags: [], currentRevision: { branches: [{ branch: 'Default', title: 'Directory fixture' }], typeCode: 'traditional' } }] }
+    }
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(12000)
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto(`${base}/problems`)
+  await page.getByText('Directory fixture', { exact: true }).waitFor()
+  assert.equal(scripts, 0, 'disabled reads must not load Google scripts')
+  assert.deepEqual(await page.evaluate(() => window.__captchaCalls), [])
+  const directory = requests.filter(r => ['/problems', '/problem-banks', '/tags'].includes(r.path))
+  assert(directory.length >= 2)
+  assert(directory.every(r => !r.headers['x-recaptcha-token'] && !r.headers['x-recaptcha-proof']))
+
+  // Simulate an old enabled selection in this tab after another tab disabled it.
+  await page.evaluate(async settings => {
+    const { setRecaptchaSettings } = await import('/src/shared/domain/recaptcha-settings.ts')
+    settings.revision.enabled.problem_list = true
+    setRecaptchaSettings(settings)
+  }, settings())
+  const search = page.locator('form.filter-bar input[type=search]')
+  const waitForList = query => page.waitForResponse(response => {
+    const u = new URL(response.url())
+    return u.pathname === '/api/problems' && u.searchParams.get('q') === query && response.status() === 200
+  })
+  const searchFor = query => Promise.all([waitForList(query), search.fill(query)])
+  await searchFor('disabled-in-another-tab')
+  assert.equal(scripts, 0, 'a stale enabled policy must be refreshed before acquiring a token')
+
+  enabled = true
+  await searchFor('enabled-on-server')
+  assert.deepEqual(await page.evaluate(() => window.__captchaCalls), ['search'])
+  assert.equal(requests.filter(r => r.path === '/security/recaptcha/search').length, 1)
+
+  enabled = false
+  await searchFor('disabled-again')
+  const last = requests.filter(r => r.path === '/problems').at(-1)
+  assert(!last.headers['x-recaptcha-token'] && !last.headers['x-recaptcha-proof'], 'disabling must also skip cached proofs')
+  assert.deepEqual(await page.evaluate(() => window.__captchaCalls), ['search'])
+  assert.deepEqual(errors, [])
+  console.log('Problem directory: disabled reads acquire no tokens/scripts/proofs; stale enabled selections refresh first; server enable verifies once; later disable skips cached proofs')
+} finally {
+  await browser.close()
+}

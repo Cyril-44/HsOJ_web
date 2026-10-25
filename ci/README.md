@@ -95,3 +95,7 @@ interactor/header/checker、单次模式无需 harness，以及 A/B CPU 用时�
 Google API 与业务接口均由本地 fixture 模拟，验证九类与子项勾选、保存时使用旧策略、
 禁用后的 V2 登录和 V3 列表、不可变修订恢复、并发冲突、Codex 默认模型及非空校验。
 日志回归另覆盖日期、操作人和分类内操作代码的组合筛选，结束日期包含当天。
+
+`BROWSER_RECAPTCHA_SITE_KEY=fixture bash ci/browser/run.sh ci/browser/problem-list-loading.mjs`
+验证关闭验证后的题库、标签、题目列表不加载 Google 脚本、不申请 token，
+其他标签页关闭后的旧策略会先刷新；重新启用后仍会验证，关闭后不复用旧凭证。

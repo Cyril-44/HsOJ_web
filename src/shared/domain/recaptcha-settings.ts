@@ -57,7 +57,7 @@ export async function loadRecaptchaSettings(
   pending = (async () => {
     const base = (
       import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8080'
-    ).replace(/\/$/, '')
+    ).replace(/\/+$/, '')
     const response = await fetch(`${base}/security/recaptcha-policy`, {
       credentials: 'include',
       cache: 'no-store',
@@ -112,9 +112,24 @@ export async function resolveRecaptchaPolicy(
   )
     return fallback
   if (!isRecaptchaV3Configured() && !isRecaptchaV2Configured()) return fallback
-  const settings = await loadRecaptchaSettings(force)
+  // A cached enabled flag must not start a Google request after an admin
+  // disabled the operation in another tab. Revalidate that decision first;
+  // cached disabled flags remain cheap and the API enforces any later enable.
+  const cached =
+    !force &&
+    recaptchaSettings.value &&
+    Date.now() - loadedAt < policyLifetimeMs
+  let settings = await loadRecaptchaSettings(force)
+  let op = findRecaptchaOperation(settings, path, method)
+  if (
+    cached &&
+    settings.deploymentEnabled &&
+    (op ? op.version === 3 && settings.revision.enabled[op.id] : fallback)
+  ) {
+    settings = await loadRecaptchaSettings(true)
+    op = findRecaptchaOperation(settings, path, method)
+  }
   if (!settings.deploymentEnabled) return null
-  const op = findRecaptchaOperation(settings, path, method)
   if (!op) return fallback
   return op.version === 3 && settings.revision.enabled[op.id] ? op.action : null
 }
