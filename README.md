@@ -43,7 +43,10 @@ VITE_USE_MOCK=true
 
 - `VITE_API_BASE_URL`：Go API 的 origin，默认 `http://localhost:8080`。当前 OpenAPI 服务挂在 origin 根路径；如部署在 `/api/v1` 反向代理后，可显式配置完整前缀。
 - `VITE_USE_MOCK`：Mock 开关预留。当前页面按 `openapi.yaml` 直接请求 Go API；演示数据保留在 `src/mocks` 供后续本地适配器使用。
+- `VITE_HITOKOTO_API_URL`：首页一言地址，默认 `https://v1.hitokoto.cn/`，可放入 `.env.local` 或 `.env.production`，修改后重新构建。接口需支持 CORS，返回 `{ hitokoto, from, from_who }` JSON；已有查询参数会保留，输出格式固定为 JSON。浏览器直接请求，省略凭据与来源页面，不走站点 API 或 CAPTCHA。参见[一言官方示例](https://developer.hitokoto.cn/sentence/demo.html)。
 - 不要把 MinIO 密钥放入前端。文件通过后端鉴权接口上传、下载，不直连 MinIO。
+
+首页仅保留 HsOJ 简介及右侧一言、倒计时。平台管理员通过「编辑主页」修改 Markdown 简介和最多 20 个事件；事件按访客本地日历显示剩余、当天或已过天数。配置持久化在根域档案，清空或移除也保留后台操作历史，可通过日志回滚。
 
 ## 目录结构
 
@@ -170,7 +173,8 @@ node scripts/recaptcha-smoke.mjs
 - 上传由服务端生成 UUID，JSON 的文本/base64 二选一；按 UTF-8 序列化后验证 2 MiB 上限。重试保留原始 JSON 和 Idempotency-Key。测试数据关联 problemSlug，使用 `file_write`；网盘上传、删除和恢复也使用 `file_write`。
 - Markdown 的 `/files/<uuid>/raw` 图片/附件统一使用鉴权获取。光栅图片以内存 Blob URL 展示，SVG/HTML 作为附件；编辑器使用同一安全预览。Blob URL 在替换、卸载、退出登录和切换账号时释放，未完成请求在会话失效时取消。
 - 测试数据编辑页可上传文件、查看/修改下载策略及历史。读取策略用 `file_read`，修改用 `file_write`；恢复旧 allowed 值仍需填写原因并提交新 PATCH。小文本直接以 `{text}` 随草稿保存，由后端原子生成文件；这只需要 edit 权限，不再提前调用要求 manage 权限的 `/files`。显式文件上传仍要求 manage。全空的新测试点关闭窗口后丢弃，有内容才加入草稿；已存在的空测试点不受影响。
-- 评测输入/答案不显示正文 preview，下载始终由后端检查当前策略；输出/日志和网盘历史版本按 userdata 所属用户检查权限。
+- 展开测试点时，一次加载该点所有文件的独立 1 KiB 预览；输入/答案需题目编辑权限，历史记录读取原修订中的文件 UUID。服务器仅范围读取所需前缀，空文件、无权限和读取失败分别展示，失败可重试。常规提交 JSON 和实时推送不内嵌测试输入/答案。下载权限保持独立检查。
+- 编译错误只显示一个「编译信息」板块，支持 ANSI 颜色、粗体和下划线等提示。终端控制码不作为 HTML 或链接执行，长行保留缩进并在板块内横向滚动，完整原始日志仍可下载。
 
 文件回归：`npm run test` 覆盖上传体积/编码、单次 token、错误分流与会话失效；启动带测试 v2/v3 site-key 的 5175 开发服务后运行 `node scripts/files-smoke.mjs`。浏览器回归使用模拟 API/Google，覆盖三类文件未登录拒绝、assets 无 CAPTCHA、userdata 跨用户拒绝/历史版本、testdata 默认拒绝/开启/撤回、策略控件和图片上传预览，以及退出登录清理。真实 Google 与后端权限策略需在部署环境联调。
 

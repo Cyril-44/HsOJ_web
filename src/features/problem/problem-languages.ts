@@ -1,44 +1,39 @@
-import type { LanguageCatalogEntry, ProblemDetail, ProblemLanguage } from './types'
-import {
-  sourceTemplates,
-  type SourceLanguage,
-} from '../submission/source-language'
+import type {
+  LanguageCatalogEntry,
+  ProblemDetail,
+  ProblemLanguage,
+} from './types'
 
 /**
- * 每题钉死的语言列表（openapi ProblemLanguage）与旧语义（python3/go/cpp17）
- * 的统一抽象：语言引用（提交/IDE 请求里的 language 字段）、两级选择
+ * 题目明确启用的语言列表：语言引用（提交/IDE 请求里的 language 字段）、两级选择
  * （语言 → 版本）、模板回填。
  */
 
-/** 旧语义（题目无 languages 列表时）的可选语言。 */
-export const LEGACY_LANGUAGE_REFS: SourceLanguage[] = ['python3', 'go', 'cpp17']
+/** 仅用于新建题目；已有题目的空列表不补默认值。 */
+export const DEFAULT_PROBLEM_LANGUAGES: ProblemLanguage[] = [
+  { language: 'cpp', version: '14' },
+  { language: 'cpp', version: '17' },
+  { language: 'cpp', version: '20' },
+]
 
 export type LanguageGroup = {
   language: ProblemLanguage['language']
   versions: Array<{ version: string; entry: ProblemLanguage }>
 }
 
-/** 题目是否钉死了语言列表（无字段或空数组 = 旧语义）。 */
-export function pinnedLanguages(
-  problem: Pick<ProblemDetail, 'languages'> | null | undefined,
-): ProblemLanguage[] | null {
-  const list = problem?.languages
-  return Array.isArray(list) && list.length > 0 ? list : null
-}
-
 /** language/version 引用（提交与 IDE 请求的 language 字段）；空 version 用裸 slug。 */
-export function languageRefOf(entry: Pick<ProblemLanguage, 'language' | 'version'>): string {
+export function languageRefOf(
+  entry: Pick<ProblemLanguage, 'language' | 'version'>,
+): string {
   return entry.version ? `${entry.language}/${entry.version}` : entry.language
 }
 
-/** 按引用（'cpp/17' 或旧语义 'cpp17'）在钉死列表中找条目。 */
+/** 按引用（'cpp/17'、'go'）在题目列表中找条目。 */
 export function findEntryByRef(
   problem: Pick<ProblemDetail, 'languages'> | null | undefined,
   ref: string,
 ): ProblemLanguage | undefined {
-  const list = pinnedLanguages(problem)
-  if (!list) return undefined
-  return list.find((entry) => languageRefOf(entry) === ref)
+  return problem?.languages?.find((entry) => languageRefOf(entry) === ref)
 }
 
 /** 第一级选择：去重后的语言（保持题目下发给序）。 */
@@ -66,11 +61,6 @@ export function languageDisplayName(language: string): string {
     c: 'C',
   }
   return names[language] ?? language
-}
-
-/** 编辑器（Monaco/CodeEditor）语言 id。 */
-export function editorLanguageId(language: string): string {
-  return language === 'python' ? 'python' : language
 }
 
 /**
@@ -102,26 +92,28 @@ int main(void) {
 }
 `
 
+const CPP_TEMPLATE =
+  '#include <bits/stdc++.h>\n\nint main() {\n    std::ios::sync_with_stdio(false);\n    \n}\n'
+const PYTHON_TEMPLATE =
+  'import sys\n\ndef main():\n    pass\n\nif __name__ == "__main__":\n    main()\n'
+const GO_TEMPLATE = 'package main\n\nimport "fmt"\n\nfunc main() {\n\t\n}\n'
+
 export const BUILTIN_TEMPLATES: Record<string, string> = {
-  ...sourceTemplates,
-  'cpp/11': sourceTemplates.cpp17,
-  'cpp/14': sourceTemplates.cpp17,
-  'cpp/17': sourceTemplates.cpp17,
-  'cpp/20': sourceTemplates.cpp17,
-  'cpp/23': sourceTemplates.cpp17,
+  'cpp/11': CPP_TEMPLATE,
+  'cpp/14': CPP_TEMPLATE,
+  'cpp/17': CPP_TEMPLATE,
+  'cpp/20': CPP_TEMPLATE,
+  'cpp/23': CPP_TEMPLATE,
   'java/8': JAVA_TEMPLATE,
   'java/11': JAVA_TEMPLATE,
   'java/17': JAVA_TEMPLATE,
   'java/21': JAVA_TEMPLATE,
   'java/25': JAVA_TEMPLATE,
   'pascal/fpc': PASCAL_TEMPLATE,
-  'python/3': sourceTemplates.python3,
-  go: sourceTemplates.go,
+  'python/3': PYTHON_TEMPLATE,
+  go: GO_TEMPLATE,
   c: C_TEMPLATE,
 }
-
-
-
 
 /** 该语言引用的模板骨架：题目配置优先，缺省回退内置骨架。 */
 export function templateFor(
@@ -129,11 +121,7 @@ export function templateFor(
   ref: string,
 ): string | undefined {
   const entry = findEntryByRef(problem, ref)
-  if (entry && entry.template !== undefined) return entry.template
-  if (BUILTIN_TEMPLATES[ref] !== undefined) return BUILTIN_TEMPLATES[ref]
-  if (LEGACY_LANGUAGE_REFS.includes(ref as SourceLanguage))
-    return sourceTemplates[ref as SourceLanguage]
-  return undefined
+  return entry ? (entry.template ?? BUILTIN_TEMPLATES[ref]) : undefined
 }
 
 /** 上传文件扩展名 → 钉死列表里的语言引用（找不到返回 null）。 */
@@ -141,16 +129,22 @@ export function refForFileName(
   problem: Pick<ProblemDetail, 'languages'> | null | undefined,
   name: string,
 ): string | null {
-  const list = pinnedLanguages(problem)
-  if (!list) return null
+  const list = problem?.languages ?? []
   const extension = /\.([^.]+)$/.exec(name)?.[1].toLowerCase() ?? ''
   const byExtension: Record<string, string> = {
-    cpp: 'cpp', cc: 'cpp', cxx: 'cpp', 'c++': 'cpp', hpp: 'cpp',
+    cpp: 'cpp',
+    cc: 'cpp',
+    cxx: 'cpp',
+    'c++': 'cpp',
+    hpp: 'cpp',
     java: 'java',
-    pas: 'pascal', pascal: 'pascal',
-    py: 'python', pyw: 'python',
+    pas: 'pascal',
+    pascal: 'pascal',
+    py: 'python',
+    pyw: 'python',
     go: 'go',
-    c: 'c', h: 'c',
+    c: 'c',
+    h: 'c',
   }
   const language = byExtension[extension]
   if (!language) return null
@@ -158,22 +152,20 @@ export function refForFileName(
   return entry ? languageRefOf(entry) : null
 }
 
-/** 列表里第一个条目的引用（语言门禁失败时的回退目标）。 */
+/** 页面加载时选中题目启用的第一个语言；空列表保持未选择。 */
 export function firstLanguageRef(
   problem: Pick<ProblemDetail, 'languages'> | null | undefined,
 ): string | null {
-  const list = pinnedLanguages(problem)
-  return list && list.length > 0 ? languageRefOf(list[0]) : null
+  const first = problem?.languages?.[0]
+  return first ? languageRefOf(first) : null
 }
 
-/** 当前引用是否在钉死列表内（旧语义恒真）。 */
+/** 当前引用必须在题目启用的列表内；空列表不允许任何语言。 */
 export function isRefAllowed(
   problem: Pick<ProblemDetail, 'languages'> | null | undefined,
   ref: string,
 ): boolean {
-  const list = pinnedLanguages(problem)
-  if (!list) return LEGACY_LANGUAGE_REFS.includes(ref as SourceLanguage)
-  return list.some((entry) => languageRefOf(entry) === ref)
+  return findEntryByRef(problem, ref) !== undefined
 }
 
 /**

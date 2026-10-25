@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../api'
-import { normalizeTagInput, TAG_MAX_COUNT, TAG_MAX_LENGTH } from '../problem-meta'
+import {
+  normalizeTagInput,
+  TAG_MAX_COUNT,
+  TAG_MAX_LENGTH,
+} from '../problem-meta'
 
 /**
- * 标签选择器：chips + 输入框 + 服务端标签字典自动补全。
- * 输入时按子串查询已有标签引导复用；无匹配时回车（或点下拉项）即新建——
- * 新建通过在题目上引用未知标签名由后端隐式完成，无独立建标签端点。
- * /tags 端点未上线（404）时自动退化为「仅新建」模式，不阻塞编辑。
+ * 回车采用输入的标签；方向键或点击可选用已有标签。
+ * 新标签在保存题目时由后端创建，字典查询失败不阻塞输入。
  */
 const props = withDefaults(
   defineProps<{
@@ -23,12 +25,14 @@ const { t } = useI18n()
 
 const rootRef = ref<HTMLElement | null>(null)
 const inputRef = ref<HTMLInputElement | null>(null)
+const menuId = `${useId()}-tag-suggestions`
 const draft = ref('')
 const suggestions = ref<string[]>([])
 const searching = ref(false)
 const open = ref(false)
-const activeIndex = ref(0)
+const activeIndex = ref(-1)
 const notice = ref('')
+const normalDraft = computed(() => normalizeTagInput(draft.value))
 
 function includesTag(name: string): boolean {
   const lowered = name.toLowerCase()
@@ -36,76 +40,114 @@ function includesTag(name: string): boolean {
 }
 
 let searchTimer: ReturnType<typeof setTimeout> | undefined
-function scheduleSearch() {
+let searchVersion = 0
+
+function cancelSearch() {
   clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => void runSearch(), 200)
+  searchVersion++
+  searching.value = false
+}
+
+function scheduleSearch() {
+  cancelSearch()
+  suggestions.value = []
+  activeIndex.value = -1
+  notice.value = ''
+  if (inputRef.value?.matches(':focus')) open.value = true
+  if (open.value) searchTimer = setTimeout(() => void runSearch(), 200)
 }
 
 async function runSearch() {
   if (!open.value) return
-  const query = draft.value.trim()
+  const version = ++searchVersion
+  const query = normalDraft.value
   searching.value = true
   try {
-    const result = await problemApi.tags(query ? { q: query, limit: 8 } : { limit: 8 })
-    // 丢弃过期响应（输入已继续变化），并隐藏已选中的标签。
-    if (query === draft.value.trim())
-      suggestions.value = result.items
-        .map((item) => item.name)
-        .filter((name) => !includesTag(name))
+    const result = await problemApi.tags(
+      query ? { q: query, limit: 8 } : { limit: 8 },
+    )
+    if (version === searchVersion)
+      suggestions.value = result.items.map((item) => item.name)
   } catch {
-    // 字典端点未上线或网络失败：建议为空，仅剩「新建」选项。
-    if (query === draft.value.trim()) suggestions.value = []
+    if (version === searchVersion) suggestions.value = []
   } finally {
-    searching.value = false
+    if (version === searchVersion) searching.value = false
   }
 }
 
-const normalDraft = computed(() => normalizeTagInput(draft.value))
-const createOption = computed(() => {
-  const name = normalDraft.value
-  if (!name || includesTag(name) || suggestions.value.includes(name)) return null
-  return name
-})
-const options = computed(() => {
-  const list = suggestions.value.map((name) => ({ name, create: false }))
-  if (createOption.value)
-    list.push({ name: createOption.value, create: true })
-  return list
-})
+watch(draft, scheduleSearch, { flush: 'sync' })
 
-function clampActive() {
-  if (activeIndex.value >= options.value.length) activeIndex.value = 0
-}
+const options = computed(() => {
+  const names = suggestions.value.filter((name) => !includesTag(name))
+  const name = normalDraft.value
+  if (!name || includesTag(name))
+    return names.map((name) => ({ name, create: false }))
+  const exact = names.find((item) => item.toLowerCase() === name.toLowerCase())
+  return [
+    { name: exact || name, create: !exact },
+    ...names
+      .filter((item) => item !== exact)
+      .map((name) => ({ name, create: false })),
+  ]
+})
+const highlightedIndex = computed(() => {
+  if (activeIndex.value >= 0 && activeIndex.value < options.value.length)
+    return activeIndex.value
+  return normalDraft.value && !includesTag(normalDraft.value) ? 0 : -1
+})
+const menuOpen = computed(
+  () =>
+    open.value &&
+    (options.value.length > 0 || searching.value || !!normalDraft.value),
+)
 
 function choose(option: { name: string; create: boolean }) {
+  if (!option.name || includesTag(option.name)) return
   if (props.modelValue.length >= TAG_MAX_COUNT) {
     notice.value = t('tag.limit', { n: TAG_MAX_COUNT })
     return
   }
   emit('update:modelValue', [...props.modelValue, option.name])
-  draft.value = ''
+  cancelSearch()
   suggestions.value = []
+  activeIndex.value = -1
   notice.value = ''
-  clampActive()
+  draft.value = ''
   inputRef.value?.focus()
 }
 
 function remove(tag: string) {
-  emit('update:modelValue', props.modelValue.filter((item) => item !== tag))
+  notice.value = ''
+  emit(
+    'update:modelValue',
+    props.modelValue.filter((item) => item !== tag),
+  )
 }
 
 function onKeydown(event: KeyboardEvent) {
+  // Enter during IME composition confirms text, not a tag.
+  if (event.isComposing || event.keyCode === 229) return
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     if (!options.value.length) return
     event.preventDefault()
+    open.value = true
     const delta = event.key === 'ArrowDown' ? 1 : -1
+    const current = highlightedIndex.value
     activeIndex.value =
-      (activeIndex.value + delta + options.value.length) % options.value.length
+      current < 0
+        ? delta > 0
+          ? 0
+          : options.value.length - 1
+        : (current + delta + options.value.length) % options.value.length
+    void nextTick(() => {
+      rootRef.value
+        ?.querySelector('[aria-selected="true"]')
+        ?.scrollIntoView({ block: 'nearest' })
+    })
   } else if (event.key === 'Enter') {
     event.preventDefault()
-    const option = options.value[activeIndex.value]
+    const option = options.value[highlightedIndex.value]
     if (option) choose(option)
-    else if (normalDraft.value) choose({ name: normalDraft.value, create: true })
   } else if (
     event.key === 'Backspace' &&
     !draft.value &&
@@ -115,97 +157,104 @@ function onKeydown(event: KeyboardEvent) {
     emit('update:modelValue', props.modelValue.slice(0, -1))
   } else if (event.key === 'Escape') {
     open.value = false
+    activeIndex.value = -1
+    cancelSearch()
   }
 }
 
 function onInputFocus() {
   open.value = true
+  activeIndex.value = -1
+  cancelSearch()
   void runSearch()
 }
 
 function onRootFocusout(event: FocusEvent) {
-  if (!rootRef.value?.contains(event.relatedTarget as Node | null))
+  if (!rootRef.value?.contains(event.relatedTarget as Node | null)) {
     open.value = false
+    cancelSearch()
+  }
 }
 
-onBeforeUnmount(() => clearTimeout(searchTimer))
+onBeforeUnmount(cancelSearch)
 </script>
 
 <template>
-  <div
-    ref="rootRef"
-    class="tag-input"
-    @focusout="onRootFocusout"
-  >
+  <div ref="rootRef" class="tag-input" @focusout="onRootFocusout">
     <div class="tag-box">
-      <span
-        v-for="tag in modelValue"
-        :key="tag"
-        class="tag-chip"
-      >
+      <span v-for="tag in modelValue" :key="tag" class="tag-chip">
         {{ tag }}
         <button
           type="button"
           class="tag-chip-remove"
           :aria-label="t('tag.remove', { name: tag })"
           @click="remove(tag)"
-        >×</button>
+        >
+          ×
+        </button>
       </span>
       <input
         ref="inputRef"
         v-model="draft"
         type="text"
         class="tag-field"
+        :aria-label="placeholder || t('tag.placeholder')"
         :placeholder="placeholder || t('tag.placeholder')"
         :maxlength="TAG_MAX_LENGTH"
         role="combobox"
-        aria-controls="tag-suggestions"
-        :aria-expanded="open"
+        :aria-controls="menuOpen ? menuId : undefined"
+        :aria-activedescendant="
+          menuOpen && highlightedIndex >= 0
+            ? `${menuId}-${highlightedIndex}`
+            : undefined
+        "
+        :aria-expanded="menuOpen"
         aria-autocomplete="list"
+        autocomplete="off"
         @focus="onInputFocus"
-        @input="scheduleSearch"
         @keydown="onKeydown"
-      >
+      />
     </div>
-    <p
-      v-if="notice"
-      class="tag-notice"
-    >
+    <p v-if="notice" class="tag-notice">
       {{ notice }}
     </p>
-    <ul
-      v-if="open && (options.length || searching || draft.trim())"
-      id="tag-suggestions"
-      class="tag-menu"
-      role="listbox"
-    >
+    <ul v-if="menuOpen" :id="menuId" class="tag-menu" role="listbox">
       <li
         v-for="(option, index) in options"
+        :id="`${menuId}-${index}`"
         :key="option.create ? `create:${option.name}` : option.name"
-        :class="{ active: index === activeIndex }"
+        :class="{
+          active: index === highlightedIndex,
+          'tag-option-create': option.create,
+        }"
         role="option"
-        :aria-selected="index === activeIndex"
+        :aria-selected="index === highlightedIndex"
         @mousedown.prevent
         @click="choose(option)"
       >
-        <template v-if="option.create">
-          <span class="tag-create-mark">＋</span>
-          {{ t('tag.create', { name: option.name }) }}
-        </template>
-        <template v-else>
-          {{ option.name }}
-        </template>
+        <span v-if="option.create" class="tag-create-mark" aria-hidden="true"
+          >＋</span
+        >
+        <span class="tag-option-name">{{
+          option.create ? t('tag.create', { name: option.name }) : option.name
+        }}</span>
+        <kbd
+          v-if="index === highlightedIndex"
+          class="tag-option-key"
+          aria-hidden="true"
+          >Enter ↵</kbd
+        >
       </li>
-      <li
-        v-if="searching && !options.length"
-        class="tag-menu-status"
-      >
+      <li v-if="searching && !options.length" class="tag-menu-status">
         {{ t('common.loading') }}
       </li>
       <li
-        v-else-if="!options.length"
+        v-else-if="!options.length && normalDraft && includesTag(normalDraft)"
         class="tag-menu-status"
       >
+        {{ t('tag.alreadySelected') }}
+      </li>
+      <li v-else-if="!options.length" class="tag-menu-status">
         {{ t('tag.noMatch') }}
       </li>
     </ul>
@@ -294,6 +343,9 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
   box-shadow: 0 10px 28px rgb(15 23 42 / 14%);
 }
 .tag-menu li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 7px 10px;
   border-radius: 6px;
   font-size: 0.86rem;
@@ -303,12 +355,29 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
   background: var(--primary-soft);
   color: var(--primary);
 }
+.tag-menu [role='option']:hover {
+  background: var(--primary-soft);
+}
+.tag-option-create {
+  color: var(--primary);
+  font-weight: 650;
+}
+.tag-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tag-option-key {
+  flex: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.72rem;
+}
 .tag-menu-status {
   color: var(--muted);
   cursor: default;
 }
 .tag-create-mark {
-  margin-right: 2px;
   font-weight: 700;
 }
 </style>

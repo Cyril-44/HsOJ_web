@@ -96,11 +96,10 @@ try {
   )
   await page.goto('http://localhost:5175/trash-test')
 
-  // ── 1. 编辑页（题目配置 → 题目管理）：删除按钮 → 确认窗 → 确认后调 DELETE ──
+  // ── 1. 编辑页顶部管理栏：删除按钮 → 确认窗 → 确认后调 DELETE ──
   await page.waitForFunction(() => window.router, undefined, { polling: 250 })
   await page.evaluate(() => window.router.push('/problems/two-sum/edit'))
-  await page.getByRole('tab', { name: 'Problem configuration', exact: true }).click()
-  const deleteBtn = page.locator('.problem-management .danger')
+  const deleteBtn = page.locator('.editor-manage-actions').getByRole('button', { name: 'Delete problem', exact: true })
   await deleteBtn.waitFor()
   await deleteBtn.click()
   const dialog = page.locator('dialog[open]')
@@ -118,7 +117,7 @@ try {
   await dialog.locator('button.danger').click()
   // 删除态：管理区切换为「恢复题目」（等 retract 往返 + 详情刷新）。
   await page
-    .locator('.problem-management button', { hasText: 'Restore problem' })
+    .locator('.editor-manage-actions').getByRole('button', { name: 'Restore problem', exact: true })
     .waitFor()
   assert.equal(retracted, true)
 

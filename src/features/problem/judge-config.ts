@@ -1,14 +1,73 @@
 export type JudgeAsset =
   { text: string; fileId?: never } | { fileId: string; text?: never }
 export type JudgeWrap = { prepend?: JudgeAsset; append?: JudgeAsset }
+export const COMMUNICATION_MODES = [
+  'dual_source',
+  'shared_source',
+  'single_source',
+] as const
+export type CommunicationMode = (typeof COMMUNICATION_MODES)[number]
+export type JudgeAssetRole =
+  'interactor' | 'checker' | 'header' | 'harness' | 'prepend' | 'append'
+export const communicationInteractorName = (mode: CommunicationMode) =>
+  `interactor_${mode}.cpp`
+
+/** Switching activates a different asset; source and wrappers are retained. */
+export function switchCommunicationMode(
+  config: JudgeConfig,
+  mode: CommunicationMode,
+) {
+  const previous = config.communication ?? { mode: 'dual_source' }
+  if (previous.mode === mode) return
+  const interactors = { ...previous.interactors }
+  if (config.interactor) interactors[previous.mode] = config.interactor
+  config.communication = { ...previous, mode, interactors }
+  config.interactor = interactors[mode] ?? { text: '' }
+}
+
+export function assignJudgeAsset(
+  config: JudgeConfig,
+  role: JudgeAssetRole,
+  file: { id: string; path: string },
+) {
+  const value: JudgeAsset = { fileId: file.id }
+  if (role === 'interactor') {
+    config.interactor = value
+    if (config.communication) {
+      const comm = config.communication
+      ;(comm.interactors ??= {})[comm.mode] = value
+    }
+  } else if (role === 'checker')
+    config.checker = { kind: 'testlib', source: value }
+  else if (role === 'header') {
+    const name = file.path.split('/').pop()!
+    if (
+      !/^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/.test(name) ||
+      name.includes('..')
+    )
+      throw new Error('judgeConfig.headerInvalid')
+    const headers = (config.headers ??= [])
+    const existing = headers.find((header) => header.name === name)
+    if (existing) existing.source = value
+    else headers.push({ name, source: value })
+  } else if (role === 'harness') {
+    ;(config.communication ??= { mode: 'single_source' }).harness = value
+  } else (config.wrap ??= {})[role] = value
+}
+
 export type JudgeConfig = {
   checker?:
     | { kind: 'default' | 'token'; source?: never }
     | { kind: 'testlib'; source: JudgeAsset }
   interactor?: JudgeAsset
-  communication?:
-    | { mode: 'dual_source'; harness?: never; main?: JudgeWrap; partner?: JudgeWrap }
-    | { mode: 'single_source'; harness: JudgeAsset; main?: never; partner?: never }
+  communication?: {
+    mode: CommunicationMode
+    /** Inactive mode assets remain revisioned and are never executed. */
+    interactors?: Partial<Record<CommunicationMode, JudgeAsset>>
+    harness?: JudgeAsset
+    main?: JudgeWrap
+    partner?: JudgeWrap
+  }
   headers?: { name: string; source: JudgeAsset }[]
   wrap?: JudgeWrap
   /** 交互/通信题：由 interactor.cpp 直接判题（quitp 给分）。 */
@@ -22,6 +81,13 @@ export const SOURCE_LIMIT = 1024 * 1024
 export function isDualSource(type: string, config?: JudgeConfig) {
   return (
     type === 'communication' && config?.communication?.mode === 'dual_source'
+  )
+}
+export function hasJudgeConfigNotice(type: string, config: JudgeConfig) {
+  return (
+    type === 'interactive' ||
+    type === 'communication' ||
+    Boolean(config.headers?.length || config.wrap)
   )
 }
 export function defaultJudgeConfig(type: string): JudgeConfig {
@@ -39,7 +105,9 @@ function wrapOf(wrap: JudgeWrap): JudgeWrap {
 }
 /** 文件 IO 名：裸文件名（可含目录？不允许），字母数字._-，防路径逃逸。 */
 function fileNameOk(name: string): boolean {
-  return /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/.test(name) && !name.includes('..')
+  return (
+    /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/.test(name) && !name.includes('..')
+  )
 }
 function asset(value: JudgeAsset | undefined): JudgeAsset {
   if (!value || (value.text !== undefined) === (value.fileId !== undefined))
@@ -76,17 +144,28 @@ export function serializeJudgeConfig(
     result.interactor = asset(config.interactor)
   if (type === 'communication') {
     if (!config.communication) throw new Error('judgeConfig.modeRequired')
-    result.communication =
-      config.communication.mode === 'single_source'
-        ? {
-            mode: 'single_source',
-            harness: asset(config.communication.harness),
-          }
-        : {
-            mode: 'dual_source',
-            ...(config.communication.main ? { main: wrapOf(config.communication.main) } : {}),
-            ...(config.communication.partner ? { partner: wrapOf(config.communication.partner) } : {}),
-          }
+    const communication = config.communication
+    const hasValue = (value?: JudgeAsset) =>
+      Boolean(value?.fileId || value?.text?.trim())
+    const interactors: Partial<Record<CommunicationMode, JudgeAsset>> = {}
+    for (const mode of communication.interactors ? COMMUNICATION_MODES : []) {
+      const value =
+        mode === communication.mode
+          ? config.interactor
+          : communication.interactors?.[mode]
+      if (hasValue(value)) interactors[mode] = asset(value)
+    }
+    result.communication = {
+      mode: communication.mode,
+      ...(Object.keys(interactors).length ? { interactors } : {}),
+      ...(hasValue(communication.harness)
+        ? { harness: asset(communication.harness) }
+        : {}),
+      ...(communication.main ? { main: wrapOf(communication.main) } : {}),
+      ...(communication.partner
+        ? { partner: wrapOf(communication.partner) }
+        : {}),
+    }
   }
   if (type === 'traditional' && config.fileIO) {
     const input = config.fileIO.input.trim()

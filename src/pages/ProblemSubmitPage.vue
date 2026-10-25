@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import OutputAnswerEditor from '../features/submission/components/OutputAnswerEditor.vue'
+import {
+  answerFiles,
+  answersReady,
+  type AnswerDraft,
+} from '../features/submission/answer-files'
 import {
   SOURCE_LIMIT,
   isDualSource,
@@ -6,13 +12,6 @@ import {
 } from '../features/problem/judge-config'
 import { submissionSourceError } from '../features/submission/source-errors'
 import JudgeConfigNotice from '../features/problem/components/JudgeConfigNotice.vue'
-import {
-  defaultSourceLanguage,
-  sourceTemplates,
-  languageForFile,
-  sourceForLanguage,
-  type SourceLanguage,
-} from '../features/submission/source-language'
 import { selectContent } from '../features/problem/statement'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -30,7 +29,6 @@ import LanguagePicker from '../features/problem/components/LanguagePicker.vue'
 import {
   firstLanguageRef,
   isRefAllowed,
-  pinnedLanguages,
   refForFileName,
   templateFor,
 } from '../features/problem/problem-languages'
@@ -47,17 +45,23 @@ const { locale } = useLocale()
 const { domainPath } = useDomain()
 const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
-usePageTitle(() => selectContent(problem.value?.currentRevision?.branches ?? [], '')?.title)
+usePageTitle(
+  () =>
+    selectContent(problem.value?.currentRevision?.branches ?? [], '')?.title,
+)
 const teams = ref<TeamProfile[]>([])
-const language = ref<SourceLanguage>(defaultSourceLanguage)
-/** 语言引用（钉死列表 'cpp/17'；旧语义同步为 'cpp17' 等）。 */
-const languageRef = ref<string>(defaultSourceLanguage)
+const languageRef = ref('')
 const teamId = ref('')
 const openSource = ref<boolean | null>(null)
-const source = ref(sourceTemplates[defaultSourceLanguage])
-const partnerSource = ref(sourceTemplates[defaultSourceLanguage])
-const { confirmVisible, lastTemplate, switchTo, confirm, cancel, fallbackTo } =
-  useLanguageTemplate(() => problem.value, source, languageRef)
+const outputOnly = computed(
+  () => problem.value?.currentRevision.typeCode === 'output_only',
+)
+const answers = ref<AnswerDraft[]>([])
+const answersBusy = ref(false)
+const source = ref('')
+const partnerSource = ref('')
+const { confirmVisible, lastTemplate, switchTo, confirm, cancel } =
+  useLanguageTemplate(() => problem.value, source, languageRef, partnerSource)
 const dualSource = computed(() =>
   isDualSource(
     problem.value?.currentRevision.typeCode ?? '',
@@ -76,39 +80,23 @@ const fileMessage = useNotificationMessage('success')
 
 const maxSourceUploadBytes = SOURCE_LIMIT
 
-/** 编辑器高亮语言：钉死语言直接映射；旧语义沿用既有映射。 */
-const editorLanguage = computed(() => {
-  if (isRefAllowed(problem.value, languageRef.value) && languageRef.value.includes('/'))
-    return languageRef.value.split('/')[0]
-  return language.value === 'cpp17'
-    ? 'cpp'
-    : language.value === 'python3'
-      ? 'python'
-      : language.value
-})
+const editorLanguage = computed(
+  () => languageRef.value.split('/')[0] || 'plaintext',
+)
+const canSubmit = computed(
+  () =>
+    !isLoading.value &&
+    !isSubmitting.value &&
+    !answersBusy.value &&
+    (outputOnly.value
+      ? answersReady(answers.value)
+      : isRefAllowed(problem.value, languageRef.value)),
+)
 const content = computed(() =>
   selectContent(problem.value?.currentRevision.branches ?? [], locale.value),
 )
 
-function changeLanguage(value: 'python3' | 'go' | 'cpp17') {
-  partnerSource.value = sourceForLanguage(
-    partnerSource.value,
-    language.value,
-    value,
-  )
-  source.value = sourceForLanguage(source.value, language.value, value)
-  language.value = value
-  languageRef.value = value
-}
-
-/** 选择器变更：旧语义走 changeLanguage（含双源模板处理），钉死列表走模板裁决。 */
 function onLanguageRefChange(next: string) {
-  if (next === languageRef.value) return
-  if (!pinnedLanguages(problem.value)) {
-    changeLanguage(next as SourceLanguage)
-    languageRef.value = next
-    return
-  }
   switchTo(next)
 }
 
@@ -142,15 +130,9 @@ async function uploadSourceFile(event: Event, partner = false) {
 
   try {
     const uploaded = await file.text()
-    if (pinnedLanguages(problem.value)) {
-      alignLanguageToFile(file.name)
-      if (partner) partnerSource.value = uploaded
-      else source.value = uploaded
-    } else {
-      changeLanguage(languageForFile(file.name, language.value))
-      if (partner) partnerSource.value = uploaded
-      else source.value = uploaded
-    }
+    alignLanguageToFile(file.name)
+    if (partner) partnerSource.value = uploaded
+    else source.value = uploaded
     fileMessage.value = t('problemSubmit.sourceRead', {
       name: file.name,
       size: file.size,
@@ -165,6 +147,7 @@ async function load() {
   const request = ++loadRequest
   isLoading.value = true
   problem.value = null
+  languageRef.value = ''
   errorMessage.value = ''
   try {
     const [detail, teamResult] = await Promise.all([
@@ -174,16 +157,12 @@ async function load() {
     if (request !== loadRequest) return
     problem.value = detail
     teams.value = teamResult.items
-    // 钉死语言列表：初始选中第一项并回填其模板。
-    if (pinnedLanguages(detail)) {
-      const first = firstLanguageRef(detail) ?? languageRef.value
-      languageRef.value = first
-      const template = templateFor(detail, first)
-      if (template !== undefined) {
-        source.value = template
-        lastTemplate.value = template
-      }
-    }
+    const first = firstLanguageRef(detail) ?? ''
+    languageRef.value = first
+    const template = templateFor(detail, first) ?? ''
+    source.value = template
+    partnerSource.value = template
+    lastTemplate.value = template
   } catch (error: unknown) {
     if (request === loadRequest) errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -192,6 +171,31 @@ async function load() {
 }
 
 async function submit() {
+  if (!canSubmit.value || !problem.value) return
+  if (outputOnly.value) {
+    isSubmitting.value = true
+    errorMessage.value = ''
+    try {
+      const submission = await submissionApi.createAnswers(
+        {
+          problemSlug: slug.value,
+          teamId: teamId.value || null,
+          openSource: openSource.value,
+          reason: t('submission.reasons.submit'),
+        },
+        answerFiles(answers.value),
+      )
+      await router.push(`/submissions/${submission.id}`)
+    } catch (error) {
+      errorMessage.value =
+        error instanceof Error && error.message.startsWith('outputAnswers.')
+          ? t(error.message)
+          : getApiErrorMessage(error)
+    } finally {
+      isSubmitting.value = false
+    }
+    return
+  }
   if (!source.value.trim()) {
     errorMessage.value = t('problemSubmit.codeRequired')
     return
@@ -227,12 +231,8 @@ async function submit() {
     const code = isAxiosError(error)
       ? (error.response?.data as { error?: { code?: string } })?.error?.code
       : undefined
-    // 仅真正的语言门禁提示并回退；其余（测试数据未发布/配置无效等）
-    // 走错误码目录给出准确文案。
     if (code === 'unsupported_language') {
       errorMessage.value = t('problemSubmit.languageNotSupported')
-      const first = firstLanguageRef(problem.value)
-      if (first) fallbackTo(first)
     } else {
       errorMessage.value = submissionSourceError(
         error,
@@ -262,16 +262,10 @@ onMounted(load)
 
 <template>
   <section class="page">
-    <RouterLink
-      class="back-link"
-      :to="domainPath(`/problems/${slug}`)"
-    >
+    <RouterLink class="back-link" :to="domainPath(`/problems/${slug}`)">
       ← {{ $t('problem.detail') }}
     </RouterLink>
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
     <template v-else>
@@ -285,18 +279,16 @@ onMounted(load)
         <button
           class="primary"
           type="button"
-          :disabled="isSubmitting"
+          :disabled="!canSubmit"
           @click="submit"
         >
           {{ isSubmitting ? $t('common.loading') : $t('common.submit') }}
         </button>
       </div>
 
-      <form
-        class="card submit-options"
-        @submit.prevent="submit"
-      >
+      <form class="card submit-options" @submit.prevent="submit">
         <LanguagePicker
+          v-if="!outputOnly"
           ref="pickerRef"
           v-model="languageRef"
           :problem="problem"
@@ -306,11 +298,7 @@ onMounted(load)
           {{ $t('problemSubmit.team') }}
           <select v-model="teamId">
             <option value="">{{ $t('problemSubmit.personal') }}</option>
-            <option
-              v-for="team in teams"
-              :key="team.id"
-              :value="team.id"
-            >
+            <option v-for="team in teams" :key="team.id" :value="team.id">
               {{ team.name }}
             </option>
           </select>
@@ -324,21 +312,18 @@ onMounted(load)
                 ? true
                 : null
             "
-          >
+          />
           {{ $t('problemSubmit.openSource') }}
         </label>
-        <label class="checkbox-label">
+        <label v-if="!outputOnly" class="checkbox-label">
           <input
             v-model="disableAdvancedEditor"
             type="checkbox"
             @change="persistEditorPreference"
-          >
+          />
           {{ $t('problemSubmit.disableAdvancedEditor') }}
         </label>
-        <div
-          v-if="!dualSource"
-          class="cpp-upload"
-        >
+        <div v-if="!outputOnly && !dualSource" class="cpp-upload">
           <button
             class="secondary"
             type="button"
@@ -350,10 +335,9 @@ onMounted(load)
             ref="sourceFileInput"
             type="file"
             @change="uploadSourceFile($event)"
-          >
-          <small class="muted">{{
-            $t('problemSubmit.uploadSourceHint')
- }}
+          />
+          <small class="muted"
+            >{{ $t('problemSubmit.uploadSourceHint') }}
           </small>
         </div>
         <p class="muted">
@@ -365,10 +349,16 @@ onMounted(load)
         :type="problem.currentRevision.typeCode"
         :config="problem.currentRevision.typeConfig ?? {}"
       />
-      <div
-        class="submission-editors"
-        :class="{ dual: dualSource }"
-      >
+      <OutputAnswerEditor
+        v-if="outputOnly"
+        :key="slug"
+        v-model="answers"
+        class="card"
+        :names="problem?.submissionFiles ?? []"
+        :disabled="isSubmitting"
+        @busy="answersBusy = $event"
+      />
+      <div v-else class="submission-editors" :class="{ dual: dualSource }">
         <section class="card editor-card">
           <h2 v-if="dualSource">
             {{ $t('judgeConfig.mainProgram') }}
@@ -390,10 +380,7 @@ onMounted(load)
             "
           />
         </section>
-        <section
-          v-if="dualSource"
-          class="card editor-card"
-        >
+        <section v-if="dualSource" class="card editor-card">
           <h2>{{ $t('judgeConfig.partnerProgram') }}</h2>
           <CodeEditor
             v-if="!disableAdvancedEditor"
@@ -411,23 +398,21 @@ onMounted(load)
       </div>
 
       <!-- 双源通信题：两份源程序的上传按钮统一放在编辑器下方 -->
-      <div
-        v-if="dualSource"
-        class="card dual-upload"
-      >
+      <div v-if="dualSource" class="card dual-upload">
         <div class="cpp-upload">
           <button
             class="secondary"
             type="button"
             @click="sourceFileInput?.click()"
           >
-            {{ $t('problemSubmit.uploadSource') }} · {{ $t('judgeConfig.mainProgram') }}
+            {{ $t('problemSubmit.uploadSource') }} ·
+            {{ $t('judgeConfig.mainProgram') }}
           </button>
           <input
             ref="sourceFileInput"
             type="file"
             @change="uploadSourceFile($event)"
-          >
+          />
         </div>
         <div class="cpp-upload">
           <button
@@ -435,13 +420,14 @@ onMounted(load)
             type="button"
             @click="partnerFileInput?.click()"
           >
-            {{ $t('problemSubmit.uploadSource') }} · {{ $t('judgeConfig.partnerProgram') }}
+            {{ $t('problemSubmit.uploadSource') }} ·
+            {{ $t('judgeConfig.partnerProgram') }}
           </button>
           <input
             ref="partnerFileInput"
             type="file"
             @change="uploadSourceFile($event, true)"
-          >
+          />
         </div>
         <small class="muted">{{ $t('problemSubmit.uploadSourceHint') }}</small>
       </div>

@@ -12,6 +12,7 @@ import {
 } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
+import { submissionApi } from '../features/submission/api'
 import type {
   LanguageCatalogEntry,
   LocalizedContent,
@@ -22,15 +23,26 @@ import type {
   ProblemRevision,
   ProblemType,
   ProblemUpdateRequest,
+  TestCaseType,
 } from '../features/problem/types'
 import LanguageManager from '../features/problem/components/LanguageManager.vue'
 import TestdataWorkspacePanel from '../features/problem/components/TestdataWorkspacePanel.vue'
 import ProblemGrantsPanel from '../features/problem/components/ProblemGrantsPanel.vue'
-import { LANGUAGE_CATALOG } from '../features/problem/problem-languages'
+import {
+  DEFAULT_PROBLEM_LANGUAGES,
+  LANGUAGE_CATALOG,
+} from '../features/problem/problem-languages'
+import {
+  testdataWorkspaceApi,
+  workspaceFromSnapshot,
+  workspacePayload,
+} from '../features/problem/testdata-workspace'
 import { validateSlug } from '../shared/forms/validation'
 import { getApiErrorMessage } from '../shared/api/http'
 import JudgeConfigEditor from '../features/problem/components/JudgeConfigEditor.vue'
 import {
+  assignJudgeAsset,
+  type JudgeAssetRole,
   defaultJudgeConfig,
   serializeJudgeConfig,
   type JudgeConfig,
@@ -55,7 +67,10 @@ import { useDomain } from '../shared/domain/useDomain'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { visibilityConceptFor } from '../shared/domain/object-visibility'
 import { GLOBAL_DOMAIN_ID } from '../shared/domain/types'
-import { canManageProblem } from '../features/problem/can-manage'
+import {
+  canManageProblem,
+  canAssignProblemPermissions,
+} from '../features/problem/can-manage'
 import RevisionHistoryDrawer from '../features/problem/components/RevisionHistoryDrawer.vue'
 import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
 
@@ -154,16 +169,21 @@ const configUploads = ref(0)
 /** 文件树右键「设为交互库/前置/后置代码」：写入当前题型的评测配置草稿
  * （不直接保存；随下一次保存/发布生效，配置页可见）。 */
 function applyJudgeAsset(
-  role: 'interactor' | 'prepend' | 'append',
+  role: JudgeAssetRole,
   file: { id: string; path: string },
 ) {
   const key = typeCode.value
   configDrafts.value[key] ??= defaultJudgeConfig(key)
   const current = { ...configDrafts.value[key]! }
-  if (role === 'interactor') current.interactor = { fileId: file.id }
-  else if (role === 'prepend')
-    current.wrap = { ...current.wrap, prepend: { fileId: file.id } }
-  else current.wrap = { ...current.wrap, append: { fileId: file.id } }
+  try {
+    assignJudgeAsset(current, role, file)
+  } catch (error) {
+    notify(
+      t(error instanceof Error ? error.message : 'judgeConfig.invalid'),
+      'error',
+    )
+    return
+  }
   configDrafts.value = { ...configDrafts.value, [key]: current }
   notify(t('problemFiles.judgeAssetSet', { path: file.path }), 'success')
 }
@@ -172,19 +192,14 @@ function configBusy(busy: boolean) {
   configUploads.value = Math.max(0, configUploads.value + (busy ? 1 : -1))
 }
 /**
- * 标签与难度是可变元数据（不进修订历史）：编辑页本地暂存，
+ * 标签、难度与语言在编辑页暂存，
  * 保存时与题目当前值比对，走独立的 /problems/{slug}/meta 端点。
  */
 const tagDraft = ref<string[]>([])
 const difficulty = ref<ProblemDifficulty>(0)
-/** 可用语言钉死列表草稿（meta 全量替换；空数组 = 回退旧语义）。 */
-/** 新建题的默认钉死语言：C++17 + Python 3（空列表 = 沿用旧的全语言语义）。 */
-const DEFAULT_LANGUAGES: ProblemLanguage[] = [
-  { language: 'cpp', version: '17' },
-  { language: 'python', version: '3' },
-]
+/** 可用语言列表草稿；空数组表示不允许提交或在线运行。 */
 const languageDraft = ref<ProblemLanguage[]>(
-  DEFAULT_LANGUAGES.map((l) => ({ ...l })),
+  DEFAULT_PROBLEM_LANGUAGES.map((l) => ({ ...l })),
 )
 const languageCatalog = ref<LanguageCatalogEntry[]>([])
 
@@ -228,6 +243,7 @@ async function persistMeta() {
       difficulty: difficulty.value,
       languages: languageDraft.value,
     }),
+    false,
   )
 }
 
@@ -271,13 +287,32 @@ const titleInput = ref<HTMLInputElement | null>(null)
 
 const isLoading = ref(true)
 const isSaving = ref(false)
-/** 服务端自动保存时间（状态行展示）。 */
-const serverAutosavedAt = ref<Date | null>(null)
+let pendingServerAutosave: Promise<void> | null = null
+let editorSession = 0
+// The API materializes inline judge assets to UUIDs; compare against the
+// acknowledged input without replacing the editor with canonical response data.
+const acknowledgedJudgeConfig = ref<JudgeConfig | null>(null)
 /** 非抛错版脏检查：题面/配置/元数据任一与当前修订不同（自动保存触发器）。 */
 const revisionDirty = computed(() => {
   const revision = problem.value?.currentRevision
   if (!revision) return false
   if (typeCode.value !== revision.typeCode) return true
+  if (
+    timeLimitMs.value !== revision.timeLimitMs ||
+    memoryLimitKb.value !== revision.memoryLimitKb
+  )
+    return true
+  try {
+    if (
+      !sameJson(
+        serializeJudgeConfig(typeCode.value, typeConfig.value),
+        acknowledgedJudgeConfig.value ?? revision.typeConfig ?? {},
+      )
+    )
+      return true
+  } catch {
+    return true
+  }
   return (
     sameJson(
       normalizedBranches.value,
@@ -287,6 +322,13 @@ const revisionDirty = computed(() => {
 })
 /** 出题人/管理员/被授权者才可保存（后端仍是最终权威）。 */
 const canManage = computed(() => canManageProblem(problem.value, auth.user))
+const canAssignGrants = computed(() =>
+  canAssignProblemPermissions(problem.value, auth.user),
+)
+watch([canAssignGrants, problem], ([allowed, loaded]) => {
+  if (loaded && !allowed && editorPanel.value === 'grants')
+    editorPanel.value = 'config'
+})
 const restoringRevisionId = ref('')
 const errorMessage = useNotificationMessage('error')
 const successMessage = useNotificationMessage('success')
@@ -347,13 +389,15 @@ function moveBranch(draft: BranchDraft, delta: -1 | 1) {
     branchForms.value[index],
   ]
 }
-function validateLocaleForms() {
+function validateLocaleForms(focusInvalid = true) {
   if (!branchForms.value.length) throw new Error(t('statement.branchRequired'))
   const untitled = branchForms.value.find((item) => !item.title.trim())
   if (untitled) {
-    selectedBranchId.value = untitled.id
-    editorPanel.value = 'statement'
-    void nextTick(() => titleInput.value?.focus())
+    if (focusInvalid) {
+      selectedBranchId.value = untitled.id
+      editorPanel.value = 'statement'
+      void nextTick(() => titleInput.value?.focus())
+    }
     throw new Error(t('statement.titleRequired'))
   }
   const names = new Set<string>()
@@ -390,7 +434,6 @@ function validateLocaleForms() {
 
 // ── 手稿自动保存：60s 一拍写入 localStorage，成功保存后清除 ──
 const DRAFT_INTERVAL_MS = 60_000
-const draftSavedAt = ref<number | null>(null)
 const restoredDraftAt = ref<number | null>(null)
 let draftBaseline = ''
 let draftSavedSnapshot = ''
@@ -416,10 +459,9 @@ function serializeDraftState() {
 function resetDraftBaseline() {
   draftBaseline = JSON.stringify(serializeDraftState())
   draftSavedSnapshot = ''
-  draftSavedAt.value = null
 }
-function clearDraftStash() {
-  localStorage.removeItem(draftKey.value)
+function clearDraftStash(key = draftKey.value) {
+  localStorage.removeItem(key)
   resetDraftBaseline()
 }
 function autosaveTick() {
@@ -438,7 +480,6 @@ function autosaveTick() {
       JSON.stringify({ state: JSON.parse(snapshot), savedAt: Date.now() }),
     )
     draftSavedSnapshot = snapshot
-    draftSavedAt.value = Date.now()
   } catch {
     // 存储配额等异常不阻断编辑。
   }
@@ -484,19 +525,20 @@ function applyRestoredDraft(raw: string) {
       ''
     restoredDraftAt.value = parsed.savedAt ?? Date.now()
     draftSavedSnapshot = JSON.stringify(serializeDraftState())
-    draftSavedAt.value = restoredDraftAt.value
   } catch {
     localStorage.removeItem(draftKey.value)
   }
 }
 async function discardDraft() {
+  await pendingServerAutosave
   restoredDraftAt.value = null
   clearDraftStash()
   isLoading.value = true
   await load()
 }
 
-function applyProblem(detail: ProblemDetail) {
+function applyProblem(detail: ProblemDetail, clearStash = true) {
+  acknowledgedJudgeConfig.value = null
   problem.value = detail
   const revision = detail.currentRevision
   slugValue.value = detail.slug
@@ -530,7 +572,7 @@ function applyProblem(detail: ProblemDetail) {
       nextForms[0]?.id ??
       ''
   // 服务端已确认的内容落地后，手稿即失效。
-  clearDraftStash()
+  if (clearStash) clearDraftStash()
 }
 
 async function loadReferenceData() {
@@ -548,6 +590,7 @@ async function loadReferenceData() {
 }
 
 async function load() {
+  editorSession++
   isLoading.value = true
   errorMessage.value = ''
   // applyProblem 会清掉手稿暂存，先取出原始手稿再加载。
@@ -567,14 +610,13 @@ async function load() {
       selectedBranchId.value = seed.id
       tagDraft.value = []
       difficulty.value = 0
-      languageDraft.value = DEFAULT_LANGUAGES.map((l) => ({ ...l }))
+      languageDraft.value = DEFAULT_PROBLEM_LANGUAGES.map((l) => ({ ...l }))
     } else {
       applyProblem(await problemApi.detail(slug.value))
     }
     // 基线 = 服务端内容；随后尝试恢复手稿（恢复态记入手稿快照，不立刻重存）。
     draftBaseline = JSON.stringify(serializeDraftState())
     draftSavedSnapshot = ''
-    draftSavedAt.value = null
     if (rawDraft) applyRestoredDraft(rawDraft)
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(
@@ -586,18 +628,32 @@ async function load() {
   }
 }
 
-function buildUpdatePayload(reason: string): ProblemUpdateRequest | null {
+function buildUpdatePayload(
+  reason: string,
+  focusInvalid = true,
+): ProblemUpdateRequest | null {
   const revision = problem.value?.currentRevision
   if (!revision) throw new Error(t('problemEditor.errors.notLoaded'))
 
-  validateLocaleForms()
+  validateLocaleForms(focusInvalid)
   const config = parseTypeConfig()
   const nextBranchList = normalizedBranches.value
   const payload: ProblemUpdateRequest = {}
 
+  if (timeLimitMs.value !== revision.timeLimitMs)
+    payload.timeLimitMs = timeLimitMs.value
+  if (memoryLimitKb.value !== revision.memoryLimitKb)
+    payload.memoryLimitKb = memoryLimitKb.value
+
   // 可见性不在此修改：由归属域推导（object-visibility.ts），跨域公开走管理员 expose。
   if (typeCode.value !== revision.typeCode) payload.typeCode = typeCode.value
-  if (!sameJson(config, revision.typeConfig ?? {})) payload.typeConfig = config
+  if (
+    !sameJson(
+      config,
+      acknowledgedJudgeConfig.value ?? revision.typeConfig ?? {},
+    )
+  )
+    payload.typeConfig = config
   if (
     !sameJson(
       nextBranchList,
@@ -634,22 +690,103 @@ function publishReason() {
   return t('problemEditor.reasons.publish')
 }
 
+async function publishTestdata(reason: string): Promise<boolean> {
+  if (testdataPanel.value) return testdataPanel.value.publish(reason)
+  // Publish saved testdata even when its editor tab is not mounted.
+  const snapshot = await testdataWorkspaceApi.read(slug.value)
+  if (!snapshot.groups.some((group) => group.cases?.length)) return true
+  await testdataWorkspaceApi.publish(slug.value, {
+    ...workspacePayload({
+      ...workspaceFromSnapshot(snapshot),
+      typeCode: typeCode.value as TestCaseType,
+    }),
+    expectedVersion: snapshot.version,
+    reason,
+  })
+  return true
+}
+
+/** 只更新已保存基线，绝不回填表单、切换面板、移动焦点或弹出通知。 */
+async function autosaveToServer() {
+  const session = editorSession
+  const targetSlug = slug.value
+  const snapshot = JSON.stringify(serializeDraftState())
+  const reason = t('problemEditor.reasons.autosave')
+  const stillCurrent = () =>
+    session === editorSession && targetSlug === slug.value
+  try {
+    const payload = buildUpdatePayload(reason, false)
+    const metadata = metaChanged() ? snapshotMetaDrafts() : null
+    if (payload) {
+      const updated = await persistRevision(payload, reason)
+      if (!stillCurrent()) return
+      problem.value = updated
+      if (payload.typeConfig) acknowledgedJudgeConfig.value = payload.typeConfig
+    }
+    if (metadata) {
+      const updated = await problemApi.updateMeta(targetSlug, metadata)
+      if (!stillCurrent()) return
+      problem.value = updated
+    }
+    // 请求期间继续输入时，保留最新手稿，并在下一轮保存这些新改动。
+    if (snapshot === JSON.stringify(serializeDraftState())) clearDraftStash()
+    else autosaveTick()
+  } catch {
+    // 校验或网络失败保留输入与本地手稿，下一轮自动重试。
+    if (stillCurrent()) autosaveTick()
+  }
+}
+
 /** 服务端自动保存：有改动时每分钟落一次草稿（不发布）。 */
 function serverAutosaveTick() {
   if (
     isLoading.value ||
     isSaving.value ||
+    pendingServerAutosave ||
     restoringRevisionId.value ||
     configUploads.value > 0 ||
     isNew.value ||
+    !canManage.value ||
+    isRetracted.value ||
+    isExposing.value ||
+    historyOpen.value ||
     branchForms.value.some((draft) => !draft.title.trim()) ||
     pausedForTests()
   )
     return
   if (!revisionDirty.value && !metaChanged()) return
-  void save(t('problemEditor.reasons.autosave'), false).then(() => {
-    if (!errorMessage.value) serverAutosavedAt.value = new Date()
+  pendingServerAutosave = autosaveToServer().finally(() => {
+    pendingServerAutosave = null
   })
+}
+
+function persistRevision(payload: ProblemUpdateRequest, reason: string) {
+  const before = buildBranchDrafts(problem.value!.currentRevision.branches)
+  const changed = branchForms.value.filter((draft) => {
+    const previous = before.find((item) => item.branch === draft.branch)
+    return (
+      !previous || !sameJson(serializeDraft(draft), serializeDraft(previous))
+    )
+  })
+  // 只有替换这一分支即可精确重现整个载荷时，才使用轻量端点。
+  if (
+    payload.branches &&
+    changed.length === 1 &&
+    Object.keys(payload).every(
+      (key) => key === 'branches' || key === 'reason',
+    ) &&
+    sameJson(
+      before.map((draft) =>
+        serializeDraft(draft.branch === changed[0].branch ? changed[0] : draft),
+      ),
+      payload.branches,
+    )
+  )
+    return problemApi.replaceBranch(slug.value, {
+      ...serializeDraft(changed[0]),
+      reason: reason.trim() || draftReason(),
+    })
+  return problemApi.update(slug.value, payload)
 }
 
 /** 测试数据面板处于保存暂停态时不做自动保存（避免覆盖恢复流程）。 */
@@ -658,11 +795,17 @@ function pausedForTests() {
 }
 
 /**
- * 统一保存：题面/配置/元数据（以及一键保存时的测试数据发布）。
+ * 统一保存：题面/配置/元数据，以及显式发布时的测试数据发布。
  * publish=false 只落草稿修订；publish=true 追加发布（题目 + 测试数据）。
  */
 async function save(reason: string, publish: boolean) {
   if (configUploads.value || isSaving.value) return
+  // 显式保存等待当前自动保存结束，再捕获此刻最新输入。
+  if (pendingServerAutosave) {
+    isSaving.value = true
+    await pendingServerAutosave
+    isSaving.value = false
+  }
   errorMessage.value = ''
   successMessage.value = ''
   // 权限前置：身份已知且明确无权时直接提示（而不是被表单校验误导）；
@@ -684,6 +827,7 @@ async function save(reason: string, publish: boolean) {
   isSaving.value = true
   try {
     if (isNew.value) {
+      const creationDraftKey = draftKey.value
       // 前端核验 slug（与 openapi pattern 一致），不合法不发起创建请求。
       const slugIssue = validateSlug(slugValue.value)
       if (slugIssue) throw new Error(slugIssue)
@@ -702,71 +846,43 @@ async function save(reason: string, publish: boolean) {
         typeConfig: Object.keys(config).length > 0 ? config : undefined,
         timeLimitMs: Number(timeLimitMs.value),
         memoryLimitKb: Number(memoryLimitKb.value),
+        tags: tagDraft.value,
+        difficulty: difficulty.value,
+        languages: languageDraft.value,
         reason: reason.trim() || publishReason(),
       })
+      // 创建已成功，即使后续发布失败也不能再恢复成另一道新题。
+      clearDraftStash(creationDraftKey)
+      restoredDraftAt.value = null
+      applyProblem(created)
+      await router.push(domainPath(`/problems/${created.slug}/edit`))
       applyProblem(
         publish ? await ensureCurrentRevisionIsPublished(created) : created,
       )
-      // 标签/难度不进 create body（后端 decode 严格拒绝未知字段），创建成功后
-      // 立即写入元数据；该端点未上线时报错但题目本体已创建成功。
-      try {
-        await persistMeta()
-      } catch (metaError) {
-        errorMessage.value = getApiErrorMessage(
-          metaError,
-          t('problemEditor.errors.metaSaveFailed'),
-        )
-      }
-      await router.push(domainPath(`/problems/${created.slug}/edit`))
       return
     }
 
     const payload = buildUpdatePayload(reason)
-    if (!payload && !metaChanged()) {
-      successMessage.value = t('problemEditor.noChanges')
+    const testdataChanged = Boolean(testdataPanel.value?.dirty)
+    if (!publish && testdataPanel.value && !(await testdataPanel.value.leave()))
+      return
+    if (!publish && !payload && !metaChanged()) {
+      successMessage.value = t(
+        testdataChanged
+          ? 'problemEditor.draftSaved'
+          : 'problemEditor.noChanges',
+      )
       return
     }
     if (payload) {
-      const before = buildBranchDrafts(problem.value!.currentRevision.branches)
-      const beforeByName = new Map(before.map((draft) => [draft.branch, draft]))
-      // 单分支变更走轻量 upsert（按分支名对齐，顺序无关）。
-      const changed = branchForms.value.filter(
-        (draft) =>
-          !sameJson(
-            serializeDraft(draft),
-            serializeDraft(beforeByName.get(draft.branch) ?? draft),
-          ),
-      )
-      let updated: ProblemDetail
-      if (
-        payload.branches &&
-        changed.length === 1 &&
-        Object.keys(payload).every(
-          (key) => key === 'branches' || key === 'reason',
-        ) &&
-        beforeByName.has(changed[0].branch)
-      ) {
-        const content = {
-          ...serializeDraft(changed[0]),
-          reason: reason.trim() || publishReason(),
-        }
-        updated = await problemApi.replaceBranch(slug.value, content)
-      } else updated = await problemApi.update(slug.value, payload)
+      const updated = await persistRevision(payload, reason)
       // applyProblem 会按回包重置标签/难度/语言草稿——先快照再恢复，
       // 否则同次保存里的元数据改动会被静默丢弃（历史 bug）。
       const metaSnapshot = snapshotMetaDrafts()
-      applyProblem(updated)
+      applyProblem(updated, false)
       restoreMetaDrafts(metaSnapshot)
     }
-    if (publish && payload && !isNew.value) {
-      // 一键保存：发布题目修订（已是当前活跃修订则跳过），并发布测试数据草稿。
-      // 仅元数据变更不产生新修订，无需发布。
-      const metaSnapshot = snapshotMetaDrafts()
-      applyProblem(await ensureCurrentRevisionIsPublished(problem.value!))
-      restoreMetaDrafts(metaSnapshot)
-      if (testdataPanel.value && !(await testdataPanel.value.publish(reason)))
-        return
-    }
+    const hadMetaChanges = metaChanged()
     try {
       await persistMeta()
     } catch (metaError) {
@@ -776,9 +892,17 @@ async function save(reason: string, publish: boolean) {
       )
       return
     }
-    if (publish) serverAutosavedAt.value = null
+    if (publish) {
+      // 所有配置先写入草稿，再显式发布题目修订和测试数据。
+      applyProblem(
+        await ensureCurrentRevisionIsPublished(problem.value!),
+        false,
+      )
+      if (!(await publishTestdata(reason))) return
+    }
+    clearDraftStash()
     successMessage.value = publish
-      ? payload || metaChanged()
+      ? payload || hadMetaChanges
         ? t('problemEditor.savedPublished')
         : t('problemEditor.publishedOnly')
       : payload
@@ -802,6 +926,7 @@ function restoreReason(revision: ProblemRevision) {
 
 async function restoreRevision(revision: ProblemRevision, reason: string) {
   restoringRevisionId.value = revision.id
+  await pendingServerAutosave
   errorMessage.value = ''
   successMessage.value = ''
   try {
@@ -836,6 +961,25 @@ const isRetracted = computed(
     problem.value?.currentRevision.state === 'retracted' ||
     Boolean(problem.value?.deletedAt),
 )
+const isRejudging = ref(false)
+const rejudgeDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
+async function rejudgeAll() {
+  if (isRejudging.value || !isPlatformAdmin.value) return
+  isRejudging.value = true
+  try {
+    const result = await submissionApi.rejudgeProblem(
+      slug.value,
+      t('problemEditor.rejudgeReason'),
+    )
+    successMessage.value = t('problemEditor.rejudgeQueued', {
+      count: result.queued,
+    })
+  } catch (error) {
+    errorMessage.value = getApiErrorMessage(error)
+  } finally {
+    isRejudging.value = false
+  }
+}
 const isExposing = ref(false)
 const deleteDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 const deleteConfirmMessage = computed(() =>
@@ -850,9 +994,11 @@ function askDelete() {
 
 /** 删除（回收站）：确认后 retract，修订历史完整保留。 */
 async function retractProblem(reason: string) {
+  isSaving.value = true
   actionMessage.value = ''
   errorMessage.value = ''
   try {
+    await pendingServerAutosave
     await problemApi.retract(slug.value, {
       reason: reason.trim() || t('problemEditor.reasons.autoRetract'),
     })
@@ -860,13 +1006,17 @@ async function retractProblem(reason: string) {
     actionMessage.value = t('problem.deleted')
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
+  } finally {
+    isSaving.value = false
   }
 }
 
 async function restoreProblem(reason: string) {
+  isSaving.value = true
   actionMessage.value = ''
   errorMessage.value = ''
   try {
+    await pendingServerAutosave
     applyProblem(
       await problemApi.restore(slug.value, {
         reason: reason.trim() || t('problemEditor.reasons.autoRestoreProblem'),
@@ -875,6 +1025,8 @@ async function restoreProblem(reason: string) {
     actionMessage.value = t('problem.restored')
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
+  } finally {
+    isSaving.value = false
   }
 }
 
@@ -884,6 +1036,7 @@ async function exposeProblem(reason: string) {
   isExposing.value = true
   actionMessage.value = ''
   try {
+    await pendingServerAutosave
     applyProblem(
       await problemApi.expose(slug.value, {
         exposed: !problem.value.isGloballyExposed,
@@ -936,6 +1089,7 @@ onMounted(() => {
   serverAutosaveTimer = window.setInterval(serverAutosaveTick, 60_000)
 })
 onBeforeUnmount(() => {
+  editorSession++
   window.clearInterval(draftTimer)
   window.clearInterval(serverAutosaveTimer)
 })
@@ -943,28 +1097,27 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="page problem-editor-page">
-    <a class="back-link" href="javascript:void(0)" @click.prevent="goBack">
+    <a
+      class="back-link"
+      href="javascript:void(0)"
+      @click.prevent="goBack"
+    >
       ← {{ isNew ? $t('problem.list') : $t('problem.detail') }}
     </a>
 
-    <div class="page-heading">
-      <div>
+    <div class="page-heading editor-heading">
+      <div class="editor-heading-title">
         <p class="eyebrow">
           {{ $t('personalProblem.title') }}
         </p>
         <h1>
           {{ isNew ? $t('personalProblem.new') : $t('personalProblem.edit') }}
         </h1>
-        <p v-if="draftSavedAt" class="muted draft-hint">
-          {{
-            $t('problemEditor.draft.savedAt', {
-              time: formatDateTime(new Date(draftSavedAt).toISOString()),
-            })
-          }}
-        </p>
       </div>
       <p class="muted editor-status">
-        <template v-if="isSaving"> {{ $t('common.loading') }}… </template>
+        <template v-if="isSaving">
+          {{ $t('common.loading') }}…
+        </template>
         <template
           v-else-if="revisionDirty || metaChanged() || testdataPanel?.dirty"
         >
@@ -972,9 +1125,69 @@ onBeforeUnmount(() => {
         </template>
       </p>
       <div class="heading-actions editor-save-actions">
+        <div
+          v-if="!isNew && (canManage || isPlatformAdmin)"
+          class="editor-manage-actions"
+          role="group"
+          :aria-label="$t('problemEditor.manage.title')"
+        >
+          <template v-if="canManage">
+            <button
+              v-if="!isRetracted"
+              type="button"
+              class="danger editor-action editor-action--danger"
+              :disabled="isLoading || isSaving"
+              @click="askDelete"
+            >
+              {{ $t('problemEditor.manage.delete') }}
+            </button>
+            <button
+              v-else
+              type="button"
+              class="secondary editor-action editor-action--restore"
+              :disabled="isLoading || isSaving"
+              @click="
+                restoreProblem(t('problemEditor.reasons.autoRestoreProblem'))
+              "
+            >
+              {{ $t('problemEditor.manage.restore') }}
+            </button>
+            <ReasonAction
+              v-if="problem && isPlatformAdmin && isDomainOwned"
+              :action-label="
+                problem.isGloballyExposed
+                  ? $t('problem.revokeExpose')
+                  : $t('problemEditor.manage.expose')
+              "
+              :auto-reason="
+                problem.isGloballyExposed
+                  ? $t('problem.reasons.revokeExpose')
+                  : $t('problem.reasons.expose')
+              "
+              button-class="secondary editor-action"
+              :disabled="isLoading || isSaving || isExposing"
+              @run="exposeProblem"
+            />
+          </template>
+          <button
+            v-if="isPlatformAdmin"
+            type="button"
+            class="secondary editor-action"
+            :disabled="isLoading || isRejudging || isSaving"
+            @click="rejudgeDialog?.show()"
+          >
+            {{
+              $t(
+                isRejudging
+                  ? 'problemEditor.rejudgingAll'
+                  : 'problemEditor.rejudgeAll',
+              )
+            }}
+          </button>
+        </div>
         <button
           type="button"
-          class="secondary"
+          class="secondary editor-action editor-action--neutral"
           :disabled="isLoading || isSaving || configUploads > 0 || isNew"
           :title="isNew ? $t('problemEditor.status.createFirst') : ''"
           @click="historyOpen = !historyOpen"
@@ -986,7 +1199,7 @@ onBeforeUnmount(() => {
             isSaving ? $t('common.loading') : $t('problemEditor.saveDraft')
           "
           :auto-reason="draftReason()"
-          button-class="secondary"
+          button-class="secondary editor-action"
           :disabled="isLoading || isSaving || configUploads > 0"
           @run="(reason: string) => save(reason, false)"
         />
@@ -995,14 +1208,18 @@ onBeforeUnmount(() => {
             isSaving ? $t('common.loading') : $t('problemEditor.savePublish')
           "
           :auto-reason="publishReason()"
-          button-class="primary"
+          button-class="primary editor-action editor-action--publish"
           :disabled="isLoading || isSaving || configUploads > 0"
           @run="(reason: string) => save(reason, true)"
         />
       </div>
     </div>
 
-    <div v-if="restoredDraftAt" class="card draft-restored" role="status">
+    <div
+      v-if="restoredDraftAt"
+      class="card draft-restored"
+      role="status"
+    >
       <span>
         {{
           $t('problemEditor.draft.restored', {
@@ -1010,298 +1227,343 @@ onBeforeUnmount(() => {
           })
         }}
       </span>
-      <button type="button" class="secondary" @click="discardDraft">
+      <button
+        type="button"
+        class="secondary"
+        @click="discardDraft"
+      >
         {{ $t('problemEditor.draft.discard') }}
       </button>
     </div>
 
-    <div v-if="isLoading" class="card status-card">
+    <div
+      v-if="isLoading"
+      class="card status-card"
+    >
       {{ $t('common.loading') }}
     </div>
     <template v-else>
-      <div
-        v-if="!isNew"
-        class="tabs editor-tabs"
-        role="tablist"
-        :aria-label="$t('problemEditor.editorTabs.label')"
-      >
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="editorPanel === 'statement'"
-          :class="{ active: editorPanel === 'statement' }"
-          @click="editorPanel = 'statement'"
-        >
-          {{ $t('problemEditor.editorTabs.statement') }}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="editorPanel === 'config'"
-          :class="{ active: editorPanel === 'config' }"
-          @click="editorPanel = 'config'"
-        >
-          {{ $t('problemEditor.editorTabs.config') }}
-        </button>
-        <button
+      <div class="editor-workspace">
+        <div
           v-if="!isNew"
-          type="button"
-          role="tab"
-          :aria-selected="editorPanel === 'testdata'"
-          :class="{ active: editorPanel === 'testdata' }"
-          @click="editorPanel = 'testdata'"
+          class="editor-tabs"
+          role="tablist"
+          :aria-label="$t('problemEditor.editorTabs.label')"
         >
-          {{ $t('problemEditor.editorTabs.testdata') }}
-        </button>
-        <button
-          v-if="!isNew && canManage"
-          type="button"
-          role="tab"
-          :aria-selected="editorPanel === 'grants'"
-          :class="{ active: editorPanel === 'grants' }"
-          @click="editorPanel = 'grants'"
-        >
-          {{ $t('problemEditor.editorTabs.grants') }}
-        </button>
-      </div>
-
-      <form
-        v-if="editorPanel === 'config'"
-        class="card form-grid"
-        @submit.prevent="save(draftReason(), false)"
-      >
-        <!-- 归属说明：可见性由创建上下文的域决定，不可选择 -->
-        <p class="span-2 domain-ownership-notice">
-          {{ $t(visibilityConcept.noticeKey) }}
-          <span class="mono">
-            ({{ visibilityConcept.problemVisibility }})
-          </span>
-        </p>
-        <div class="span-2 problem-config-grid">
-          <div class="form-grid problem-config-fields">
-            <label>
-              {{ $t('problemEditor.fields.slug') }}
-              <input
-                v-model="slugValue"
-                :disabled="!isNew"
-                required
-                pattern="[a-z0-9][a-z0-9_\-]+"
-                minlength="2"
-                maxlength="128"
-              />
-            </label>
-            <label>
-              {{ $t('problemEditor.fields.bank') }}
-              <select v-model="bankId" :disabled="!isNew">
-                <option v-for="bank in banks" :key="bank.id" :value="bank.id">
-                  {{ bank.displayName }}
-                </option>
-              </select>
-            </label>
-            <label>
-              {{ $t('problemEditor.fields.type') }}
-              <select v-model="typeCode">
-                <option
-                  v-for="type in types"
-                  :key="type.code"
-                  :value="type.code"
-                >
-                  {{ type.displayName }}
-                </option>
-              </select>
-            </label>
-            <label>
-              {{ $t('problemEditor.fields.difficulty') }}
-              <input
-                v-model.number="difficulty"
-                type="number"
-                min="0"
-                step="1"
-              />
-            </label>
-          </div>
-        </div>
-        <div class="editor-field span-2">
-          <span class="field-label">{{ $t('problemEditor.fields.tags') }}</span>
-          <TagInput v-model="tagDraft" />
-          <p class="muted field-hint">
-            {{ $t('tag.hint') }}
-          </p>
-        </div>
-        <div class="editor-field span-2">
-          <span class="field-label">{{
-            $t('problemEditor.fields.languages')
-          }}</span>
-          <LanguageManager v-model="languageDraft" :catalog="languageCatalog" />
-          <p class="muted field-hint">
-            {{ $t('problemEditor.languagesHint') }}
-          </p>
-        </div>
-        <div class="span-2">
-          <JudgeConfigEditor
-            :key="typeCode"
-            v-model="typeConfig"
-            :type="typeCode"
-            :slug="isNew ? undefined : slug"
-            @busy="configBusy"
-          />
-        </div>
-      </form>
-
-      <TestdataWorkspacePanel
-        v-else-if="editorPanel === 'testdata'"
-        ref="testdataPanel"
-        :slug="slug"
-        :problem-limits="{
-          timeLimitMs: timeLimitMs,
-          memoryLimitKb: memoryLimitKb,
-        }"
-        :problem-type="typeCode"
-        @problem-limits-changed="
-          (v) => {
-            timeLimitMs = v.timeLimitMs
-            memoryLimitKb = v.memoryLimitKb
-          }
-        "
-        @set-judge-asset="applyJudgeAsset"
-      />
-
-      <ProblemGrantsPanel v-else-if="editorPanel === 'grants'" :slug="slug" />
-
-      <template v-else-if="editorPanel === 'statement'">
-        <!-- 新建态：本页只收集 slug + 题面，其余配置创建后在完整编辑页填。 -->
-        <label v-if="isNew" class="new-problem-slug">
-          {{ $t('problemEditor.fields.slug') }}
-          <input
-            v-model="slugValue"
-            pattern="[a-z0-9][a-z0-9_\-]+"
-            maxlength="64"
-            required
-          />
-        </label>
-        <div class="tabs language-tabs">
-          <div
-            v-for="form in branchForms"
-            :key="form.id"
-            class="branch-tab"
-            :class="{
-              active: selectedForm?.id === form.id,
-              editing: renamingId === form.id,
-              'has-title-error': !form.title.trim(),
-            }"
-            @click="selectedBranchId = form.id"
-            @dblclick.prevent="startRename(form)"
-          >
-            <template v-if="renamingId === form.id">
-              <input
-                ref="renameInputs"
-                v-model="renameDraft"
-                class="branch-rename-input"
-                maxlength="64"
-                @keydown.enter.prevent="commitRename"
-                @keydown.esc.prevent="cancelRename"
-                @blur="commitRename"
-                @click.stop
-              />
-            </template>
-            <template v-else>
-              <span
-                class="branch-tab-name"
-                :title="$t('problemEditor.renameHint')"
-                >{{ form.branch }}</span
-              >
-              <span v-if="form.language" class="branch-tab-lang">{{
-                form.language
-              }}</span>
-              <span
-                class="branch-tab-close"
-                :title="$t('problemEditor.removeBranch')"
-                @click.stop="removeBranch(form)"
-                >×</span
-              >
-            </template>
-          </div>
           <button
             type="button"
-            class="branch-add"
-            :title="$t('problemEditor.addBranch')"
-            @click="addBranch"
+            role="tab"
+            :aria-selected="editorPanel === 'statement'"
+            :class="{ active: editorPanel === 'statement' }"
+            @click="editorPanel = 'statement'"
           >
-            +
+            {{ $t('problemEditor.editorTabs.statement') }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="editorPanel === 'config'"
+            :class="{ active: editorPanel === 'config' }"
+            @click="editorPanel = 'config'"
+          >
+            {{ $t('problemEditor.editorTabs.config') }}
+          </button>
+          <button
+            v-if="!isNew"
+            type="button"
+            role="tab"
+            :aria-selected="editorPanel === 'testdata'"
+            :class="{ active: editorPanel === 'testdata' }"
+            @click="editorPanel = 'testdata'"
+          >
+            {{ $t('problemEditor.editorTabs.testdata') }}
+          </button>
+          <button
+            v-if="!isNew && canAssignGrants"
+            type="button"
+            role="tab"
+            :aria-selected="editorPanel === 'grants'"
+            :class="{ active: editorPanel === 'grants' }"
+            @click="editorPanel = 'grants'"
+          >
+            {{ $t('problemEditor.editorTabs.grants') }}
           </button>
         </div>
 
-        <section v-if="selectedForm" class="card locale-editor">
-          <div
-            class="statement-title"
-            :class="{ 'has-title-error': !selectedForm.title.trim() }"
+        <div class="editor-panel">
+          <form
+            v-if="editorPanel === 'config'"
+            class="card form-grid"
+            @submit.prevent="save(draftReason(), false)"
           >
-            <input
-              ref="titleInput"
-              v-model="selectedForm.title"
-              class="statement-title-input"
-              maxlength="255"
-              :aria-label="$t('problemEditor.fields.title')"
-              :placeholder="$t('problemEditor.fields.titlePlaceholder')"
-              :aria-invalid="!selectedForm.title.trim()"
-              :aria-describedby="
-                !selectedForm.title.trim() ? 'statement-title-error' : undefined
-              "
-              required
-            />
-          </div>
-          <p
-            v-if="!selectedForm.title.trim()"
-            id="statement-title-error"
-            class="title-error"
-            role="alert"
-          >
-            {{ $t('statement.titleRequired') }}
-          </p>
-          <StatementEditor
-            :key="selectedForm.id"
-            v-model="branchForms[branchForms.indexOf(selectedForm)]"
-          >
-            <template #branch-language>
-              <select
-                v-model="selectedForm.language"
-                class="branch-lang-select"
-                :aria-label="$t('problemEditor.branchLanguage')"
-              >
-                <option value="">
-                  {{ $t('problemEditor.branchLanguageNone') }}
-                </option>
-                <option value="zh-CN">{{ $t('locale.zhCN') }}</option>
-                <option value="en-US">{{ $t('locale.enUS') }}</option>
-              </select>
-            </template>
-            <template #branch-actions>
-              <span class="branch-tools">
-                <button
-                  type="button"
-                  class="secondary"
-                  :disabled="branchForms.indexOf(selectedForm) === 0"
-                  :title="$t('problemEditor.moveBranchLeft')"
-                  @click="moveBranch(selectedForm, -1)"
-                >
-                  ←
-                </button>
-                <button
-                  type="button"
-                  class="secondary"
-                  :disabled="
-                    branchForms.indexOf(selectedForm) === branchForms.length - 1
-                  "
-                  :title="$t('problemEditor.moveBranchRight')"
-                  @click="moveBranch(selectedForm, 1)"
-                >
-                  →
-                </button>
+            <!-- 归属说明：可见性由创建上下文的域决定，不可选择 -->
+            <p class="span-2 domain-ownership-notice">
+              {{ $t(visibilityConcept.noticeKey) }}
+              <span class="mono">
+                ({{ visibilityConcept.problemVisibility }})
               </span>
-            </template>
-          </StatementEditor>
-        </section>
-      </template>
+            </p>
+            <div class="span-2 problem-config-grid">
+              <div class="form-grid problem-config-fields">
+                <label>
+                  {{ $t('problemEditor.fields.slug') }}
+                  <input
+                    v-model="slugValue"
+                    :disabled="!isNew"
+                    required
+                    pattern="[a-z0-9][a-z0-9_\-]+"
+                    minlength="2"
+                    maxlength="128"
+                  >
+                </label>
+                <label>
+                  {{ $t('problemEditor.fields.bank') }}
+                  <select
+                    v-model="bankId"
+                    :disabled="!isNew"
+                  >
+                    <option
+                      v-for="bank in banks"
+                      :key="bank.id"
+                      :value="bank.id"
+                    >
+                      {{ bank.displayName }}
+                    </option>
+                  </select>
+                </label>
+                <label>
+                  {{ $t('problemEditor.fields.type') }}
+                  <select v-model="typeCode">
+                    <option
+                      v-for="type in types"
+                      :key="type.code"
+                      :value="type.code"
+                    >
+                      {{ type.displayName }}
+                    </option>
+                  </select>
+                </label>
+                <label>
+                  {{ $t('problemEditor.fields.difficulty') }}
+                  <input
+                    v-model.number="difficulty"
+                    type="number"
+                    min="0"
+                    step="1"
+                  >
+                </label>
+              </div>
+            </div>
+            <div class="editor-field span-2">
+              <span class="field-label">{{
+                $t('problemEditor.fields.tags')
+              }}</span>
+              <TagInput v-model="tagDraft" />
+              <p class="muted field-hint">
+                {{ $t('tag.hint') }}
+              </p>
+            </div>
+            <details class="editor-field span-2 language-settings">
+              <summary class="field-label">
+                {{ $t('problemEditor.fields.languages') }}
+                <span class="muted">{{
+                  $t('workspaceUpdates.selectedLanguages', {
+                    count: languageDraft.length,
+                  })
+                }}</span>
+              </summary>
+              <LanguageManager
+                v-model="languageDraft"
+                :catalog="languageCatalog"
+              />
+              <p class="muted field-hint">
+                {{ $t('problemEditor.languagesHint') }}
+              </p>
+            </details>
+            <div class="span-2">
+              <JudgeConfigEditor
+                :key="typeCode"
+                v-model="typeConfig"
+                :type="typeCode"
+                :slug="isNew ? undefined : slug"
+                @busy="configBusy"
+              />
+            </div>
+          </form>
+
+          <TestdataWorkspacePanel
+            v-else-if="editorPanel === 'testdata'"
+            ref="testdataPanel"
+            :slug="slug"
+            :problem-limits="{
+              timeLimitMs: timeLimitMs,
+              memoryLimitKb: memoryLimitKb,
+            }"
+            :problem-type="typeCode"
+            @problem-limits-changed="
+              (v) => {
+                timeLimitMs = v.timeLimitMs
+                memoryLimitKb = v.memoryLimitKb
+              }
+            "
+            @set-judge-asset="applyJudgeAsset"
+          />
+
+          <ProblemGrantsPanel
+            v-else-if="editorPanel === 'grants' && canAssignGrants"
+            :slug="slug"
+          />
+
+          <template v-else-if="editorPanel === 'statement'">
+            <!-- 新建态：本页只收集 slug + 题面，其余配置创建后在完整编辑页填。 -->
+            <label
+              v-if="isNew"
+              class="new-problem-slug"
+            >
+              {{ $t('problemEditor.fields.slug') }}
+              <input
+                v-model="slugValue"
+                pattern="[a-z0-9][a-z0-9_\-]+"
+                maxlength="64"
+                required
+              >
+            </label>
+            <div class="tabs language-tabs">
+              <div
+                v-for="form in branchForms"
+                :key="form.id"
+                class="branch-tab"
+                :class="{
+                  active: selectedForm?.id === form.id,
+                  editing: renamingId === form.id,
+                  'has-title-error': !form.title.trim(),
+                }"
+                @click="selectedBranchId = form.id"
+                @dblclick.prevent="startRename(form)"
+              >
+                <template v-if="renamingId === form.id">
+                  <input
+                    ref="renameInputs"
+                    v-model="renameDraft"
+                    class="branch-rename-input"
+                    maxlength="64"
+                    @keydown.enter.prevent="commitRename"
+                    @keydown.esc.prevent="cancelRename"
+                    @blur="commitRename"
+                    @click.stop
+                  >
+                </template>
+                <template v-else>
+                  <span
+                    class="branch-tab-name"
+                    :title="$t('problemEditor.renameHint')"
+                  >{{ form.branch }}</span>
+                  <span
+                    v-if="form.language"
+                    class="branch-tab-lang"
+                  >{{
+                    form.language
+                  }}</span>
+                  <span
+                    class="branch-tab-close"
+                    :title="$t('problemEditor.removeBranch')"
+                    @click.stop="removeBranch(form)"
+                  >×</span>
+                </template>
+              </div>
+              <button
+                type="button"
+                class="branch-add"
+                :title="$t('problemEditor.addBranch')"
+                @click="addBranch"
+              >
+                +
+              </button>
+            </div>
+
+            <section
+              v-if="selectedForm"
+              class="card locale-editor"
+            >
+              <div
+                class="statement-title"
+                :class="{ 'has-title-error': !selectedForm.title.trim() }"
+              >
+                <input
+                  ref="titleInput"
+                  v-model="selectedForm.title"
+                  class="statement-title-input"
+                  maxlength="255"
+                  :aria-label="$t('problemEditor.fields.title')"
+                  :placeholder="$t('problemEditor.fields.titlePlaceholder')"
+                  :aria-invalid="!selectedForm.title.trim()"
+                  :aria-describedby="
+                    !selectedForm.title.trim()
+                      ? 'statement-title-error'
+                      : undefined
+                  "
+                  required
+                >
+              </div>
+              <p
+                v-if="!selectedForm.title.trim()"
+                id="statement-title-error"
+                class="title-error"
+                role="alert"
+              >
+                {{ $t('statement.titleRequired') }}
+              </p>
+              <StatementEditor
+                :key="selectedForm.id"
+                v-model="branchForms[branchForms.indexOf(selectedForm)]"
+              >
+                <template #branch-language>
+                  <select
+                    v-model="selectedForm.language"
+                    class="branch-lang-select"
+                    :aria-label="$t('problemEditor.branchLanguage')"
+                  >
+                    <option value="">
+                      {{ $t('problemEditor.branchLanguageNone') }}
+                    </option>
+                    <option value="zh-CN">
+                      {{ $t('locale.zhCN') }}
+                    </option>
+                    <option value="en-US">
+                      {{ $t('locale.enUS') }}
+                    </option>
+                  </select>
+                </template>
+                <template #branch-actions>
+                  <span class="branch-tools">
+                    <button
+                      type="button"
+                      class="secondary"
+                      :disabled="branchForms.indexOf(selectedForm) === 0"
+                      :title="$t('problemEditor.moveBranchLeft')"
+                      @click="moveBranch(selectedForm, -1)"
+                    >
+                      ←
+                    </button>
+                    <button
+                      type="button"
+                      class="secondary"
+                      :disabled="
+                        branchForms.indexOf(selectedForm) ===
+                          branchForms.length - 1
+                      "
+                      :title="$t('problemEditor.moveBranchRight')"
+                      @click="moveBranch(selectedForm, 1)"
+                    >
+                      →
+                    </button>
+                  </span>
+                </template>
+              </StatementEditor>
+            </section>
+          </template>
+        </div>
+      </div>
 
       <RevisionHistoryDrawer
         :open="historyOpen"
@@ -1315,61 +1577,12 @@ onBeforeUnmount(() => {
       />
     </template>
 
-    <!-- 题目管理：测试数据/权限/删除/全站公开（原详情页侧栏动作收拢至此） -->
-    <section
-      v-if="editorPanel === 'config' && !isNew && canManage"
-      class="card problem-management"
-    >
-      <h2>{{ $t('problemEditor.manage.title') }}</h2>
-      <p v-if="actionMessage" class="success-note">
-        {{ actionMessage }}
-      </p>
-      <div class="button-row">
-        <button
-          type="button"
-          class="secondary"
-          @click="editorPanel = 'testdata'"
-        >
-          {{ $t('problemEditor.manage.testdata') }}
-        </button>
-        <button type="button" class="secondary" @click="editorPanel = 'grants'">
-          {{ $t('problemEditor.manage.grants') }}
-        </button>
-        <button
-          v-if="!isRetracted"
-          type="button"
-          class="danger"
-          @click="askDelete"
-        >
-          {{ $t('problemEditor.manage.delete') }}
-        </button>
-        <button
-          v-else
-          type="button"
-          class="secondary"
-          @click="restoreProblem(t('problemEditor.reasons.autoRestoreProblem'))"
-        >
-          {{ $t('problemEditor.manage.restore') }}
-        </button>
-        <ReasonAction
-          v-if="problem && isPlatformAdmin && isDomainOwned"
-          :action-label="
-            problem.isGloballyExposed
-              ? $t('problem.revokeExpose')
-              : $t('problemEditor.manage.expose')
-          "
-          :auto-reason="
-            problem.isGloballyExposed
-              ? $t('problem.reasons.revokeExpose')
-              : $t('problem.reasons.expose')
-          "
-          button-class="secondary"
-          :disabled="isExposing"
-          @run="exposeProblem"
-        />
-      </div>
-    </section>
-
+    <ConfirmDialog
+      ref="rejudgeDialog"
+      :title="$t('problemEditor.rejudgeAll')"
+      :message="$t('problemEditor.rejudgeConfirm')"
+      @confirm="rejudgeAll"
+    />
     <!-- 删除确认：进入回收站，管理员可随时恢复 -->
     <ConfirmDialog
       ref="deleteDialog"
@@ -1385,19 +1598,163 @@ onBeforeUnmount(() => {
 <style scoped>
 .problem-editor-page {
   --title-error: light-dark(#b91c1c, #f87171);
+  --editor-accent: light-dark(#0284c7, #38bdf8);
+}
+.editor-heading {
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin-bottom: 20px;
+}
+.editor-heading-title {
+  flex: none;
+}
+.editor-heading h1 {
+  margin: 4px 0 0;
+  font-size: 1.6rem;
+}
+.editor-status {
+  margin: 0;
+  font-size: 0.82rem;
+}
+.editor-save-actions,
+.editor-manage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.editor-save-actions {
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.editor-manage-actions {
+  gap: 6px;
+  padding-right: 10px;
+  border-right: 1px solid var(--border);
+}
+.editor-save-actions :deep(.editor-action) {
+  --action-color: light-dark(#0369a1, #7dd3fc);
+  --action-background: color-mix(
+    in srgb,
+    var(--action-color) 10%,
+    var(--surface)
+  );
+  --action-border: color-mix(in srgb, var(--action-color) 30%, var(--surface));
+  --button-hover-overlay: #38bdf81a;
+  min-height: 34px;
+  padding: 7px 12px;
+  border: 1px solid var(--action-border);
+  color: var(--action-color);
+  background: var(--action-background);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.editor-save-actions :deep(.editor-action--danger) {
+  --action-color: light-dark(#be123c, #fda4af);
+  --button-hover-overlay: #f43f5e1a;
+}
+.editor-save-actions :deep(.editor-action--restore) {
+  --action-color: light-dark(#15803d, #86efac);
+  --button-hover-overlay: #22c55e1a;
+}
+.editor-save-actions :deep(.editor-action--neutral) {
+  --action-color: var(--text);
+  --action-background: var(--surface);
+  --action-border: var(--border);
+}
+.editor-save-actions :deep(.editor-action--publish) {
+  --action-color: #fff;
+  --action-background: light-dark(#0284c7, #0369a1);
+  --action-border: var(--action-background);
+  --button-hover-overlay: #ffffff24;
+}
+.editor-save-actions :deep(.reason-caret) {
+  padding-inline: 6px;
+  border-left: 0;
+}
+.editor-workspace {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
 }
 .editor-tabs {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-  margin-top: 0;
+  display: flex;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 5px 5px 0 0;
+  background: var(--surface);
+  overflow-x: auto;
 }
 .editor-tabs button {
-  padding: 10px 16px;
-  font-weight: 700;
+  flex: none;
+  padding: 14px 24px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  color: var(--text);
+  background: transparent;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+.editor-tabs button:hover {
+  color: var(--editor-accent);
+  background: color-mix(in srgb, var(--editor-accent) 6%, var(--surface));
 }
 .editor-tabs button.active {
-  background: var(--primary);
-  color: white;
+  border-bottom-color: var(--editor-accent);
+  color: var(--editor-accent);
+  background: color-mix(in srgb, var(--editor-accent) 12%, var(--surface));
+}
+.editor-tabs button:focus-visible {
+  outline: 2px solid var(--editor-accent);
+  outline-offset: -4px;
+}
+.editor-panel {
+  min-width: 0;
+  padding: 20px;
+}
+.editor-panel > .card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.editor-panel > .language-tabs {
+  margin: 0 0 16px;
+}
+.editor-panel :deep(.testdata-panel) {
+  display: grid;
+  gap: 16px;
+}
+@media (max-width: 800px) {
+  .editor-save-actions {
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+}
+@media (max-width: 480px) {
+  .editor-manage-actions {
+    padding-right: 0;
+    border-right: 0;
+  }
+  .editor-tabs button {
+    flex: 1 0 auto;
+    padding: 12px;
+    font-size: 0.875rem;
+  }
+  .editor-panel {
+    padding: 14px;
+  }
 }
 .domain-ownership-notice {
   font-size: 13px;
@@ -1408,10 +1765,6 @@ onBeforeUnmount(() => {
 }
 .field-hint {
   font-size: 0.78rem;
-}
-.draft-hint {
-  font-size: 12px;
-  margin-top: 2px;
 }
 .draft-restored {
   display: flex;

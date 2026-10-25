@@ -251,7 +251,7 @@ const app=createApp({render:()=>h(RouterView,{key:router.currentRoute.value.path
   await page.getByRole('tab', { name: 'Statement', exact: true }).click()
   await page
     .locator('.page-heading button')
-    .filter({ hasText: /Save & publish/ })
+    .filter({ hasText: /Publish/ })
     .click()
   try {
     await page.waitForFunction(() =>

@@ -1,16 +1,11 @@
 <script setup lang="ts">
 import type { JudgeConfig } from '../judge-config'
-import { isDualSource } from '../judge-config'
+import { hasJudgeConfigNotice, isDualSource } from '../judge-config'
 defineProps<{ type: string; config: JudgeConfig }>()
 </script>
 <template>
   <aside
-    v-if="
-      type === 'interactive' ||
-        type === 'communication' ||
-        config.headers?.length ||
-        config.wrap
-    "
+    v-if="hasJudgeConfigNotice(type, config)"
     class="card judge-notice"
   >
     <p v-if="type === 'interactive' || type === 'communication'">
@@ -19,7 +14,12 @@ defineProps<{ type: string; config: JudgeConfig }>()
     <p v-if="isDualSource(type, config)">
       {{ $t('judgeConfig.dualHint') }}
     </p>
-    <p v-if="isDualSource(type, config) && (config.communication?.main || config.communication?.partner)">
+    <p
+      v-if="
+        isDualSource(type, config) &&
+          (config.communication?.main || config.communication?.partner)
+      "
+    >
       {{ $t('judgeConfig.perSourceWrapHint') }}
       <template v-if="config.communication?.main">
         {{ $t('judgeConfig.mainProgram') }}✓

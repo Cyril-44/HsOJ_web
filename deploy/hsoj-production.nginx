@@ -30,6 +30,14 @@ server {
     location /api/ {
         proxy_pass http://127.0.0.1:8080/;
 
+        # 200 MiB file content plus bounded multipart metadata.
+        client_max_body_size 204m;
+        client_body_timeout 120s;
+        proxy_request_buffering off;
+        proxy_send_timeout 600s;
+        error_page 413 = @api_upload_too_large;
+        error_page 502 503 504 = @api_unavailable;
+
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -42,5 +50,17 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
+    }
+
+    location @api_upload_too_large {
+        default_type application/json;
+        add_header Cache-Control "no-store" always;
+        return 413 '{"error":{"code":"request_too_large","message":"Upload request exceeds 204 MiB"}}';
+    }
+
+    location @api_unavailable {
+        default_type application/json;
+        add_header Cache-Control "no-store" always;
+        return 503 '{"error":{"code":"service_unavailable","message":"API temporarily unavailable"}}';
     }
 }

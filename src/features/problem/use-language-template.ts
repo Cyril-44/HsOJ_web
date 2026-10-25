@@ -10,7 +10,9 @@ export function useLanguageTemplate(
   problem: () => ProblemDetail | null,
   source: Ref<string>,
   languageRef: Ref<string>,
+  partnerSource?: Ref<string>,
 ) {
+  const sources = partnerSource ? [source, partnerSource] : [source]
   /** 当前编辑器内容对应的模板（用于判断"用户未修改"）。 */
   const lastTemplate = ref(source.value)
   const confirmVisible = ref(false)
@@ -20,7 +22,7 @@ export function useLanguageTemplate(
   function apply(next: string) {
     const template = templateFor(problem(), next)
     if (template !== undefined) {
-      source.value = template
+      for (const editor of sources) editor.value = template
       lastTemplate.value = template
     }
     languageRef.value = next
@@ -33,8 +35,9 @@ export function useLanguageTemplate(
   function switchTo(next: string): boolean {
     if (next === languageRef.value) return true
     const template = templateFor(problem(), next)
-    const unchanged =
-      !source.value.trim() || source.value === lastTemplate.value
+    const unchanged = sources.every(
+      (editor) => !editor.value.trim() || editor.value === lastTemplate.value,
+    )
     if (template === undefined || unchanged) {
       apply(next)
       return true
@@ -57,15 +60,5 @@ export function useLanguageTemplate(
     confirmVisible.value = false
   }
 
-  /** 400 语言门禁：回退到允许列表第一项（无模板不回填）。 */
-  function fallbackTo(next: string) {
-    apply(next)
-    const template = templateFor(problem(), next)
-    if (template !== undefined) {
-      source.value = template
-      lastTemplate.value = template
-    }
-  }
-
-  return { lastTemplate, confirmVisible, switchTo, confirm, cancel, fallbackTo }
+  return { lastTemplate, confirmVisible, switchTo, confirm, cancel }
 }

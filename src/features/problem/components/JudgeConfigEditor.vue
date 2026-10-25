@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { JudgeAsset, JudgeConfig, JudgeWrap } from '../judge-config'
+import {
+  communicationInteractorName,
+  switchCommunicationMode,
+  type CommunicationMode,
+  type JudgeAsset,
+  type JudgeConfig,
+  type JudgeWrap,
+} from '../judge-config'
 import JudgeAssetField from './JudgeAssetField.vue'
 const model = defineModel<JudgeConfig>({ required: true })
 const props = defineProps<{ type: string; slug?: string }>()
@@ -17,11 +24,9 @@ const checker = computed({
 })
 const mode = computed({
   get: () => model.value.communication?.mode ?? 'dual_source',
-  set: (value: 'dual_source' | 'single_source') => {
-    model.value.communication =
-      value === 'dual_source'
-        ? { mode: value }
-        : { mode: value, harness: { text: '' } }
+  set: (value: CommunicationMode) => {
+    switchCommunicationMode(model.value, value)
+    active.value = 'interactor'
   },
 })
 const judgeInInteractor = computed({
@@ -90,7 +95,10 @@ const wrapSections = computed<CodeSection[]>(() => {
     // 编辑器/上传命名用规范文件名，栏目标题用语义名。
     fileName: () =>
       ({
-        interactor: 'interactor.cpp',
+        interactor:
+          props.type === 'communication'
+            ? communicationInteractorName(mode.value)
+            : 'interactor.cpp',
         checker: 'checker.cpp',
         harness: 'harness.cpp',
         prepend: 'prepend.cpp',
@@ -104,7 +112,11 @@ const wrapSections = computed<CodeSection[]>(() => {
         t('judgeConfig.secInteractor'),
         () => Boolean(model.value.interactor),
         () => (model.value.interactor = { text: '' }),
-        () => delete model.value.interactor,
+        () => {
+          delete model.value.interactor
+          const communication = model.value.communication
+          if (communication?.interactors) delete communication.interactors[communication.mode]
+        },
         () => model.value.interactor,
         (value) => (model.value.interactor = value),
       ),
@@ -116,13 +128,22 @@ const wrapSections = computed<CodeSection[]>(() => {
         t('judgeConfig.secChecker'),
         () => model.value.checker?.kind === 'testlib',
         () => (model.value.checker = { kind: 'testlib', source: { text: '' } }),
-        () => (model.value.checker = { kind: checker.value === 'testlib' ? 'default' : checker.value }),
-        () => (model.value.checker?.kind === 'testlib' ? model.value.checker.source : undefined),
+        () =>
+          (model.value.checker = {
+            kind: checker.value === 'testlib' ? 'default' : checker.value,
+          }),
+        () =>
+          model.value.checker?.kind === 'testlib'
+            ? model.value.checker.source
+            : undefined,
         (value) => (model.value.checker = { kind: 'testlib', source: value }),
       ),
     )
   }
-  if (props.type === 'communication' && model.value.communication?.mode === 'single_source') {
+  if (
+    props.type === 'communication' &&
+    model.value.communication?.mode === 'single_source'
+  ) {
     out.push(
       mkWrap(
         'harness',
@@ -137,15 +158,13 @@ const wrapSections = computed<CodeSection[]>(() => {
         },
         () => {
           const communication = model.value.communication as
-            | { mode: string; harness?: JudgeAsset }
-            | undefined
+            { mode: string; harness?: JudgeAsset } | undefined
           if (communication) delete communication.harness
         },
         () =>
           (
             model.value.communication as
-              | { mode: string; harness?: JudgeAsset }
-              | undefined
+              { mode: string; harness?: JudgeAsset } | undefined
           )?.harness,
         (value) => {
           const communication = (model.value.communication ??= {
@@ -191,7 +210,10 @@ const wrapSections = computed<CodeSection[]>(() => {
       ),
     )
     // 双源通信：每份代码独立的前置/后置。
-    if (props.type === 'communication' && model.value.communication?.mode === 'dual_source') {
+    if (
+      props.type === 'communication' &&
+      model.value.communication?.mode === 'dual_source'
+    ) {
       for (const role of ['main', 'partner'] as const) {
         const roleLabel =
           role === 'main'
@@ -208,13 +230,15 @@ const wrapSections = computed<CodeSection[]>(() => {
               `${fieldLabel} · ${roleLabel}`,
               () => Boolean(model.value.communication?.[role]?.[field]),
               () =>
-                (((model.value.communication as { main?: JudgeWrap; partner?: JudgeWrap })[
-                  role
-                ] ??= {})[field] = { text: '' }),
+                (((
+                  model.value.communication as {
+                    main?: JudgeWrap
+                    partner?: JudgeWrap
+                  }
+                )[role] ??= {})[field] = { text: '' }),
               () => {
                 const communication = model.value.communication as
-                  | { main?: JudgeWrap; partner?: JudgeWrap }
-                  | undefined
+                  { main?: JudgeWrap; partner?: JudgeWrap } | undefined
                 const wrap = communication?.[role]
                 if (!wrap) return
                 delete wrap[field]
@@ -223,9 +247,12 @@ const wrapSections = computed<CodeSection[]>(() => {
               },
               () => model.value.communication?.[role]?.[field],
               (value) =>
-                (((model.value.communication as { main?: JudgeWrap; partner?: JudgeWrap })[
-                  role
-                ] ??= {})[field] = value),
+                (((
+                  model.value.communication as {
+                    main?: JudgeWrap
+                    partner?: JudgeWrap
+                  }
+                )[role] ??= {})[field] = value),
             ),
           )
         }
@@ -243,8 +270,8 @@ const firstSection = computed(
 )
 if (!active.value) active.value = firstSection.value
 
-const activeSection = computed(
-  () => wrapSections.value.find((item) => item.id === active.value),
+const activeSection = computed(() =>
+  wrapSections.value.find((item) => item.id === active.value),
 )
 const activeHeaderIndex = computed(() =>
   active.value.startsWith('header:')
@@ -291,7 +318,9 @@ function onWindowMouseDown(event: MouseEvent) {
   if (menu.value && !event.target.closest('.code-nav-menu')) menu.value = null
 }
 onMounted(() => window.addEventListener('mousedown', onWindowMouseDown))
-onBeforeUnmount(() => window.removeEventListener('mousedown', onWindowMouseDown))
+onBeforeUnmount(() =>
+  window.removeEventListener('mousedown', onWindowMouseDown),
+)
 </script>
 <template>
   <section class="judge-config">
@@ -311,15 +340,26 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', onWindowMouseDown)
       <label>{{ $t('judgeConfig.communication')
       }}<select v-model="mode">
         <option value="dual_source">{{ $t('judgeConfig.dual') }}</option>
+        <option value="shared_source">
+          {{ $t('workspaceUpdates.sharedSource') }}
+        </option>
         <option value="single_source">{{ $t('judgeConfig.single') }}</option>
       </select></label>
     </template>
+    <p
+      v-if="type === 'communication'"
+      class="muted"
+    >
+      {{ $t(mode === 'single_source' ? 'judgeConfig.singleRunHint' : mode === 'shared_source' ? 'workspaceUpdates.sharedSourceHint' : 'judgeConfig.sequentialHint') }}
+    </p>
     <!-- 交互/通信：interactor 判题模式 -->
     <template v-if="type === 'interactive' || type === 'communication'">
       <label class="checkbox-label"><input
         v-model="judgeInInteractor"
         type="checkbox"
-      >{{ $t('judgeConfig.judgeInInteractor') }}</label>
+      >{{
+        $t('judgeConfig.judgeInInteractor')
+      }}</label>
       <label v-if="model.judgeInInteractor">{{ $t('judgeConfig.scoreMax')
       }}<input
         v-model.number="scoreMaxDraft"
@@ -340,7 +380,9 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', onWindowMouseDown)
       <label class="checkbox-label"><input
         v-model="fileIOEnabled"
         type="checkbox"
-      >{{ $t('judgeConfig.fileIO') }}</label>
+      >{{
+        $t('judgeConfig.fileIO')
+      }}</label>
       <div
         v-if="model.fileIO"
         class="fileio-fields"
@@ -382,7 +424,7 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', onWindowMouseDown)
           <span class="dot" />{{ section.label }}
         </button>
         <button
-          v-for="(header, index) in headersAllowed ? model.headers ?? [] : []"
+          v-for="(header, index) in headersAllowed ? (model.headers ?? []) : []"
           :key="`header:${index}`"
           type="button"
           :class="{ active: active === `header:${index}`, armed: true }"
@@ -428,6 +470,7 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', onWindowMouseDown)
           </p>
           <JudgeAssetField
             v-else
+            :key="`${type}-${mode}-${activeSection.id}`"
             :model-value="activeSection.asset()!"
             :label="activeSection.fileName()"
             :slug="slug"
@@ -455,6 +498,7 @@ onBeforeUnmount(() => window.removeEventListener('mousedown', onWindowMouseDown)
             placeholder="lib.h"
           ></label>
           <JudgeAssetField
+            :key="`header-${activeHeaderIndex}`"
             v-model="activeHeader.source"
             :label="activeHeader.name || 'header.h'"
             :slug="slug"

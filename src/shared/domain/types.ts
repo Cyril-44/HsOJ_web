@@ -78,6 +78,13 @@ export type PermissionVerdict = {
 }
 
 /** 域的基本档案（全局域为静态站点信息，团队域来自 DomainProfile）。 */
+export type HomeCountdown = {
+  id: string
+  name: string
+  /** Calendar date YYYY-MM-DD, interpreted on the viewer's local calendar. */
+  date: string
+}
+
 export type DomainProfile = {
   id: string
   kind: DomainKind
@@ -85,6 +92,7 @@ export type DomainProfile = {
   slug?: string
   /** 团队签名 / 一句话简介。 */
   description?: string
+  countdowns?: HomeCountdown[]
   /** 团队图标 URL；空则前端用首字母占位。 */
   iconUrl?: string
   isPublic?: boolean

@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import JudgeConfigNotice from '../features/problem/components/JudgeConfigNotice.vue'
+import JudgeConfigInfo from '../features/problem/components/JudgeConfigInfo.vue'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
-import type {
-  ProblemDetail,
-  ProblemRevision,
-  TranslationTask,
-} from '../features/problem/types'
+import type { ProblemDetail, TranslationTask } from '../features/problem/types'
 import {
   acceptancePercent,
   difficultyBadge,
@@ -18,7 +14,6 @@ import {
 import { useAuthStore } from '../features/auth/stores/auth'
 import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
 import { availableContents, selectContent } from '../features/problem/statement'
-import ReasonAction from '../shared/components/ReasonAction.vue'
 import { useUserNames } from '../shared/user-names/useUserNames'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
@@ -48,12 +43,9 @@ const problem = ref<ProblemDetail | null>(null)
 const selectedBranch = ref(
   typeof route.query.branch === 'string' ? route.query.branch : '',
 )
-const view = ref<'statement' | 'revisions' | 'grants'>('statement')
 const isLoading = ref(true)
 const hasError = ref(false)
 const errorMessage = useNotificationMessage('error')
-const actionMessage = useNotificationMessage('success')
-const restoringRevisionId = ref('')
 
 const currentRevision = computed(() => problem.value?.currentRevision)
 const content = computed(() =>
@@ -114,7 +106,6 @@ async function loadProblem() {
 
 const mySubmissions = ref<SubmissionView[]>([])
 const relatedContests = ref<ContestRules[]>([])
-const translationTasks = ref<TranslationTask[]>([])
 /**
  * 可翻译目标语言：两个系统语言始终可选——重译已有语言、甚至同语言润色
  * 都允许，全部交给 LLM 处理；源 = 当前打开的分支。
@@ -158,7 +149,6 @@ async function pollTask(taskId: string) {
       translateError.value = getApiErrorMessage(error)
       return
     }
-    translationTasks.value.push(task)
     if (task.status === 'done') {
       translateOk.value = t('translation.done')
       await loadProblem()
@@ -175,8 +165,6 @@ async function pollTask(taskId: string) {
     }
   }
 }
-
-
 
 /** 分数展示：去掉多余尾零（点数制可能出现 33.33）。 */
 function formatScore(value: number): string {
@@ -233,29 +221,6 @@ function formatContestTime(iso: string): string {
   return new Date(iso).toLocaleDateString()
 }
 
-function restoreRevisionReason(revision: ProblemRevision) {
-  return t('problemEditor.reasons.restore', {
-    revisionNo: revision.revisionNo,
-  })
-}
-
-async function restoreRevision(revision: ProblemRevision, reason: string) {
-  if (!problem.value) return
-  restoringRevisionId.value = revision.id
-  actionMessage.value = ''
-  try {
-    problem.value = await problemApi.restoreRevision(slug.value, revision.id, {
-      reason: reason.trim() || restoreRevisionReason(revision),
-    })
-    syncSelectedBranch()
-    actionMessage.value = t('problem.revisionRestored')
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    restoringRevisionId.value = ''
-  }
-}
-
 /** 操作主体：解析为显示名（缓存），自己显示"我"，未解析显示截断 id。 */
 const { names: userNames, resolve: resolveUserName } = useUserNames()
 function actorLabel(actorId: string | undefined): string {
@@ -263,18 +228,9 @@ function actorLabel(actorId: string | undefined): string {
   if (actorId === auth.user?.id) return t('common.currentUser')
   return userNames.value.get(actorId) ?? `${actorId.slice(0, 8)}…`
 }
-function actorLink(actorId: string | undefined) {
-  return actorId ? `/users/${actorId}/profile` : ''
-}
 watch(
-  () =>
-    `${problem.value?.revisions?.map((r) => r.createdBy).join(',') ?? ''}|${problem.value?.metaUpdatedBy ?? ''}|${translationTasks.value.length}`,
-  () => {
-    for (const revision of problem.value?.revisions ?? [])
-      resolveUserName(revision.createdBy)
-    resolveUserName(problem.value?.metaUpdatedBy)
-    for (const task of translationTasks.value) resolveUserName(task.actor)
-  },
+  () => problem.value?.metaUpdatedBy,
+  (actor) => resolveUserName(actor),
 )
 
 function formatDateTime(value: string | null) {
@@ -329,63 +285,38 @@ onMounted(loadProblem)
     <template v-else-if="problem">
       <div class="page-heading">
         <div>
-          <p class="eyebrow">
-            {{ problem.bank.displayName }} /
-            {{ problem.currentRevision.typeCode }}
-          </p>
-          <h1>
-            {{ content?.title ?? problem.slug }}
-            <span
-              v-if="problem.isGloballyExposed"
-              class="problem-domain-badge"
-              :title="$t('problem.isGloballyExposed')"
-            >🌐</span>
+          <h1 class="problem-title">
+            <JudgeConfigInfo
+              :type="problem.currentRevision.typeCode"
+              :config="problem.currentRevision.typeConfig ?? {}"
+            />
+            <span class="problem-title-text">{{ content?.title ?? problem.slug }}
+              <span
+                v-if="problem.isGloballyExposed"
+                class="problem-domain-badge"
+                :title="$t('problem.isGloballyExposed')"
+              >🌐</span>
+            </span>
           </h1>
-          <p class="mono muted">
-            {{ problem.slug }}
-          </p>
         </div>
       </div>
 
-      <!-- 左主列（题面/历史/权限） + 右侧栏（上按钮、下信息），LOJ 风格 -->
+      <!-- 左侧题面与右侧操作、信息栏 -->
       <div class="problem-detail-layout">
         <div class="problem-detail-main">
-          <JudgeConfigNotice
-            :type="problem.currentRevision.typeCode"
-            :config="problem.currentRevision.typeConfig ?? {}"
-          />
-          <div class="tabs">
-            <button
-              :class="{ active: view === 'statement' }"
-              type="button"
-              @click="view = 'statement'"
+          <article class="card problem-detail">
+            <StatementRenderer
+              v-if="content"
+              :key="content.branch"
+              :content="content"
             >
-              {{ $t('problem.statement') }}
-            </button>
-            <button
-              :class="{ active: view === 'revisions' }"
-              type="button"
-              @click="view = 'revisions'"
-            >
-              {{ $t('problem.revisionHistory') }}
-            </button>
-            <button
-              :class="{ active: view === 'grants' }"
-              type="button"
-              @click="view = 'grants'"
-            >
-              {{ $t('problem.grants') }}
-            </button>
-          </div>
-
-          <article
-            v-if="view === 'statement'"
-            class="card problem-detail"
-          >
-            <div class="inline-toolbar">
-              <label class="compact-label">
-                {{ $t('problem.branch') }}
-                <select v-model="selectedBranch">
+              <template #header-actions>
+                <select
+                  v-model="selectedBranch"
+                  class="branch-select"
+                  :aria-label="$t('problem.branch')"
+                  :title="selectedBranch"
+                >
                   <option
                     v-for="item in availableBranches"
                     :key="item"
@@ -394,99 +325,9 @@ onMounted(loadProblem)
                     {{ item }}
                   </option>
                 </select>
-              </label>
-            </div>
-            <StatementRenderer
-              v-if="content"
-              :key="content.branch"
-              :content="content"
-            />
+              </template>
+            </StatementRenderer>
           </article>
-
-          <section
-            v-else-if="view === 'revisions'"
-            class="card data-table revision-history"
-          >
-            <div class="data-row data-head revision-grid">
-              <span>{{ $t('problem.revision') }}</span>
-              <span>{{ $t('problem.state') }}</span>
-              <span>{{ $t('problem.visibility') }}</span>
-              <span>{{ $t('problemEditor.changedBy') }}</span>
-              <span>{{ $t('problemEditor.reason') }}</span>
-              <span>{{ $t('problem.createdAt') }}</span>
-              <span>{{ $t('problem.publishedAt') }}</span>
-              <span>{{ $t('common.actions') }}</span>
-            </div>
-            <div
-              v-for="revision in problem.revisions"
-              :key="revision.id"
-              class="data-row revision-grid"
-            >
-              <span>#{{ revision.revisionNo }}</span>
-              <span>{{ revision.state }}</span>
-              <span>{{ revision.visibility }}</span>
-              <RouterLink
-                class="meta-actor"
-                :to="actorLink(revision.createdBy)"
-                :title="revision.createdBy"
-              >
-                {{ actorLabel(revision.createdBy) }}
-              </RouterLink>
-              <span class="table-note">
-                {{ revision.reason || '—' }}
-              </span>
-              <span>{{ formatDateTime(revision.createdAt) }}</span>
-              <span>{{ formatDateTime(revision.publishedAt) }}</span>
-              <span class="table-actions">
-                <ReasonAction
-                  :action-label="$t('common.restore')"
-                  :auto-reason="restoreRevisionReason(revision)"
-                  button-class="small-button"
-                  :disabled="
-                    restoringRevisionId === revision.id ||
-                      revision.id === problem.currentRevisionId
-                  "
-                  @run="(reason: string) => restoreRevision(revision, reason)"
-                />
-              </span>
-            </div>
-          </section>
-
-          <div
-            v-else
-            class="card data-table"
-          >
-            <p
-              v-if="problem.grants.length === 0"
-              class="muted"
-            >
-              {{ $t('common.empty') }}
-            </p>
-            <template v-else>
-              <div class="data-row data-head grant-grid">
-                <span>{{ $t('problem.grantFields.subject') }}</span>
-                <span>{{ $t('problem.grantFields.permission') }}</span>
-                <span>{{ $t('problem.grantFields.effect') }}</span>
-                <span>{{ $t('problem.grantFields.expiresAt') }}</span>
-                <span>{{ $t('problem.grantFields.createdAt') }}</span>
-              </div>
-              <div
-                v-for="grant in problem.grants"
-                :key="grant.id"
-                class="data-row grant-grid"
-              >
-                <span>
-                  {{ grant.subjectKind }}
-                  <br>
-                  <span class="mono table-note">{{ grant.subjectId }}</span>
-                </span>
-                <span>{{ grant.permission }}</span>
-                <span>{{ grant.effect }}</span>
-                <span>{{ formatDateTime(grant.expiresAt) }}</span>
-                <span>{{ formatDateTime(grant.createdAt) }}</span>
-              </div>
-            </template>
-          </div>
         </div>
 
         <aside class="problem-sidebar">
@@ -533,7 +374,9 @@ onMounted(loadProblem)
               {{
                 isTranslating
                   ? $t('translation.running')
-                  : $t('translation.toBranch', { language: languageLabel(target) })
+                  : $t('translation.toBranch', {
+                    language: languageLabel(target),
+                  })
               }}
             </button>
           </nav>
@@ -553,7 +396,9 @@ onMounted(loadProblem)
                   <span
                     v-else
                     class="muted"
-                  >{{ $t('problem.info.notSubmitted') }}</span>
+                  >{{
+                    $t('problem.info.notSubmitted')
+                  }}</span>
                 </dd>
               </div>
               <div>
@@ -566,7 +411,9 @@ onMounted(loadProblem)
                   <span
                     v-else
                     class="muted"
-                  >{{ $t('problem.difficultyUnrated') }}</span>
+                  >{{
+                    $t('problem.difficultyUnrated')
+                  }}</span>
                 </dd>
               </div>
               <div>
@@ -588,7 +435,9 @@ onMounted(loadProblem)
                     v-if="problem.stats"
                     class="muted side-info-note"
                   >
-                    {{ problem.stats.acceptedCount }}/{{ problem.stats.submissionCount }}
+                    {{ problem.stats.acceptedCount }}/{{
+                      problem.stats.submissionCount
+                    }}
                   </span>
                 </dd>
               </div>
@@ -686,6 +535,15 @@ onMounted(loadProblem)
 </template>
 
 <style scoped>
+.problem-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.problem-title-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .problem-detail-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
@@ -696,6 +554,21 @@ onMounted(loadProblem)
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+.problem-detail {
+  margin-top: 0;
+}
+.branch-select {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: min(9rem, 45%);
+  height: 28px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
 }
 .problem-sidebar {
   display: flex;
@@ -716,7 +589,7 @@ onMounted(loadProblem)
   border-top: 1px solid var(--border);
 }
 
-/* 行基础样式：RouterLink 行与 ReasonAction 内部按钮共用同一套声明 */
+/* 行基础样式 */
 .side-action,
 .side-actions :deep(.side-action) {
   display: flex;
@@ -735,7 +608,9 @@ onMounted(loadProblem)
   text-align: left;
   text-decoration: none;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 .side-action:hover:not(:disabled),
 .side-actions :deep(.side-action:hover:not(:disabled)) {
@@ -751,7 +626,7 @@ onMounted(loadProblem)
 /* 行图标：线性 SVG 以 currentColor 着色（mask），主题自适应 */
 .side-action::before,
 .side-actions :deep(.side-action)::before {
-  content: "";
+  content: '';
   width: 16px;
   height: 16px;
   flex: none;

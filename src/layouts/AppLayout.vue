@@ -984,6 +984,47 @@ async function logout() {
 
 /* 移动端/小屏幕适配 */
 @media (max-width: 700px) {
+  .app-shell.navigation-top {
+    --topbar-height: 144px;
+  }
+
+  .navigation-top .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 8px 16px;
+  }
+
+  .navigation-top .topbar-left {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    flex: none;
+    gap: 8px;
+  }
+
+  .navigation-top .top-navigation {
+    grid-column: 1 / -1;
+    flex-wrap: nowrap;
+    width: 100%;
+    margin: 0;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .navigation-top .top-navigation .nav-item {
+    flex-shrink: 0;
+  }
+
+  .navigation-top .toolbar {
+    flex: none;
+    align-self: flex-end;
+  }
+
+  .navigation-top .user-name {
+    display: none;
+  }
+
   .app-shell.navigation-side.side-submode-icon,
   .app-shell.navigation-side.side-submode-expanded,
   .app-shell.navigation-side.side-submode-hidden {

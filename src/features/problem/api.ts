@@ -16,6 +16,7 @@ import type {
   ProblemType,
   IdeRunResult,
   LanguageCatalogEntry,
+  BatchProblemGrants,
   TranslationTask,
   DeletedProblemSummary,
   ProblemUpdateRequest,
@@ -66,7 +67,10 @@ export const problemApi = {
       page?: number
       pageSize?: number
     } = {},
-  ) => unwrapResponse<Paged<ProblemSummary>>(http.get('/problems', { params: query })),
+  ) =>
+    unwrapResponse<Paged<ProblemSummary>>(
+      http.get('/problems', { params: query }),
+    ),
   create: (payload: ProblemCreateRequest) =>
     unwrapResponse<ProblemDetail>(http.post('/problems', payload)),
   detail: (slug: string) =>
@@ -78,7 +82,9 @@ export const problemApi = {
    * tags 全量替换、未知标签名即时入字典。
    */
   updateMeta: (slug: string, payload: ProblemMetaUpdateRequest) =>
-    unwrapResponse<ProblemDetail>(http.patch(`/problems/${slug}/meta`, payload)),
+    unwrapResponse<ProblemDetail>(
+      http.patch(`/problems/${slug}/meta`, payload),
+    ),
   retract: (slug: string, payload: PrivilegedReason) =>
     http.delete(`/problems/${slug}`, { data: payload }).then(() => undefined),
   restore: (slug: string, payload: PrivilegedReason) =>
@@ -98,13 +104,20 @@ export const problemApi = {
     slug: string,
     payload: { targetLocale: string; sourceBranch?: string },
   ) =>
-    unwrapResponse<TranslationTask>(http.post(`/problems/${slug}/translate`, payload)),
+    unwrapResponse<TranslationTask>(
+      http.post(`/problems/${slug}/translate`, payload),
+    ),
   /** 轮询翻译任务直至 done/failed。 */
   translateTask: (taskId: string) =>
     unwrapResponse<TranslationTask>(http.get(`/translate/tasks/${taskId}`)),
-  /** 在线 IDE：同步编译运行一个样例输入（后端最长等 60s）。 */
-  ideRun: (slug: string, payload: { language: string; source: string; input: string }) =>
-    unwrapResponse<IdeRunResult>(http.post(`/problems/${slug}/ide/run`, payload)),
+  /** 在线 IDE：同步编译运行一个样例输入，等待结果且不设固定超时。 */
+  ideRun: (
+    slug: string,
+    payload: { language: string; source: string; input: string },
+  ) =>
+    unwrapResponse<IdeRunResult>(
+      http.post(`/problems/${slug}/ide/run`, payload, { timeout: 0 }),
+    ),
   revisions: (slug: string) =>
     unwrapResponse<List<ProblemRevision>>(
       http.get(`/problems/${slug}/revisions`),
@@ -139,11 +152,16 @@ export const problemApi = {
     ),
   updateBranch: (slug: string, branch: string, payload: LocalizedContent) =>
     unwrapResponse<ProblemDetail>(
-      http.patch(`/problems/${slug}/branches/${encodeURIComponent(branch)}`, payload),
+      http.patch(
+        `/problems/${slug}/branches/${encodeURIComponent(branch)}`,
+        payload,
+      ),
     ),
   deleteBranch: (slug: string, branch: string, payload: RevisionReason) =>
     unwrapResponse<ProblemDetail>(
-      http.delete(`/problems/${slug}/branches/${encodeURIComponent(branch)}`, { data: payload }),
+      http.delete(`/problems/${slug}/branches/${encodeURIComponent(branch)}`, {
+        data: payload,
+      }),
     ),
   testdataRevisions: (slug: string) =>
     unwrapResponse<List<TestdataRevision>>(
@@ -214,6 +232,10 @@ export const problemApi = {
     ),
   grants: (slug: string) =>
     unwrapResponse<List<ProblemGrant>>(http.get(`/problems/${slug}/grants`)),
+  batchGrants: (slug: string, payload: BatchProblemGrants) =>
+    unwrapResponse<List<ProblemGrant>>(
+      http.post(`/problems/${slug}/grants/batch`, payload),
+    ),
   addGrant: (slug: string, payload: ProblemGrantInput) =>
     unwrapResponse<List<ProblemGrant>>(
       http.post(`/problems/${slug}/grants`, payload),

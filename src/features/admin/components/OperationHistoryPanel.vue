@@ -2,113 +2,146 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ReasonAction from '../../../shared/components/ReasonAction.vue'
-import {
-  getApiErrorMessage,
-  http,
-  unwrapResponse,
-} from '../../../shared/api/http'
+import PaginationBar from '../../../shared/components/PaginationBar.vue'
+import { getApiErrorMessage } from '../../../shared/api/http'
 import { useNotificationMessage } from '../../../shared/notifications/notifications'
+import { useServerPagination } from '../../../shared/composables/useServerPagination'
+import { useUserNames } from '../../../shared/user-names/useUserNames'
+import { adminLogApi } from '../api'
+import type { AdminOperation } from '../types'
+import AdminLogTable from './AdminLogTable.vue'
 
-type Operation = {
-  id: string
-  actorId: string
-  action: string
-  reason: string
-  occurredAt: string
-  rows: number
-}
+const emit = defineEmits<{ restored: [] }>()
 const { t } = useI18n()
-const items = ref<Operation[]>([])
-const page = ref(1)
-const total = ref(0)
-const busy = ref(false)
+const restoring = ref(false)
 const error = useNotificationMessage('error')
-async function load(target = page.value) {
-  busy.value = true
-  try {
-    const result = await unwrapResponse<{ items: Operation[]; total: number }>(
-      http.get('/admin/operations', { params: { page: target, pageSize: 20 } }),
-    )
-    items.value = result.items
-    total.value = result.total
-    page.value = target
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause)
-  } finally {
-    busy.value = false
-  }
-}
+const { resolve: resolveUserName } = useUserNames()
+const { page, total, items, isLoading, hasError, pageCount, load, go } =
+  useServerPagination<AdminOperation>({
+    kind: 'users',
+    fetchPage: (page, pageSize) => adminLogApi.operations({ page, pageSize }),
+  })
+
 async function restore(id: string, reason: string) {
-  busy.value = true
+  if (restoring.value) return
+  restoring.value = true
   try {
-    await unwrapResponse(
-      http.post(`/admin/operations/${id}/rollback`, { reason }),
-    )
+    await adminLogApi.rollback(id, reason)
     await load()
+    emit('restored')
   } catch (cause) {
     error.value = getApiErrorMessage(cause)
   } finally {
-    busy.value = false
+    restoring.value = false
   }
 }
-onMounted(() => load())
+
+function reload() {
+  if (!restoring.value) return load()
+}
+defineExpose({ reload })
+onMounted(() => void load())
 </script>
 
 <template>
-  <section class="card stack-form">
-    <h2>{{ t('operationHistory.title') }}</h2>
-    <p class="muted">{{ t('operationHistory.hint') }}</p>
+  <section class="operation-history">
+    <p class="muted log-hint">
+      {{ t('operationHistory.hint') }}
+    </p>
     <div
-      v-for="operation in items"
-      :key="operation.id"
-      class="operation-history-row"
+      v-if="isLoading"
+      class="log-state"
+      role="status"
     >
-      <div>
-        <strong>{{
-          t(
-            `operationHistory.actions.${operation.action}`,
-            t('operationHistory.change'),
-          )
-        }}</strong>
-        <p class="muted">
-          {{ new Date(operation.occurredAt).toLocaleString() }} ·
-          {{ operation.reason }}
-        </p>
-      </div>
-      <ReasonAction
-        :action-label="t('operationHistory.restore')"
-        :auto-reason="t('operationHistory.reason')"
-        :disabled="busy"
-        @run="restore(operation.id, $event)"
-      />
+      {{ t('common.loading') }}
     </div>
-    <div class="button-row">
+    <div
+      v-else-if="hasError"
+      class="log-state"
+      role="alert"
+    >
+      {{ t('errors.requestFailed') }}
       <button
-        class="secondary"
-        :disabled="busy || page <= 1"
-        @click="load(page - 1)"
+        class="secondary small-button"
+        type="button"
+        @click="reload"
       >
-        ←
-      </button>
-      <span>{{ page }} / {{ Math.max(1, Math.ceil(total / 20)) }}</span>
-      <button
-        class="secondary"
-        :disabled="busy || page * 20 >= total"
-        @click="load(page + 1)"
-      >
-        →
+        {{ t('common.retry') }}
       </button>
     </div>
+    <div
+      v-else-if="!items.length"
+      class="log-state"
+    >
+      {{ t('common.empty') }}
+    </div>
+    <AdminLogTable
+      v-else
+      :label="t('operationHistory.title')"
+    >
+      <template #head>
+        <th scope="col">
+          {{ t('adminLogs.col.time') }}
+        </th>
+        <th scope="col">
+          {{ t('adminLogs.col.source') }}
+        </th>
+        <th scope="col">
+          {{ t('adminLogs.col.actor') }}
+        </th>
+        <th scope="col">
+          {{ t('adminLogs.col.rows') }}
+        </th>
+        <th scope="col">
+          {{ t('problemEditor.reason') }}
+        </th>
+        <th scope="col">
+          {{ t('common.actions') }}
+        </th>
+      </template>
+      <tr
+        v-for="operation in items"
+        :key="operation.id"
+      >
+        <td class="mono log-time">
+          {{ new Date(operation.occurredAt).toLocaleString() }}
+        </td>
+        <td class="log-type">
+          {{
+            t(
+              `operationHistory.actions.${operation.action}`,
+              t('operationHistory.change'),
+            )
+          }}
+        </td>
+        <td
+          class="log-actor"
+          :title="operation.actorId"
+        >
+          {{
+            resolveUserName(operation.actorId) ?? operation.actorId.slice(0, 8)
+          }}
+        </td>
+        <td>{{ operation.rows }}</td>
+        <td class="log-reason">
+          {{ operation.reason || '—' }}
+        </td>
+        <td class="log-actions">
+          <ReasonAction
+            :action-label="t('operationHistory.restore')"
+            :auto-reason="t('operationHistory.reason')"
+            button-class="secondary small-button"
+            :disabled="restoring || isLoading"
+            @run="restore(operation.id, $event)"
+          />
+        </td>
+      </tr>
+    </AdminLogTable>
+    <PaginationBar
+      :page="page"
+      :pages="pageCount"
+      :total="total"
+      @update:page="go"
+    />
   </section>
 </template>
-
-<style scoped>
-.operation-history-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  border-bottom: 1px solid var(--border-color);
-  padding: 0.75rem 0;
-}
-</style>

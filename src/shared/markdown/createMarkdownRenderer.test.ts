@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createMarkdownRenderer } from './createMarkdownRenderer'
+import { createMarkdownRenderer, highlightCode } from './createMarkdownRenderer'
 
 describe('createMarkdownRenderer', () => {
   it('supports spaces inside single-dollar inline math', () => {
@@ -45,6 +45,16 @@ describe('createMarkdownRenderer', () => {
 
     expect(rendered).toContain('class="hljs language-C++"')
     expect(rendered).toContain('hljs-keyword')
+  })
+
+  it('highlights canonical submission language references and escapes source markup', () => {
+    for (const language of ['cpp/14', 'cpp/17', 'cpp/20', 'cpp17'])
+      expect(highlightCode('int main() { return 0; }', language)).toContain('hljs-keyword')
+    for (const language of ['python/3', 'python3'])
+      expect(highlightCode('def main(): pass', language)).toContain('hljs-keyword')
+    expect(highlightCode('package main', 'go')).toContain('hljs-keyword')
+    expect(highlightCode('// <img src=x onerror=alert(1)>', 'cpp/17')).not.toContain('<img')
+    expect(highlightCode('<script>bad()</script>', 'unknown')).toBe('')
   })
 })
 

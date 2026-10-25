@@ -1,5 +1,11 @@
 # 持续验证
 
+`ci/browser/submission-artifacts.mjs` 验证测试点一次批量加载、每文件 1 KiB、
+空文件/无权限/失败重试、折叠重开不重复请求、原评测修订绑定，以及唯一的
+「编译信息」板块、ANSI 颜色/重置、纯文本标记、明暗主题和窄屏显示。
+
+`bash ci/browser/run.sh ci/browser/homepage.mjs` 使用本地接口 fixture 验证匿名、普通用户和管理员视图、主页编辑弹窗、保存失败保留输入、取消不生效、清空事件、刷新后重载、一言异常与手动重试、第三方请求不携带登录凭据，以及明暗主题和手机布局。
+
 `bash ci/run.sh` 运行前端回归、类型检查和构建，再启动独立 Vite 服务，
 用 Chromium 验证持久 Cookie、令牌续期、后台配置历史恢复和文件下载。
 浏览器测试拦截业务 API，不修改实际账号或数据库。
@@ -12,5 +18,75 @@
 和连续操作栏的明暗主题、窄屏布局，以及减少动态效果时的滚动跟随。单独运行可使用
 `bash ci/browser/run.sh ci/browser/problem-statement.mjs`。
 
+`ci/browser/editor-permissions.mjs` 覆盖语言选择折叠、个人与团队的一次批量授权、
+编辑者不可分配权限、权限覆盖重置、弹窗遮罩与测试点分栏。
+标签输入覆盖新建项优先、回车创建、完全匹配复用、方向键和鼠标选择、重复与空值防护、
+中文输入法确认，以及快速改字和同一查询的过期响应隔离。
+测试点全选仅作用于当前 Subtask，保留其他分组的选择，并覆盖部分选中、空分组和键盘切换；
+大量依赖和超长名称会自然换行，窄屏下不挤压组头按钮。另验证交互记录开关
+自动保存、通信题六类文件、记录前缀下载提示，以及 CE/UKE 和历史编译日志的独立展示。
+单独运行可使用 `bash ci/browser/run.sh ci/browser/editor-permissions.mjs`。
+
+`ci/browser/admin-users.mjs` 验证整合后的单一用户表格、邮箱与账号状态、
+用户组修改的取消与确认、封禁确认、自身及同级权限保护，以及批量重置的
+预设、原因与一次提交。另覆盖分页清理选择、搜索期间的新查询优先和窄屏布局。
+运行 `bash ci/browser/run.sh ci/browser/admin-users.mjs`，仅使用虚构用户。
+
+`ci/browser/statement-autosave.mjs` 延迟题面及元数据响应，验证继续输入、切换分支、
+配置与语言改动、光标选择和页面滚动不会被自动保存打断。成功、失败和校验异常
+均不弹通知；失败保留本地手稿并重试，显式发布等待自动保存后写入最新输入。
+对应的页面保存竞态单元测试位于 `src/features/problem/statement-autosave.test.ts`，
+无需本地服务或浏览器即可运行。
+
+`ci/browser/problem-info.mjs` 验证题目标题左侧提示图标、交互与通信题说明、
+悬停、键盘焦点与 Escape、手机点击和窄屏布局。
+
+`ci/browser/admin-logs.mjs` 验证两个日志选项卡共用紧凑表格，切换后保留筛选及页码，
+以及空状态、请求失败与重试、恢复新增历史、冲突保留原记录、非管理员边界、
+键盘操作、明暗主题和手机布局。所有接口均由本地 fixture 拦截。
+
+上述浏览器脚本需要允许启动 Chromium 和监听本地端口；受限沙箱中启动失败
+不等于检查通过。可在具备这些权限的环境运行：
+`bash ci/browser/run.sh ci/browser/admin-users.mjs ci/browser/problem-info.mjs ci/browser/statement-autosave.mjs ci/browser/admin-logs.mjs`。
+
+`ci/browser/problem-submission.mjs` 验证新建题目仅启用 C++ 14/17/20、空或缺失语言时禁止提交与在线运行，
+普通提交与比赛共用语言列表，错误提示保留源码，以及题面未修改或测试数据选项卡隐藏时仍能发布测试数据。
+同时验证题面、评测配置与语言自动保存只写草稿，发布前先保存最后的配置修改，
+新建成功清除原始草稿、重新新建为空，以及空代码的简明提示。
+同时覆盖子任务分数失焦保存、重复确认不会重置、逐历史版本的分数预览、
+管理员批量重测的确认/取消与一次请求，以及普通编辑者不可见。
+题目管理操作在四个选项卡中均位于历史记录左侧，删除确认、恢复和全站公开的原因菜单仍可用；
+同时检查明暗主题与窄屏下的操作栏、选中下划线，以及选项卡和内容区无间隙的衔接。
+运行 `bash ci/browser/run.sh ci/browser/problem-submission.mjs`。
+
 验证码回归同时覆盖并发列表的单次验证、操作执行队列、提交与下载的一次性
 token，以及整个选中集合的一次请求打包。后端 `ci` 中验证真实权限与存储。
+
+`ci/browser/file-upload.mjs` 验证待上传文件列表、单次批量请求、失败整批保留和重试、
+HTML 413 响应后的恢复和每批仅刷新一次。也覆盖树/列表中的单选、Ctrl/Command 多选、
+Shift 双向区间与锚点重置、拖动时保留选择，以及云盘文件/链接/纯文本三种并列模式、
+待上传文件移除、超过 2 MiB 的二进制直传和新版本上传。
+运行 `bash ci/browser/run.sh ci/browser/file-upload.mjs`。
+
+`ci/browser/file-delete.mjs` 验证目录及多选删除只提交一次请求，覆盖嵌套文件和 `.keep`、
+取消确认、等待时禁止重复提交、引用冲突后保留选择和整批重试。
+也检查云盘的 Shift/Ctrl 多选、本页全选以及删除后仍能查看历史。
+运行 `bash ci/browser/run.sh ci/browser/file-delete.mjs`。
+
+`ci/browser/problem-file-history.mjs` 验证原生模态文件历史、按批次合并的操作记录、
+分页、整题文件快照及变更展示、恢复确认与取消、过期版本不覆盖新文件，
+以及恢复后新增历史、刷新文件树和窄屏布局。不会发送旧的逐文件历史请求。
+运行 `bash ci/browser/run.sh ci/browser/problem-file-history.mjs`。
+
+`ci/nginx-upload.py` 使用随机端口和临时目录启动独立 Nginx，验证超过 1 MiB 的上传转发、
+超限 413 与上游不可用响应均为 JSON。需要 Python 3；未安装 Nginx 时跳过此项。
+不需要 sudo，不改线上代理或业务数据。
+
+`ci/browser/submission-progress.mjs` 使用本地流 fixture 验证编译状态、多个运行中的测试点、完成判定、较旧轮询不能覆盖进度、断线重连和刷新后恢复，以及最长单点耗时/总耗时/最大内存的实时摘要和提交列表展示；不连接真实验证码或创建业务提交。
+
+`ci/browser/output-answers.mjs` 使用本地 API fixture 验证提交答案选项卡、多文件及 ZIP 导入、失败保留草稿、完整文件提交与 1 KiB 预览、比赛提交。文件导入单元测试位于 `src/features/submission/answer-files.test.ts`。
+
+`ci/browser/communication.mjs` 验证三个模式使用不同文件、切换和刷新后保留引用、
+旧文件下载及上传响应不能覆盖当前模式、上传时切换不遗留保存锁、文件右键设置
+interactor/header/checker、单次模式无需 harness，以及 A/B CPU 用时和总和的窄屏展示。
+独立 fixture 不创建真实题目、提交或文件。

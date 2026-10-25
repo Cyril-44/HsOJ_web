@@ -1,3 +1,5 @@
+import type { PermissionCode } from '../../shared/domain/types'
+
 /** 域档案（与 openapi DomainProfile 对齐）。 */
 export type TeamProfile = {
   id: string
@@ -21,6 +23,8 @@ export type TeamRole = 'member' | 'admin' | 'super_admin' | 'owner'
 
 /** 域内成员（openapi DomainMemberList）。 */
 export type TeamMember = {
+  allowPermissions?: PermissionCode[]
+  denyPermissions?: PermissionCode[]
   userId: string
   role: TeamRole
   displayName?: string

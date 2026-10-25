@@ -1,4 +1,27 @@
 export default {
+  outputAnswers: {
+    title: 'Answer files',
+    importFiles: 'Import files (multiple allowed)',
+    importZip: 'Import ZIP',
+    hint: 'Use the required filenames. Imports replace matching tabs; ZIP entries belong at the root. Maximum 64 MiB per file and 128 MiB total.',
+    noFiles: 'No submission filenames have been published.',
+    replace: 'Replace with typed answer',
+    empty: 'Use an empty file',
+    previewHint:
+      'Preview: first 1 KiB only. The complete original file is submitted. Typing a replacement discards it.',
+    storedPreviewHint:
+      'Preview: first 1 KiB only. The complete file is retained.',
+    missing: 'Provide every required answer file.',
+    invalidNames:
+      'Duplicate, unexpected or invalid filename. Use the filenames shown in the tabs.',
+    tooLarge:
+      'Limit exceeded: 64 MiB per file, 128 MiB total, up to 1000 files.',
+    invalidZip: 'Cannot read the ZIP archive.',
+    missingZip: 'ZIP must contain every required file at the archive root.',
+    submissionFile: 'Submission filename',
+    defaultName:
+      'Leave blank for answer1.out, answer2.out… in published order.',
+  },
   userPicker: {
     searchPlaceholder: 'Search users (name/email)',
     searchLabel: 'Search users',
@@ -12,8 +35,10 @@ export default {
     default: 'Built-in comparison',
     token: 'Ignore whitespace',
     communication: 'Communication mode',
+    sequentialHint: 'One interactor uses independent streams for A and B. B starts after A exits; contestant CPU time is A+B.',
+    singleRunHint: 'Start the contestant once, using ordinary interactive judging. A linked harness is optional.',
     dual: 'Two source files: two programs with main',
-    single: 'One source file: two functions joined by a harness',
+    single: 'Run once (ordinary interaction)',
     headerName: 'File name (no paths or ..)',
     addHeader: 'Add header',
     file: 'File reference',
@@ -30,7 +55,7 @@ export default {
     secChecker: 'Judge SPJ program',
     secPrepend: 'Prepend',
     secAppend: 'Append',
-    secHarness: 'Communication harness (single source)',
+    secHarness: 'Optional linked harness',
     navHint: 'Right-click to add a header (exposed via #include)',
     pickSection: 'Pick a section on the left to edit its code.',
     emptySection: 'This section is not enabled yet — click Enable to start.',
@@ -46,8 +71,7 @@ export default {
     upload: 'Upload {name}',
     createFileHint:
       'Before the problem is created, selected files are read as inline source. After creation they can be uploaded as restricted file references.',
-    assetInvalid:
-      'Provide non-empty source (at most 1 MiB) or a valid file UUID, never both.',
+    assetInvalid: 'Code cannot be empty',
     modeRequired: 'Select the single-source or dual-source communication mode.',
     headerInvalid:
       'Use a unique plain file name of at most 128 letters, digits, underscores, dots or hyphens; no paths or .. sequences.',
@@ -64,6 +88,7 @@ export default {
       'This problem does not require two programs. Check the submission requirements.',
     mainProgram: 'Main program',
     partnerProgram: 'Partner program',
+    infoTitle: 'Judging information',
     orchestrated:
       'This is an interactive/communication problem, orchestrated by an interactor.',
     dualHint: 'Submit two programs: main and partner.',
@@ -106,7 +131,7 @@ export default {
     batchApply: 'Apply',
     inlineText: 'inline text',
     limitRangeError:
-      'Time must be 100-60000ms and memory 1024-8388608KB integers (blank = inherit).',
+      'Time must be at least 100ms and memory 1024-8388608KB integers (blank = inherit).',
     scoreFormatError: 'Bad score format: use 10, 0.33, or a fraction like 1/3.',
     subtasks: 'Enable subtasks',
     deps: 'Deps:',
@@ -117,7 +142,7 @@ export default {
     deleteThisCase: 'Delete this test case',
     downloadCase: 'Download this case data',
     downloadSelectedCases: 'Download selected case data',
-    selectAllCases: 'Select/deselect all cases',
+    selectAllCases: 'Select/deselect all cases in this group',
     deleteSelectedCases: 'Delete {n} selected test case(s)',
     confirmDeleteCase: 'Delete this test case?',
     confirmDeleteSelected: 'Delete {n} selected test case(s)?',
@@ -317,11 +342,8 @@ export default {
     timeLimit: 'Time limit',
     memoryLimit: 'Memory limit',
     updatedAt: 'Updated at',
-    revisionHistory: 'Revision history',
     revision: 'Revision',
     createdAt: 'Created at',
-    publishedAt: 'Published at',
-    revisionRestored: 'The revision was restored as the current version',
     delete: 'Delete problem',
     deleteConfirmTitle: 'Delete this problem?',
     deleteConfirmMessage:
@@ -338,13 +360,6 @@ export default {
     reasons: {
       expose: 'Promote a domain problem to site-wide visibility',
       revokeExpose: 'Restore the problem domain boundary',
-    },
-    grantFields: {
-      subject: 'Subject',
-      permission: 'Permission',
-      effect: 'Effect',
-      expiresAt: 'Expires at',
-      createdAt: 'Created at',
     },
   },
   contest: {
@@ -424,6 +439,7 @@ export default {
     badge: 'Domain',
   },
   verdict: {
+    uke: 'Unknown system error',
     accepted: 'Accepted',
     wrong_answer: 'Wrong answer',
     time_limit_exceeded: 'Time limit',
@@ -643,6 +659,10 @@ export default {
     totalScore: 'Total',
   },
   files: {
+    unexpectedResponse:
+      'Unexpected server response. Check the API URL and reverse proxy configuration.',
+    serverUnavailable:
+      'The server is temporarily unavailable. Please try again later.',
     invalidBase64:
       'Binary content must be standard base64 without a data URL prefix',
     category: 'File category',
@@ -650,29 +670,13 @@ export default {
     assets: 'Images and attachments',
     testdata: 'Testdata',
     loginRequired: 'Please sign in again to access files',
-    forbidden:
-      'File access denied. Check problem management permissions or the download policy.',
-    captchaFailed:
-      'CAPTCHA verification failed for this file operation. Retry; if it persists, check backend verification settings.',
-    notFound: 'File does not exist or has been deleted',
-    unavailable: 'CAPTCHA verification is unavailable. Please try later',
-    requestFailed: 'File request failed',
     invalidId: 'Enter a valid file UUID',
     exclusiveContent: 'Provide exactly one of text or binary content',
     problemRequired: 'Testdata uploads require a problem',
-    reasonRequired: 'A reason is required (maximum 2048 characters)',
     uploadAsset: 'Upload image / attachment',
-    preview: 'Preview',
-    chooseFile: 'Choose a file (or enter text below)',
     downloadNote:
       'Downloads require login and are subject to ownership or testdata policy.',
     downloadTestdata: 'Download testdata',
-    uploadedReference: 'Uploaded. Use this UUID in a test case: {id}',
-    referenceHint:
-      'After uploading, use its UUID in the input or answer file reference. Files must belong to this problem.',
-    existingId: 'Existing testdata UUID (this problem)',
-    uploadTestdata: 'Upload testdata file',
-    testdataFiles: 'Testdata files and download permissions',
     uploadMissingName: 'A name is required for a new drive file',
     tooLarge:
       'Upload JSON, including base64, must not exceed 2 MiB. Chunked uploads are not supported.',
@@ -691,12 +695,20 @@ export default {
     notConfigured: 'CAPTCHA not configured (skipped in development)',
   },
   drive: {
+    selectPage: 'Select this page',
+    selectFile: 'Select {name}',
     title: 'My drive',
     upload: 'Upload file',
     uploadNewVersion: 'Upload new version',
+    uploadMode: 'Upload method',
+    modes: {
+      file: 'Upload file',
+      link: 'Upload from link',
+      text: 'Enter plain text',
+    },
     fileName: 'File name',
     content: 'Content (UTF-8 text)',
-    uploadRequired: 'File name and content are required',
+    uploadRequired: 'File name is required',
     uploaded: 'File uploaded',
     versionUploaded: 'New version v{version} uploaded',
     version: 'Version',
@@ -707,7 +719,6 @@ export default {
     currentVersion: 'Current',
     versionRestored:
       'Restored as v{version} (history kept, new version produced)',
-    deleted: 'File deleted (history kept)',
     deletedTag: 'deleted',
     showDeleted: 'Show deleted files',
     reasons: {
@@ -717,6 +728,7 @@ export default {
   },
   adminLogs: {
     title: 'Site logs',
+    auditTab: 'Audit log',
     adminOnly: 'Platform administrators only.',
     sources: 'Log types',
     sourcesHint: 'Multi-select; none checked = all types',
@@ -725,6 +737,7 @@ export default {
       source: 'Type',
       actor: 'Actor',
       summary: 'Summary',
+      rows: 'Affected rows',
     },
     source: {
       user: 'Account security',
@@ -738,6 +751,7 @@ export default {
   },
   adminUsers: {
     title: 'Site users',
+    roles: { user: 'User', moderator: 'Moderator', admin: 'Administrator' },
     status: 'Status',
     active: 'Active',
     suspendedTag: 'Suspended',
@@ -767,18 +781,26 @@ export default {
     branchLanguage: 'Language hint (for AI translation direction)',
     branchLanguageNone: 'Unspecified',
     saveDraft: 'Save draft',
-    savePublish: 'Save & publish',
+    savePublish: 'Publish',
     historyToggle: 'History',
     status: {
       unsaved: 'Unsaved changes',
-      createFirst: 'Use Save & publish for a new problem',
+      createFirst: 'Save a draft or publish the new problem first',
     },
     savedPublished: 'Saved and published',
-    publishedOnly: 'Published (no new changes)',
+    rejudgeAll: 'Rejudge all submissions',
+    rejudgingAll: 'Queuing rejudges…',
+    rejudgeConfirm:
+      'Rejudge every personal, team and contest submission using the latest published configuration and test data. Drafts are excluded and previous results are retained. Continue?',
+    rejudgeReason: 'Administrator rejudged all submissions for this problem',
+    rejudgeQueued: 'Queued {count} submissions for rejudge',
+    publishedOnly: 'Published current problem and test data',
     draftSaved: 'Draft saved',
     history: {
+      scores: 'Subtask scores',
+      testdataVersion: 'Test data version',
       testdataNote:
-        'Test data autosaves with the editor; its version history lives in the Test data tab. Below is the current draft summary.',
+        'Test data has an independent version history. Select a data version to preview its subtask scores. Restore versions in the Test data tab.',
     },
     editorTabs: {
       label: 'Problem editor sections',
@@ -788,7 +810,6 @@ export default {
       grants: 'User access',
     },
     draft: {
-      savedAt: 'Draft autosaved at {time}',
       restored:
         'Restored an autosaved draft from {time}. Use the button on the right to discard it.',
       discard: 'Discard draft',
@@ -803,19 +824,19 @@ export default {
     noChanges: 'No changes detected; no new problem revision was created',
     metaSaved: 'Tags/difficulty saved',
     languagesHint:
-      'Pick the language versions this problem accepts for submission and IDE runs; optionally set compile options and a starter template per entry. Leaving everything unchecked falls back to the legacy set (Python 3 / Go / C++ 17). Saved together with tags/difficulty as metadata — no revision is created.',
+      'Choose the language versions allowed for submissions and IDE runs, with optional compile options and templates. Leaving every language unchecked disables submission and online runs. New problems start with C++ 14 / 17 / 20.',
     languageOptions: 'Compile options (optional)',
     languageTemplate: 'Template (optional)',
     languageTemplateHint:
       'Initial code for the submit page and the online IDE; TopCoder problems may use a full class skeleton',
     languagesEmpty:
-      'No languages pinned — submissions and IDE runs fall back to the legacy set (Python 3 / Go / C++ 17).',
+      'No languages enabled. Submissions and online runs are disabled.',
     revisionRestored: 'The selected revision was restored and became current',
     reasons: {
       draft: 'Save draft',
       publish: 'Save and publish',
       autosave: 'Autosave (1 minute)',
-      autoActivate: 'Automatically published as current after save',
+      autoActivate: 'Publish the current problem revision',
       restore: 'Restore to history #{revisionNo}',
       autoRetract:
         'Delete the problem and retain complete history (recycle bin)',
@@ -848,8 +869,6 @@ export default {
     },
     manage: {
       title: 'Problem management',
-      testdata: 'Test data',
-      grants: 'Permissions',
       delete: 'Delete problem',
       restore: 'Restore problem',
       expose: 'Expose site-wide',
@@ -877,6 +896,14 @@ export default {
     uuidInvalid: 'Not a valid UUID',
   },
   problemFiles: {
+    deleteSelected: 'Delete selected ({count})',
+    confirmDelete:
+      'Delete these {count} files? Their contents and history remain available for restoration.',
+    deleted: 'Deleted {count} files (history kept)',
+    deleteReason: 'Delete file selection; preserve contents and history',
+    deleteInUse:
+      'Some files are referenced by testdata, judge code or statement history. No files were deleted. Deselect those files and retry. Referenced files (up to 5): {files}',
+    deleteTooMany: 'Select at most 10,000 files for one deletion.',
     title: 'Problem files',
     upload: 'Upload',
     empty:
@@ -892,11 +919,14 @@ export default {
     newPath: 'New path (directories allowed)',
     dragGhost: '{count} file(s)',
     dragHint:
-      'Select files and drag them onto a group on the right to compose test cases; drop folders here to upload.',
+      'Click to select one, Ctrl/⌘ to toggle, Shift to select a range. Drag selected files onto groups; folder uploads are supported.',
     caseFilled: 'Case now references the dropped file',
     dropped: 'Created {count} test case(s)',
     writebackFailed: 'Saving the edited file failed; kept as inline text',
     menuSetInteractor: 'Set as interactor',
+    menuSetChecker: 'Use as checker',
+    menuSetHeader: 'Use as header',
+    menuSetHarness: 'Use as single-run harness',
     menuSetPrepend: 'Set as prepend code',
     menuSetAppend: 'Set as append code',
     judgeAssetSet:
@@ -925,15 +955,26 @@ export default {
     referencesEmpty: 'No test case references this file',
     refCase: '{group} · case #{no}',
     refSource: {
+      revision: 'Statement / judge revision',
       draft: 'Current draft',
       published: 'Published revision',
     },
     refRole: {
+      asset: 'File',
       input: 'Input',
       answer: 'Answer',
     },
   },
   fileImport: {
+    pendingFiles: 'Upload queue',
+    uploadedCount: 'Uploaded {count} files',
+    removeFile: 'Remove {name}',
+    state: {
+      pending: 'Pending',
+      uploading: 'Uploading',
+      uploaded: 'Uploaded',
+      failed: 'Failed; retry available',
+    },
     placeholder: 'https://0x0.st/… or a pixeldrain share link',
     invalidUrl: 'Only https links on supported file hosts are accepted',
     imported: 'Imported: {id}',
@@ -957,9 +998,10 @@ export default {
     noteTmpfile:
       'tmpfile.link does not send CORS headers either: upload on their site and paste the direct link.',
     providerDirect: 'Direct upload to server',
-    uploaded: 'Uploaded: {name}',
   },
   apiError: {
+    file_history_conflict:
+      'The file list changed or a target path is occupied. Refresh file history and check the paths before retrying.',
     history_conflict:
       'Later changes prevent this rollback. Restore a revision from the corresponding content.',
     invalid_input: 'Invalid request input',
@@ -1025,7 +1067,7 @@ export default {
       'The judge configuration is invalid (e.g. missing interactor); contact the author',
     partner_source_mismatch: 'Dual-source communication requires both sources',
     testdata_unpublished:
-      'The problem has no published test data yet; the author must publish it first',
+      'No test data has been published. The author must use Publish in the problem editor before submitting.',
     rank_insufficient: 'Your role rank is insufficient',
     promotion_requires_super_admin: 'This action requires a super admin',
     permission_hierarchy_violation:
@@ -1055,10 +1097,11 @@ export default {
   tag: {
     placeholder: 'Type a tag…',
     create: 'Create new tag "{name}"',
-    noMatch: 'No matching tags; press Enter to create one',
+    noMatch: 'No tags available; type a tag and press Enter to create it',
+    alreadySelected: 'This tag has already been added',
     limit: 'At most {n} tags',
     remove: 'Remove tag {name}',
-    hint: 'Pick from the tag dictionary as you type; press Enter to create a new one (max 32 characters)',
+    hint: 'Press Enter to create the tag you type; use ↑↓ or click to select an existing tag (max 32 characters)',
   },
   adminLlm: {
     codexHint:
@@ -1104,9 +1147,6 @@ export default {
     input: 'Input',
     stdout: 'Output',
     stderr: 'Stderr',
-    compileError: 'Compilation error',
-    timeout:
-      'The run exceeded 60 seconds and we stopped waiting. Review your code and retry.',
     addSample: 'Add sample',
     customTab: 'Custom #{n}',
     removeSample: 'Remove sample {label}',
@@ -1116,7 +1156,7 @@ export default {
     version: 'Version',
     pinnedOptions: 'Server-pinned compile options (not editable)',
     languageNotSupported:
-      'This problem does not support the selected language; switched to an available one',
+      'This problem does not support the selected language. Choose an available language; your code has been kept.',
     switchTitle: 'Switch language?',
     switchReplace:
       'Switching will replace the current code with the template for that language. Continue?',
@@ -1151,37 +1191,24 @@ export default {
     },
   },
   grants: {
-    advanced: 'Advanced subjects (team / role)',
-    batchUserOnly:
-      'Batch grants support user subjects only; add advanced kinds one at a time.',
-    batchCreated: 'Granted {count} users',
-    batchFailed: '{count} operations failed (others succeeded)',
     batchDelete: 'Revoke selected ({count})',
     selectedCount: '{count} selected',
     empty: 'No grants yet.',
-    update: 'Update permission',
-    create: 'Add permission',
-    subjectKind: 'Subject type',
-    subjectId: 'Subject UUID',
     permission: 'Permission',
     effect: 'Effect',
     expiresAt: 'Expires at (optional)',
     reason: 'Reason',
-    createMode: 'Create mode',
-    deleteReason: 'Deletion reason',
     subject: 'Subject',
     expires: 'Expires',
-    edit: 'Edit',
-    inputRequired: 'Enter a subject ID and reason',
-    updated: 'Permission updated',
-    deleteReasonRequired: 'Enter a deletion reason',
     deleted: 'Permission deleted',
   },
   submission: {
+    communicationTiming: 'A: {a} ms + B: {b} ms = total {total} ms',
     detail: 'Submission detail',
     totalScore: 'Score',
     totalTime: 'Time',
-    totalMemory: 'Memory',
+    maxTime: 'Longest time',
+    peakMemory: 'Peak memory',
     casesTab: 'Test cases',
     sourceTab: 'Source',
     revisionsTab: 'Revisions',
@@ -1192,8 +1219,16 @@ export default {
     historyBanner:
       'Viewing historical record #{n} ({time}): test data may have changed since; input/answer remain preview-only, downloads are unavailable.',
     historyBack: 'Back to latest',
-    compileOutput: 'Compile output',
+    compileOutput: 'Compilation information',
     liveUpdate: 'Live update',
+    progressCount: '{completed} / {total} cases completed',
+    runningCases: 'Running:',
+    phase: {
+      queued: 'Queued',
+      compiling: 'Preparing and compiling',
+      judging: 'Judging',
+      finished: 'Finished',
+    },
     connecting: 'connecting',
     sseFallback: 'Live connection lost; falling back to polling',
     rejudge: 'Rejudge',
@@ -1227,6 +1262,10 @@ export default {
       truncated: 'truncated (first 1 KiB)',
       download: 'Download full',
       noPreview: '(no preview)',
+      previewForbidden: 'You do not have access to this test file',
+      previewUnavailable: 'Preview is temporarily unavailable',
+      emptyFile: '(empty file)',
+      retryPreview: 'Reload previews',
       historyDownloadsDisabled:
         'Historical record: input/answer are preview-only, downloads are unavailable.',
     },
@@ -1236,33 +1275,28 @@ export default {
     },
   },
   home: {
-    heroSubtitle:
-      'A workbench for algorithm learning and online judging: problem revisions, test data, grants, submissions, live verdicts and teamwork.',
-    apiHealth: 'API health',
-    apiOk: 'OK',
-    loginState: 'Sign-in state',
-    notLoggedIn: 'Not signed in',
-    judgeLanguages: 'Judge languages',
-    revisionModel: 'Revision model',
-    revisionModelItems: 'Problems / test data / submissions',
-    quick: {
-      problems: {
-        title: 'Problems',
-        desc: 'Browse, create and revise problems',
-      },
-      submissions: {
-        title: 'Submissions',
-        desc: 'Case results and live status',
-      },
-      teams: {
-        title: 'Teams',
-        desc: 'Create teams and add members',
-      },
-      workspace: {
-        title: 'Workspace',
-        desc: 'Workspace and safe downloads',
-      },
-    },
+    subtitle:
+      'A place to learn algorithms, share ideas, and challenge yourself.',
+    edit: 'Edit homepage',
+    intro: 'Introduction',
+    hitokoto: 'Hitokoto',
+    refreshQuote: 'Another quote',
+    quoteUnavailable:
+      'Quotes are unavailable. Use the refresh button to try again.',
+    countdown: 'Countdown',
+    noEvents: 'No upcoming events',
+    remaining: 'In',
+    elapsed: 'Since',
+    today: 'Today',
+    days: 'days',
+    addEvent: 'Add event',
+    eventName: 'Event name',
+    eventDate: 'Date',
+    eventPlaceholder: 'For example: NOIP',
+    removeEvent: 'Remove event {index}',
+    saveReason: 'Update homepage introduction and countdowns',
+    introUnavailable: 'The introduction is unavailable. Please try again.',
+    countdownUnavailable: 'Events are temporarily unavailable',
   },
   workspace: {
     downloaded: 'File download started',
@@ -1517,11 +1551,68 @@ export default {
     },
   },
   fileHistory: {
-    changes: 'File changes',
     title: 'File history',
-    hint: 'Hidden files are retained and can be restored.',
-    hidden: 'Hidden',
-    restore: 'Restore file',
-    reason: 'Restore historical file',
+    hint: 'History covers the entire problem file space. Batch uploads, deletions, extraction and directory moves appear as single operations.',
+    current: 'Current file revision #{revision}',
+    refresh: 'Refresh',
+    empty: 'No file operations yet',
+    more: 'Load earlier operations',
+    changeCount: '{count} file changes',
+    fileCount: '{count} files after operation',
+    snapshot: 'View full file list ({count})',
+    restore: 'Restore problem files',
+    restoreReason: 'Restore reason',
+    reason: 'Restore problem files to revision #{revision}',
+    restored: 'Problem files restored; complete history retained',
+    confirm:
+      'Restore the entire file list to the {count} files after revision #{revision}. Files added later will leave the current list. File bytes and history remain; testcase configuration is not restored.',
+    actions: {
+      upload: 'Upload files',
+      import: 'Import from URL',
+      extract: 'Extract archive',
+      move: 'Move / rename',
+      delete: 'Delete files',
+      restore: 'Restore file list',
+      baseline: 'Import file history',
+    },
+    kinds: {
+      add: 'Added',
+      delete: 'Removed',
+      replace: 'Replaced',
+      move: 'Moved',
+    },
+  },
+  workspaceUpdates: {
+    downloadRecorded: 'Download recorded content',
+    captureTruncated:
+      'Capture limit reached; the download contains only the recorded prefix',
+    selectedLanguages: '{count} languages selected',
+    batchGrant: 'Assign problem permissions in bulk',
+    people: 'People',
+    teams: 'Teams',
+    selectTeams: 'Search and select teams',
+    view: 'View',
+    edit: 'Edit',
+    inherit: 'Inherit defaults',
+    unchanged: 'Keep unchanged',
+    mixed: 'Mixed',
+    grantHint:
+      'Only the author and administrators can assign permissions. Edit includes view, but does not include permission assignment. Explicit denials take priority.',
+    targetCount: '{count} targets selected (maximum 100)',
+    grantsSaved: 'Problem permissions saved',
+    revokeConfirm:
+      'Revoke the selected grants? The change is recorded and can be restored through permission history.',
+    permissionHint:
+      'Only changed rows are applied. Inherit removes the personal override.',
+    searchPermissions: 'Search permissions',
+    recordInteraction: 'Record interaction',
+    recordHint:
+      'Enabled by default. Saves complete bidirectional interaction content; disabling creates no interaction recording.',
+    stageA: 'A output (sent to B)',
+    stageB: 'B final output',
+    diagnostic: 'Error details',
+    sharedSource: 'Run one program twice',
+    sharedSourceHint:
+      'Compile once and run stages A and B in independent environments. The interactor supplies different input to each run.',
   },
 }

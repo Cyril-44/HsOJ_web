@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, ref } from 'vue'
+import { computed, h, ref, useSlots, watch } from 'vue'
 import {
   NAlert,
   NButton,
@@ -26,8 +26,8 @@ import PermissionMatrixDialog from './PermissionMatrixDialog.vue'
  * 后台「用户权限集中管理面板」。
  *
  * - 多维度筛选：用户组（角色）、注册时间区间、权限状态（有覆盖/纯净/已关停讨论）。
- * - 批量操作：勾选用户 → 弹出 PermissionMatrixDialog（允许/禁止双
- *   CheckboxGroup 矩阵，映射后端 allow/deny/clear 三态），支持一键关停
+ * - 批量操作：勾选用户 → 弹出 PermissionMatrixDialog（保留/继承/允许/禁止，
+ *   仅提交明确改动的权限），支持一键关停
  *   讨论、重置为默认权限 Preset。该弹窗与团队用户管理页共用。
  * - 角色等级限制：Admin 无法管理 SuperAdmin/Owner（严格高于目标才可操作），
  *   也不允许调整自己的权限——不可管理的行勾选框禁用，操作按钮禁用并以
@@ -40,15 +40,27 @@ const props = withDefaults(
     /** 当前操作者在域内的角色。 */
     currentRole: DomainRole
     currentUserId?: string
+    loading?: boolean
+    showRoleFilter?: boolean
+    extraColumns?: DataTableColumns<AdminUserRow>
+    minTableWidth?: number
   }>(),
-  { currentUserId: '' },
+  {
+    currentUserId: '',
+    loading: false,
+    showRoleFilter: true,
+    extraColumns: () => [],
+    minTableWidth: 720,
+  },
 )
 
 const emit = defineEmits<{
   applied: []
+  search: []
 }>()
 
 const { t } = useI18n()
+const slots = useSlots()
 
 /* ------------------------------- 多维度筛选 ------------------------------ */
 
@@ -59,7 +71,10 @@ const statusFilter = ref<StatusFilter>('all')
 
 const roleOptions = [
   { label: t('permissions.filter.allRoles'), value: 'all' },
-  ...DOMAIN_ROLES.map((role) => ({ label: t(roleLabelKey(role)), value: role })),
+  ...DOMAIN_ROLES.map((role) => ({
+    label: t(roleLabelKey(role)),
+    value: role,
+  })),
 ]
 
 const statusOptions = [
@@ -74,7 +89,8 @@ const statusOptions = [
 
 const filteredRows = computed<AdminUserRow[]>(() => {
   return props.users.filter((row) => {
-    if (roleFilter.value !== 'all' && row.role !== roleFilter.value) return false
+    if (roleFilter.value !== 'all' && row.role !== roleFilter.value)
+      return false
     if (joinedRange.value) {
       if (!row.joinedAt) return false
       const joined = new Date(row.joinedAt).getTime()
@@ -114,7 +130,8 @@ function manageable(row: AdminUserRow): boolean {
 }
 
 function disabledReason(row: AdminUserRow): string {
-  if (row.userId === props.currentUserId) return t('permissions.cannotManageSelf')
+  if (row.userId === props.currentUserId)
+    return t('permissions.cannotManageSelf')
   if (!outranks(props.currentRole, row.role)) {
     return t('permissions.rankInsufficient')
   }
@@ -130,13 +147,28 @@ const canManageAnyone = computed(() =>
 const checkedKeys = ref<string[]>([])
 const dialogTargets = ref<AdminUserRow[]>([])
 const isDialogOpen = ref(false)
-const dialogPreset = ref<'shutdown-discussion' | undefined>(undefined)
-
-const checkedRows = computed<AdminUserRow[]>(() =>
-  filteredRows.value.filter((row) => checkedKeys.value.includes(row.userId)),
+const dialogPreset = ref<'shutdown-discussion' | 'reset-default' | undefined>(
+  undefined,
 )
 
-function roleTagType(role: DomainRole): 'warning' | 'error' | 'info' | 'default' {
+const checkedRows = computed<AdminUserRow[]>(() =>
+  filteredRows.value.filter(
+    (row) => checkedKeys.value.includes(row.userId) && manageable(row),
+  ),
+)
+watch(
+  [filteredRows, () => props.currentRole, () => props.currentUserId],
+  () => {
+    const visible = new Set(
+      filteredRows.value.filter(manageable).map((row) => row.userId),
+    )
+    checkedKeys.value = checkedKeys.value.filter((key) => visible.has(key))
+  },
+)
+
+function roleTagType(
+  role: DomainRole,
+): 'warning' | 'error' | 'info' | 'default' {
   if (role === 'owner') return 'warning'
   if (role === 'super_admin') return 'error'
   if (role === 'admin') return 'info'
@@ -148,7 +180,10 @@ function formatJoined(iso?: string): string {
   return new Date(iso).toLocaleDateString()
 }
 
-function openDialog(rows: AdminUserRow[], preset?: 'shutdown-discussion') {
+function openDialog(
+  rows: AdminUserRow[],
+  preset?: 'shutdown-discussion' | 'reset-default',
+) {
   dialogTargets.value = rows
   dialogPreset.value = preset
   isDialogOpen.value = true
@@ -162,23 +197,30 @@ const columns = computed<DataTableColumns<AdminUserRow>>(() => [
   {
     title: t('permissions.column.user'),
     key: 'displayName',
+    minWidth: 180,
     render: (row) =>
       h('span', { class: 'permission-user-cell' }, [
         h('span', row.displayName),
-        h('span', { class: 'mono permission-user-id' }, row.userId.slice(0, 8)),
+        h(
+          'span',
+          { class: 'permission-user-id' },
+          row.email || row.userId.slice(0, 8),
+        ),
       ]),
   },
   {
     title: t('permissions.column.role'),
     key: 'role',
-    width: 120,
+    width: slots.role ? 150 : 120,
     render: (row) =>
+      slots.role?.({ user: row }) ??
       h(
         NTag,
         { type: roleTagType(row.role), size: 'small', bordered: false },
         { default: () => t(roleLabelKey(row.role)) },
       ),
   },
+  ...props.extraColumns,
   {
     title: t('permissions.column.joinedAt'),
     key: 'joinedAt',
@@ -227,7 +269,7 @@ const columns = computed<DataTableColumns<AdminUserRow>>(() => [
   {
     title: t('common.actions'),
     key: 'actions',
-    width: 120,
+    width: slots.actions ? 210 : 120,
     render: (row) => {
       const button = h(
         NButton,
@@ -238,24 +280,30 @@ const columns = computed<DataTableColumns<AdminUserRow>>(() => [
         },
         { default: () => t('permissions.adjust') },
       )
-      if (manageable(row)) return button
-      return h(
-        NTooltip,
-        {},
-        { trigger: () => button, default: () => disabledReason(row) },
-      )
+      const permissionAction = manageable(row)
+        ? button
+        : h(
+            NTooltip,
+            {},
+            { trigger: () => button, default: () => disabledReason(row) },
+          )
+      return h('div', { class: 'permission-row-actions' }, [
+        permissionAction,
+        slots.actions?.({ user: row }),
+      ])
     },
   },
 ])
 
 function onApplied() {
+  isDialogOpen.value = false
   emit('applied')
   checkedKeys.value = []
 }
 </script>
 
 <template>
-  <section class="user-permission-management">
+  <section class="card user-permission-management">
     <!-- 当前操作者权限不足提示 -->
     <NAlert
       v-if="!canManageAnyone"
@@ -263,12 +311,18 @@ function onApplied() {
       :show-icon="true"
       class="permission-alert"
     >
-      {{ $t('permissions.panelLocked', { role: $t(roleLabelKey(currentRole)) }) }}
+      {{
+        $t('permissions.panelLocked', { role: $t(roleLabelKey(currentRole)) })
+      }}
     </NAlert>
 
     <!-- 多维度筛选 -->
-    <div class="card permission-filter-bar">
-      <label>
+    <form
+      class="permission-filter-bar"
+      @submit.prevent="emit('search')"
+    >
+      <slot name="filters" />
+      <label v-if="showRoleFilter">
         {{ $t('permissions.column.role') }}
         <NSelect
           v-model:value="roleFilter"
@@ -295,7 +349,7 @@ function onApplied() {
           class="permission-select"
         />
       </label>
-    </div>
+    </form>
 
     <!-- 批量操作工具条 -->
     <div class="permission-batch-bar">
@@ -321,7 +375,7 @@ function onApplied() {
         <NButton
           size="small"
           :disabled="checkedRows.length === 0"
-          @click="openDialog(checkedRows)"
+          @click="openDialog(checkedRows, 'reset-default')"
         >
           {{ $t('permissions.preset.resetDefault') }}
         </NButton>
@@ -329,17 +383,18 @@ function onApplied() {
     </div>
 
     <!-- 用户多选表格 -->
-    <div class="card">
-      <NDataTable
-        v-model:checked-row-keys="checkedKeys"
-        :columns="columns"
-        :data="filteredRows"
-        :row-key="(row: AdminUserRow) => row.userId"
-        :bordered="false"
-        size="small"
-        :max-height="480"
-      />
-    </div>
+    <NDataTable
+      v-model:checked-row-keys="checkedKeys"
+      :columns="columns"
+      :data="filteredRows"
+      :row-key="(row: AdminUserRow) => row.userId"
+      :bordered="false"
+      :loading="loading"
+      :scroll-x="minTableWidth"
+      size="small"
+      :max-height="480"
+    />
+    <slot name="footer" />
 
     <!-- 权限分组矩阵弹窗（与团队用户管理共用） -->
     <PermissionMatrixDialog
@@ -354,6 +409,9 @@ function onApplied() {
 </template>
 
 <style scoped>
+.user-permission-management {
+  min-width: 0;
+}
 .permission-filter-bar {
   display: flex;
   flex-wrap: wrap;
@@ -362,11 +420,17 @@ function onApplied() {
   margin-bottom: 12px;
 }
 
-.permission-filter-bar label {
+.permission-filter-bar :deep(label) {
   display: flex;
   flex-direction: column;
   gap: 4px;
   font-size: 13px;
+  min-width: 0;
+  max-width: 100%;
+}
+.permission-filter-bar :deep(select) {
+  height: 32px;
+  padding-block: 4px;
 }
 
 .permission-select {
@@ -375,6 +439,7 @@ function onApplied() {
 
 .permission-batch-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -384,27 +449,36 @@ function onApplied() {
 
 .permission-batch-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
-.permission-user-cell {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
+:deep(.permission-user-cell) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  overflow-wrap: anywhere;
 }
 
-.permission-user-id {
+:deep(.permission-user-id) {
   font-size: 12px;
   opacity: 0.55;
 }
 
-.permission-status-cell {
+:deep(.permission-status-cell) {
   display: inline-flex;
   gap: 4px;
 }
 
-.permission-tag {
+:deep(.permission-tag) {
   margin-right: 4px;
+}
+:deep(.permission-row-actions) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .permission-alert {

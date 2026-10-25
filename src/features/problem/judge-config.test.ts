@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  assignJudgeAsset,
+  communicationInteractorName,
+  switchCommunicationMode,
   defaultJudgeConfig,
   isDualSource,
   serializeJudgeConfig,
@@ -46,16 +49,16 @@ describe('typed judge config', () => {
       }),
     ).toThrow()
   })
-  it('requires a harness only in single-source mode and removes stale fields', () => {
+  it('supports ordinary single-run interaction and retains inactive mode files', () => {
     expect(() =>
       serializeJudgeConfig('communication', { interactor: source }),
     ).toThrow('modeRequired')
-    expect(() =>
+    expect(
       serializeJudgeConfig('communication', {
         interactor: source,
         communication: { mode: 'single_source' },
-      } as JudgeConfig),
-    ).toThrow()
+      }).communication,
+    ).toEqual({ mode: 'single_source' })
     expect(
       serializeJudgeConfig('communication', {
         interactor: source,
@@ -67,13 +70,66 @@ describe('typed judge config', () => {
         interactor: source,
         communication: { mode: 'dual_source', harness: id },
       } as unknown as JudgeConfig).communication,
-    ).toEqual({ mode: 'dual_source' })
+    ).toEqual({ mode: 'dual_source', harness: id })
     expect(
       serializeJudgeConfig('traditional', {
         interactor: source,
         communication: { mode: 'dual_source' },
       }),
     ).toEqual({})
+  })
+  it('switches independent interactor assets without changing wrappers or file references', () => {
+    const config: JudgeConfig = {
+      interactor: source,
+      communication: { mode: 'dual_source', main: { prepend: id } },
+    }
+    switchCommunicationMode(config, 'shared_source')
+    expect(config.interactor).toEqual({ text: '' })
+    assignJudgeAsset(config, 'interactor', {
+      id: id.fileId,
+      path: 'different.cpp',
+    })
+    switchCommunicationMode(config, 'single_source')
+    config.interactor = { text: 'single interactor' }
+    switchCommunicationMode(config, 'dual_source')
+    expect(config.interactor).toEqual(source)
+    expect(config.communication?.main).toEqual({ prepend: id })
+    switchCommunicationMode(config, 'shared_source')
+    expect(config.interactor).toEqual(id)
+    const saved = serializeJudgeConfig('communication', config)
+    expect(saved.communication?.interactors).toEqual({
+      dual_source: source,
+      shared_source: id,
+      single_source: { text: 'single interactor' },
+    })
+    expect(
+      new Set(
+        ['dual_source', 'shared_source', 'single_source'].map((mode) =>
+          communicationInteractorName(
+            mode as import('./judge-config').CommunicationMode,
+          ),
+        ),
+      ).size,
+    ).toBe(3)
+  })
+  it('assigns source files as checker, header and optional harness without duplicate header names', () => {
+    const config: JudgeConfig = {}
+    assignJudgeAsset(config, 'checker', { id: id.fileId, path: 'checker.cpp' })
+    expect(config.checker).toEqual({ kind: 'testlib', source: id })
+    assignJudgeAsset(config, 'header', { id: id.fileId, path: 'include/lib.h' })
+    assignJudgeAsset(config, 'header', { id: id.fileId, path: 'other/lib.h' })
+    expect(config.headers).toEqual([{ name: 'lib.h', source: id }])
+    expect(() =>
+      assignJudgeAsset(config, 'header', {
+        id: id.fileId,
+        path: 'invalid name.h',
+      }),
+    ).toThrow('headerInvalid')
+    assignJudgeAsset(config, 'harness', { id: id.fileId, path: 'harness.cpp' })
+    expect(config.communication).toMatchObject({
+      mode: 'single_source',
+      harness: id,
+    })
   })
   it('validates plain unique header names and supports either wrapper fragment', () => {
     for (const name of ['../lib.h', 'dir/lib.h', 'dir\\lib.h', 'a..h'])
@@ -125,4 +181,15 @@ describe('typed judge config', () => {
       ),
     ).toEqual({ source: 'main' })
   })
+})
+
+it('preserves the shared-source mode without a harness or second source', () => {
+  const config = serializeJudgeConfig('communication', {
+    interactor: { text: 'int main() {}' },
+    communication: { mode: 'shared_source' },
+  })
+  expect(config.communication).toEqual({ mode: 'shared_source' })
+  expect(
+    submissionSources('communication', config, 'int main() {}', ''),
+  ).toEqual({ source: 'int main() {}' })
 })

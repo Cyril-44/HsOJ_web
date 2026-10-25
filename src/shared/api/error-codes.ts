@@ -7,6 +7,7 @@
  */
 export const API_ERROR_KEYS: Record<string, string> = {
   history_conflict: 'apiError.history_conflict',
+  file_history_conflict: 'apiError.file_history_conflict',
   invalid_input: 'apiError.invalid_input',
   unauthorized: 'apiError.unauthorized',
   forbidden: 'apiError.forbidden',

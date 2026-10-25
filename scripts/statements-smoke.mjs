@@ -176,7 +176,7 @@ try {
       )
     }
     if (path === '/problems/sum/publish' && method === 'POST') {
-      // 一键保存 = 保存 + 发布：发布当前修订。
+      // 发布 = 保存 + 发布：发布当前修订。
       assert.ok(body.revisionId)
       assert.ok(body.reason)
       return reply(detail)
@@ -217,7 +217,7 @@ try {
     const previous = sequence
     await page
       .locator('.page-heading button')
-      .filter({ hasText: /Save & publish/ })
+      .filter({ hasText: /Publish/ })
       .click()
     // 保存完成的页面信号：状态行不再显示「有未保存的更改」。
     await page.waitForFunction(
@@ -251,7 +251,7 @@ try {
   const before = calls.length
   await page
     .locator('.page-heading button')
-    .filter({ hasText: /Save & publish/ })
+    .filter({ hasText: /Publish/ })
     .click()
   await page.waitForFunction(() =>
     window.notices.value.some((n) => n.message.includes('at least one')),

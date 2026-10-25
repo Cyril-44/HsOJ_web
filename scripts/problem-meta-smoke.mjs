@@ -335,7 +335,7 @@ try {
   const writesBefore = calls.filter((c) => c.method !== 'GET').length
   await page
     .locator('.page-heading button')
-    .filter({ hasText: /Save & publish/ })
+    .filter({ hasText: /Publish/ })
     .click()
   await page.waitForFunction(
     () => window.notices.value.length > 0,
@@ -364,7 +364,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.tag-chip').length === 3)
   await page
     .locator('.page-heading button')
-    .filter({ hasText: /Save & publish/ })
+    .filter({ hasText: /Publish/ })
     .click()
   await page.waitForFunction(
     () =>
@@ -379,7 +379,7 @@ try {
   const before3 = calls.filter((c) => c.method !== 'GET').length
   await page
     .locator('.page-heading button')
-    .filter({ hasText: /Save & publish/ })
+    .filter({ hasText: /Publish/ })
     .click()
   await page.waitForFunction(() =>
     window.notices.value.some((n) =>

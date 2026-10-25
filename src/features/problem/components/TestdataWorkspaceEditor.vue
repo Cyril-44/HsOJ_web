@@ -15,6 +15,7 @@ import { problemFilesApi } from '../problem-files-api'
 import { fileApi } from '../../file/api'
 import { notify } from '../../../shared/notifications/notifications'
 import TestdataAssetEditor from './TestdataAssetEditor.vue'
+import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 const model = defineModel<TestdataDocument>({ required: true })
 const { t } = useI18n()
 const props = defineProps<{
@@ -50,6 +51,16 @@ const pendingDelete = ref<{ keys: string[]; anchor: string } | null>(null)
 const caseMenu = ref<{ x: number; y: number; key: string } | null>(null)
 /** 编辑已有测试点前的快照，「放弃」时还原。 */
 let snapshot: DraftCase | undefined
+const recordInteraction = computed({
+  get: () => selected.value?.config?.recordInteraction !== false,
+  set: (value: boolean) => {
+    if (selected.value)
+      selected.value.config = {
+        ...selected.value.config,
+        recordInteraction: value,
+      }
+  },
+})
 const total = computed(() => countCases(model.value.groups))
 let pendingGroup: DraftGroup | undefined
 let activeGroupName = ''
@@ -224,6 +235,13 @@ async function open(item: DraftCase) {
   // structuredClone 无法克隆代理（DataCloneError），必须先 toRaw。
   snapshot = structuredClone(toRaw(item))
 }
+function setSubmissionFile(value: string) {
+  if (!selected.value) return
+  const config = { ...selected.value.config }
+  if (value) config.submissionFile = value
+  else delete config.submissionFile
+  selected.value.config = config
+}
 function addCase(group: DraftGroup) {
   const item = createDraftCase({
     type: model.value.typeCode,
@@ -243,16 +261,28 @@ function addCase(group: DraftGroup) {
 const saving = ref(false)
 
 const selectedCaseKeys = ref<Set<string>>(new Set())
-const allCasesSelected = computed(() => {
-  const total = model.value.groups.reduce((sum, g) => sum + g.cases.length, 0)
-  return total > 0 && selectedCaseKeys.value.size === total
-})
-function toggleSelectAllCases() {
-  if (allCasesSelected.value) selectedCaseKeys.value = new Set()
-  else
-    selectedCaseKeys.value = new Set(
-      model.value.groups.flatMap((g) => g.cases.map((item) => item.key)),
+const groupSelection = computed(() => {
+  const states = new Map<string, boolean | 'mixed'>()
+  for (const group of model.value.groups) {
+    const count = group.cases.filter((item) =>
+      selectedCaseKeys.value.has(item.key),
+    ).length
+    states.set(
+      group.key,
+      count === 0 ? false : count === group.cases.length ? true : 'mixed',
     )
+  }
+  return states
+})
+function toggleSelectGroupCases(group: DraftGroup) {
+  if (group.cases.length === 0) return
+  const deselect = groupSelection.value.get(group.key) === true
+  const next = new Set(selectedCaseKeys.value)
+  for (const item of group.cases) {
+    if (deselect) next.delete(item.key)
+    else next.add(item.key)
+  }
+  selectedCaseKeys.value = next
 }
 function toggleCaseSelected(key: string, event: MouseEvent) {
   const next = new Set(selectedCaseKeys.value)
@@ -285,7 +315,7 @@ function parseLimit(
   const value = Number(text)
   if (
     kind === 'time' &&
-    (!Number.isInteger(value) || value < 100 || value > 60000)
+    (!Number.isSafeInteger(value) || value < 100 || value > 4_611_686_018_427)
   )
     return null
   if (
@@ -345,20 +375,26 @@ function applyUnified(group: DraftGroup) {
   notify(t('testdataWorkspace.groupLimitsSaved'), 'success')
 }
 
-/* ── 组分数（标题栏输入；fraction 语法；Enter/✓ 写入） ── */
+/* 组分数：离开输入框、Enter 或确认时写入；重复确认不会重置分数。 */
 const groupScoreDraft = ref<Record<string, string>>({})
 function scoreDraft(group: DraftGroup): string {
   return groupScoreDraft.value[group.key] ?? formatScoreInput(group.score)
 }
 function commitScore(group: DraftGroup) {
-  const parsed = parseScoreInput(groupScoreDraft.value[group.key] ?? '')
+  if (!(group.key in groupScoreDraft.value)) return true
+  const parsed = parseScoreInput(groupScoreDraft.value[group.key])
   if (parsed === null) {
     notify(t('testdataWorkspace.scoreFormatError'), 'error')
-    return
+    return false
   }
   group.score = parsed === undefined ? 100 : parsed
   delete groupScoreDraft.value[group.key]
+  return true
 }
+function commitScores(): boolean {
+  return model.value.groups.every(commitScore)
+}
+defineExpose({ commitScores })
 /** 组排序（窗口化卡片上浮/下调）。 */
 function moveGroup(index: number, delta: -1 | 1) {
   const target = index + delta
@@ -368,6 +404,14 @@ function moveGroup(index: number, delta: -1 | 1) {
 }
 /** 删除组需确认（标题栏 × → 确认对话框）。 */
 const removingGroupIndex = ref(-1)
+const removeGroupDialog = ref<InstanceType<typeof ConfirmDialog>>()
+watch(
+  removingGroupIndex,
+  (index) => {
+    if (index >= 0) removeGroupDialog.value?.show()
+  },
+  { flush: 'post' },
+)
 function confirmRemoveGroup() {
   model.value.groups.splice(removingGroupIndex.value, 1)
   removingGroupIndex.value = -1
@@ -657,7 +701,7 @@ watch(
           class="limit-input"
           type="number"
           min="100"
-          max="60000"
+          max="4611686018427"
           :placeholder="String(problemTime)"
           @keydown.enter.prevent="commitProblemLimits"
       /></label>
@@ -722,6 +766,7 @@ watch(
             ).value
           "
           @keydown.enter.prevent="commitScore(group)"
+          @blur="commitScore(group)"
         />
         <button
           type="button"
@@ -746,24 +791,6 @@ watch(
         >
           {{ group.scoringType === 'group_min' ? 'Min' : 'Sum' }}
         </button>
-        <div v-if="otherGroupNames(group).length > 0" class="subtask-deps">
-          <span class="subtask-deps-label">{{
-            $t('testdataWorkspace.deps')
-          }}</span>
-          <button
-            v-for="name in otherGroupNames(group)"
-            :key="name"
-            type="button"
-            class="subtask-dep-chip"
-            :class="{
-              'subtask-dep-chip--on': group.dependencyGroupNames.includes(name),
-            }"
-            :title="$t('testdataWorkspace.depsToggle', { name })"
-            @click="toggleDependency(group, name)"
-          >
-            {{ name }}
-          </button>
-        </div>
         <span class="group-head-spacer" />
         <button
           type="button"
@@ -792,6 +819,24 @@ watch(
         >
           ×
         </button>
+        <div v-if="otherGroupNames(group).length > 0" class="subtask-deps">
+          <span class="subtask-deps-label">{{
+            $t('testdataWorkspace.deps')
+          }}</span>
+          <button
+            v-for="name in otherGroupNames(group)"
+            :key="name"
+            type="button"
+            class="subtask-dep-chip"
+            :class="{
+              'subtask-dep-chip--on': group.dependencyGroupNames.includes(name),
+            }"
+            :title="$t('testdataWorkspace.depsToggle', { name })"
+            @click="toggleDependency(group, name)"
+          >
+            {{ name }}
+          </button>
+        </div>
       </div>
       <div v-else class="group-plain-head">
         <input
@@ -805,6 +850,7 @@ watch(
             ).value
           "
           @keydown.enter.prevent="commitScore(group)"
+          @blur="commitScore(group)"
         />
         <button
           type="button"
@@ -860,13 +906,25 @@ watch(
         <div class="case-table-row case-table-row--head">
           <span
             class="case-check"
-            :class="{ 'case-check--on': allCasesSelected }"
+            :class="{
+              'case-check--on': groupSelection.get(group.key) === true,
+            }"
             role="checkbox"
-            :aria-checked="allCasesSelected"
+            :aria-checked="groupSelection.get(group.key) ?? false"
+            :aria-disabled="group.cases.length === 0"
+            :tabindex="group.cases.length > 0 ? 0 : -1"
             :aria-label="$t('testdataWorkspace.selectAllCases')"
             :title="$t('testdataWorkspace.selectAllCases')"
-            @click="toggleSelectAllCases"
-            >{{ allCasesSelected ? '☑' : '☐' }}</span
+            @click="toggleSelectGroupCases(group)"
+            @keydown.space.prevent="toggleSelectGroupCases(group)"
+            @keydown.enter.prevent="toggleSelectGroupCases(group)"
+            >{{
+              groupSelection.get(group.key) === true
+                ? '☑'
+                : groupSelection.get(group.key) === 'mixed'
+                  ? '⊟'
+                  : '☐'
+            }}</span
           >
           <span>#</span>
           <span>{{ $t('testdataWorkspace.colCaseInput') }}</span>
@@ -886,7 +944,7 @@ watch(
             class="cell-input"
             type="number"
             min="100"
-            max="60000"
+            max="4611686018427"
             :placeholder="
               group.timeLimitMs
                 ? String(group.timeLimitMs)
@@ -1060,6 +1118,25 @@ watch(
                   </button>
                 </span>
               </div>
+              <label
+                v-if="model.typeCode === 'interactive'"
+                class="record-interaction"
+                :title="t('workspaceUpdates.recordHint')"
+              >
+                <input v-model="recordInteraction" type="checkbox" />{{
+                  t('workspaceUpdates.recordInteraction')
+                }}
+              </label>
+              <label v-if="model.typeCode === 'output_only' && selected">
+                {{ t('outputAnswers.submissionFile') }}
+                <input
+                  :value="selected.config?.submissionFile ?? ''"
+                  :placeholder="t('outputAnswers.defaultName')"
+                  @input="
+                    setSubmissionFile(($event.target as HTMLInputElement).value)
+                  "
+                />
+              </label>
               <div class="asset-grid">
                 <TestdataAssetEditor
                   :key="selected!.key + 'input'"
@@ -1109,6 +1186,25 @@ watch(
                 </button>
               </span>
             </div>
+            <label
+              v-if="model.typeCode === 'interactive'"
+              class="record-interaction"
+              :title="t('workspaceUpdates.recordHint')"
+            >
+              <input v-model="recordInteraction" type="checkbox" />{{
+                t('workspaceUpdates.recordInteraction')
+              }}
+            </label>
+            <label v-if="model.typeCode === 'output_only' && selected">
+              {{ t('outputAnswers.submissionFile') }}
+              <input
+                :value="selected.config?.submissionFile ?? ''"
+                :placeholder="t('outputAnswers.defaultName')"
+                @input="
+                  setSubmissionFile(($event.target as HTMLInputElement).value)
+                "
+              />
+            </label>
             <div class="asset-grid">
               <TestdataAssetEditor
                 :key="selected!.key + 'input'"
@@ -1136,7 +1232,12 @@ watch(
         </button>
       </div>
     </div>
-    <button v-if="model.subtaskMode" type="button" @click="addGroup">
+    <button
+      v-if="model.subtaskMode"
+      class="secondary"
+      type="button"
+      @click="addGroup"
+    >
       + Subtask
     </button>
     <!-- 测试点行右键菜单：删除该点 / 删除勾选的多个点（确认气泡挂回对应行） -->
@@ -1190,32 +1291,18 @@ watch(
         </div>
       </Transition>
     </Teleport>
-    <dialog v-if="removingGroupIndex >= 0" open class="case-dialog">
-      <div class="case-window">
-        <div class="case-window-head">
-          <h2>{{ $t('testdataWorkspace.removeGroupTitle') }}</h2>
-        </div>
-        <p class="muted">
-          {{
-            $t('testdataWorkspace.removeGroupHint', {
-              count: model.groups[removingGroupIndex]?.cases.length ?? 0,
-            })
-          }}
-        </p>
-        <div class="button-row">
-          <button
-            type="button"
-            class="secondary"
-            @click="removingGroupIndex = -1"
-          >
-            {{ $t('common.cancel') }}
-          </button>
-          <button type="button" class="primary" @click="confirmRemoveGroup">
-            {{ $t('common.delete') }}
-          </button>
-        </div>
-      </div>
-    </dialog>
+    <ConfirmDialog
+      ref="removeGroupDialog"
+      :title="$t('testdataWorkspace.removeGroupTitle')"
+      :message="
+        $t('testdataWorkspace.removeGroupHint', {
+          count: model.groups[removingGroupIndex]?.cases.length ?? 0,
+        })
+      "
+      danger
+      @confirm="confirmRemoveGroup"
+      @cancel="removingGroupIndex = -1"
+    />
   </div>
 </template>
 <style scoped>
@@ -1249,12 +1336,17 @@ watch(
   height: 16px;
   margin: 0;
 }
-/* 组头：名称 / 分值 / 策略 / 依赖 chips / 删除 */
+/* 操作留在组头，依赖独占下一行并按可用宽度换行。 */
 .subtask-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+.subtask-head > button,
+.group-plain-head > button {
+  flex: none;
+  white-space: nowrap;
 }
 .subtask-name {
   flex: 1 1 140px;
@@ -1285,10 +1377,12 @@ watch(
 }
 .subtask-deps {
   display: flex;
+  flex: 0 0 100%;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   min-width: 0;
+  max-width: 100%;
 }
 .subtask-deps-label {
   font-size: 13px;
@@ -1298,7 +1392,10 @@ watch(
 .subtask-dep-chip {
   width: auto;
   flex: none;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
   padding: 3px 12px;
   border-radius: 999px;
   font: inherit;
@@ -1351,6 +1448,7 @@ watch(
   flex: 1;
 }
 .subtask-score-input {
+  flex: 0 0 90px;
   width: 90px;
   padding: 2px 6px;
   font-size: 12.5px;
@@ -1584,10 +1682,9 @@ watch(
 }
 .case-table-row {
   display: grid;
-  grid-template-columns: 26px 30px minmax(90px, 1.4fr) minmax(
-      90px,
-      1.4fr
-    ) 64px 56px 64px 40px;
+  grid-template-columns:
+    26px 30px minmax(90px, 1.4fr) minmax(90px, 1.4fr)
+    64px 56px 64px 40px;
   gap: 6px;
   align-items: center;
   padding: 3px 6px;
@@ -1615,6 +1712,10 @@ watch(
 .case-check {
   cursor: pointer;
   user-select: none;
+}
+.case-check[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.45;
 }
 .case-table-add {
   align-self: flex-start;
@@ -1729,5 +1830,11 @@ watch(
   .asset-grid {
     grid-template-columns: 1fr;
   }
+}
+.record-interaction {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0 12px;
 }
 </style>

@@ -1,0 +1,127 @@
+// Isolated audit/history fixtures: no live operations or database access.
+import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+const base = process.env.SMOKE_URL
+assert(base)
+const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+let actor = { id: id(1), email: 'admin@example.com', displayName: 'Administrator', role: 'admin', isActive: true, preferredLocale: 'zh-CN' }
+const token = `header.${Buffer.from(JSON.stringify({ sub: actor.id, exp: 1999999999 })).toString('base64url')}.signature`
+const audit = Array.from({ length: 53 }, (_, index) => ({ id: id(index + 10), source: index % 2 ? 'permissions' : 'problem', action: 'UpdateProblem', actorId: actor.id, summary: `Audit entry ${index + 1}`, targetId: id(100), reason: 'Compact audit reason', occurredAt: '2026-10-25T00:00:00Z' }))
+const operations = Array.from({ length: 53 }, (_, index) => ({ id: id(index + 100), action: 'UpdateProblem', actorId: actor.id, reason: `Operation reason ${index + 1}`, rows: index + 1, occurredAt: '2026-10-25T00:00:00Z' }))
+let failAudit = false, failOperations = false, conflict = false, rollbackGate
+const reads = [], writes = [], errors = []
+const browser = await chromium.launch({ headless: true })
+try {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
+  await context.addInitScript(token => { localStorage.setItem('oj.accessToken', token); localStorage.setItem('oj.locale', 'zh-CN'); localStorage.setItem('oj.theme', 'dark') }, token)
+  await context.route(/\/api\//, async route => {
+    const request = route.request(), url = new URL(request.url()), path = url.pathname.slice(4), method = request.method()
+    if (!url.pathname.startsWith('/api/')) return route.continue()
+    let data = { items: [] }
+    if (path === '/auth/me') data = actor
+    else if (path === '/auth/refresh') data = { user: actor, accessToken: token }
+    else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
+    else if (path === '/domains/0/me') data = { domainId: '0', userId: actor.id, role: 'owner', allowPermissions: [], denyPermissions: [] }
+    else if (path === `/users/${actor.id}/profile`) data = actor
+    else if (path === '/admin/logs' || path === '/admin/operations') {
+      reads.push({ path, page: Number(url.searchParams.get('page')), sources: url.searchParams.get('sources') })
+      if ((path.endsWith('/logs') && failAudit) || (path.endsWith('/operations') && failOperations)) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'database_error' } }) })
+      const sources = url.searchParams.get('sources')?.split(',')
+      const items = path.endsWith('/operations') ? operations : audit.filter(event => !sources || sources.includes(event.source))
+      const page = Number(url.searchParams.get('page') || 1), size = Number(url.searchParams.get('pageSize') || 50)
+      data = { items: items.slice((page - 1) * size, page * size), total: items.length, availableSources: ['problem', 'permissions', 'blog'] }
+    } else if (path.endsWith('/rollback') && method === 'POST') {
+      const body = request.postDataJSON()
+      assert(body.reason.trim())
+      writes.push({ path, body })
+      if (rollbackGate) await rollbackGate
+      if (conflict) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'history_conflict', message: 'Data changed after this operation' } }) })
+      // Model the backend's immutable history: append a new record, keep the old one.
+      operations.unshift({ ...operations[0], id: id(999), reason: 'New rollback record' })
+      data = { restored: true }
+    }
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(12000)
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto(`${base}/admin/logs`)
+  const auditTab = page.getByRole('tab', { name: '审计日志', exact: true })
+  const operationsTab = page.getByRole('tab', { name: '操作历史与回滚', exact: true })
+  const auditPanel = page.getByRole('tabpanel', { name: '审计日志', exact: true })
+  const operationPanel = page.getByRole('tabpanel', { name: '操作历史与回滚', exact: true })
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 1\b/ }).waitFor()
+  assert.equal(reads.filter(read => read.path.endsWith('/operations')).length, 0, 'history loads when its tab is first opened')
+  assert.equal(await page.locator('.admin-log-table:visible').count(), 1)
+  const auditPadding = await auditPanel.locator('td').first().evaluate(node => getComputedStyle(node).padding)
+  await auditPanel.getByRole('button', { name: '下一页', exact: true }).click()
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 53\b/ }).waitFor()
+  await operationsTab.click()
+  await operationPanel.getByText('Operation reason 1', { exact: true }).waitFor()
+  assert.equal(await page.locator('.admin-log-table:visible').count(), 1)
+  assert.equal(await operationPanel.locator('td').first().evaluate(node => getComputedStyle(node).padding), auditPadding)
+  await operationPanel.getByRole('button', { name: '下一页', exact: true }).click()
+  await operationPanel.getByText('Operation reason 53', { exact: true }).waitFor()
+  await auditTab.click()
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 53\b/ }).waitFor()
+  await auditPanel.getByLabel('权限变更', { exact: true }).check()
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 2\b/ }).waitFor()
+  assert.equal(reads.at(-1).page, 1)
+  assert.equal(reads.at(-1).sources, 'permissions')
+  await operationsTab.click()
+  await operationPanel.getByText('Operation reason 53', { exact: true }).waitFor()
+  await operationPanel.getByRole('button', { name: '上一页', exact: true }).click()
+  await operationPanel.getByText('Operation reason 1', { exact: true }).waitFor()
+  let releaseRollback
+  rollbackGate = new Promise(resolve => { releaseRollback = resolve })
+  const rollbackStarted = page.waitForRequest(request => request.url().endsWith('/rollback'))
+  await operationPanel.getByRole('button', { name: '回滚此操作', exact: true }).first().click()
+  await rollbackStarted
+  assert(await operationPanel.getByRole('button', { name: '回滚此操作', exact: true }).first().isDisabled())
+  releaseRollback()
+  await operationPanel.getByText('New rollback record', { exact: true }).waitFor()
+  assert.equal(writes.length, 1)
+  assert(await operationPanel.getByText('Operation reason 1', { exact: true }).isVisible())
+  conflict = true
+  await operationPanel.getByRole('button', { name: '回滚此操作', exact: true }).first().click()
+  await page.locator('.notification-error').filter({ hasText: /后续|历史|Data changed/ }).waitFor()
+  assert(await operationPanel.getByText('New rollback record', { exact: true }).isVisible())
+  conflict = false
+  failOperations = true
+  await page.locator('.page-heading').getByRole('button', { name: '重试', exact: true }).click()
+  await operationPanel.getByRole('alert').waitFor()
+  failOperations = false
+  await operationPanel.getByRole('button', { name: '重试', exact: true }).click()
+  await operationPanel.getByText('New rollback record', { exact: true }).waitFor()
+  await auditTab.click()
+  assert(await auditPanel.getByLabel('权限变更', { exact: true }).isChecked())
+  await auditPanel.getByLabel('权限变更', { exact: true }).uncheck()
+  await auditPanel.getByLabel('博客操作', { exact: true }).check()
+  await auditPanel.getByText('暂无数据', { exact: true }).waitFor()
+  await auditPanel.getByLabel('博客操作', { exact: true }).uncheck()
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 1\b/ }).waitFor()
+  failAudit = true
+  await page.locator('.page-heading').getByRole('button', { name: '重试', exact: true }).click()
+  await auditPanel.getByRole('alert').waitFor()
+  failAudit = false
+  await auditPanel.getByRole('button', { name: '重试', exact: true }).click()
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 1\b/ }).waitFor()
+  await auditTab.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-selected') === 'true' && document.activeElement?.textContent.includes('操作历史'))
+  await page.screenshot({ path: '/tmp/hsoj-logs-desktop.png', fullPage: true })
+  await page.getByRole('button', { name: '切换明暗主题', exact: true }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const tab of [auditTab, operationsTab]) {
+    await tab.click()
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'log panel overflows the viewport')
+    await page.screenshot({ path: `/tmp/hsoj-logs-mobile-${tab === auditTab ? 'audit' : 'operations'}.png`, fullPage: true })
+  }
+  actor = { ...actor, role: 'user' }
+  const readCount = reads.length
+  await page.reload()
+  await page.getByText('仅平台管理员可查看站点日志。', { exact: true }).waitFor()
+  assert.equal(reads.length, readCount, 'non-admin view must not request logs or operations')
+  assert.deepEqual(errors, [])
+  console.log('Compact logs: exclusive tabs; shared table style; preserved filters/pages; loading, empty and retry states; immutable rollback and conflict handling; keyboard, themes, mobile and admin boundary')
+} finally { await browser.close() }

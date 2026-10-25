@@ -1,5 +1,6 @@
 import { ensureRecaptchaV3Token } from '../domain/useRecaptcha'
 import { tokenClaims, sameAuthSession } from '../auth/token'
+import { responseData, responseError } from './response'
 
 const reusableActions = new Set(['read', 'search', 'file_read'])
 const proofs = new Map<string, { proof: string; until: number }>()
@@ -35,10 +36,17 @@ export async function recaptchaHeaders(
         'X-Recaptcha-Token': token,
       },
     })
-    if (!response.ok) throw new Error('reCAPTCHA verification failed')
-    const { data } = (await response.json()) as {
-      data: { proof: string; expiresIn: number }
-    }
+    const data = responseData<{ proof: string; expiresIn: number }>(
+      await response.text(),
+      response.status,
+    )
+    if (
+      typeof data?.proof !== 'string' ||
+      !data.proof ||
+      !Number.isFinite(data.expiresIn) ||
+      data.expiresIn <= 0
+    )
+      throw responseError(response.status)
     if (!sameAuthSession(access, localStorage.getItem('oj.accessToken')))
       throw new Error('Session changed during verification')
     proofs.set(key, {

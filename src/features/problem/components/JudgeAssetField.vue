@@ -8,6 +8,8 @@ import { fileApi } from '../../file/api'
 import { notify } from '../../../shared/notifications/notifications'
 import { getApiErrorMessage } from '../../../shared/api/http'
 const model = defineModel<JudgeAsset>({ required: true })
+let mounted = true
+let loadVersion = 0
 const props = defineProps<{ label: string; slug?: string }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const { t } = useI18n()
@@ -25,22 +27,24 @@ const isFile = computed(
   () => typeof model.value.fileId === 'string' && model.value.fileId !== '',
 )
 async function loadFile(id: string) {
+  const version = ++loadVersion
   loadingFile.value = true
   loadError.value = ''
   try {
     const blob = await fileApi.blob(id)
-    fileText.value = new TextDecoder('utf-8', { fatal: true }).decode(
-      await blob.arrayBuffer(),
-    )
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(await blob.arrayBuffer())
+    if (!mounted || version !== loadVersion || model.value.fileId !== id) return
+    fileText.value = text
     loadedFileId.value = id
   } catch (error) {
+    if (!mounted || version !== loadVersion || model.value.fileId !== id) return
     fileText.value = ''
     loadError.value =
       error instanceof TypeError
         ? t('judgeConfig.binaryFile')
         : getApiErrorMessage(error)
   } finally {
-    loadingFile.value = false
+    if (mounted && version === loadVersion) loadingFile.value = false
   }
 }
 watch(
@@ -50,7 +54,8 @@ watch(
       fileText.value = ''
       loadedFileId.value = ''
       loadError.value = ''
-      originIsFile.value = false
+      loadVersion++
+      loadingFile.value = false
       return
     }
     originIsFile.value = true
@@ -103,20 +108,27 @@ async function writeback() {
       problemSlug: props.slug,
     })
     writebackFailures = 0
+    if (!mounted || model.value.text !== value) return
     fileText.value = value
     loadedFileId.value = result.id
     model.value = { fileId: result.id }
   } catch (error) {
+    if (!mounted) return
     writebackFailures++
     notify(getApiErrorMessage(error), 'error')
   } finally {
     writingBack = false
-    emit('busy', false)
+    if (mounted) emit('busy', false)
     // 回存期间又有编辑（或本次失败）→ 内容仍是 {text}，补一轮回存。
-    if (model.value.text !== undefined && props.slug) scheduleWriteback()
+    if (mounted && model.value.text !== undefined && props.slug) scheduleWriteback()
   }
 }
-onBeforeUnmount(() => clearTimeout(writebackTimer))
+onBeforeUnmount(() => {
+  if (writingBack) emit('busy', false)
+  mounted = false
+  loadVersion++
+  clearTimeout(writebackTimer)
+})
 
 /** 统一上传控件回调：testdata 目标返回 fileId（本地内容直接回填编辑器）；
  * local 目标（新建态）只取本地内容为内联文本。 */
@@ -131,6 +143,7 @@ function onUploaded(
     .arrayBuffer()
     .then((buffer) => new TextDecoder('utf-8', { fatal: false }).decode(buffer))
     .then((text) => {
+      if (!mounted) return
       if (entry.id) {
         model.value = { fileId: entry.id }
         fileText.value = text

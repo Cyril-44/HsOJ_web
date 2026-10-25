@@ -30,7 +30,10 @@ export function buildTree(files: TreeFile[]): TreeNode {
         // 同名文件让位于目录（文件移入子路径时由后端保证唯一）。
         child ??= { name, path, children: new Map() }
         if (!node.children.get(name)?.file)
-          node.children.set(name, (node.children.get(name) ?? child) as TreeNode)
+          node.children.set(
+            name,
+            (node.children.get(name) ?? child) as TreeNode,
+          )
         child = node.children.get(name)!
       }
       node = child
@@ -47,6 +50,47 @@ export function sortedNodes(node: TreeNode): TreeNode[] {
     if (aDir !== bDir) return aDir - bDir
     return a.name.localeCompare(b.name, undefined, { numeric: true })
   })
+}
+
+/** 与树视图一致的可见行：收起的目录不展开，隐藏 .keep 占位。 */
+export function visibleTreeNodes(
+  root: TreeNode,
+  expanded: Set<string>,
+): TreeNode[] {
+  return sortedNodes(root).flatMap((node) => {
+    if (node.file && node.name === '.keep') return []
+    return !node.file && expanded.has(node.path)
+      ? [node, ...visibleTreeNodes(node, expanded)]
+      : [node]
+  })
+}
+
+/** 普通点击单选，Ctrl/Command 切换，Shift 从固定锚点选择可见区间。 */
+export function selectNodes(
+  selected: Set<string>,
+  anchor: string | null,
+  target: TreeNode,
+  rows: TreeNode[],
+  modifiers: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean },
+): { selected: Set<string>; anchor: string } {
+  const additive = modifiers.ctrlKey || modifiers.metaKey
+  const from = rows.findIndex((row) => row.path === anchor)
+  const to = rows.findIndex((row) => row.path === target.path)
+  const range = modifiers.shiftKey && from >= 0 && to >= 0
+  const targets = range
+    ? rows.slice(Math.min(from, to), Math.max(from, to) + 1)
+    : [target]
+  const ids = targets
+    .flatMap(filesUnder)
+    .filter((file) => file.path !== '.keep' && !file.path.endsWith('/.keep'))
+    .map((file) => file.id)
+  const next = new Set(additive ? selected : [])
+  const remove = !range && additive && ids.every((id) => selected.has(id))
+  for (const id of ids) {
+    if (remove) next.delete(id)
+    else next.add(id)
+  }
+  return { selected: next, anchor: range ? anchor! : target.path }
 }
 
 /** 某目录下（含子目录）的全部文件。 */
@@ -96,7 +140,9 @@ export function autoAssetName(
   caseNo: number,
   role: 'input' | 'answer',
 ): string {
-  const safe = (groupName || 'case').replace(/[^A-Za-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'case'
+  const safe =
+    (groupName || 'case')
+      .replace(/[^A-Za-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'case'
   return `${safe}-${caseNo}.${role === 'input' ? 'in' : 'ans'}`
 }

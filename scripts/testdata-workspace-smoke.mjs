@@ -289,7 +289,7 @@ try {
   await page.getByRole('checkbox', { name: 'Enable subtasks' }).check()
   await page
     .locator('.page-heading button')
-    .filter({ hasText: /Save & publish/ })
+    .filter({ hasText: /Publish/ })
     .click()
   await page.waitForFunction(() =>
     document.querySelector('.testdata-status')?.textContent.includes('#3'),

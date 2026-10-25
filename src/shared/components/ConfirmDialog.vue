@@ -46,21 +46,13 @@ void props
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
-    class="confirm-dialog"
-    @cancel="onCancel"
-  >
+  <dialog ref="dialog" class="confirm-dialog" @cancel="onCancel">
     <h2>{{ title }}</h2>
     <p class="confirm-message">
       {{ message }}
     </p>
     <div class="confirm-actions">
-      <button
-        type="button"
-        class="secondary"
-        @click="close(false)"
-      >
+      <button type="button" class="secondary" @click="close(false)">
         {{ cancelLabel || $t('common.cancel') }}
       </button>
       <button
@@ -86,7 +78,7 @@ void props
   box-shadow: 0 18px 44px #00000033;
 }
 .confirm-dialog::backdrop {
-  background: rgb(0 0 0 / 45%);
+  background: rgb(0 0 0 / 60%);
 }
 .confirm-dialog h2 {
   margin: 0 0 10px;

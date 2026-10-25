@@ -4,6 +4,7 @@ import { recaptchaPolicy } from './recaptcha-policy'
 describe('request CAPTCHA policy', () => {
   it.each([
     ['/problems/a', 'get', 'read'],
+    ['/submissions/s/revisions/r/cases/c/previews', 'get', 'file_read'],
     ['/posts/a/comments', 'get', 'search'],
     ['/files/download-batch', 'post', 'file_download'],
     ['/drives/me/nodes', 'post', 'file_write'],
@@ -16,6 +17,7 @@ describe('request CAPTCHA policy', () => {
     ['/admin/users/00000000-0000-4000-8000-000000000001', 'patch', 'admin'],
     ['/submissions', 'post', 'submission'],
     ['/submissions/1/rejudge', 'post', 'submission'],
+    ['/problems/a/rejudge', 'post', 'submission'],
     ['/problems/a/testdata-revisions', 'post', 'problem_write'],
     ['/problems/a/testdata/files/1/preview', 'get', 'file_read'],
     ['/problems/a/files', 'post', 'problem_write'],
@@ -35,6 +37,7 @@ describe('request CAPTCHA policy', () => {
   })
   it.each([
     '/auth/me',
+    '/domains/0',
     '/domains/0/me',
     '/admin/logs',
     '/admin/translate/tasks',

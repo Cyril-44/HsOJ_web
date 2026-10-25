@@ -29,6 +29,7 @@ export type BatchPermissionsResult = {
 export type AdminUserRow = {
   userId: string
   displayName: string
+  email?: string
   role: 'owner' | 'super_admin' | 'admin' | 'member' | 'guest'
   /** 注册/加入时间（注册时间筛选用）。 */
   joinedAt?: string
@@ -38,6 +39,8 @@ export type AdminUserRow = {
 
 /** 站点用户目录（openapi AdminUser，/admin/users）。 */
 export type SiteAdminUser = {
+  allowPermissions?: PermissionCode[]
+  denyPermissions?: PermissionCode[]
   id: string
   email: string
   displayName: string
@@ -61,4 +64,26 @@ export type LoginSettingsRevision = {
   changedBy: string
   reason: string
   createdAt: string
+}
+
+export type AuditEvent = {
+  id: string
+  source: string
+  action: string
+  actorId: string
+  targetType?: string
+  targetId?: string
+  summary: string
+  reason?: string
+  detail?: Record<string, unknown>
+  occurredAt: string
+}
+
+export type AdminOperation = {
+  id: string
+  actorId: string
+  action: string
+  reason: string
+  occurredAt: string
+  rows: number
 }

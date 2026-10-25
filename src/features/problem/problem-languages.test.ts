@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 import type { ProblemDetail } from './types'
 import {
   findEntryByRef,
+  DEFAULT_PROBLEM_LANGUAGES,
   firstLanguageRef,
   isRefAllowed,
   languageGroups,
   languageRefOf,
-  pinnedLanguages,
   refForFileName,
   templateFor,
 } from './problem-languages'
@@ -20,12 +20,30 @@ const pinnedProblem = {
   ],
 } as Pick<ProblemDetail, 'languages'>
 
-describe('pinnedLanguages', () => {
-  it('空/缺失列表 = 旧语义（null）', () => {
-    expect(pinnedLanguages({ languages: [] })).toBeNull()
-    expect(pinnedLanguages({})).toBeNull()
-    expect(pinnedLanguages(null)).toBeNull()
-    expect(pinnedLanguages(pinnedProblem)).toEqual(pinnedProblem.languages)
+describe('problem language configuration', () => {
+  it('新建默认只启用 C++ 14/17/20', () => {
+    expect(DEFAULT_PROBLEM_LANGUAGES.map(languageRefOf)).toEqual([
+      'cpp/14',
+      'cpp/17',
+      'cpp/20',
+    ])
+  })
+  it('空、缺失及加载中的列表不提供任何语言或模板', () => {
+    for (const problem of [{ languages: [] }, {}, null, undefined]) {
+      expect(firstLanguageRef(problem)).toBeNull()
+      for (const ref of [
+        'cpp/14',
+        'cpp/17',
+        'python/3',
+        'go',
+        'cpp17',
+        'python3',
+      ]) {
+        expect(isRefAllowed(problem, ref)).toBe(false)
+        expect(templateFor(problem, ref)).toBeUndefined()
+      }
+      expect(refForFileName(problem, 'main.cpp')).toBeNull()
+    }
   })
 })
 
@@ -52,13 +70,12 @@ describe('languageGroups', () => {
 })
 
 describe('templateFor', () => {
-  it('钉死条目取其模板；旧语义回退内置模板；未知引用无模板', () => {
+  it('题目模板优先；未启用与未知引用无模板', () => {
     expect(templateFor(pinnedProblem, 'cpp/11')).toBe('TPL11')
     expect(templateFor(pinnedProblem, 'java/8')).toBe('JAVA8')
-    expect(templateFor(null, 'cpp17')).toBeTruthy()
-    expect(templateFor(null, 'python3')).toBeTruthy()
-    // cpp/23 现在也有内置骨架（历史行为是无模板）。
-    expect(templateFor(pinnedProblem, 'cpp/23')).toContain('int main')
+    expect(templateFor(null, 'cpp17')).toBeUndefined()
+    expect(templateFor(null, 'python3')).toBeUndefined()
+    expect(templateFor(pinnedProblem, 'cpp/23')).toBeUndefined()
     expect(templateFor(pinnedProblem, 'rust/1')).toBeUndefined()
   })
 
@@ -95,7 +112,7 @@ describe('isRefAllowed / firstLanguageRef', () => {
   it('门禁判定与回退目标', () => {
     expect(isRefAllowed(pinnedProblem, 'cpp/17')).toBe(true)
     expect(isRefAllowed(pinnedProblem, 'cpp17')).toBe(false)
-    expect(isRefAllowed(null, 'cpp17')).toBe(true)
+    expect(isRefAllowed(null, 'cpp17')).toBe(false)
     expect(isRefAllowed(null, 'java/8')).toBe(false)
     expect(firstLanguageRef(pinnedProblem)).toBe('cpp/11')
     expect(firstLanguageRef(null)).toBeNull()

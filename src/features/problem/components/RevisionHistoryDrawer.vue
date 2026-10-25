@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type {
-  ProblemDetail,
-  ProblemRevision,
-} from '../types'
+import type { ProblemDetail, ProblemRevision } from '../types'
 import { selectContent, availableContents } from '../statement'
-import { testdataWorkspaceApi } from '../testdata-workspace'
+import {
+  testdataWorkspaceApi,
+  type TestdataHistoryEntry,
+} from '../testdata-workspace'
+import TestdataScoreSummary from './TestdataScoreSummary.vue'
 import StatementRenderer from './StatementRenderer.vue'
 import ReasonAction from '../../../shared/components/ReasonAction.vue'
 import { useAuthStore } from '../../auth/stores/auth'
@@ -17,7 +18,7 @@ import { getApiErrorMessage } from '../../../shared/api/http'
 /**
  * 编辑页右侧历史抽屉：修订列表（可恢复）+ 只读预览。
  * 预览分三栏——题面（StatementRenderer）、配置（修订元信息）、
- * 数据（当前测试数据快照的结构摘要；测试数据有独立的历史版本，
+ * 数据（按测试数据历史版本预览分数；测试数据有独立的历史版本，
  * 在测试数据页的“恢复历史”里管理）。
  */
 const props = defineProps<{
@@ -58,12 +59,10 @@ function syncPreviewBranch() {
   const available = availableContents(selected.value?.branches ?? []).map(
     (item) => item.branch,
   )
-  if (!available.includes(previewBranch.value)) previewBranch.value = available[0] ?? ''
+  if (!available.includes(previewBranch.value))
+    previewBranch.value = available[0] ?? ''
 }
-watch(
-  () => selected.value?.branches,
-  syncPreviewBranch,
-)
+watch(() => selected.value?.branches, syncPreviewBranch)
 
 const content = computed(() =>
   selected.value
@@ -78,21 +77,32 @@ function restoreReason(revision: ProblemRevision) {
 }
 
 /* ── 数据（测试数据）只读摘要 ── */
-type Snapshot = Awaited<ReturnType<typeof testdataWorkspaceApi.read>>
-const snapshot = ref<Snapshot | null>(null)
+const snapshots = ref<TestdataHistoryEntry[]>([])
+const selectedVersion = ref(0)
+const snapshot = computed(() =>
+  snapshots.value.find((entry) => entry.version === selectedVersion.value),
+)
 const snapshotError = ref('')
 const snapshotLoading = ref(false)
+let snapshotRequest = 0
 watch(
-  [() => props.open, previewTab],
-  ([open, tab]) => {
-    if (open && tab === 'testdata' && !snapshot.value && !snapshotLoading.value && props.slug) {
-      snapshotLoading.value = true
-      snapshotError.value = ''
-      testdataWorkspaceApi
-        .read(props.slug)
-        .then((result) => (snapshot.value = result))
-        .catch((error) => (snapshotError.value = getApiErrorMessage(error)))
-        .finally(() => (snapshotLoading.value = false))
+  [() => props.open, () => props.slug],
+  async ([open, slug]) => {
+    const request = ++snapshotRequest
+    snapshots.value = []
+    if (!open || !slug) return
+    snapshotLoading.value = true
+    snapshotError.value = ''
+    try {
+      const result = await testdataWorkspaceApi.history(slug)
+      if (request !== snapshotRequest) return
+      snapshots.value = result.items
+      selectedVersion.value = result.items[0]?.version ?? 0
+    } catch (error) {
+      if (request === snapshotRequest)
+        snapshotError.value = getApiErrorMessage(error)
+    } finally {
+      if (request === snapshotRequest) snapshotLoading.value = false
     }
   },
   { immediate: true },
@@ -119,14 +129,6 @@ function formatMemoryKb(kb: number) {
   return kb >= 1024 ? `${Math.round(kb / 1024)} MiB` : `${kb} KiB`
 }
 
-/** 当前测试数据快照的总用例数。 */
-const totalCases = computed(
-  () =>
-    snapshot.value?.groups.reduce(
-      (sum, group) => sum + group.cases.length,
-      0,
-    ) ?? 0,
-)
 /* 左缘拉伸条：向左拖动加宽抽屉（最小 420px，最大 94vw）。 */
 const drawerWidth = ref(Math.min(520, Math.round(window.innerWidth * 0.94)))
 let resizeSession: { startX: number; startWidth: number } | null = null
@@ -136,7 +138,8 @@ function startResize(event: PointerEvent) {
   const onMove = (move: PointerEvent) => {
     if (!resizeSession) return
     const max = Math.round(window.innerWidth * 0.94)
-    const next = resizeSession.startWidth + (resizeSession.startX - move.clientX)
+    const next =
+      resizeSession.startWidth + (resizeSession.startX - move.clientX)
     drawerWidth.value = Math.min(max, Math.max(420, next))
   }
   const onUp = () => {
@@ -151,11 +154,7 @@ function startResize(event: PointerEvent) {
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="open"
-      class="history-drawer-backdrop"
-      @click="emit('close')"
-    />
+    <div v-if="open" class="history-drawer-backdrop" @click="emit('close')" />
     <div
       v-if="open"
       class="history-resizer"
@@ -170,11 +169,7 @@ function startResize(event: PointerEvent) {
     >
       <header class="history-drawer-head">
         <h2>{{ $t('problemEditor.revisionHistory') }}</h2>
-        <button
-          type="button"
-          class="secondary"
-          @click="emit('close')"
-        >
+        <button type="button" class="secondary" @click="emit('close')">
           {{ $t('common.cancel') }}
         </button>
       </header>
@@ -201,19 +196,13 @@ function startResize(event: PointerEvent) {
               {{ revision.reason || '—' }}
             </span>
           </button>
-          <p
-            v-if="revisions.length === 0"
-            class="muted"
-          >
+          <p v-if="revisions.length === 0" class="muted">
             {{ $t('common.empty') }}
           </p>
         </div>
 
         <!-- 只读预览 -->
-        <div
-          v-if="selected"
-          class="history-preview"
-        >
+        <div v-if="selected" class="history-preview">
           <div class="tabs history-preview-tabs">
             <button
               type="button"
@@ -262,19 +251,13 @@ function startResize(event: PointerEvent) {
               :key="selected.id + content.branch"
               :content="content"
             />
-            <p
-              v-else
-              class="muted"
-            >
+            <p v-else class="muted">
               {{ $t('problem.noStatement') }}
             </p>
           </template>
 
           <!-- 配置 -->
-          <dl
-            v-else-if="previewTab === 'config'"
-            class="history-config"
-          >
+          <dl v-else-if="previewTab === 'config'" class="history-config">
             <div>
               <dt>{{ $t('problemEditor.state') }}</dt>
               <dd>{{ selected.state }}</dd>
@@ -314,39 +297,36 @@ function startResize(event: PointerEvent) {
           </dl>
 
           <!-- 数据（测试数据只读摘要） -->
-          <div
-            v-else
-            class="history-testdata"
-          >
+          <div v-else class="history-testdata">
             <p class="muted history-testdata-note">
               {{ $t('problemEditor.history.testdataNote') }}
             </p>
             <p v-if="snapshotLoading">
               {{ $t('common.loading') }}
             </p>
-            <p
-              v-else-if="snapshotError"
-              role="alert"
-            >
+            <p v-else-if="snapshotError" role="alert">
               {{ snapshotError }}
             </p>
-            <template v-else-if="snapshot && snapshot.groups">
-              <p class="muted">
-                {{ $t('testdataWorkspace.count', { n: totalCases }) }}
-                · #{{ snapshot.version }}
-              </p>
-              <div
-                v-for="(group, index) in snapshot.groups ?? []"
-                :key="index"
-                class="history-td-group"
-              >
-                <strong>{{ group.name || `#${index + 1}` }}</strong>
-                <span class="muted">
-                  {{ group.cases.length }} {{ $t('problem.testdata') }} ·
-                  {{ group.scoringType }}
-                </span>
-              </div>
+            <template v-else-if="snapshots.length">
+              <label>
+                {{ $t('problemEditor.history.testdataVersion') }}
+                <select
+                  v-model="selectedVersion"
+                  class="history-testdata-version"
+                >
+                  <option
+                    v-for="entry in snapshots"
+                    :key="entry.version"
+                    :value="entry.version"
+                  >
+                    #{{ entry.version }} ·
+                    {{ formatDateTime(entry.updatedAt) }} · {{ entry.reason }}
+                  </option>
+                </select>
+              </label>
+              <TestdataScoreSummary v-if="snapshot" :groups="snapshot.groups" />
             </template>
+            <p v-else>{{ $t('common.empty') }}</p>
           </div>
 
           <!-- 恢复 -->
@@ -359,7 +339,10 @@ function startResize(event: PointerEvent) {
               :auto-reason="restoreReason(selected)"
               button-class="secondary"
               :disabled="restoringId === selected.id"
-              @run="(reason: string) => selected && emit('restore', selected, reason)"
+              @run="
+                (reason: string) =>
+                  selected && emit('restore', selected, reason)
+              "
             />
           </div>
         </div>
@@ -373,7 +356,7 @@ function startResize(event: PointerEvent) {
   position: fixed;
   top: 0;
   bottom: 0;
-  z-index: 42;
+  z-index: 152;
   width: 10px;
   margin-right: -5px;
   cursor: col-resize;
@@ -386,7 +369,7 @@ function startResize(event: PointerEvent) {
 .history-drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: 150;
   background: rgb(0 0 0 / 35%);
 }
 .history-drawer {
@@ -394,7 +377,7 @@ function startResize(event: PointerEvent) {
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: 41;
+  z-index: 151;
   width: min(520px, 94vw);
   max-width: 94vw;
   display: flex;

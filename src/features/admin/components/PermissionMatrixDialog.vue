@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import { notify, useNotificationMessage } from '../../../shared/notifications/notifications'
+import {
+  notify,
+  useNotificationMessage,
+} from '../../../shared/notifications/notifications'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import {
-  NAlert,
-  NButton,
-  NCard,
-  NInput,
-  NModal,
-  NTag,
-} from 'naive-ui'
+import { NAlert, NButton, NCard, NSelect, NInput, NModal, NTag } from 'naive-ui'
 import { adminApi } from '../api'
 import type { BatchPermissionsResult } from '../types'
 import {
@@ -22,19 +18,10 @@ import {
   permissionCodeLabelKey,
   roleLabelKey,
 } from '../../../shared/domain/role-catalog'
-import type {
-  DomainRole,
-  PermissionCode,
-} from '../../../shared/domain/types'
+import type { DomainRole, PermissionCode } from '../../../shared/domain/types'
 import { useDomainStore } from '../../../shared/domain/stores/domain'
 import { getApiErrorMessage } from '../../../shared/api/http'
 
-/**
- * 权限分组矩阵弹窗（后台批量面板与团队用户管理共用）：
- * 按【题目/比赛/讨论/博客/其他】分组呈现「允许 / 禁止」双 CheckboxGroup，
- * 未勾选 = 继承，映射后端 BatchPermissionsRequest 的 allow/deny/clear；
- * 提交需审计原因 + reCAPTCHA v3 静默验证。
- */
 export type PermissionTargetRow = {
   userId: string
   displayName: string
@@ -49,7 +36,7 @@ const props = withDefaults(
     targets: PermissionTargetRow[]
     domainId: string
     currentRole: DomainRole
-    preset?: 'shutdown-discussion'
+    preset?: 'shutdown-discussion' | 'reset-default'
   }>(),
   { preset: undefined },
 )
@@ -62,67 +49,78 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const domainStore = useDomainStore()
 
-const allowSet = ref<Set<PermissionCode>>(new Set())
-const denySet = ref<Set<PermissionCode>>(new Set())
+const draft = ref<PermissionDraft>({})
+const search = ref('')
 const reason = ref('')
 const isSubmitting = ref(false)
 const dialogError = useNotificationMessage('error')
-
-// 打开时初始化草稿：单目标回填其当前覆盖；批量默认空（可带 Preset）。
+const allCodes = PERMISSION_GROUPS.flatMap((group) => group.codes)
+const options = computed(() => [
+  { value: 'unchanged', label: t('workspaceUpdates.unchanged') },
+  { value: 'inherit', label: t('workspaceUpdates.inherit') },
+  { value: 'allow', label: t('permissions.allow') },
+  { value: 'deny', label: t('permissions.deny') },
+])
+const visibleGroups = computed(() =>
+  PERMISSION_GROUPS.map((group) => ({
+    ...group,
+    codes: group.codes.filter((code) =>
+      `${code} ${t(permissionCodeLabelKey(code))}`
+        .toLowerCase()
+        .includes(search.value.toLowerCase()),
+    ),
+  })).filter((group) => group.codes.length),
+)
 watch(
   () => props.show,
   (open) => {
     if (!open) return
-    allowSet.value = new Set()
-    denySet.value = new Set()
-    if (props.targets.length === 1) {
-      allowSet.value = new Set(props.targets[0].allowPermissions ?? [])
-      denySet.value = new Set(props.targets[0].denyPermissions ?? [])
-    }
-    if (props.preset === 'shutdown-discussion') applyPresetShutdown()
+    draft.value = {}
+    search.value = ''
     reason.value = ''
     dialogError.value = ''
+    if (props.preset === 'shutdown-discussion') applyPresetShutdown()
+    if (props.preset === 'reset-default') applyPresetReset()
   },
 )
-
 function applyPresetShutdown() {
-  for (const code of ['discussion.create', 'discussion.reply'] as PermissionCode[]) {
-    allowSet.value.delete(code)
-    denySet.value.add(code)
+  draft.value = {
+    ...draft.value,
+    'discussion.create': 'deny',
+    'discussion.reply': 'deny',
   }
 }
-
 function applyPresetReset() {
-  allowSet.value = new Set()
-  denySet.value = new Set()
+  draft.value = Object.fromEntries(allCodes.map((code) => [code, 'inherit']))
 }
-
-/** 行级三态：勾 ✓ = 允许，勾 ✗ = 禁止，都不勾 = 默认（继承）。 */
-function stateOf(code: PermissionCode): 'allow' | 'deny' | 'default' {
-  if (allowSet.value.has(code)) return 'allow'
-  if (denySet.value.has(code)) return 'deny'
-  return 'default'
+function stateOf(code: PermissionCode): string {
+  return draft.value[code] ?? 'unchanged'
 }
-
-function togglePermission(kind: 'allow' | 'deny', code: PermissionCode) {
-  const set = kind === 'allow' ? allowSet.value : denySet.value
-  const other = kind === 'allow' ? denySet.value : allowSet.value
-  if (set.has(code)) set.delete(code)
-  else {
-    set.add(code)
-    other.delete(code) // 同一权限不能同时允许与禁止（后端 400 事务校验）
-  }
+function setState(code: PermissionCode, value: string) {
+  const next = { ...draft.value }
+  if (value === 'unchanged') delete next[code]
+  else next[code] = value as 'inherit' | 'allow' | 'deny'
+  draft.value = next
 }
-
-const conflictCodes = computed<PermissionCode[]>(() =>
-  Array.from(allowSet.value).filter((code) => denySet.value.has(code)),
-)
-
+function currentState(code: PermissionCode) {
+  const states = props.targets.map((row) =>
+    row.denyPermissions?.includes(code)
+      ? 'deny'
+      : row.allowPermissions?.includes(code)
+        ? 'allow'
+        : 'inherit',
+  )
+  const state = states[0]
+  return states.every((value) => value === state)
+    ? t(
+        state === 'inherit'
+          ? 'workspaceUpdates.inherit'
+          : `permissions.${state}`,
+      )
+    : t('workspaceUpdates.mixed')
+}
 function currentDraft(): PermissionDraft {
-  const draft: PermissionDraft = {}
-  for (const code of allowSet.value) draft[code] = 'allow'
-  for (const code of denySet.value) draft[code] = 'deny'
-  return draft
+  return draft.value
 }
 
 const hasAnyChange = computed(() => {
@@ -133,7 +131,9 @@ const hasAnyChange = computed(() => {
       deny: row.denyPermissions,
     })
     return (
-      update.allow.length > 0 || update.deny.length > 0 || update.clear.length > 0
+      update.allow.length > 0 ||
+      update.deny.length > 0 ||
+      update.clear.length > 0
     )
   })
 })
@@ -142,7 +142,7 @@ const canSubmit = computed(
   () =>
     !isSubmitting.value &&
     reason.value.trim().length > 0 &&
-    conflictCodes.value.length === 0 &&
+    canManageTargets.value &&
     hasAnyChange.value,
 )
 
@@ -158,11 +158,15 @@ async function submitChanges() {
         deny: row.denyPermissions,
       }),
     )
-    const result = await adminApi.batchUpdatePermissions(
-      props.domainId,
-      { updates, reason: reason.value.trim(), scope: 'domain' },
+    const result = await adminApi.batchUpdatePermissions(props.domainId, {
+      updates,
+      reason: reason.value.trim(),
+      scope: 'domain',
+    })
+    notify(
+      t('permissions.dialog.applied', { count: result.items.length }),
+      'success',
     )
-    notify(t('permissions.dialog.applied', { count: result.items.length }), 'success')
     for (const item of result.items) {
       domainStore.patchMembershipOverrides(
         props.domainId,
@@ -179,7 +183,9 @@ async function submitChanges() {
   }
 }
 
-function roleTagType(role: DomainRole): 'warning' | 'error' | 'info' | 'default' {
+function roleTagType(
+  role: DomainRole,
+): 'warning' | 'error' | 'info' | 'default' {
   if (role === 'owner') return 'warning'
   if (role === 'super_admin') return 'error'
   if (role === 'admin') return 'info'
@@ -200,8 +206,14 @@ const canManageTargets = computed(() =>
     preset="card"
     class="permission-dialog"
     :title="t('permissions.dialog.title', { count: targets.length })"
-    :style="{ width: 'min(620px, calc(100vw - 32px))' }"
-    :content-style="{ maxHeight: '55vh', overflowY: 'auto', paddingRight: '12px' }"
+    :style="{ width: 'min(800px, calc(100vw - 32px))' }"
+    :mask-closable="!isSubmitting"
+    :close-on-esc="!isSubmitting"
+    :content-style="{
+      maxHeight: '55vh',
+      overflowY: 'auto',
+      paddingRight: '12px',
+    }"
     @update:show="(value: boolean) => emit('update:show', value)"
   >
     <!-- 目标用户清单 -->
@@ -231,14 +243,19 @@ const canManageTargets = computed(() =>
       >
         {{ t('permissions.preset.resetDefault') }}
       </NButton>
-      <span class="muted">{{ t('permissions.dialog.triStateHint') }}</span>
+      <span class="muted">{{ t('workspaceUpdates.permissionHint') }}</span>
     </div>
 
-    <!-- 权限分组：卡片竖直排列；每个权限一行 ✓/✗ 双复选框三态。
-         ✓ 勾选=允许（绿），✗ 勾选=禁止（红），未选=默认（浅色图标）。 -->
+    <!-- Only explicitly changed permission rows are included in the batch. -->
+    <NInput
+      v-model:value="search"
+      :placeholder="t('workspaceUpdates.searchPermissions')"
+      clearable
+      class="permission-search"
+    />
     <div class="permission-groups">
       <NCard
-        v-for="group in PERMISSION_GROUPS"
+        v-for="group in visibleGroups"
         :key="group.key"
         size="small"
         :title="t(group.labelKey)"
@@ -252,40 +269,27 @@ const canManageTargets = computed(() =>
           <span class="permission-item-name">
             {{ t(permissionCodeLabelKey(code)) }}
           </span>
-          <label
-            class="tri-check tri-check--allow"
-            :class="{ 'tri-check--on': stateOf(code) === 'allow' }"
-            :title="t('permissions.allow')"
-          >
-            <input
-              type="checkbox"
-              :checked="stateOf(code) === 'allow'"
-              @change="togglePermission('allow', code)"
-            >
-            <span class="tri-glyph">✓</span>
-          </label>
-          <label
-            class="tri-check tri-check--deny"
-            :class="{ 'tri-check--on': stateOf(code) === 'deny' }"
-            :title="t('permissions.deny')"
-          >
-            <input
-              type="checkbox"
-              :checked="stateOf(code) === 'deny'"
-              @change="togglePermission('deny', code)"
-            >
-            <span class="tri-glyph">✗</span>
-          </label>
+          <span class="current-state">{{ currentState(code) }}</span>
+          <NSelect
+            :value="stateOf(code)"
+            :options="options"
+            size="small"
+            style="width: 160px"
+            :disabled="isSubmitting"
+            @update:value="(value) => setState(code, value)"
+          />
         </div>
       </NCard>
     </div>
 
     <NAlert
-      v-if="conflictCodes.length > 0"
+      v-if="dialogError"
       type="error"
       class="permission-alert"
     >
-      {{ t('permissions.dialog.conflict') }}
+      {{
+        dialogError
+      }}
     </NAlert>
 
     <label class="permission-reason">
@@ -301,7 +305,10 @@ const canManageTargets = computed(() =>
 
     <template #footer>
       <div class="permission-dialog-footer">
-        <NButton @click="emit('update:show', false)">
+        <NButton
+          :disabled="isSubmitting"
+          @click="emit('update:show', false)"
+        >
           {{ t('common.cancel') }}
         </NButton>
         <NButton
@@ -328,6 +335,7 @@ const canManageTargets = computed(() =>
 .permission-presets {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 10px;
   font-size: 13px;
@@ -358,57 +366,6 @@ const canManageTargets = computed(() =>
   font-size: 13px;
 }
 
-/* 三态复选框：默认浅色无色（=继承默认），选中后绿勾 / 红叉凸显。 */
-.tri-check {
-  position: relative;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 26px;
-  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
-  border-radius: 6px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.tri-check input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-
-.tri-glyph {
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1;
-  color: color-mix(in srgb, currentColor 22%, transparent);
-}
-
-.tri-check--allow.tri-check--on {
-  border-color: #2f9e6e;
-  background: color-mix(in srgb, #2f9e6e 12%, transparent);
-}
-
-.tri-check--allow.tri-check--on .tri-glyph {
-  color: #2f9e6e;
-}
-
-.tri-check--deny.tri-check--on {
-  border-color: #e5484d;
-  background: color-mix(in srgb, #e5484d 12%, transparent);
-}
-
-.tri-check--deny.tri-check--on .tri-glyph {
-  color: #e5484d;
-}
-
-.tri-check:hover {
-  border-color: color-mix(in srgb, currentColor 35%, transparent);
-}
-
 .permission-alert {
   margin-bottom: 10px;
 }
@@ -435,5 +392,14 @@ const canManageTargets = computed(() =>
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+.permission-search {
+  margin-bottom: 12px;
+}
+.current-state {
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 55px;
+  text-align: right;
 }
 </style>

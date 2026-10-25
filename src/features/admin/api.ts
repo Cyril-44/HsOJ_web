@@ -1,11 +1,28 @@
 import { http, unwrapResponse } from '../../shared/api/http'
 import type {
+  AdminOperation,
+  AuditEvent,
   BatchPermissionsRequest,
   BatchPermissionsResult,
   SiteAdminUser,
   LLMConfig,
   LoginSettingsRevision,
 } from './types'
+
+export const adminLogApi = {
+  events: (query: { sources?: string; page?: number; pageSize?: number }) =>
+    unwrapResponse<{
+      items: AuditEvent[]
+      total: number
+      availableSources: string[]
+    }>(http.get('/admin/logs', { params: query })),
+  operations: (query: { page: number; pageSize: number }) =>
+    unwrapResponse<{ items: AdminOperation[]; total: number }>(
+      http.get('/admin/operations', { params: query }),
+    ),
+  rollback: (id: string, reason: string) =>
+    unwrapResponse(http.post(`/admin/operations/${id}/rollback`, { reason })),
+}
 
 /** 站点用户目录与管理（openapi /admin/users，平台管理员 + 静默 v3 验证）。 */
 export const siteAdminApi = {
@@ -17,17 +34,28 @@ export const siteAdminApi = {
       page?: number
       pageSize?: number
     } = {},
+    signal?: AbortSignal,
   ) =>
-    unwrapResponse<{ items: SiteAdminUser[]; total: number; page: number; pageSize: number }>(
+    unwrapResponse<{
+      items: SiteAdminUser[]
+      total: number
+      page: number
+      pageSize: number
+    }>(
       http.get('/admin/users', {
         params: query,
+        signal,
       }),
     ),
 
   /** 每次只能改 role 或 isActive 之一；封禁立即踢下线；不能改自己。 */
   patchUser: (
     userId: string,
-    payload: { role?: 'user' | 'moderator' | 'admin'; isActive?: boolean; reason: string },
+    payload: {
+      role?: 'user' | 'moderator' | 'admin'
+      isActive?: boolean
+      reason: string
+    },
   ) =>
     unwrapResponse<SiteAdminUser>(
       http.patch(`/admin/users/${userId}`, payload),
@@ -49,10 +77,7 @@ export const adminApi = {
     payload: BatchPermissionsRequest,
   ) =>
     unwrapResponse<BatchPermissionsResult>(
-      http.post(
-        `/domains/${domainId}/admin/users/batch-permissions`,
-        payload,
-      ),
+      http.post(`/domains/${domainId}/admin/users/batch-permissions`, payload),
     ),
 }
 
@@ -64,10 +89,18 @@ export const llmAdminApi = {
 }
 
 export const loginSettingsApi = {
-  get: () => unwrapResponse<LoginSettingsRevision>(http.get('/admin/auth/settings')),
+  get: () =>
+    unwrapResponse<LoginSettingsRevision>(http.get('/admin/auth/settings')),
   update: (persistenceDays: number, reason: string) =>
-    unwrapResponse<LoginSettingsRevision>(http.patch('/admin/auth/settings', { persistenceDays, reason })),
-  history: () => unwrapResponse<{ items: LoginSettingsRevision[] }>(http.get('/admin/auth/settings/revisions')),
+    unwrapResponse<LoginSettingsRevision>(
+      http.patch('/admin/auth/settings', { persistenceDays, reason }),
+    ),
+  history: () =>
+    unwrapResponse<{ items: LoginSettingsRevision[] }>(
+      http.get('/admin/auth/settings/revisions'),
+    ),
   restore: (id: string, reason: string) =>
-    unwrapResponse<LoginSettingsRevision>(http.post(`/admin/auth/settings/revisions/${id}/restore`, { reason })),
+    unwrapResponse<LoginSettingsRevision>(
+      http.post(`/admin/auth/settings/revisions/${id}/restore`, { reason }),
+    ),
 }

@@ -67,7 +67,9 @@ async function load() {
     const list = await teamApi.members(domainId.value)
     members.value = list.items
     if (canViewBlacklist.value) {
-      blacklist.value = (await teamApi.blacklist(domainId.value).catch(() => ({ items: [] }))).items
+      blacklist.value = (
+        await teamApi.blacklist(domainId.value).catch(() => ({ items: [] }))
+      ).items
     }
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
@@ -82,7 +84,11 @@ function openMatrix(member: TeamMember) {
   isMatrixOpen.value = true
 }
 
-async function changeRole(member: TeamMember, nextRole: Exclude<TeamRole, 'owner'>, reason: string) {
+async function changeRole(
+  member: TeamMember,
+  nextRole: Exclude<TeamRole, 'owner'>,
+  reason: string,
+) {
   errorMessage.value = ''
   actionMessage.value = ''
   try {
@@ -98,7 +104,11 @@ async function changeRole(member: TeamMember, nextRole: Exclude<TeamRole, 'owner
   }
 }
 
-async function removeMember(member: TeamMember, reason: string, alsoBlacklist: boolean) {
+async function removeMember(
+  member: TeamMember,
+  reason: string,
+  alsoBlacklist: boolean,
+) {
   errorMessage.value = ''
   actionMessage.value = ''
   try {
@@ -151,7 +161,10 @@ async function addMember() {
   }
 }
 
-const ROLE_OPTIONS: Array<{ value: Exclude<TeamRole, 'owner'>; labelKey: string }> = [
+const ROLE_OPTIONS: Array<{
+  value: Exclude<TeamRole, 'owner'>
+  labelKey: string
+}> = [
   { value: 'member', labelKey: 'role.member' },
   { value: 'admin', labelKey: 'role.admin' },
   { value: 'super_admin', labelKey: 'role.super_admin' },
@@ -187,11 +200,7 @@ onMounted(load)
     >
       <label>
         {{ $t('team.memberUserId') }}
-        <input
-          v-model="addUserId"
-          required
-          pattern="[0-9a-fA-F-]{36}"
-        >
+        <input v-model="addUserId" required pattern="[0-9a-fA-F-]{36}" />
       </label>
       <label>
         {{ $t('team.memberRole') }}
@@ -208,25 +217,14 @@ onMounted(load)
       </label>
       <label>
         {{ $t('team.memberReason') }}
-        <input
-          v-model="addReason"
-          maxlength="2048"
-          required
-        >
+        <input v-model="addReason" maxlength="2048" required />
       </label>
-      <button
-        class="primary"
-        type="submit"
-        :disabled="isAddSubmitting"
-      >
+      <button class="primary" type="submit" :disabled="isAddSubmitting">
         {{ $t('team.addMember') }}
       </button>
     </form>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
 
@@ -250,15 +248,14 @@ onMounted(load)
             <RouterLink :to="`/users/${member.userId}/profile`">
               {{ member.displayName ?? member.userId.slice(0, 8) }}
             </RouterLink>
-            <span class="mono member-uuid">{{ member.userId.slice(0, 8) }}…</span>
+            <span class="mono member-uuid"
+              >{{ member.userId.slice(0, 8) }}…</span
+            >
           </span>
           <span :class="roleTagClass(member.role)">
             {{ $t(roleLabelKey(member.role as never)) }}
           </span>
-          <span
-            class="member-actions"
-            @click.stop
-          >
+          <span class="member-actions" @click.stop>
             <select
               v-if="manageable(member) && member.role !== 'owner'"
               class="member-role-select"
@@ -266,7 +263,10 @@ onMounted(load)
               @change="
                 changeRole(
                   member,
-                  ($event.target as HTMLSelectElement).value as Exclude<TeamRole, 'owner'>,
+                  ($event.target as HTMLSelectElement).value as Exclude<
+                    TeamRole,
+                    'owner'
+                  >,
                   t('team.reasons.changeRole'),
                 )
               "
@@ -296,31 +296,24 @@ onMounted(load)
             <span
               v-if="!manageable(member) && member.userId !== auth.user?.id"
               class="muted member-locked"
-            >{{ $t('permissions.rankInsufficient') }}</span>
+              >{{ $t('permissions.rankInsufficient') }}</span
+            >
           </span>
         </div>
       </div>
 
       <!-- 黑名单 -->
-      <div
-        v-if="canViewBlacklist"
-        class="card member-list"
-      >
+      <div v-if="canViewBlacklist" class="card member-list">
         <h2>{{ $t('team.blacklist') }}</h2>
-        <p
-          v-if="blacklist.length === 0"
-          class="muted"
-        >
+        <p v-if="blacklist.length === 0" class="muted">
           {{ $t('team.blacklistEmpty') }}
         </p>
-        <div
-          v-for="entry in blacklist"
-          :key="entry.userId"
-          class="member-row"
-        >
+        <div v-for="entry in blacklist" :key="entry.userId" class="member-row">
           <span class="member-name">
             {{ entry.displayName ?? entry.userId.slice(0, 8) }}
-            <span class="mono member-uuid">{{ entry.userId.slice(0, 8) }}…</span>
+            <span class="mono member-uuid"
+              >{{ entry.userId.slice(0, 8) }}…</span
+            >
           </span>
           <span class="muted">{{ entry.reason || '—' }}</span>
           <span class="member-actions">
@@ -341,14 +334,15 @@ onMounted(load)
       :targets="
         matrixTarget
           ? [
-            {
-              userId: matrixTarget.userId,
-              displayName: matrixTarget.displayName ?? matrixTarget.userId.slice(0, 8),
-              role: matrixTarget.role as never,
-              allowPermissions: [],
-              denyPermissions: [],
-            },
-          ]
+              {
+                userId: matrixTarget.userId,
+                displayName:
+                  matrixTarget.displayName ?? matrixTarget.userId.slice(0, 8),
+                role: matrixTarget.role as never,
+                allowPermissions: matrixTarget.allowPermissions ?? [],
+                denyPermissions: matrixTarget.denyPermissions ?? [],
+              },
+            ]
           : []
       "
       :domain-id="domainId"

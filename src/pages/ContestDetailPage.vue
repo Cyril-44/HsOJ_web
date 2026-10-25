@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import OutputAnswerEditor from '../features/submission/components/OutputAnswerEditor.vue'
+import {
+  answerFiles,
+  answersReady,
+  type AnswerDraft,
+} from '../features/submission/answer-files'
+
 import { problemApi } from '../features/problem/api'
 import type { ProblemDetail } from '../features/problem/types'
 import {
@@ -7,9 +14,13 @@ import {
 } from '../features/problem/judge-config'
 import { submissionSourceError } from '../features/submission/source-errors'
 import {
-  sourceTemplates,
-  sourceForLanguage,
-} from '../features/submission/source-language'
+  firstLanguageRef,
+  isRefAllowed,
+  templateFor,
+} from '../features/problem/problem-languages'
+import { useLanguageTemplate } from '../features/problem/use-language-template'
+import LanguagePicker from '../features/problem/components/LanguagePicker.vue'
+import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
 import JudgeConfigNotice from '../features/problem/components/JudgeConfigNotice.vue'
 
 import { useNotificationMessage } from '../shared/notifications/notifications'
@@ -50,10 +61,31 @@ const actionMessage = useNotificationMessage('success')
 const isRegistering = ref(false)
 
 const submitLabel = ref('')
-const submitLanguage = ref<'python3' | 'go' | 'cpp17'>('cpp17')
-const submitSource = ref(sourceTemplates.cpp17)
-const partnerSource = ref(sourceTemplates.cpp17)
+const submitLanguage = ref('')
+const submitSource = ref('')
+const partnerSource = ref('')
 const selectedProblem = ref<ProblemDetail | null>(null)
+const outputOnly = computed(
+  () => selectedProblem.value?.currentRevision.typeCode === 'output_only',
+)
+const answers = ref<AnswerDraft[]>([])
+const answersBusy = ref(false)
+const { confirmVisible, lastTemplate, switchTo, confirm, cancel } =
+  useLanguageTemplate(
+    () => selectedProblem.value,
+    submitSource,
+    submitLanguage,
+    partnerSource,
+  )
+const pickerRef = ref<InstanceType<typeof LanguagePicker> | null>(null)
+const confirmDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
+watch(confirmVisible, (visible) => {
+  if (visible) confirmDialog.value?.show()
+})
+function onSwitchCancel() {
+  cancel()
+  pickerRef.value?.reset()
+}
 const configLoading = ref(false)
 const configError = ref('')
 const plainEditor = ref(
@@ -74,6 +106,7 @@ let configRequest = 0
 async function loadProblemConfig() {
   const run = ++configRequest
   selectedProblem.value = null
+  submitLanguage.value = ''
   configError.value = ''
   if (!selectedProblemSlug.value) {
     configLoading.value = false
@@ -81,8 +114,25 @@ async function loadProblemConfig() {
   }
   configLoading.value = true
   try {
-    const detail = await problemApi.detail(selectedProblemSlug.value)
-    if (run === configRequest) selectedProblem.value = detail
+    const detail = await contestApi
+      .problem(contestId.value, submitLabel.value)
+      .then((result) => {
+        if (!result.problem) throw new Error('Missing contest problem')
+        return result.problem
+      })
+      .catch(() => problemApi.detail(selectedProblemSlug.value))
+    if (run !== configRequest) return
+    selectedProblem.value = detail
+    submitLanguage.value = firstLanguageRef(detail) ?? ''
+    const template = templateFor(detail, submitLanguage.value) ?? ''
+    if (!submitSource.value.trim() || submitSource.value === lastTemplate.value)
+      submitSource.value = template
+    if (
+      !partnerSource.value.trim() ||
+      partnerSource.value === lastTemplate.value
+    )
+      partnerSource.value = template
+    lastTemplate.value = template
   } catch (error) {
     if (run === configRequest) configError.value = getApiErrorMessage(error)
   } finally {
@@ -90,19 +140,11 @@ async function loadProblemConfig() {
   }
 }
 watch(selectedProblemSlug, loadProblemConfig)
-watch(submitLanguage, (value, previous) => {
-  submitSource.value = sourceForLanguage(submitSource.value, previous, value)
-  partnerSource.value = sourceForLanguage(partnerSource.value, previous, value)
-})
 const isSubmitting = ref(false)
 const submitError = useNotificationMessage('error')
 
-const monacoLanguage = computed(() =>
-  submitLanguage.value === 'python3'
-    ? 'python'
-    : submitLanguage.value === 'cpp17'
-      ? 'cpp'
-      : 'go',
+const monacoLanguage = computed(
+  () => submitLanguage.value.split('/')[0] || 'plaintext',
 )
 
 const isManager = computed(
@@ -155,6 +197,38 @@ async function register(withdrawn: boolean) {
 }
 
 async function submitCode() {
+  if (
+    isSubmitting.value ||
+    (!outputOnly.value &&
+      !isRefAllowed(selectedProblem.value, submitLanguage.value))
+  )
+    return
+  if (outputOnly.value) {
+    if (
+      !answersReady(answers.value) ||
+      answersBusy.value ||
+      !submitLabel.value ||
+      configLoading.value
+    )
+      return
+    isSubmitting.value = true
+    try {
+      const result = await contestApi.submitAnswers(
+        contestId.value,
+        { problemLabel: submitLabel.value },
+        answerFiles(answers.value),
+      )
+      await router.push(`/submissions/${result.id}`)
+    } catch (error) {
+      submitError.value =
+        error instanceof Error && error.message.startsWith('outputAnswers.')
+          ? t(error.message)
+          : getApiErrorMessage(error)
+    } finally {
+      isSubmitting.value = false
+    }
+    return
+  }
   if (!submitSource.value.trim() || !submitLabel.value) {
     submitError.value = t('problemSubmit.codeRequired')
     return
@@ -233,17 +307,11 @@ onMounted(load)
 
 <template>
   <section class="page contest-detail">
-    <RouterLink
-      class="back-link"
-      :to="domainPath('/contests')"
-    >
+    <RouterLink class="back-link" :to="domainPath('/contests')">
       ← {{ $t('contest.list') }}
     </RouterLink>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
 
@@ -256,7 +324,8 @@ onMounted(load)
             <span
               v-if="contest.visibility === 'global'"
               :title="$t('contest.globalVisibility')"
-            >🌐</span>
+              >🌐</span
+            >
           </h1>
           <div class="contest-overview-actions">
             <span :class="`contest-state contest-state--${contestState}`">
@@ -290,8 +359,10 @@ onMounted(load)
 
         <div class="contest-overview-grid">
           <span class="muted">{{ $t('contest.formatLabel') }}</span>
-          <strong>{{ contest.format }} ·
-            {{ $t(`contest.format.${contest.format}`) }}</strong>
+          <strong
+            >{{ contest.format }} ·
+            {{ $t(`contest.format.${contest.format}`) }}</strong
+          >
           <span class="muted">{{ $t('contest.startsAt') }}</span>
           <strong>{{ formatTime(contest.startsAt) }}</strong>
           <span class="muted">{{ $t('contest.endsAt') }}</span>
@@ -350,27 +421,21 @@ onMounted(load)
               </option>
             </select>
           </label>
-          <label>
-            {{ $t('problemSubmit.language') }}
-            <select v-model="submitLanguage">
-              <option value="python3">python3</option>
-              <option value="go">go</option>
-              <option value="cpp17">cpp17</option>
-            </select>
-          </label>
+          <LanguagePicker
+            v-if="!outputOnly"
+            ref="pickerRef"
+            v-model="submitLanguage"
+            :problem="selectedProblem"
+            :disabled="configLoading || isSubmitting"
+            @change="switchTo"
+          />
         </div>
         <p v-if="configLoading">
           {{ $t('common.loading') }}
         </p>
-        <p
-          v-else-if="configError"
-          role="alert"
-        >
+        <p v-else-if="configError" role="alert">
           {{ configError }}
-          <button
-            type="button"
-            @click="loadProblemConfig"
-          >
+          <button type="button" @click="loadProblemConfig">
             {{ $t('common.retry') }}
           </button>
         </p>
@@ -379,16 +444,20 @@ onMounted(load)
           :type="selectedProblem.currentRevision.typeCode"
           :config="selectedProblem.currentRevision.typeConfig ?? {}"
         />
-        <label class="checkbox-label"><input
-          v-model="plainEditor"
-          type="checkbox"
-        >{{
-          $t('problemSubmit.disableAdvancedEditor')
-        }}</label>
-        <div
-          class="contest-editors"
-          :class="{ dual: dualSource }"
+        <label v-if="!outputOnly" class="checkbox-label"
+          ><input v-model="plainEditor" type="checkbox" />{{
+            $t('problemSubmit.disableAdvancedEditor')
+          }}</label
         >
+        <OutputAnswerEditor
+          v-if="outputOnly"
+          :key="selectedProblemSlug"
+          v-model="answers"
+          :names="selectedProblem?.submissionFiles ?? []"
+          :disabled="isSubmitting"
+          @busy="answersBusy = $event"
+        />
+        <div v-else class="contest-editors" :class="{ dual: dualSource }">
           <section class="contest-editor">
             <h3 v-if="dualSource">
               {{ $t('judgeConfig.mainProgram') }}
@@ -405,10 +474,7 @@ onMounted(load)
               spellcheck="false"
             />
           </section>
-          <section
-            v-if="dualSource"
-            class="contest-editor"
-          >
+          <section v-if="dualSource" class="contest-editor">
             <h3>{{ $t('judgeConfig.partnerProgram') }}</h3>
             <CodeEditor
               v-if="!plainEditor"
@@ -429,9 +495,12 @@ onMounted(load)
           type="button"
           :disabled="
             isSubmitting ||
-              configLoading ||
-              !selectedProblem ||
-              contestState !== 'running'
+            configLoading ||
+            !selectedProblem ||
+            (outputOnly
+              ? !answersReady(answers) || answersBusy
+              : !isRefAllowed(selectedProblem, submitLanguage)) ||
+            contestState !== 'running'
           "
           @click="submitCode"
         >
@@ -451,6 +520,15 @@ onMounted(load)
           unfrozenAt: contest.scoreboardUnfrozenAt ?? null,
         }"
         :is-manager="isManager"
+      />
+      <ConfirmDialog
+        ref="confirmDialog"
+        :title="$t('problemSubmit.switchTitle')"
+        :message="$t('problemSubmit.switchReplace')"
+        :confirm-label="$t('common.confirm')"
+        danger
+        @confirm="confirm"
+        @cancel="onSwitchCancel"
       />
     </template>
   </section>

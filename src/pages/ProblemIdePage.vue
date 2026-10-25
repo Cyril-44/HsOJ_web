@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TerminalOutput from '../shared/components/TerminalOutput.vue'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -13,7 +14,11 @@ import VerdictBadge from '../shared/components/VerdictBadge.vue'
 import CodeEditor from '../shared/components/CodeEditor.vue'
 import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
 import { useLanguageTemplate } from '../features/problem/use-language-template'
-import { firstLanguageRef, templateFor } from '../features/problem/problem-languages'
+import {
+  firstLanguageRef,
+  isRefAllowed,
+  templateFor,
+} from '../features/problem/problem-languages'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
@@ -21,7 +26,7 @@ import { useDomain } from '../shared/domain/useDomain'
 /**
  * 在线 IDE：左侧题面（复用题面渲染），右侧语言选择 + 代码编辑器 +
  * 样例标签页（输入可编辑）+ 同步运行（POST /problems/{slug}/ide/run，
- * 后端最长 60s）。verdict/stdout/stderr/编译错误分面板展示。
+ * 等待评测结果，不设固定超时）。verdict/stdout/stderr/编译错误分面板展示。
  */
 const route = useRoute()
 const { t } = useI18n()
@@ -112,26 +117,16 @@ function sectionTitle(
 }
 
 const isRunning = ref(false)
-const timedOut = ref(false)
 const runResult = ref<IdeRunResult | null>(null)
 let runSequence = 0
-const IDE_TIMEOUT_MS = 60_000
 
 async function run() {
-  if (isRunning.value || !problem.value) return
+  if (isRunning.value || !isRefAllowed(problem.value, languageRef.value)) return
   const input = sampleTabs.value[activeTab.value]?.input ?? ''
   const sequence = ++runSequence
   isRunning.value = true
-  timedOut.value = false
   runResult.value = null
   errorMessage.value = ''
-  const timeout = setTimeout(() => {
-    // 后端 60s 后自己会 503；到点前端先解除占用并允许重试，迟到响应丢弃。
-    if (runSequence === sequence) {
-      isRunning.value = false
-      timedOut.value = true
-    }
-  }, IDE_TIMEOUT_MS)
   try {
     const result = await problemApi.ideRun(slug.value, {
       language: languageRef.value,
@@ -140,10 +135,8 @@ async function run() {
     })
     if (runSequence === sequence) runResult.value = result
   } catch (error: unknown) {
-    if (runSequence === sequence)
-      errorMessage.value = getApiErrorMessage(error)
+    if (runSequence === sequence) errorMessage.value = getApiErrorMessage(error)
   } finally {
-    clearTimeout(timeout)
     if (runSequence === sequence) isRunning.value = false
   }
 }
@@ -160,6 +153,7 @@ async function load() {
   const request = ++loadRequest
   isLoading.value = true
   problem.value = null
+  languageRef.value = ''
   errorMessage.value = ''
   try {
     const detail = await problemApi.detail(slug.value)
@@ -201,7 +195,9 @@ onMounted(load)
       <button
         class="primary"
         type="button"
-        :disabled="isRunning"
+        :disabled="
+          isRunning || isLoading || !isRefAllowed(problem, languageRef)
+        "
         @click="run"
       >
         {{ isRunning ? $t('ide.running') : $t('ide.run') }}
@@ -220,12 +216,6 @@ onMounted(load)
         class="card status-card ide-error"
       >
         {{ errorMessage }}
-      </p>
-      <p
-        v-else-if="timedOut"
-        class="card status-card ide-error"
-      >
-        {{ $t('ide.timeout') }}
       </p>
 
       <div class="ide-layout">
@@ -249,7 +239,7 @@ onMounted(load)
           <div class="card ide-editor">
             <CodeEditor
               v-model="source"
-              :language="languageRef.split('/')[0] || 'cpp'"
+              :language="languageRef.split('/')[0] || 'plaintext'"
             />
           </div>
 
@@ -319,8 +309,8 @@ onMounted(load)
               />
             </div>
             <template v-if="compileFailed">
-              <h3>{{ $t('ide.compileError') }}</h3>
-              <pre class="ide-stderr mono">{{ runResult.compileError || runResult.stderr }}</pre>
+              <h3>{{ $t('submission.compileOutput') }}</h3>
+              <TerminalOutput :text="runResult.compileError || runResult.stderr || ''" />
             </template>
             <template v-else>
               <h3>{{ $t('ide.stdout') }}</h3>

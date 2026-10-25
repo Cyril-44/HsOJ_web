@@ -17,6 +17,7 @@ import {
   assertUploadSize,
   binaryContent,
   fileRequest,
+  multipartJson,
   isValidImportUrl,
 } from './api'
 import {
@@ -146,7 +147,7 @@ describe('authenticated file transport', () => {
     )
     await fileApi.blob(id, 'assets')
     expect(captcha).not.toHaveBeenCalled()
-    await fileApi.pointer(id, 'userdata')
+    await fileApi.pointer(id)
     await fileApi.blob(id, 'userdata')
     expect(captcha.mock.calls).toEqual([['file_download']])
     expect(fetchMock.mock.calls[1][1].headers['X-Recaptcha-Token']).not.toBe(
@@ -249,12 +250,16 @@ describe('link import', () => {
       'https://s.ee/abc',
       'https://tmpfile.link/d/abc',
       'https://d3.tfdl.net/a/b',
+      'https://zip4.tempfilestorage.link/public/2026-10-20/540beb4b-a4ba-49a8-b45e-3a97a7c4bc94/space_schemes_organizer_draft_v1.zip',
     ])
       expect(isValidImportUrl(url), url).toBe(true)
     for (const url of [
       'http://0x0.st/abcXYZ',
       'https://evil.example/a',
       'https://0x0.st.evil.example/a',
+      'https://zip4.tempfilestorage.link.evil.example/a',
+      'https://user:password@zip4.tempfilestorage.link/a',
+      'https://zip4.tempfilestorage.link:444/a',
       'not a url',
       '',
     ])
@@ -311,5 +316,54 @@ describe('link import', () => {
     ).rejects.toMatchObject({ code: 'import_html_page' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(captcha).not.toHaveBeenCalled()
+  })
+})
+
+describe('multipart upload transport', () => {
+  function xhrResponses(responses: Array<{ status: number; body: string }>) {
+    const sent: Array<{ headers: Record<string, string>; form: FormData }> = []
+    class FakeXHR {
+      status = 0
+      responseText = ''
+      upload = {}
+      headers: Record<string, string> = {}
+      onload?: () => void
+      open() {}
+      setRequestHeader(name: string, value: string) { this.headers[name] = value }
+      send(form: FormData) {
+        sent.push({ headers: this.headers, form })
+        const next = responses.shift()!
+        this.status = next.status
+        this.responseText = next.body
+        queueMicrotask(() => this.onload?.())
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', FakeXHR)
+    return sent
+  }
+  it('verifies once for a whole batch and handles HTML 413 without retrying', async () => {
+    const sent = xhrResponses([{ status: 413, body: '<html><h1>Too large</h1></html>' }])
+    const form = new FormData()
+    for (let index = 0; index < 30; index++) form.append('file', new File(['x'], `${index}.in`))
+    await expect(multipartJson('/problems/sum/files', form)).rejects.toMatchObject({ status: 413, code: 'request_too_large' })
+    expect(sent).toHaveLength(1)
+    expect(captcha.mock.calls).toEqual([['problem_write']])
+  })
+  it('retries an explicit CAPTCHA rejection once with the same selection and fresh token', async () => {
+    const sent = xhrResponses([
+      { status: 403, body: '{"error":{"code":"recaptcha_failed"}}' },
+      { status: 201, body: '{"data":{"items":[]}}' },
+    ])
+    const form = new FormData()
+    await multipartJson('/problems/sum/files', form)
+    expect(sent.map(request => request.form)).toEqual([form, form])
+    expect(sent[0].headers['X-Recaptcha-Token']).not.toBe(sent[1].headers['X-Recaptcha-Token'])
+    expect(captcha).toHaveBeenCalledTimes(2)
+  })
+  it('does not replay a partially committed storage failure', async () => {
+    const items = [{ id, path: 'first.in' }]
+    const sent = xhrResponses([{ status: 503, body: JSON.stringify({ error: { code: 'storage_error', details: { items } } }) }])
+    await expect(multipartJson('/problems/sum/files', new FormData())).rejects.toMatchObject({ code: 'storage_error', details: { items } })
+    expect(sent).toHaveLength(1)
   })
 })

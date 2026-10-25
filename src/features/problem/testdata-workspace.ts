@@ -22,7 +22,16 @@ export type TestdataSnapshot = {
   updatedAt: string
   updatedBy: string
 }
-export type TestdataHistoryEntry = Omit<TestdataSnapshot, 'groups'>
+export type TestdataGroupSummary = {
+  name: string
+  scoringType: string
+  score: number
+  caseCount: number
+  dependencyGroupNames?: string[]
+}
+export type TestdataHistoryEntry = Omit<TestdataSnapshot, 'groups'> & {
+  groups: TestdataGroupSummary[]
+}
 export type TestdataWrite = {
   expectedVersion: number
   typeCode: TestCaseType

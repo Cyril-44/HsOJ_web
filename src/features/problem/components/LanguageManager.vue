@@ -6,7 +6,7 @@ import { languageRefOf } from '../problem-languages'
 /**
  * 可用语言管理器（题目编辑页）：按语言分组的版本勾选 chips，
  * 勾选的条目可就地编辑编译选项（options）与模板（template）。
- * v-model 为全量钉死列表；空数组 = 清除钉死、回退旧语义语言集。
+ * v-model 为全量允许列表；空数组禁止提交与在线运行。
  */
 const props = defineProps<{ catalog: LanguageCatalogEntry[] }>()
 const modelValue = defineModel<ProblemLanguage[]>({ required: true })

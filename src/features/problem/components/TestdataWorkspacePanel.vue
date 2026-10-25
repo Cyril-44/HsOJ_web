@@ -10,6 +10,7 @@ import { getApiErrorMessage } from '../../../shared/api/http'
 import { problemApi } from '../api'
 import { notify } from '../../../shared/notifications/notifications'
 import TestdataWorkspaceEditor from './TestdataWorkspaceEditor.vue'
+import TestdataScoreSummary from './TestdataScoreSummary.vue'
 import ProblemFilesPanel from './ProblemFilesPanel.vue'
 import SplitPane from '../../../shared/components/SplitPane.vue'
 import { pairForDrop, type TreeFile } from '../file-tree'
@@ -38,9 +39,13 @@ const props = defineProps<{
   problemType?: string
 }>()
 const emit = defineEmits<{
-  'problemLimitsChanged': [value: { timeLimitMs: number; memoryLimitKb: number }]
-  'setJudgeAsset': [role: 'interactor' | 'prepend' | 'append', file: { id: string; path: string }]
+  problemLimitsChanged: [value: { timeLimitMs: number; memoryLimitKb: number }]
+  setJudgeAsset: [
+    role: 'interactor' | 'checker' | 'header' | 'harness' | 'prepend' | 'append',
+    file: { id: string; path: string },
+  ]
 }>()
+const workspaceEditor = ref<InstanceType<typeof TestdataWorkspaceEditor> | null>(null)
 const auth = useAuthStore()
 const { t } = useI18n()
 const document = ref(emptyWorkspace()),
@@ -123,7 +128,9 @@ function describeAddedFiles(snapshot: TestdataDocument): string {
     .slice(0, 8)
     .map((id) => pathById.value.get(id) ?? `#${id.slice(0, 8)}`)
   if (added.length > 8)
-    shown.push(t('testdataWorkspace.reasons.filesAddedMore', { n: added.length - 8 }))
+    shown.push(
+      t('testdataWorkspace.reasons.filesAddedMore', { n: added.length - 8 }),
+    )
   return t('testdataWorkspace.reasons.filesAdded', { files: shown.join('、') })
 }
 async function load() {
@@ -162,6 +169,7 @@ async function load() {
 }
 async function save(reason: string, publish = false): Promise<boolean> {
   clearTimeout(timer)
+  if (!(workspaceEditor.value?.commitScores() ?? true)) return false
   if (publish) {
     const errors = validateDraft(document.value.groups)
     if (errors.length) {
@@ -293,8 +301,15 @@ async function restore(entry: TestdataHistoryEntry, reason: string) {
 /** 供宿主在切走选项卡/离开路由前调用：上传中阻止，脏数据自动落盘。 */
 const filesPanel = ref<InstanceType<typeof ProblemFilesPanel> | null>(null)
 /** 文件 id → 相对路径（编辑回存沿用原路径用）。 */
-const pathById = computed(() =>
-  new Map(filesPanel.value ? (filesPanel.value.files as Array<{ id: string; path: string }>).map((f) => [f.id, f.path]) : []),
+const pathById = computed(
+  () =>
+    new Map(
+      filesPanel.value
+        ? (filesPanel.value.files as Array<{ id: string; path: string }>).map(
+            (f) => [f.id, f.path],
+          )
+        : [],
+    ),
 )
 function pathOf(fileId: string): string | undefined {
   return pathById.value.get(fileId)
@@ -315,7 +330,10 @@ const editorPanel = computed(() => ({
 }))
 
 /** 题目级时空（题目修订的字段）：编辑器顶部行确认后写入题目修订。 */
-async function updateProblemLimits(value: { timeLimitMs: number; memoryLimitKb: number }) {
+async function updateProblemLimits(value: {
+  timeLimitMs: number
+  memoryLimitKb: number
+}) {
   try {
     const updated = await problemApi.update(props.slug, {
       timeLimitMs: value.timeLimitMs,
@@ -334,7 +352,10 @@ async function updateProblemLimits(value: { timeLimitMs: number; memoryLimitKb: 
 
 /** fileId → 草稿引用列表（徽标 + 查看引用弹窗的数据源）。 */
 const fileReferences = computed<
-  Record<string, Array<{ source: string; group: string; caseNo: number; role: string }>>
+  Record<
+    string,
+    Array<{ source: string; group: string; caseNo: number; role: string }>
+  >
 >(() => {
   const map: Record<
     string,
@@ -345,13 +366,18 @@ const fileReferences = computed<
   }
   for (const group of document.value.groups)
     group.cases.forEach((item, index) => {
-      if (item.input?.fileId) push(item.input.fileId, group.name || 'default', index + 1, 'input')
+      if (item.input?.fileId)
+        push(item.input.fileId, group.name || 'default', index + 1, 'input')
       if (item.expectedOutput?.fileId)
-        push(item.expectedOutput.fileId, group.name || 'default', index + 1, 'answer')
+        push(
+          item.expectedOutput.fileId,
+          group.name || 'default',
+          index + 1,
+          'answer',
+        )
     })
   return map
 })
-
 
 /** 文件空间批量导入：识别出的分组/用例**合并**进现有草稿（保留既有分组）。 */
 function applyImport(plan: ImportPlan) {
@@ -417,10 +443,7 @@ function applyDroppedFiles(
         expectedOutput: pair.answer ? { fileId: pair.answer.id } : undefined,
       }),
     )
-  notify(
-    t('problemFiles.dropped', { count: pairs.length }),
-    'success',
-  )
+  notify(t('problemFiles.dropped', { count: pairs.length }), 'success')
 }
 
 /** 拖拽中的文件（右侧放置目标查询；无拖拽返回空）。 */
@@ -431,6 +454,7 @@ function draggedFiles(): TreeFile[] {
 }
 
 async function leave(): Promise<boolean> {
+  if (!(workspaceEditor.value?.commitScores() ?? true)) return false
   if (uploading.value) {
     notify(t('testdataWorkspace.waitUpload'), 'info')
     return false
@@ -488,7 +512,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', beforeUnload)
   globalThis.document.removeEventListener('visibilitychange', hidden)
 })
-/** 一键保存调用：校验并发布当前草稿。 */
+/** 发布调用：校验并发布当前草稿。 */
 async function publish(reason: string): Promise<boolean> {
   if (dirty.value && !(await save(t('testdataWorkspace.reasons.auto'))))
     return false
@@ -510,7 +534,7 @@ defineExpose({ leave, dirty, publish, paused, draggedFiles, applyDroppedFiles })
         }}
         <span v-if="version">· #{{ version }}</span>
       </p>
-      <!-- 保存/发布收拢到编辑页顶部（保存草稿 / 一键保存）；此处仅保留历史恢复。 -->
+      <!-- 保存/发布收拢到编辑页顶部（保存草稿 / 发布）；此处仅保留历史恢复。 -->
       <div class="button-row">
         <button
           type="button"
@@ -566,6 +590,7 @@ defineExpose({ leave, dirty, publish, paused, draggedFiles, applyDroppedFiles })
         <template #right>
           <div class="testdata-editor-col">
             <TestdataWorkspaceEditor
+              ref="workspaceEditor"
               v-model="document"
               :slug="slug"
               :panel="editorPanel"
@@ -593,6 +618,10 @@ defineExpose({ leave, dirty, publish, paused, draggedFiles, applyDroppedFiles })
       >
         <span>#{{ entry.version }} · {{ new Date(entry.updatedAt).toLocaleString()
         }}<br>{{ entry.reason }}</span>
+        <details class="history-score-preview">
+          <summary>{{ $t('problemEditor.history.scores') }}</summary>
+          <TestdataScoreSummary :groups="entry.groups" />
+        </details>
         <label>{{ $t('problemEditor.reason')
         }}<input
           v-model="restoreReasons[entry.version]"
@@ -632,6 +661,24 @@ defineExpose({ leave, dirty, publish, paused, draggedFiles, applyDroppedFiles })
 }
 .testdata-editor-col {
   min-width: 0;
+  padding-left: 12px;
+}
+.testdata-split :deep(.group-card) {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.testdata-split :deep(.split-pane__divider) {
+  flex-basis: 3px;
+  margin: 0 4px;
+  border-radius: 0;
+}
+@media (max-width: 899px) {
+  .testdata-editor-col {
+    padding-left: 0;
+  }
 }
 .restore-dialog {
   width: min(720px, 94vw);
@@ -651,7 +698,8 @@ defineExpose({ leave, dirty, publish, paused, draggedFiles, applyDroppedFiles })
 .history-row {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: start;
+  flex-wrap: wrap;
   gap: 16px;
   padding: 12px 0;
   border-bottom: 1px solid #8883;

@@ -1,5 +1,5 @@
 import { http, unwrapResponse } from '../api/http'
-import type { DomainMembership, DomainProfile } from './types'
+import type { DomainMembership, DomainProfile, HomeCountdown } from './types'
 
 /**
  * 域抽象 API（openapi 已实现）：
@@ -25,7 +25,12 @@ export const domainApi = {
    */
   updateProfile: (
     domainId: string,
-    payload: { description?: string; iconUrl?: string; reason?: string },
+    payload: {
+      description?: string
+      iconUrl?: string
+      countdowns?: HomeCountdown[]
+      reason?: string
+    },
   ) =>
     unwrapResponse<DomainProfile>(
       http.patch(`/domains/${domainId}/profile`, payload),
@@ -43,8 +48,10 @@ export function toMembership(
     domainId,
     userId,
     role: me.isMember ? (me.role ?? 'member') : 'guest',
-    allowPermissions: (me.allowPermissions ?? []) as DomainMembership['allowPermissions'],
-    denyPermissions: (me.denyPermissions ?? []) as DomainMembership['denyPermissions'],
+    allowPermissions: (me.allowPermissions ??
+      []) as DomainMembership['allowPermissions'],
+    denyPermissions: (me.denyPermissions ??
+      []) as DomainMembership['denyPermissions'],
     loadedAt: new Date().toISOString(),
     derived: false,
   }

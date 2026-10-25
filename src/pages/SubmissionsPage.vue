@@ -178,7 +178,8 @@ onMounted(async () => {
         <span>{{ $t('problem.state') }}</span>
         <span>{{ $t('submission.totalScore') }}</span>
         <span>{{ $t('submission.totalTime') }}</span>
-        <span>{{ $t('submission.totalMemory') }}</span>
+        <span>{{ $t('submission.maxTime') }}</span>
+        <span>{{ $t('submission.peakMemory') }}</span>
         <span />
       </div>
       <RouterLink
@@ -202,6 +203,7 @@ onMounted(async () => {
           {{ formatScore(submission.currentRevision.score) }}<template v-if="submission.currentRevision.maxScore !== undefined"> / {{ formatScore(submission.currentRevision.maxScore) }}</template> pts
         </span>
         <span>{{ submission.currentRevision.totalTimeMs }} ms</span>
+        <span>{{ submission.currentRevision.maxTimeMs ?? 0 }} ms</span>
         <span>{{
           Math.round(submission.currentRevision.peakMemoryKb / 1024)
         }}
@@ -220,7 +222,7 @@ onMounted(async () => {
 
 <style scoped>
 .submission-grid {
-  grid-template-columns: 1.1fr 0.9fr 0.7fr 1.3fr 1fr 0.8fr 0.9fr auto;
+  grid-template-columns: 1.1fr 0.9fr 0.7fr 1.3fr 1fr 0.8fr 0.8fr 0.9fr auto;
 }
 
 .submission-scope-bar {

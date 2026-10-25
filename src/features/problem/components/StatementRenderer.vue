@@ -1,16 +1,40 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { LocalizedContent } from '../types'
 import MarkdownRenderer from '../../../shared/components/MarkdownRenderer.vue'
 import StatementPdf from './StatementPdf.vue'
 import StatementSample from './StatementSample.vue'
-defineProps<{ content: LocalizedContent }>()
+const props = defineProps<{ content: LocalizedContent }>()
+const needsHeader = computed(
+  () =>
+    props.content.statementMode === 'markdown' ||
+    props.content.statementMode === 'pdf' ||
+    (props.content.statementMode === 'custom' &&
+      !props.content.sections?.length),
+)
 </script>
 <template>
   <div class="statement-body">
+    <div
+      v-if="needsHeader && $slots['header-actions']"
+      class="statement-section-header"
+    >
+      <h2>{{ $t('problem.statement') }}</h2>
+      <slot name="header-actions" />
+    </div>
     <template
       v-if="!content.statementMode || content.statementMode === 'standard'"
     >
-      <h2>{{ $t('problem.statement') }}</h2>
+      <div
+        v-if="$slots['header-actions']"
+        class="statement-section-header"
+      >
+        <h2>{{ $t('problem.statement') }}</h2>
+        <slot name="header-actions" />
+      </div>
+      <h2 v-else>
+        {{ $t('problem.statement') }}
+      </h2>
       <MarkdownRenderer :source="content.statement ?? ''" />
       <h2>{{ $t('problem.input') }}</h2>
       <MarkdownRenderer :source="content.inputSpec ?? ''" />
@@ -42,7 +66,14 @@ defineProps<{ content: LocalizedContent }>()
         v-for="(section, index) in content.sections ?? []"
         :key="index"
       >
-        <h2 v-if="section.title">
+        <div
+          v-if="index === 0 && $slots['header-actions']"
+          class="statement-section-header"
+        >
+          <h2>{{ section.title || $t('problem.statement') }}</h2>
+          <slot name="header-actions" />
+        </div>
+        <h2 v-else-if="section.title">
           {{ section.title }}
         </h2>
         <MarkdownRenderer
@@ -61,3 +92,18 @@ defineProps<{ content: LocalizedContent }>()
     </template>
   </div>
 </template>
+
+<style scoped>
+.statement-section-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 1.25rem;
+}
+.statement-section-header h2 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+</style>

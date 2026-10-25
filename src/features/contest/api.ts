@@ -1,3 +1,5 @@
+import type { ProblemDetail } from '../problem/types'
+import { answerForm } from '../submission/answer-files'
 import { http, unwrapResponse } from '../../shared/api/http'
 import type {
   ContestCreateRequest,
@@ -10,6 +12,21 @@ import type {
 } from './types'
 
 export const contestApi = {
+  submitAnswers: (
+    contestId: string,
+    metadata: { problemLabel: string },
+    files: File[],
+  ) =>
+    unwrapResponse<{ id: string }>(
+      http.post(`/contests/${contestId}/submit`, answerForm(metadata, files), {
+        headers: { 'Content-Type': undefined },
+        timeout: 0,
+      }),
+    ),
+  problem: (contestId: string, label: string) =>
+    unwrapResponse<{ problem: ProblemDetail }>(
+      http.get(`/contests/${contestId}/problems/${encodeURIComponent(label)}`),
+    ),
   /** 比赛列表（域感知：domainId 过滤，`0` 为根域）。 */
   list: (query: ContestListQuery = {}) =>
     unwrapResponse<ContestListResult>(http.get('/contests', { params: query })),
@@ -35,7 +52,10 @@ export const contestApi = {
     ),
 
   /** 报名 / 退出报名（participation != open 时提交前需要报名）。 */
-  register: (contestId: string, payload: { withdrawn?: boolean; reason: string }) =>
+  register: (
+    contestId: string,
+    payload: { withdrawn?: boolean; reason: string },
+  ) =>
     unwrapResponse<{ registered: boolean }>(
       http.post(`/contests/${contestId}/register`, payload),
     ),

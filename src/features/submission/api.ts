@@ -1,6 +1,15 @@
-import { http, unwrapResponse } from '../../shared/api/http'
+import { SubmissionEventDecoder } from './live'
+import { answerForm } from './answer-files'
+import {
+  apiBaseUrl,
+  getValidAccessToken,
+  refreshAccessToken,
+  http,
+  unwrapResponse,
+} from '../../shared/api/http'
 import type {
   SubmissionCreateRequest,
+  SubmissionCasePreview,
   SubmissionRevision,
   SubmissionView,
 } from './types'
@@ -31,6 +40,41 @@ export type SubmissionPage = {
 }
 
 export const submissionApi = {
+  casePreviews: (
+    id: string,
+    revisionId: string,
+    caseId: string,
+    signal?: AbortSignal,
+  ) =>
+    unwrapResponse<SubmissionCasePreview>(
+      http.get(
+        `/submissions/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revisionId)}/cases/${encodeURIComponent(caseId)}/previews`,
+        { signal },
+      ),
+    ),
+  rejudgeProblem: (slug: string, reason: string) =>
+    unwrapResponse<{ queued: number }>(
+      http.post(
+        `/problems/${encodeURIComponent(slug)}/rejudge`,
+        { reason },
+        { timeout: 0 },
+      ),
+    ),
+  createAnswers: (
+    metadata: {
+      problemSlug: string
+      teamId?: string | null
+      openSource?: boolean | null
+      reason?: string
+    },
+    files: File[],
+  ) =>
+    unwrapResponse<SubmissionView>(
+      http.post('/submissions', answerForm(metadata, files), {
+        headers: { 'Content-Type': undefined },
+        timeout: 0,
+      }),
+    ),
   list: (query: SubmissionListQuery = {}) =>
     unwrapResponse<{ items: SubmissionView[]; nextCursor?: string | null }>(
       http.get('/submissions', { params: query }),
@@ -52,4 +96,85 @@ export const submissionApi = {
     unwrapResponse<SubmissionView>(
       http.post(`/submissions/${id}/rejudge`, { reason }),
     ),
+}
+
+/** Reconnect with a fresh session token; each connection starts with a DB snapshot. */
+export async function subscribeSubmissionEvents(
+  id: string,
+  options: {
+    signal: AbortSignal
+    onSnapshot: (snapshot: SubmissionView) => void
+    onConnection: (connected: boolean) => void
+  },
+): Promise<void> {
+  const { signal, onSnapshot, onConnection } = options
+  let delay = 500
+  while (!signal.aborted) {
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    try {
+      const token = await getValidAccessToken()
+      if (signal.aborted) break
+      const response = await fetch(
+        `${apiBaseUrl}/submissions/${encodeURIComponent(id)}/events`,
+        {
+          headers: {
+            Accept: 'text/event-stream',
+            Authorization: `Bearer ${token ?? ''}`,
+          },
+          credentials: 'include',
+          signal,
+        },
+      )
+      if (response.status === 401 && token) {
+        await response.body?.cancel()
+        await refreshAccessToken(token)
+        throw new Error('Session refreshed; reconnecting')
+      }
+      if (
+        !response.ok ||
+        !response.body ||
+        !response.headers.get('content-type')?.includes('text/event-stream')
+      ) {
+        await response.body?.cancel()
+        throw new Error('Live connection unavailable')
+      }
+      onConnection(true)
+      const decoder = new SubmissionEventDecoder()
+      reader = response.body.getReader()
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        for (const payload of decoder.push(value)) {
+          const value = JSON.parse(payload) as SubmissionView & {
+            data?: SubmissionView
+          }
+          const snapshot = value.data ?? value
+          if (snapshot.id === id && snapshot.currentRevision) {
+            onSnapshot(snapshot)
+            delay = 500
+          }
+        }
+      }
+    } catch {
+      // Polling remains active while this stream reconnects.
+    } finally {
+      await reader?.cancel().catch(() => undefined)
+      reader?.releaseLock()
+    }
+    if (signal.aborted) break
+    onConnection(false)
+    await new Promise<void>((resolve) => {
+      const abort = () => {
+        window.clearTimeout(timer)
+        resolve()
+      }
+      const timer = window.setTimeout(() => {
+        signal.removeEventListener('abort', abort)
+        resolve()
+      }, delay)
+      signal.addEventListener('abort', abort, { once: true })
+      if (signal.aborted) abort()
+    })
+    delay = Math.min(delay * 2, 10_000)
+  }
 }

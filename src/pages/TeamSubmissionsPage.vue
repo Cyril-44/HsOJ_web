@@ -129,7 +129,8 @@ onMounted(() => {
           <span>{{ $t('problem.state') }}</span>
           <span>{{ $t('submission.totalScore') }}</span>
           <span>{{ $t('submission.totalTime') }}</span>
-          <span>{{ $t('submission.totalMemory') }}</span>
+          <span>{{ $t('submission.maxTime') }}</span>
+          <span>{{ $t('submission.peakMemory') }}</span>
           <span />
         </div>
         <RouterLink
@@ -160,6 +161,7 @@ onMounted(() => {
           </span>
           <span>{{ formatScore(item.currentRevision.score) }} pts</span>
           <span>{{ item.currentRevision.totalTimeMs }} ms</span>
+          <span>{{ item.currentRevision.maxTimeMs ?? 0 }} ms</span>
           <span>{{ Math.round(item.currentRevision.peakMemoryKb / 1024) }} MiB</span>
           <span>{{ $t('common.view') }}</span>
         </RouterLink>
@@ -176,7 +178,7 @@ onMounted(() => {
 }
 
 .team-sub-grid {
-  grid-template-columns: 90px 1.1fr 0.7fr 1.2fr 0.8fr 0.7fr 0.8fr auto;
+  grid-template-columns: 90px 1.1fr 0.7fr 1.2fr 0.8fr 0.7fr 0.7fr 0.8fr auto;
 }
 
 .submission-scope-bar {

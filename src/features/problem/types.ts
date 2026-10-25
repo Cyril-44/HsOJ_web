@@ -6,9 +6,8 @@ export type RevisionState = 'draft' | 'active' | 'retracted'
 export type ProblemBankKind = 'local' | 'remote'
 export type TestCaseType =
   'traditional' | 'interactive' | 'communication' | 'output_only'
-export type GrantSubjectKind =
-  'user' | 'team' | 'workspace_role' | 'system_role'
-export type ProblemGrantPermission = 'view' | 'edit' | 'manage'
+export type GrantSubjectKind = 'user' | 'team'
+export type ProblemGrantPermission = 'view' | 'edit'
 export type GrantEffect = 'allow' | 'deny'
 /** 出题人指定的难度：整数，越大越难；0/缺省 = 未评级（TopCoder 约定 1..5）。 */
 export type ProblemDifficulty = number
@@ -118,8 +117,7 @@ export type ProblemSummary = ProblemBase & {
   difficulty?: ProblemDifficulty
   /**
    * 题目钉死的执行器列表（designed）：提交/IDE 只能用其中 language/version
-   * 组合；列表摘要不含 template，模板只在详情接口返回。缺省 = 旧语义
-   * （python3/go/cpp17）。
+   * 组合；列表摘要不含 template，模板只在详情接口返回。空列表禁止提交与运行。
    */
   languages?: ProblemLanguage[]
   /** 元数据（标签/难度/语言）最后操作主体与时间（不产生修订）。 */
@@ -155,8 +153,19 @@ export type ProblemGrant = {
 }
 
 export type ProblemDetail = ProblemSummary & {
+  submissionFiles?: string[]
   revisions: ProblemRevision[]
   grants: ProblemGrant[]
+  permissions?: { edit: boolean; assignPermissions: boolean }
+}
+
+export type BatchProblemGrants = {
+  subjects?: { kind: 'user' | 'team'; id: string }[]
+  permissions?: ('view' | 'edit')[]
+  effect?: 'allow' | 'deny' | 'inherit'
+  expiresAt?: string | null
+  revokeIds?: string[]
+  reason: string
 }
 
 export type ProblemCreateRequest = {
@@ -169,10 +178,11 @@ export type ProblemCreateRequest = {
   visibility?: ProblemVisibility
   timeLimitMs?: number
   memoryLimitKb?: number
+  tags?: string[]
+  difficulty?: ProblemDifficulty
+  languages?: ProblemLanguage[]
   reason?: string
-} & (
-  { branches: LocalizedContent[] }
-)
+} & { branches: LocalizedContent[] }
 
 export type ProblemUpdateRequest = {
   visibility?: ProblemVisibility
@@ -191,7 +201,7 @@ export type ProblemUpdateRequest = {
 export type ProblemMetaUpdateRequest = {
   tags?: string[]
   difficulty?: ProblemDifficulty
-  /** 全量替换钉死语言列表；空数组 = 清除钉死回退旧语义；缺省 = 不变。 */
+  /** 全量替换允许列表；空数组禁止提交与运行；缺省不变。 */
   languages?: ProblemLanguage[] | null
 }
 

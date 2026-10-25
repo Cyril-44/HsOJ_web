@@ -2,23 +2,23 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { fileApi, isValidImportUrl } from './api'
+import { uploadBatches } from './upload-queue'
 import { problemFilesApi } from '../problem/problem-files-api'
 import { IMPORT_MAX_BYTES, importHosts } from './import-hosts'
 import type { StoredFile } from './types'
 import { notify } from '../../shared/notifications/notifications'
-import { getApiErrorMessage } from '../../shared/api/http'
+import { createIdempotencyKey, getApiErrorMessage } from '../../shared/api/http'
 
 /**
  * 全站统一上传组件（唯一上传入口，所有页面上传都走这里）：
  * - 方式只有两种：直接上传（同源流式 multipart / 注入管线）与输入链接
- *   （后端 /files/import 转存或注入实现），文件站仅提供跳转链接；
+ *   （后端 /files/import 转存），文件站仅提供跳转链接；
  * - `target` 决定直传管线：
  *   · assets       → POST /files/upload（category=assets，题图/附件）；
  *   · testdata     → POST /files/upload（category=testdata，评测源码）；
  *   · problem-files→ POST /problems/{slug}/files（题目文件空间，返回
  *                    path + UUID；文件夹选择时保留相对路径）；
  *   · local        → 不上传，仅把所选文件回调给宿主（新建态本地读取）；
- *   注入 `upload`/`importViaUrl`（云盘等自有管线）优先于 target。
  * - 统一回调 `uploaded(record, via, source)`：record = { id(UUID),
  *   path?(文件空间相对位置), name? }，source 为原始 File（宿主需要
  *   本地内容/相对路径时使用）。
@@ -35,19 +35,12 @@ const props = withDefaults(
     /** problem-files 目标的上传目录（''=根）。 */
     uploadDir?: string
     accept?: string
-    /** 自有管线注入的直传实现（云盘建节点等）；返回含 id 的记录。 */
-    upload?: (
-      file: File,
-      onProgress: (percent: number) => void,
-    ) => Promise<Pick<StoredFile, 'id'> & { path?: string }>
-    /** 自有管线注入的外链导入实现；提供后「输入链接」可用。 */
-    importViaUrl?: (url: string, file?: File) => Promise<Pick<StoredFile, 'id'>>
     /** 链接导入时提示后端的文件名/内容类型（直传以所选文件为准）。 */
     name?: string
     contentType?: string
     buttonLabel?: string
     compact?: boolean
-    /** 允许一次选择多个文件（逐个上传、逐个回调）。 */
+    /** 允许一次选择多个文件；题目文件按批次上传。 */
     multiple?: boolean
     /** 允许选择文件夹（webkitdirectory，相对路径随 File 携带）。 */
     directory?: boolean
@@ -63,32 +56,35 @@ const props = withDefaults(
     compact: false,
     multiple: false,
     directory: false,
-    upload: undefined,
-    importViaUrl: undefined,
   },
 )
 const emit = defineEmits<{
   uploaded: [file: UploadedFile, via: UploadVia, source?: File]
+  completed: [files: UploadedFile[]]
 }>()
 const { t } = useI18n()
 
 type Method = 'direct' | 'link'
 const method = ref<Method>('direct')
-const pickedFiles = ref<File[]>([])
+type UploadItem = {
+  file: File
+  state: 'pending' | 'uploading' | 'uploaded' | 'failed'
+  error?: string
+}
+const queue = ref<UploadItem[]>([])
+const uploadOperationId = ref(createIdempotencyKey())
+const pickedFiles = computed(() =>
+  queue.value
+    .filter((item) => item.state !== 'uploaded')
+    .map((item) => item.file),
+)
 const phase = ref<'idle' | 'uploading' | 'transfer'>('idle')
 const progress = ref(0)
 const url = ref('')
 const busy = computed(() => phase.value !== 'idle')
 
-/** 输入链接可用：注入实现（云盘）、assets/testdata 转存（/files/import）
- * 或题目文件空间（/problems/{slug}/files/import，存入 uploadDir）。 */
-const linkAvailable = computed(
-  () =>
-    Boolean(props.importViaUrl) ||
-    props.target === 'assets' ||
-    props.target === 'testdata' ||
-    props.target === 'problem-files',
-)
+/** 新建态只读取本地文件；已保存的目标支持链接导入。 */
+const linkAvailable = computed(() => props.target !== 'local')
 const siteLinks = computed(() => importHosts)
 
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -98,7 +94,13 @@ function openPicker() {
 defineExpose({ openPicker })
 
 function pick(event: Event) {
-  pickedFiles.value = [...((event.target as HTMLInputElement).files ?? [])]
+  uploadOperationId.value = createIdempotencyKey()
+  const input = event.target as HTMLInputElement
+  queue.value = [...(input.files ?? [])].map((file) => ({
+    file,
+    state: 'pending',
+  }))
+  input.value = ''
 }
 
 /** problem-files：相对路径来自 webkitRelativePath 或目标目录。 */
@@ -111,24 +113,12 @@ function relativeDir(file: File): string {
   return [props.uploadDir, relativeDir].filter(Boolean).join('/')
 }
 
-/** 单文件直传：按 target/注入选择管线，返回统一记录。 */
+/** 单文件目标直传；题目文件由批量管线处理。 */
 async function uploadOne(
   file: File,
   onProgress: (percent: number) => void,
 ): Promise<UploadedFile> {
-  if (props.upload) {
-    const stored = await props.upload(file, onProgress)
-    return { id: stored.id, path: stored.path }
-  }
   if (props.target === 'local') return { id: '', name: file.name }
-  if (props.target === 'problem-files') {
-    const [entry] = await problemFilesApi.upload(
-      props.problemSlug,
-      [{ file, dir: relativeDir(file) }],
-      onProgress,
-    )
-    return entry
-  }
   const stored = await fileApi.uploadMultipart(
     props.target === 'testdata'
       ? { category: 'testdata', problemSlug: props.problemSlug, file }
@@ -138,7 +128,7 @@ async function uploadOne(
   return { id: stored.id, name: file.name }
 }
 
-async function transferLink(link: string, file?: File): Promise<boolean> {
+async function transferLink(link: string): Promise<boolean> {
   phase.value = 'transfer'
   try {
     if (props.target === 'problem-files') {
@@ -154,31 +144,32 @@ async function transferLink(link: string, file?: File): Promise<boolean> {
         'success',
       )
       url.value = ''
-      pickedFiles.value = []
-      emit('uploaded', entry, 'link', file)
+      queue.value = []
+      emit('uploaded', entry, 'link')
+      emit('completed', [entry])
       return true
     }
     let stored: Pick<StoredFile, 'id'>
-    if (props.importViaUrl) stored = await props.importViaUrl(link, file)
-    else if (props.target === 'testdata')
+    if (props.target === 'testdata')
       stored = await fileApi.importFile({
         category: 'testdata',
         problemSlug: props.problemSlug,
         url: link,
-        name: file?.name ?? props.name,
-        contentType: file?.type || props.contentType,
+        name: props.name,
+        contentType: props.contentType,
       })
     else
       stored = await fileApi.importFile({
         category: 'assets',
         url: link,
-        name: file?.name ?? props.name,
-        contentType: file?.type || props.contentType,
+        name: props.name,
+        contentType: props.contentType,
       })
     notify(t('fileImport.imported', { id: stored.id }), 'success')
     url.value = ''
-    pickedFiles.value = []
-    emit('uploaded', { id: stored.id }, 'link', file)
+    queue.value = []
+    emit('uploaded', { id: stored.id }, 'link')
+    emit('completed', [{ id: stored.id }])
     return true
   } catch (error) {
     notify(getApiErrorMessage(error), 'error')
@@ -200,37 +191,81 @@ async function submit() {
     await transferLink(link)
     return
   }
-  const queue = props.multiple
-    ? pickedFiles.value
-    : pickedFiles.value.slice(0, 1)
-  if (queue.length === 0) return
-  if (props.target !== 'local') {
-    for (const file of queue)
-      if (file.size > IMPORT_MAX_BYTES) {
-        notify(t('fileImport.tooLarge'), 'error')
-        return
-      }
+  const pending = queue.value.filter((item) => item.state !== 'uploaded')
+  const selection = props.multiple ? pending : pending.slice(0, 1)
+  if (selection.length === 0) return
+  if (
+    props.target !== 'local' &&
+    selection.some((item) => item.file.size > IMPORT_MAX_BYTES)
+  ) {
+    notify(t('fileImport.tooLarge'), 'error')
+    return
   }
   phase.value = 'uploading'
   progress.value = 0
+  const uploaded: UploadedFile[] = []
+  const complete = (item: UploadItem, record: UploadedFile) => {
+    item.state = 'uploaded'
+    item.error = undefined
+    uploaded.push(record)
+    emit('uploaded', record, 'direct', item.file)
+  }
+  const operationId = uploadOperationId.value
+  let completedCount = 0
   try {
-    for (const [index, file] of queue.entries()) {
-      const share = (p: number) =>
-        (progress.value = Math.round((index * 100 + p) / queue.length))
-      const record = await uploadOne(file, share)
-      emit('uploaded', record, 'direct', file)
-      if (props.target !== 'local')
-        notify(
-          t('fileImport.uploaded', { name: record.path ?? record.id }),
-          'success',
+    const batches =
+      props.target === 'problem-files'
+        ? uploadBatches(selection, (item) => item.file)
+        : selection.map((item) => [item])
+    for (const batch of batches) {
+      for (const item of batch) {
+        item.state = 'uploading'
+        item.error = undefined
+      }
+      const share = (p: number) => {
+        progress.value = Math.round(
+          (completedCount * 100 + batch.length * p) / selection.length,
         )
+      }
+      try {
+        if (props.target === 'problem-files') {
+          const entries = await problemFilesApi.upload(
+            props.problemSlug,
+            batch.map((item) => ({
+              file: item.file,
+              dir: relativeDir(item.file),
+            })),
+            share,
+            operationId,
+          )
+          if (entries.length !== batch.length)
+            throw new Error(t('files.unexpectedResponse'))
+          entries.forEach((entry, index) => complete(batch[index]!, entry))
+        } else {
+          const item = batch[0]!
+          complete(item, await uploadOne(item.file, share))
+        }
+        completedCount += batch.length
+      } catch (error) {
+        for (const item of batch)
+          if (item.state !== 'uploaded') {
+            item.state = 'failed'
+            item.error = getApiErrorMessage(error)
+          }
+        throw error
+      }
     }
-    pickedFiles.value = []
+    if (props.target !== 'local')
+      notify(
+        t('fileImport.uploadedCount', { count: uploaded.length }),
+        'success',
+      )
   } catch (error) {
     notify(getApiErrorMessage(error), 'error')
   } finally {
     phase.value = 'idle'
     progress.value = 0
+    if (uploaded.length) emit('completed', uploaded)
   }
 }
 </script>
@@ -304,6 +339,43 @@ async function submit() {
         {{ buttonLabel || t('fileImport.submitHost') }}
       </button>
     </div>
+    <ul
+      v-if="method === 'direct' && queue.length"
+      class="upload-queue"
+      :aria-label="t('fileImport.pendingFiles')"
+    >
+      <li v-for="(item, index) in queue" :key="index" :data-state="item.state">
+        <span
+          class="upload-queue-name"
+          :title="item.file.webkitRelativePath || item.file.name"
+        >
+          {{ item.file.webkitRelativePath || item.file.name }}
+        </span>
+        <span class="muted"
+          >{{
+            (item.file.size / 1024).toLocaleString(undefined, {
+              maximumFractionDigits: 1,
+            })
+          }}
+          KiB</span
+        >
+        <span class="upload-queue-state" :title="item.error">{{
+          t(`fileImport.state.${item.state}`)
+        }}</span>
+        <button
+          type="button"
+          class="upload-remove"
+          :disabled="busy"
+          :aria-label="t('fileImport.removeFile', { name: item.file.name })"
+          @click="queue.splice(index, 1)"
+        >
+          ×
+        </button>
+        <span v-if="item.error" class="upload-queue-error">{{
+          item.error
+        }}</span>
+      </li>
+    </ul>
     <progress
       v-if="phase === 'uploading' && progress > 0"
       max="100"
@@ -316,6 +388,45 @@ async function submit() {
 </template>
 
 <style scoped>
+.upload-queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 220px;
+  overflow: auto;
+  font-size: 12px;
+}
+.upload-queue li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.upload-queue-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.upload-remove {
+  padding: 0 5px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+}
+.upload-queue-error {
+  grid-column: 1 / -1;
+  color: var(--danger, #e45b69);
+}
+.upload-queue [data-state='failed'] .upload-queue-state {
+  color: var(--danger, #e45b69);
+}
+.upload-queue [data-state='uploaded'] .upload-queue-state {
+  color: var(--primary);
+}
+
 .upload-field {
   display: flex;
   flex-direction: column;

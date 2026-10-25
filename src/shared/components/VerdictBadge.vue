@@ -30,6 +30,7 @@ const STYLES: Record<string, BadgeStyle> = {
   runtime_error: { icon: '💥', cls: 'verdict--re' },
   compile_error: { icon: '🛠', cls: 'verdict--ce' },
   system_error: { icon: '⚠', cls: 'verdict--se' },
+  uke: { icon: '⚠', cls: 'verdict--se' },
   skipped: { icon: '—', cls: 'verdict--skipped' },
   pending: { icon: '…', cls: 'verdict--pending' },
 }
@@ -43,6 +44,7 @@ const ALIASES: Array<[RegExp, string]> = [
   [/^(ole|output[_ ]?limit)$/i, 'output_limit_exceeded'],
   [/^(re|runtime[_ ]?error|sig\w*)$/i, 'runtime_error'],
   [/^(ce|compile[_ ]?error|compilation)$/i, 'compile_error'],
+  [/^(uke|unknown[_ ]?error)$/i, 'uke'],
   [/^(je|se|system|judge[_ ]?error|internal)$/i, 'system_error'],
   [/^(skipped|ignore[d]?)$/i, 'skipped'],
 ]
@@ -71,6 +73,10 @@ const { t, te } = useI18n()
 
 const label = computed(() => {
   // 后端约定：徽章只认 verdictCode（已归一化）；verdict 原串仅作展示兜底。
+  if (normalized.value === 'pending' && props.status === 'queued')
+    return t('submission.phase.queued')
+  if (normalized.value === 'pending' && props.status === 'running')
+    return t('submission.phase.judging')
   if (normalized.value !== 'unknown' && te(`verdict.${normalized.value}`)) {
     return t(`verdict.${normalized.value}`)
   }
@@ -83,10 +89,7 @@ const label = computed(() => {
     class="verdict-badge"
     :class="[style.cls, size === 'sm' ? 'verdict-badge--sm' : '']"
   >
-    <span
-      class="verdict-icon"
-      aria-hidden="true"
-    >{{ style.icon }}</span>
+    <span class="verdict-icon" aria-hidden="true">{{ style.icon }}</span>
     <span class="verdict-label">{{ label }}</span>
   </span>
 </template>
