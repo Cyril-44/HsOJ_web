@@ -1,6 +1,8 @@
 import { http, unwrapResponse } from '../../shared/api/http'
 import type {
   AdminOperation,
+  LogFilters,
+  LogActionOption,
   AuditEvent,
   BatchPermissionsRequest,
   BatchPermissionsResult,
@@ -10,16 +12,20 @@ import type {
 } from './types'
 
 export const adminLogApi = {
-  events: (query: { sources?: string; page?: number; pageSize?: number }) =>
+  events: (query: LogFilters & { page?: number; pageSize?: number }) =>
     unwrapResponse<{
       items: AuditEvent[]
       total: number
       availableSources: string[]
+      availableActions: LogActionOption[]
     }>(http.get('/admin/logs', { params: query })),
-  operations: (query: { page: number; pageSize: number }) =>
-    unwrapResponse<{ items: AdminOperation[]; total: number }>(
-      http.get('/admin/operations', { params: query }),
-    ),
+  operations: (query: LogFilters & { page: number; pageSize: number }) =>
+    unwrapResponse<{
+      items: AdminOperation[]
+      total: number
+      availableSources: string[]
+      availableActions: LogActionOption[]
+    }>(http.get('/admin/operations', { params: query })),
   rollback: (id: string, reason: string) =>
     unwrapResponse(http.post(`/admin/operations/${id}/rollback`, { reason })),
 }
@@ -102,5 +108,33 @@ export const loginSettingsApi = {
   restore: (id: string, reason: string) =>
     unwrapResponse<LoginSettingsRevision>(
       http.post(`/admin/auth/settings/revisions/${id}/restore`, { reason }),
+    ),
+}
+
+export const recaptchaAdminApi = {
+  get: () =>
+    unwrapResponse<
+      import('../../shared/domain/recaptcha-settings').RecaptchaSettings
+    >(http.get('/admin/recaptcha')),
+  history: () =>
+    unwrapResponse<{
+      items: import('../../shared/domain/recaptcha-settings').RecaptchaRevision[]
+    }>(http.get('/admin/recaptcha/revisions')),
+  update: (
+    enabled: Record<string, boolean>,
+    baseRevisionNo: number,
+    reason: string,
+  ) =>
+    unwrapResponse<
+      import('../../shared/domain/recaptcha-settings').RecaptchaRevision
+    >(http.put('/admin/recaptcha', { enabled, baseRevisionNo, reason })),
+  restore: (id: string, baseRevisionNo: number, reason: string) =>
+    unwrapResponse<
+      import('../../shared/domain/recaptcha-settings').RecaptchaRevision
+    >(
+      http.post(`/admin/recaptcha/revisions/${id}/restore`, {
+        baseRevisionNo,
+        reason,
+      }),
     ),
 }

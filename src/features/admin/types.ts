@@ -79,7 +79,17 @@ export type AuditEvent = {
   occurredAt: string
 }
 
+export type LogActionOption = { source: string; action: string }
+export type LogFilters = {
+  sources?: string
+  actions?: string
+  actorIds?: string
+  from?: string
+  to?: string
+}
+
 export type AdminOperation = {
+  sources: string[]
   id: string
   actorId: string
   action: string

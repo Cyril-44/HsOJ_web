@@ -5,6 +5,7 @@ import { clearFileResources } from '../files/resources'
 import { sameAuthSession, tokenUsable } from '../auth/token'
 import { i18n } from '../i18n'
 import { isRecaptchaV3Configured } from '../domain/useRecaptcha'
+import { resolveRecaptchaPolicy } from '../domain/recaptcha-settings'
 import { recaptchaPolicy } from '../domain/recaptcha-policy'
 import { API_ERROR_REASON_KEYS, apiErrorMessageKey } from './error-codes'
 
@@ -91,11 +92,15 @@ http.interceptors.request.use(async (config) => {
     target.origin === base.origin &&
     (!basePath || target.pathname.startsWith(`${basePath}/`))
   ) {
-    const action = recaptchaPolicy(
-      target.pathname.slice(basePath.length),
+    const path = target.pathname.slice(basePath.length)
+    const action = await resolveRecaptchaPolicy(
+      path,
       method || 'get',
+      recaptchaPolicy(path, method || 'get'),
     )
-    ;(config as CaptchaRetryConfig)._captchaAction = action ?? undefined
+    ;(config as CaptchaRetryConfig)._captchaPath = path
+    ;(config as CaptchaRetryConfig)._captchaAction =
+      action ?? recaptchaPolicy(path, method || 'get') ?? undefined
     if (
       action &&
       !config.headers['X-Recaptcha-Token'] &&
@@ -111,6 +116,7 @@ http.interceptors.request.use(async (config) => {
 
 type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean }
 type CaptchaRetryConfig = InternalAxiosRequestConfig & {
+  _captchaPath?: string
   _captchaAction?: string
   _captchaRetry?: boolean
 }
@@ -347,13 +353,19 @@ http.interceptors.response.use(
       if (
         config &&
         !config._captchaRetry &&
-        config._captchaAction &&
+        config._captchaPath &&
         (code === 'recaptcha_required' || code === 'recaptcha_failed')
       ) {
         // token 缺失/失效（例如慢网下获取失败后裸发）：现场重取一次再重试。
         config._captchaRetry = true
         try {
-          const fresh = await recaptchaHeaders(config._captchaAction, true)
+          const action = await resolveRecaptchaPolicy(
+            config._captchaPath ?? '',
+            config.method ?? 'get',
+            config._captchaAction ?? null,
+            true,
+          )
+          const fresh = action ? await recaptchaHeaders(action, true) : {}
           if (Object.keys(fresh).length) {
             config.headers.delete('X-Recaptcha-Token')
             config.headers.delete('X-Recaptcha-Proof')

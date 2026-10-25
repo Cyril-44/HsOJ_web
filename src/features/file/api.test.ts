@@ -1,3 +1,4 @@
+vi.mock('../../shared/domain/recaptcha-settings', () => ({ resolveRecaptchaPolicy: vi.fn(async (_path, _method, fallback) => fallback) }))
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, AxiosHeaders } from 'axios'
 vi.mock('../../shared/api/http', () => ({
@@ -10,6 +11,7 @@ import { getValidAccessToken, refreshAccessToken } from '../../shared/api/http'
 vi.mock('../../shared/domain/useRecaptcha', () => ({
   ensureRecaptchaV3Token: vi.fn(),
 }))
+import { resolveRecaptchaPolicy } from '../../shared/domain/recaptcha-settings'
 import { ensureRecaptchaV3Token } from '../../shared/domain/useRecaptcha'
 import {
   fileApi,
@@ -57,6 +59,7 @@ beforeEach(() => {
       status: 401, data: {}, statusText: '', headers: new AxiosHeaders(), config: { headers: new AxiosHeaders() },
     })
   })
+  vi.mocked(resolveRecaptchaPolicy).mockReset().mockImplementation(async (_path, _method, fallback) => fallback)
   captcha.mockReset()
   let count = 0
   captcha.mockImplementation(async (action) => `${action}-${++count}`)
@@ -67,6 +70,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 describe('authenticated file transport', () => {
+  it('skips Google verification for a disabled protected download', async () => {
+    vi.mocked(resolveRecaptchaPolicy).mockResolvedValue(null)
+    fetchMock.mockResolvedValue(new Response('testdata'))
+    await fileApi.blob(id, 'testdata')
+    expect(captcha).not.toHaveBeenCalled()
+    expect(fetchMock.mock.calls[0]![1].headers['X-Recaptcha-Token']).toBeUndefined()
+  })
+
   it('renews a rejected access token instead of logging out, preserving the upload and request key', async () => {
     const token = (exp: number) => `header.${btoa(JSON.stringify({ sub: 'same-user', exp }))}.signature`
     const old = token(Math.floor(Date.now() / 1000) - 60)
@@ -341,6 +352,14 @@ describe('multipart upload transport', () => {
     vi.stubGlobal('XMLHttpRequest', FakeXHR)
     return sent
   }
+  it('applies disabled subitems to multipart uploads as well as JSON requests', async () => {
+    vi.mocked(resolveRecaptchaPolicy).mockResolvedValue(null)
+    const sent = xhrResponses([{ status: 201, body: JSON.stringify({ data: { items: [] } }) }])
+    await multipartJson('/problems/sum/files', new FormData())
+    expect(captcha).not.toHaveBeenCalled()
+    expect(sent[0]!.headers['X-Recaptcha-Token']).toBeUndefined()
+    expect(resolveRecaptchaPolicy).toHaveBeenCalledWith('/problems/sum/files', 'POST', 'problem_write', false)
+  })
   it('verifies once for a whole batch and handles HTML 413 without retrying', async () => {
     const sent = xhrResponses([{ status: 413, body: '<html><h1>Too large</h1></html>' }])
     const form = new FormData()

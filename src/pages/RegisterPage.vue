@@ -14,9 +14,22 @@ import {
   validatePassword,
 } from '../shared/forms/validation'
 
+import { useRecaptchaV2Policy } from '../shared/domain/useRecaptchaV2Policy'
+
+const {
+  required: captchaRequired,
+  loading: policyLoading,
+  failed: policyFailed,
+  reload: reloadPolicy,
+} = useRecaptchaV2Policy('/auth/register')
 const captchaToken = ref('')
 const captchaRef = ref<InstanceType<typeof RecaptchaV2> | null>(null)
-const captchaReady = computed(() => !!captchaToken.value)
+const captchaReady = computed(
+  () =>
+    !policyLoading.value &&
+    !policyFailed.value &&
+    (!captchaRequired.value || !!captchaToken.value),
+)
 
 const { t } = useI18n()
 const router = useRouter()
@@ -42,12 +55,14 @@ async function register() {
     return
   }
   try {
-    // 验证码由 http 层按集中策略表静默注入（V3 auth action）。
-    await auth.register({
-      displayName: displayName.value.trim(),
-      email: email.value,
-      password: password.value,
-    }, captchaToken.value)
+    await auth.register(
+      {
+        displayName: displayName.value.trim(),
+        email: email.value,
+        password: password.value,
+      },
+      captchaToken.value,
+    )
     await router.push('/problems')
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error, t('auth.registerFailed'))
@@ -109,9 +124,22 @@ async function register() {
           minlength="12"
         >
       </label>
+      <p
+        v-if="policyFailed"
+        role="alert"
+      >
+        {{ $t('errors.requestFailed') }}
+        <button
+          type="button"
+          @click="reloadPolicy"
+        >
+          {{ $t('common.retry') }}
+        </button>
+      </p>
       <RecaptchaV2
+        v-if="captchaRequired && !policyLoading && !policyFailed"
         ref="captchaRef"
-        @verified="(token) => captchaToken = token"
+        @verified="(token) => (captchaToken = token)"
         @expired="captchaToken = ''"
       />
       <button
@@ -125,9 +153,7 @@ async function register() {
         class="secondary-action"
         to="/login"
       >
-        {{
-          $t('auth.backToLogin')
-        }}
+        {{ $t('auth.backToLogin') }}
       </RouterLink>
     </form>
   </section>

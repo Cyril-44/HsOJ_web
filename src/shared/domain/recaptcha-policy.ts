@@ -1,13 +1,8 @@
 /**
- * API 层集中式 V3 验证码策略——唯一的「哪个请求需要哪个 action」清单。
- *
- * http 拦截器与裸 fetch/XHR 传输（文件上传）在发送时查询此表并静默注入
- * X-Recaptcha-Token；页面与组件完全不感知验证码。仅两处例外由调用方
- * 显式覆盖（URL 无法判断文件类别）：文件下载对 assets 跳过、对
- * testdata/userdata 传 file_download。
- *
- * 登录与注册使用 V2 交互验证：页面内嵌 V2 组件并自带 token，
- * 本表对 /auth/login 返回 null。
+ * Default action hints for transports before verification is configured.
+ * The public server catalog in recaptcha-settings owns operation selection,
+ * enabled flags and versions. Login/register V2 widgets supply their tokens;
+ * asset transports explicitly pass null to preserve their exemption.
  */
 export function recaptchaPolicy(path: string, method: string): string | null {
   path = path.split(/[?#]/, 1)[0] ?? path

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ReasonAction from '../../../shared/components/ReasonAction.vue'
 import PaginationBar from '../../../shared/components/PaginationBar.vue'
@@ -8,7 +8,8 @@ import { useNotificationMessage } from '../../../shared/notifications/notificati
 import { useServerPagination } from '../../../shared/composables/useServerPagination'
 import { useUserNames } from '../../../shared/user-names/useUserNames'
 import { adminLogApi } from '../api'
-import type { AdminOperation } from '../types'
+import type { AdminOperation, LogFilters, LogActionOption } from '../types'
+import AdminLogFilters from './AdminLogFilters.vue'
 import AdminLogTable from './AdminLogTable.vue'
 
 const emit = defineEmits<{ restored: [] }>()
@@ -16,11 +17,23 @@ const { t } = useI18n()
 const restoring = ref(false)
 const error = useNotificationMessage('error')
 const { resolve: resolveUserName } = useUserNames()
+const filters = ref<LogFilters>({})
+const availableSources = ref<string[]>([])
+const availableActions = ref<LogActionOption[]>([])
 const { page, total, items, isLoading, hasError, pageCount, load, go } =
   useServerPagination<AdminOperation>({
     kind: 'users',
-    fetchPage: (page, pageSize) => adminLogApi.operations({ page, pageSize }),
+    fetchPage: (page, pageSize) =>
+      adminLogApi
+        .operations({ ...filters.value, page, pageSize })
+        .then((result) => {
+          availableSources.value = result.availableSources ?? []
+          availableActions.value = result.availableActions ?? []
+          return result
+        }),
   })
+
+watch(filters, () => void load(1), { deep: true })
 
 async function restore(id: string, reason: string) {
   if (restoring.value) return
@@ -45,6 +58,11 @@ onMounted(() => void load())
 
 <template>
   <section class="operation-history">
+    <AdminLogFilters
+      v-model="filters"
+      :sources="availableSources"
+      :actions="availableActions"
+    />
     <p class="muted log-hint">
       {{ t('operationHistory.hint') }}
     </p>
@@ -107,12 +125,14 @@ onMounted(() => void load())
           {{ new Date(operation.occurredAt).toLocaleString() }}
         </td>
         <td class="log-type">
-          {{
-            t(
-              `operationHistory.actions.${operation.action}`,
-              t('operationHistory.change'),
-            )
-          }}
+          <span
+            v-for="source in operation.sources"
+            :key="source"
+          >{{ t(`adminLogs.source.${source}`) }}
+          </span>
+          <div class="mono">
+            {{ operation.action }}
+          </div>
         </td>
         <td
           class="log-actor"

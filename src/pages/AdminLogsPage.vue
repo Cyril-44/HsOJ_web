@@ -2,11 +2,16 @@
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { adminLogApi } from '../features/admin/api'
-import type { AuditEvent } from '../features/admin/types'
+import type {
+  AuditEvent,
+  LogFilters,
+  LogActionOption,
+} from '../features/admin/types'
 import { useUserNames } from '../shared/user-names/useUserNames'
 import OperationHistoryPanel from '../features/admin/components/OperationHistoryPanel.vue'
 import AdminLogTable from '../features/admin/components/AdminLogTable.vue'
 import AdminTabs from '../features/admin/components/AdminTabs.vue'
+import AdminLogFilters from '../features/admin/components/AdminLogFilters.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 
@@ -19,7 +24,8 @@ const operationsPanel = ref<InstanceType<typeof OperationHistoryPanel> | null>(
 )
 const tabId = useId()
 const availableSources = ref<string[]>([])
-const enabledSources = ref<Set<string>>(new Set())
+const filters = ref<LogFilters>({})
+const availableActions = ref<LogActionOption[]>([])
 const sourceLabelKey = (source: string) => `adminLogs.source.${source}`
 const { resolve: resolveUserName } = useUserNames()
 
@@ -37,24 +43,17 @@ const {
   fetchPage: (page, pageSize) =>
     adminLogApi
       .events({
-        sources: enabledSources.value.size
-          ? [...enabledSources.value].join(',')
-          : undefined,
+        ...filters.value,
         page,
         pageSize,
       })
       .then((result) => {
         availableSources.value = result.availableSources ?? []
+        availableActions.value = result.availableActions ?? []
         return result
       }),
 })
 
-function toggleSource(source: string, checked: boolean) {
-  const next = new Set(enabledSources.value)
-  if (checked) next.add(source)
-  else next.delete(source)
-  enabledSources.value = next
-}
 function selectTab(tab: 'audit' | 'operations') {
   if (tab === 'operations') operationsVisited.value = true
   activeTab.value = tab
@@ -69,9 +68,13 @@ function refresh() {
   if (activeTab.value === 'operations') void operationsPanel.value?.reload()
   else void load()
 }
-watch(enabledSources, () => {
-  if (isPlatformAdmin.value) void load(1)
-})
+watch(
+  filters,
+  () => {
+    if (isPlatformAdmin.value) void load(1)
+  },
+  { deep: true },
+)
 watch(
   isPlatformAdmin,
   (allowed) => {
@@ -144,31 +147,11 @@ watch(
         role="tabpanel"
         :aria-labelledby="`${tabId}-audit-tab`"
       >
-        <div class="admin-logs-sources">
-          <span class="admin-logs-sources-label">{{
-            $t('adminLogs.sources')
-          }}</span>
-          <label
-            v-for="source in availableSources"
-            :key="source"
-            class="checkbox-label admin-log-source"
-          >
-            <input
-              type="checkbox"
-              :checked="enabledSources.has(source)"
-              @change="
-                toggleSource(
-                  source,
-                  ($event.target as HTMLInputElement).checked,
-                )
-              "
-            >
-            {{ $t(sourceLabelKey(source)) }}
-          </label>
-          <span class="muted admin-logs-sources-hint">{{
-            $t('adminLogs.sourcesHint')
-          }}</span>
-        </div>
+        <AdminLogFilters
+          v-model="filters"
+          :sources="availableSources"
+          :actions="availableActions"
+        />
         <div
           v-if="isLoading"
           class="log-state"
@@ -226,6 +209,9 @@ watch(
             </td>
             <td class="log-type">
               {{ $t(sourceLabelKey(event.source)) }}
+              <div class="mono">
+                {{ event.action }}
+              </div>
             </td>
             <td
               class="log-actor"
@@ -293,23 +279,6 @@ watch(
   border-bottom-color: var(--primary);
   background: transparent;
   color: var(--primary);
-}
-.admin-logs-sources {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  padding: 12px 0;
-  font-size: 0.8rem;
-}
-.admin-logs-sources-label {
-  font-weight: 600;
-}
-.admin-log-source {
-  min-height: auto;
-}
-.admin-logs-sources-hint {
-  font-size: 0.75rem;
 }
 .admin-logs-panel :deep(.log-hint) {
   margin: 0;

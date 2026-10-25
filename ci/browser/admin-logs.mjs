@@ -6,8 +6,8 @@ assert(base)
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 let actor = { id: id(1), email: 'admin@example.com', displayName: 'Administrator', role: 'admin', isActive: true, preferredLocale: 'zh-CN' }
 const token = `header.${Buffer.from(JSON.stringify({ sub: actor.id, exp: 1999999999 })).toString('base64url')}.signature`
-const audit = Array.from({ length: 53 }, (_, index) => ({ id: id(index + 10), source: index % 2 ? 'permissions' : 'problem', action: 'UpdateProblem', actorId: actor.id, summary: `Audit entry ${index + 1}`, targetId: id(100), reason: 'Compact audit reason', occurredAt: '2026-10-25T00:00:00Z' }))
-const operations = Array.from({ length: 53 }, (_, index) => ({ id: id(index + 100), action: 'UpdateProblem', actorId: actor.id, reason: `Operation reason ${index + 1}`, rows: index + 1, occurredAt: '2026-10-25T00:00:00Z' }))
+const audit = Array.from({ length: 53 }, (_, index) => ({ id: id(index + 10), source: index % 2 ? 'permissions' : 'problem', action: index % 2 ? 'BatchUpdatePermissions' : index % 4 ? 'DeleteProblem' : 'UpdateProblem', actorId: actor.id, summary: `Audit entry ${index + 1}`, targetId: id(100), reason: 'Compact audit reason', occurredAt: '2026-10-25T00:00:00Z' }))
+const operations = Array.from({ length: 53 }, (_, index) => ({ id: id(index + 100), sources: ['problem'], action: 'UpdateProblem', actorId: actor.id, reason: `Operation reason ${index + 1}`, rows: index + 1, occurredAt: '2026-10-25T00:00:00Z' }))
 let failAudit = false, failOperations = false, conflict = false, rollbackGate
 const reads = [], writes = [], errors = []
 const browser = await chromium.launch({ headless: true })
@@ -24,13 +24,23 @@ try {
     else if (path === '/domains/0/me') data = { domainId: '0', userId: actor.id, role: 'owner', allowPermissions: [], denyPermissions: [] }
     else if (path === `/users/${actor.id}/profile`) data = actor
     else if (path === '/admin/logs' || path === '/admin/operations') {
-      reads.push({ path, page: Number(url.searchParams.get('page')), sources: url.searchParams.get('sources') })
+      reads.push({ ...Object.fromEntries(url.searchParams), path, page: Number(url.searchParams.get('page')) })
       if ((path.endsWith('/logs') && failAudit) || (path.endsWith('/operations') && failOperations)) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'database_error' } }) })
-      const sources = url.searchParams.get('sources')?.split(',')
-      const items = path.endsWith('/operations') ? operations : audit.filter(event => !sources || sources.includes(event.source))
+      const sources = url.searchParams.get('sources')?.split(',') ?? []
+      const actions = url.searchParams.get('actions')?.split(',') ?? []
+      const actors = url.searchParams.get('actorIds')?.split(',') ?? []
+      const all = path.endsWith('/operations') ? operations : audit
+      const from = url.searchParams.get('from'), to = url.searchParams.get('to')
+      const items = all.filter(event => {
+        const eventSources = event.sources ?? [event.source]
+        return (!sources.length && !actions.length || eventSources.some(source => sources.includes(source) || actions.includes(`${source}:${event.action}`))) &&
+          (!actors.length || actors.includes(event.actorId)) && (!from || new Date(event.occurredAt) >= new Date(from)) && (!to || new Date(event.occurredAt) < new Date(to))
+      })
       const page = Number(url.searchParams.get('page') || 1), size = Number(url.searchParams.get('pageSize') || 50)
-      data = { items: items.slice((page - 1) * size, page * size), total: items.length, availableSources: ['problem', 'permissions', 'blog'] }
-    } else if (path.endsWith('/rollback') && method === 'POST') {
+      const availableActions = [...new Map(all.flatMap(event => (event.sources ?? [event.source]).map(source => [`${source}:${event.action}`, { source, action: event.action }]))).values()]
+      data = { items: items.slice((page - 1) * size, page * size), total: items.length, availableSources: ['problem', 'permissions', 'blog'], availableActions }
+    } else if (path === '/admin/users') data = { items: [actor], total: 1 }
+    else if (path.endsWith('/rollback') && method === 'POST') {
       const body = request.postDataJSON()
       assert(body.reason.trim())
       writes.push({ path, body })
@@ -106,6 +116,28 @@ try {
   failAudit = false
   await auditPanel.getByRole('button', { name: '重试', exact: true }).click()
   await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 1\b/ }).waitFor()
+  // Select one child, combine date/operator filters, and keep codes untranslated.
+  await auditPanel.locator('summary').filter({ hasText: '题目编辑' }).press('Enter')
+  await Promise.all([page.waitForResponse(response => new URL(response.url()).searchParams.get('actions') === 'problem:UpdateProblem'), auditPanel.getByLabel('UpdateProblem', { exact: true }).check()])
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 1\b/ }).waitFor()
+  assert.equal(reads.at(-1).actions, 'problem:UpdateProblem')
+  assert.equal(await auditPanel.locator('.log-type').filter({ hasText: 'UpdateProblem' }).count(), 14)
+  await auditPanel.getByLabel('开始日期', { exact: true }).fill('2026-10-25')
+  await auditPanel.getByLabel('结束日期', { exact: true }).fill('2026-10-25')
+  await auditPanel.getByRole('button', { name: '操作人', exact: true }).click()
+  await Promise.all([page.waitForResponse(response => response.url().includes('/admin/logs?') && response.url().includes('actorIds=')), auditPanel.locator('.user-picker-row').filter({ hasText: 'Administrator' }).getByRole('checkbox').check()])
+  assert.equal(reads.at(-1).actorIds, actor.id)
+  assert(new Date(reads.at(-1).to) > new Date(reads.at(-1).from))
+  await auditPanel.getByLabel('开始日期', { exact: true }).fill('2026-10-27')
+  await auditPanel.getByRole('alert').filter({ hasText: '开始日期不能晚于结束日期' }).waitFor()
+  await auditPanel.getByRole('button', { name: '清除筛选', exact: true }).click()
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 1\b/ }).waitFor()
+  await operationsTab.click()
+  await operationPanel.getByLabel('开始日期', { exact: true }).fill('2026-10-26')
+  await operationPanel.locator('.log-state').filter({ hasText: '暂无数据' }).waitFor()
+  await operationPanel.getByRole('button', { name: '清除筛选', exact: true }).click()
+  await operationPanel.getByText('New rollback record', { exact: true }).waitFor()
+  await auditTab.click()
   await auditTab.focus()
   await page.keyboard.press('ArrowRight')
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-selected') === 'true' && document.activeElement?.textContent.includes('操作历史'))

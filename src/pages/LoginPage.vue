@@ -7,12 +7,24 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
 
 import RecaptchaV2 from '../shared/components/RecaptchaV2.vue'
-import { isRecaptchaV2Configured } from '../shared/domain/useRecaptcha'
 import { validateEmail } from '../shared/forms/validation'
 
+import { useRecaptchaV2Policy } from '../shared/domain/useRecaptchaV2Policy'
+
+const {
+  required: captchaRequired,
+  loading: policyLoading,
+  failed: policyFailed,
+  reload: reloadPolicy,
+} = useRecaptchaV2Policy('/auth/login')
 const captchaToken = ref('')
 const captchaRef = ref<InstanceType<typeof RecaptchaV2> | null>(null)
-const captchaReady = computed(() => !isRecaptchaV2Configured() || !!captchaToken.value)
+const captchaReady = computed(
+  () =>
+    !policyLoading.value &&
+    !policyFailed.value &&
+    (!captchaRequired.value || !!captchaToken.value),
+)
 
 const { t } = useI18n()
 const router = useRouter()
@@ -79,9 +91,22 @@ async function login() {
           minlength="12"
         >
       </label>
+      <p
+        v-if="policyFailed"
+        role="alert"
+      >
+        {{ $t('errors.requestFailed') }}
+        <button
+          type="button"
+          @click="reloadPolicy"
+        >
+          {{ $t('common.retry') }}
+        </button>
+      </p>
       <RecaptchaV2
+        v-if="captchaRequired && !policyLoading && !policyFailed"
         ref="captchaRef"
-        @verified="(token) => captchaToken = token"
+        @verified="(token) => (captchaToken = token)"
         @expired="captchaToken = ''"
       />
       <button
@@ -95,9 +120,7 @@ async function login() {
         class="secondary-action"
         to="/register"
       >
-        {{
-          $t('auth.register')
-        }}
+        {{ $t('auth.register') }}
       </RouterLink>
       <p class="muted first-user-hint">
         {{ $t('auth.firstUserHint') }}

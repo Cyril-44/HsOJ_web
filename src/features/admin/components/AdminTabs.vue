@@ -6,6 +6,11 @@
     <RouterLink to="/admin">
       {{ $t('adminTabs.platform') }}
     </RouterLink>
+    <RouterLink to="/admin/recaptcha">
+      {{
+        $t('adminRecaptcha.title')
+      }}
+    </RouterLink>
     <RouterLink to="/admin/users">
       {{ $t('adminTabs.users') }}
     </RouterLink>

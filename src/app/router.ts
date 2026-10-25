@@ -6,6 +6,7 @@ import { applyRouteTitle } from '../shared/navigation/usePageTitle'
 import { useAuthStore } from '../features/auth/stores/auth'
 import AppLayout from '../layouts/AppLayout.vue'
 import AdminPage from '../pages/AdminPage.vue'
+import AdminRecaptchaPage from '../pages/AdminRecaptchaPage.vue'
 import AdminPermissionsPage from '../pages/AdminPermissionsPage.vue'
 import AdminUsersPage from '../pages/AdminUsersPage.vue'
 import AdminLogsPage from '../pages/AdminLogsPage.vue'
@@ -100,6 +101,11 @@ const routes: RouteRecordRaw[] = [
         path: 'admin/users',
         component: AdminUsersPage,
         meta: { title: 'adminUsers.title', authRequired: true },
+      },
+      {
+        path: 'admin/recaptcha',
+        component: AdminRecaptchaPage,
+        meta: { title: 'adminRecaptcha.title', authRequired: true },
       },
       // 题目回收站：已删除题目一览与恢复（管理员）。
       {

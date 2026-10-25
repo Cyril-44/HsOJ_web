@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, reactive, ref, type Ref } from 'vue'
-import type { AdminOperation, AuditEvent } from './types'
+import type { AdminOperation, AuditEvent, LogFilters } from './types'
 
 const api = vi.hoisted(() => ({
   events: vi.fn(),
@@ -46,8 +46,7 @@ type Page = Paged<AuditEvent> & {
   operationsVisited: Ref<boolean>
   operationsPanel: Ref<{ reload: () => void } | null>
   refresh: () => void
-  toggleSource: (source: string, checked: boolean) => void
-  enabledSources: Ref<Set<string>>
+  filters: Ref<LogFilters>
 }
 type History = Paged<AdminOperation> & {
   restore: (id: string, reason: string) => Promise<void>
@@ -98,7 +97,7 @@ describe('log tabs and history', () => {
   it('keeps audit filters and pages while switching tabs and refreshes the selected view', async () => {
     const page = setup<Page>(AdminLogsPage)
     await page.load(2)
-    page.toggleSource('permissions', true)
+    page.filters.value = { sources: 'permissions' }
     await nextTick()
     await vi.waitFor(() => expect(page.page.value).toBe(1))
     expect(api.events.mock.calls.at(-1)?.[0]).toMatchObject({
@@ -114,7 +113,7 @@ describe('log tabs and history', () => {
     expect(reload).toHaveBeenCalledOnce()
     page.selectTab('audit')
     expect(page.page.value).toBe(2)
-    expect([...page.enabledSources.value]).toEqual(['permissions'])
+    expect(page.filters.value.sources).toBe('permissions')
     expect(page.events.value).toEqual([event])
     page.refresh()
     expect(api.events.mock.calls.at(-1)?.[0]).toMatchObject({
@@ -143,7 +142,7 @@ describe('log tabs and history', () => {
       }),
     )
     const slow = page.load(2)
-    page.toggleSource('permissions', true)
+    page.filters.value = { sources: 'permissions' }
     await nextTick()
     await vi.waitFor(() => expect(page.page.value).toBe(1))
     release({

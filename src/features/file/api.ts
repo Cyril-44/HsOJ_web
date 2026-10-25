@@ -14,6 +14,7 @@ import {
   responseError,
 } from '../../shared/api/response'
 export { ApiResponseError as FileRequestError } from '../../shared/api/response'
+import { resolveRecaptchaPolicy } from '../../shared/domain/recaptcha-settings'
 import { recaptchaPolicy } from '../../shared/domain/recaptcha-policy'
 import { i18n } from '../../shared/i18n'
 import {
@@ -122,8 +123,20 @@ export async function fileRequest(
     let authRetried = false
     let captchaRetried = false
     for (;;) {
-      if (action) {
-        Object.assign(headers, await recaptchaHeaders(action, captchaRetried))
+      if (options.action !== null) {
+        const selected = await resolveRecaptchaPolicy(
+          path,
+          options.method ?? 'GET',
+          action,
+          captchaRetried,
+        )
+        delete headers['X-Recaptcha-Token']
+        delete headers['X-Recaptcha-Proof']
+        if (selected)
+          Object.assign(
+            headers,
+            await recaptchaHeaders(selected, captchaRetried),
+          )
       }
       checkSession()
       const response = await fetch(`${apiBaseUrl}${path}`, {
@@ -202,7 +215,13 @@ export async function multipartJson<T>(
   let authRetried = false
   let captchaRetried = false
   for (;;) {
-    const captcha = action ? await recaptchaHeaders(action, captchaRetried) : {}
+    const selected =
+      action === null
+        ? null
+        : await resolveRecaptchaPolicy(path, 'POST', action, captchaRetried)
+    const captcha = selected
+      ? await recaptchaHeaders(selected, captchaRetried)
+      : {}
     checkSession()
     const result = await new Promise<{ status: number; body: string }>(
       (resolve, reject) => {

@@ -90,3 +90,8 @@ Shift 双向区间与锚点重置、拖动时保留选择，以及云盘文件/�
 旧文件下载及上传响应不能覆盖当前模式、上传时切换不遗留保存锁、文件右键设置
 interactor/header/checker、单次模式无需 harness，以及 A/B CPU 用时和总和的窄屏展示。
 独立 fixture 不创建真实题目、提交或文件。
+
+后台验证策略回归：`BROWSER_RECAPTCHA_SITE_KEY=fixture bash ci/browser/run.sh ci/browser/admin-settings.mjs`。
+Google API 与业务接口均由本地 fixture 模拟，验证九类与子项勾选、保存时使用旧策略、
+禁用后的 V2 登录和 V3 列表、不可变修订恢复、并发冲突、Codex 默认模型及非空校验。
+日志回归另覆盖日期、操作人和分类内操作代码的组合筛选，结束日期包含当天。

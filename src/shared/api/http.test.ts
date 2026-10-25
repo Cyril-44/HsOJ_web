@@ -1,3 +1,4 @@
+vi.mock('../domain/recaptcha-settings', () => ({ resolveRecaptchaPolicy: vi.fn(async (_path, _method, fallback) => fallback) }))
 vi.mock('./recaptcha', () => ({ recaptchaHeaders: vi.fn().mockResolvedValue({}) }))
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, AxiosHeaders, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
