@@ -1,48 +1,50 @@
 <script setup lang="ts">
 import { selectContent } from '../features/problem/statement'
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { problemApi } from '../features/problem/api'
 import type { ProblemRevision, ProblemSummary } from '../features/problem/types'
 import { useAuthStore } from '../features/auth/stores/auth'
+import PaginationBar from '../shared/components/PaginationBar.vue'
+import { useServerPagination } from '../shared/composables/useServerPagination'
 import { getApiErrorMessage } from '../shared/api/http'
 
-/**
- * 个人主页 · 我出的题目：归属域 = 该用户个人域（domainId == 用户 UUID）。
- * 服务端过滤（designed）+ 客户端兜底双保险；本人的列表提供
- * 「新建题目」入口（?domain= 显式指定个人域归属）。
- */
+/** 个人主页题目：服务端按作者、权限筛选并分页。 */
 const route = useRoute()
 const auth = useAuthStore()
 
 const userId = computed(() => String(route.params.id ?? ''))
 const isSelf = computed(() => auth.user?.id === userId.value)
 
-const problems = ref<ProblemSummary[]>([])
-const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
 
-async function load() {
-  isLoading.value = true
+const {
+  items: problems,
+  isLoading,
+  page,
+  pageCount,
+  total,
+  go,
+  load: loadPage,
+} = useServerPagination<ProblemSummary>({
+  kind: 'problems',
+  fetchPage: (page, pageSize) =>
+    problemApi
+      .list({ domainId: userId.value, page, pageSize })
+      .then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+        errorMessage.value = getApiErrorMessage(cause)
+        throw cause
+      }),
+})
+function load() {
   errorMessage.value = ''
-  try {
-    const result = await problemApi.list({ domainId: userId.value })
-    // 客户端兜底：后端参数未上线时按归属域过滤。
-    problems.value = result.items.filter(
-      (item) => item.domainId === userId.value,
-    )
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+  return loadPage(1)
 }
+watch(userId, () => void loadPage(1))
 
 function localized(revision: ProblemRevision) {
-  return (
-    selectContent(revision.branches, '')
-  )
+  return selectContent(revision.branches, '')
 }
 
 onMounted(load)
@@ -90,13 +92,21 @@ onMounted(load)
         :to="`/problems/${problem.slug}`"
       >
         <span class="mono">{{ problem.slug }}</span>
-        <span>{{ localized(problem.currentRevision)?.title ?? problem.slug }}</span>
+        <span>{{
+          localized(problem.currentRevision)?.title ?? problem.slug
+        }}</span>
         <span
           v-if="problem.isGloballyExposed"
           :title="$t('problem.isGloballyExposed')"
         >🌐</span>
       </RouterLink>
     </div>
+    <PaginationBar
+      :page="page"
+      :pages="pageCount"
+      :total="total"
+      @update:page="go"
+    />
   </section>
 </template>
 

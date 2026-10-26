@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { http, unwrapResponse, getApiErrorMessage } from '../shared/api/http'
 import { useUserNames } from '../shared/user-names/useUserNames'
+import PaginationBar from '../shared/components/PaginationBar.vue'
 import AdminTabs from '../features/admin/components/AdminTabs.vue'
 import type { Locale } from '../shared/i18n/types'
 
@@ -73,17 +74,13 @@ const activeOnly = ref(false)
 let timer = 0
 let generation = 0
 
-const visibleTasks = computed(() =>
-  activeOnly.value
-    ? tasks.value.filter((task) => task.status === 'pending' || task.status === 'running')
-    : tasks.value,
-)
-const pendingCount = computed(
-  () => tasks.value.filter((task) => task.status === 'pending').length,
-)
-const runningCount = computed(
-  () => tasks.value.filter((task) => task.status === 'running').length,
-)
+const page = ref(1)
+const total = ref(0)
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / 50)))
+const pendingCount = ref(0)
+const runningCount = ref(0)
+function go(target: number) { page.value = target; void load() }
+watch(activeOnly, () => go(1))
 
 async function cancelTask(task: TranslateTaskView) {
   acting.value = task.id
@@ -118,11 +115,14 @@ async function retryTask(task: TranslateTaskView) {
 async function load() {
   const run = ++generation
   try {
-    const result = await unwrapResponse<{ items: TranslateTaskView[] }>(
-      http.get('/admin/translate/tasks'),
+    const result = await unwrapResponse<{ items: TranslateTaskView[]; total: number; pending: number; running: number }>(
+      http.get('/admin/translate/tasks', { params: { page: page.value, pageSize: 50, activeOnly: activeOnly.value } }),
     )
     if (run !== generation) return
     tasks.value = result.items
+    total.value = result.total
+    pendingCount.value = result.pending
+    runningCount.value = result.running
     errorMessage.value = ''
   } catch (error) {
     if (run === generation) errorMessage.value = String(error)
@@ -221,7 +221,7 @@ void auth
       {{ errorMessage }}
     </p>
     <p
-      v-else-if="!isLoading && visibleTasks.length === 0"
+      v-else-if="!isLoading && tasks.length === 0"
       class="muted"
     >
       {{ $t('adminTranslate.empty') }}
@@ -246,7 +246,7 @@ void auth
         </thead>
         <tbody>
           <tr
-            v-for="task in visibleTasks"
+            v-for="task in tasks"
             :key="task.id"
           >
             <td>
@@ -292,6 +292,12 @@ void auth
           </tr>
         </tbody>
       </table>
+      <PaginationBar
+        :page="page"
+        :pages="pageCount"
+        :total="total"
+        @update:page="go"
+      />
     </div>
   </section>
 </template>

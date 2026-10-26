@@ -14,6 +14,8 @@ import { submissionSourceError } from '../features/submission/source-errors'
 import JudgeConfigNotice from '../features/problem/components/JudgeConfigNotice.vue'
 import { selectContent } from '../features/problem/statement'
 import { useNotificationMessage } from '../shared/notifications/notifications'
+import { NSelect } from 'naive-ui'
+import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -63,6 +65,18 @@ usePageTitle(
 const teams = ref<TeamProfile[]>([])
 const languageRef = ref('')
 const teamId = ref('')
+const teamQuery = ref('')
+let teamGeneration = 0
+useDebouncedSearch(teamQuery, 300, async () => {
+  const run = ++teamGeneration
+  try {
+    const result = await teamApi.list({ scope: 'joined', q: teamQuery.value.trim() || undefined, page: 1, pageSize: 30 })
+    if (run !== teamGeneration) return
+    const selected = teams.value.find((item) => item.id === teamId.value)
+    teams.value = selected && !result.items.some((item) => item.id === selected.id) ? [selected, ...result.items] : result.items
+  } catch (cause) { if (run === teamGeneration) errorMessage.value = getApiErrorMessage(cause) }
+})
+
 const openSource = ref<boolean | null>(null)
 const outputOnly = computed(
   () => problem.value?.currentRevision.typeCode === 'output_only',
@@ -172,7 +186,7 @@ async function load() {
         ])
       : await Promise.all([
           problemApi.detail(slug.value),
-          teamApi.list(),
+          teamApi.list({ scope: 'joined', page: 1, pageSize: 30 }),
           Promise.resolve(null),
         ])
     if (request !== loadRequest) return
@@ -348,12 +362,7 @@ onMounted(load)
         />
         <label v-if="!inContest">
           {{ $t('problemSubmit.team') }}
-          <select v-model="teamId">
-            <option value="">{{ $t('problemSubmit.personal') }}</option>
-            <option v-for="team in teams" :key="team.id" :value="team.id">
-              {{ team.name }}
-            </option>
-          </select>
+          <NSelect v-model:value="teamId" filterable remote :options="[{ value: '', label: t('problemSubmit.personal') }, ...teams.map((team) => ({ value: team.id, label: team.name }))]" @search="teamQuery = $event" />
         </label>
         <label v-if="!inContest" class="checkbox-label">
           <input

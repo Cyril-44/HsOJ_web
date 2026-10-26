@@ -52,6 +52,8 @@ export type DiscussionRevision = {
 }
 
 export type DiscussionListQuery = {
+  page?: number
+  pageSize?: number
   q?: string
   sort?: 'createdAt' | 'updatedAt' | 'floorCount'
   order?: 'asc' | 'desc'
@@ -63,6 +65,9 @@ export type DiscussionListQuery = {
 }
 
 export type DiscussionListResult = {
+  total: number
+  page?: number
+  pageSize?: number
   items: DiscussionListItem[]
   nextCursor?: string
 }

@@ -52,6 +52,9 @@ export type ContestRules = {
 }
 
 export type ContestListQuery = {
+  problemSlug?: string
+  page?: number
+  pageSize?: number
   q?: string
   sort?: 'createdAt' | 'startsAt'
   order?: 'asc' | 'desc'
@@ -65,6 +68,9 @@ export type ContestListQuery = {
 }
 
 export type ContestListResult = {
+  total: number
+  page?: number
+  pageSize?: number
   items: ContestRules[]
   nextCursor?: string
 }

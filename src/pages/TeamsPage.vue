@@ -2,89 +2,58 @@
 import { useRouter } from 'vue-router'
 const router = useRouter()
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { teamApi } from '../features/team/api'
-import type {
-  TeamListScope,
-  TeamProfile,
-} from '../features/team/types'
-import { useAuthStore } from '../features/auth/stores/auth'
-import { useDomainStore } from '../shared/domain/stores/domain'
+import type { TeamListScope, TeamProfile } from '../features/team/types'
 import { getApiErrorMessage } from '../shared/api/http'
-import { PAGE_SIZES } from '../shared/pagination'
-import { usePagination } from '../shared/composables/usePagination'
+import { useServerPagination } from '../shared/composables/useServerPagination'
+import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 
-/**
- * 团队列表页：全宽团队卡片（名称 / 图标 / 签名 / 灰色 UUID），
- * 右上角「添加团队」，顶部三选一显示范围（圆形勾选框）。
- * scope 筛选为 designed 契约：后端参数上线前由前端兜底过滤
- * （owned 按 ownerId 精确判断；joined 优先用 isMember 标志）。
- */
-const auth = useAuthStore()
-const domainStore = useDomainStore()
+/** 团队目录：服务端执行名称/简介搜索、成员范围筛选与分页。 */
 
-const teams = ref<TeamProfile[]>([])
 const scope = ref<TeamListScope>('all')
 const keyword = ref('')
-const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
-
 const SCOPES: Array<{ value: TeamListScope; labelKey: string }> = [
   { value: 'all', labelKey: 'team.scope.all' },
   { value: 'joined', labelKey: 'team.scope.joined' },
   { value: 'owned', labelKey: 'team.scope.owned' },
 ]
-
-const myUserId = computed(() => auth.user?.id ?? '')
-
-const filteredTeams = computed(() => {  let list = teams.value
-  if (scope.value === 'owned') {
-    list = list.filter(
-      (team) => team.isOwner || team.ownerId === myUserId.value,
-    )
-  } else if (scope.value === 'joined') {
-    list = list.filter(
-      (team) =>
-        team.isMember === true ||
-        (team.isMember === undefined &&
-          domainStore.membershipOf(team.id, myUserId.value)?.role !== undefined &&
-          domainStore.membershipOf(team.id, myUserId.value)?.role !== 'guest'),
-    )
-  }
-  const text = keyword.value.trim().toLowerCase()
-  if (text) {
-    list = list.filter(
-      (team) =>
-        team.name.toLowerCase().includes(text) ||
-        (team.description ?? '').toLowerCase().includes(text),
-    )
-  }
-  return list
+const {
+  items: teams,
+  isLoading,
+  page,
+  pageCount,
+  total,
+  go,
+  load: loadPage,
+} = useServerPagination<TeamProfile>({
+  kind: 'teams',
+  fetchPage: (page, pageSize) =>
+    teamApi
+      .list({
+        scope: scope.value,
+        q: keyword.value.trim() || undefined,
+        page,
+        pageSize,
+      })
+      .then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+        errorMessage.value = getApiErrorMessage(cause)
+        throw cause
+      }),
 })
-
-const { page, pageCount, paged } = usePagination(
-  filteredTeams,
-  PAGE_SIZES.teams,
-)
-
-async function loadTeams() {
-  isLoading.value = true
+function loadTeams() {
   errorMessage.value = ''
-  try {
-    teams.value = (await teamApi.list()).items
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+  return loadPage(1)
 }
-
+useDebouncedSearch(keyword, 300, () => void loadPage(1))
 
 function initials(name: string): string {
   return name.slice(0, 1).toUpperCase()
 }
 
+watch(scope, () => void loadPage(1))
 onMounted(loadTeams)
 </script>
 
@@ -99,7 +68,6 @@ onMounted(loadTeams)
       </div>
       <RouterLink
         class="primary"
-
         :to="'/teams/new'"
       >
         + {{ $t('team.add') }}
@@ -107,7 +75,6 @@ onMounted(loadTeams)
     </div>
 
     <!-- 创建团队 -->
-
 
     <!-- 显示范围：一行三块，圆形勾选框 -->
     <div class="card team-scope-bar">
@@ -143,7 +110,7 @@ onMounted(loadTeams)
       {{ $t('common.loading') }}
     </div>
     <div
-      v-else-if="filteredTeams.length === 0"
+      v-else-if="teams.length === 0"
       class="card status-card"
     >
       {{ $t('common.empty') }}
@@ -155,7 +122,7 @@ onMounted(loadTeams)
       class="team-card-list"
     >
       <button
-        v-for="team in paged"
+        v-for="team in teams"
         :key="team.id"
         type="button"
         class="card team-card"
@@ -170,14 +137,18 @@ onMounted(loadTeams)
         <span
           v-else
           class="team-card-icon team-card-icon--fallback"
-        >{{ initials(team.name) }}</span>
+        >{{
+          initials(team.name)
+        }}</span>
         <span class="team-card-main">
           <span class="team-card-name">
             {{ team.name }}
             <span
-              v-if="team.isOwner || team.ownerId === myUserId"
+              v-if="team.isOwner"
               class="team-card-badge"
-            >{{ $t('team.scope.ownedBadge') }}</span>
+            >{{
+              $t('team.scope.ownedBadge')
+            }}</span>
           </span>
           <span class="team-card-signature">
             {{ team.description || $t('team.noSignature') }}
@@ -187,16 +158,19 @@ onMounted(loadTeams)
           <span
             v-if="team.memberCount !== undefined"
             class="muted"
-          >{{ $t('team.memberCount', { n: team.memberCount }) }}</span>
+          >{{
+            $t('team.memberCount', { n: team.memberCount })
+          }}</span>
           <span class="team-card-uuid mono">{{ team.id }}</span>
         </span>
       </button>
     </div>
 
     <PaginationBar
-      v-model:page="page"
+      :page="page"
       :pages="pageCount"
-      :total="filteredTeams.length"
+      :total="total"
+      @update:page="go"
     />
   </section>
 </template>

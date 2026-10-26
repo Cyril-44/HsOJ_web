@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useDebouncedSearch } from '../../../shared/composables/useDebouncedSearch'
 import { NSelect } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../api'
@@ -52,12 +53,16 @@ async function load() {
     loading.value = false
   }
 }
+const teamQuery = ref('')
+let teamGeneration = 0
+useDebouncedSearch(teamQuery, 300, () => void loadTeams())
 async function loadTeams() {
+  const run = ++teamGeneration
   try {
-    teams.value = (await teamApi.list()).items.map((team) => ({
-      label: team.name,
-      value: team.id,
-    }))
+    const result = await teamApi.list({ q: teamQuery.value.trim() || undefined, page: 1, pageSize: 30 })
+    if (run !== teamGeneration) return
+    const selected = teams.value.filter((item) => teamIds.value.includes(item.value))
+    teams.value = [...new Map([...selected, ...result.items.map((team) => ({ label: team.name, value: team.id }))].map((item) => [item.value,item])).values()]
   } catch (e) {
     error.value = getApiErrorMessage(e)
   }
@@ -132,6 +137,8 @@ defineExpose({ reload: load })
             v-model:value="teamIds"
             multiple
             filterable
+            remote
+            @search="teamQuery = $event"
             :options="teams"
             :placeholder="t('workspaceUpdates.selectTeams')"
           />

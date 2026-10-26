@@ -26,7 +26,7 @@ try {
     const request = route.request()
     const pathname = new URL(request.url()).pathname
     if (!pathname.startsWith('/api/')) return route.continue()
-    const path = pathname.replace(/^\/api/, '')
+    const path = pathname.replace(/^\/api/, '').replace(/\/editor$/, '')
     const method = request.method()
     assert.notEqual(method, 'DELETE', 'the UI must never fall back to individual DELETE requests')
     let data = { items: [] }
@@ -38,7 +38,7 @@ try {
     else if (path === '/problems/delete-fixture/testdata/draft') data = { version: 1, typeCode: 'traditional', groups: [], subtaskMode: false }
     else if (path === '/problems/delete-fixture/files' && method === 'GET') { fileLists++; data = { items: files } }
     else if (path === '/drives/me') data = { id: id(9), ownerId: user.id, name: 'Fixture drive' }
-    else if (path === '/drives/me/nodes' && method === 'GET') { nodeLists++; data = { items: nodes } }
+    else if (path === '/drives/me/nodes' && method === 'GET') { nodeLists++; const visible = new URL(request.url()).searchParams.get('showDeleted') === 'true' ? nodes : nodes.filter(node => !node.deletedAt); data = { items: visible, total: visible.length, page: 1, pageSize: 30 } }
     else if (path.endsWith('/delete-batch') && method === 'POST') {
       const payload = request.postDataJSON()
       const field = path.startsWith('/drives/') ? 'nodeIds' : 'fileIds'
@@ -132,7 +132,7 @@ try {
   assert.deepEqual(new Set(batches[4].ids), new Set([id(200), id(201), id(202), id(204)]))
   release()
   await check('1.txt').waitFor({ state: 'detached' })
-  assert.equal(nodeLists, 1)
+  assert.equal(nodeLists, 2)
   await drive.getByRole('checkbox', { name: '选择本页', exact: true }).click()
   assert((await driveBatch.innerText()).includes('16'))
   await driveBatch.click()
@@ -141,8 +141,9 @@ try {
   assert.equal(batches.length, 6)
   assert.equal(batches[5].ids.length, 16)
   await drive.locator('.drive-deleted-toggle input').check()
+  await page.waitForFunction(() => document.querySelectorAll('.drive-name--deleted').length === 20)
   assert.equal(await drive.locator('.drive-name--deleted').count(), 20, 'all deleted entries remain available in history')
-  assert.equal(nodeLists, 1)
+  assert.equal(nodeLists, 4)
   assert.deepEqual(errors, [])
   console.log('Batch file deletion passed: nested folders, selection, confirmation, retry, one request, retained history.')
 } catch (error) {

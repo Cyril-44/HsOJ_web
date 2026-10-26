@@ -1,16 +1,13 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { contestApi } from '../features/contest/api'
-import type {
-  ContestRules,
-} from '../features/contest/types'
+import type { ContestRules } from '../features/contest/types'
 import { getApiErrorMessage } from '../shared/api/http'
-import { fetchAllPages } from '../shared/api/fetch-all'
 import { useDomain } from '../shared/domain/useDomain'
 import { canCreateInDomainKind } from '../shared/domain/role-catalog'
-import { PAGE_SIZES } from '../shared/pagination'
-import { usePagination } from '../shared/composables/usePagination'
+import { useServerPagination } from '../shared/composables/useServerPagination'
+import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 
 /**
@@ -21,8 +18,6 @@ import PaginationBar from '../shared/components/PaginationBar.vue'
  */
 const { domainId, domainPath, kind, profile, can } = useDomain()
 
-const items = ref<ContestRules[]>([])
-const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
 
 const keyword = ref('')
@@ -30,30 +25,41 @@ const sort = ref<'createdAt' | 'startsAt'>('startsAt')
 const order = ref<'asc' | 'desc'>('asc')
 
 const canCreateContest = computed(
-  () => can('contest.create') && canCreateInDomainKind(kind.value, 'contest.create'),
+  () =>
+    can('contest.create') &&
+    canCreateInDomainKind(kind.value, 'contest.create'),
 )
 
-async function load() {
-  isLoading.value = true
-  errorMessage.value = ''
-  try {
-    items.value = await fetchAllPages((cursor) =>
-      contestApi.list({
+const {
+  items,
+  isLoading,
+  page,
+  pageCount,
+  total,
+  go,
+  load: loadPage,
+} = useServerPagination<ContestRules>({
+  kind: 'contests',
+  fetchPage: (page, pageSize) =>
+    contestApi
+      .list({
         q: keyword.value.trim() || undefined,
         sort: sort.value,
         order: order.value,
         domainId: domainId.value,
-        cursor,
+        page,
+        pageSize,
+      })
+      .catch((cause) => {
+        errorMessage.value = getApiErrorMessage(cause)
+        throw cause
       }),
-    )
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+})
+function load() {
+  errorMessage.value = ''
+  return loadPage(1)
 }
-
-const { page, pageCount, paged } = usePagination(items, PAGE_SIZES.contests)
+useDebouncedSearch(keyword, 300, () => void loadPage(1))
 
 function contestState(item: ContestRules): 'upcoming' | 'running' | 'ended' {
   const now = Date.now()
@@ -66,6 +72,7 @@ function formatTime(iso: string): string {
   return new Date(iso).toLocaleString()
 }
 
+watch([sort, order], () => void loadPage(1))
 onMounted(load)
 </script>
 
@@ -87,7 +94,6 @@ onMounted(load)
       <RouterLink
         v-if="canCreateContest"
         class="primary"
-
         :to="domainPath('/contests/new')"
       >
         + {{ $t('contest.create') }}
@@ -95,7 +101,6 @@ onMounted(load)
     </div>
 
     <!-- 创建比赛 -->
-
 
     <!-- 筛选 -->
     <form
@@ -114,7 +119,9 @@ onMounted(load)
         {{ $t('common.sort') }}
         <select v-model="sort">
           <option value="startsAt">{{ $t('contest.startsAt') }}</option>
-          <option value="createdAt">{{ $t('discussion.sortCreatedAt') }}</option>
+          <option value="createdAt">
+            {{ $t('discussion.sortCreatedAt') }}
+          </option>
         </select>
       </label>
       <label>
@@ -150,7 +157,7 @@ onMounted(load)
       class="contest-card-list"
     >
       <RouterLink
-        v-for="item in paged"
+        v-for="item in items"
         :key="item.id"
         class="card contest-card"
         :to="domainPath(`/contests/${item.id}`)"
@@ -173,15 +180,18 @@ onMounted(load)
           <span :class="`contest-state contest-state--${contestState(item)}`">
             {{ $t(`contest.state.${contestState(item)}`) }}
           </span>
-          <span class="contest-badge">{{ $t(`contest.format.${item.format}`) }}</span>
+          <span class="contest-badge">{{
+            $t(`contest.format.${item.format}`)
+          }}</span>
         </span>
       </RouterLink>
     </div>
 
     <PaginationBar
-      v-model:page="page"
+      :page="page"
       :pages="pageCount"
-      :total="items.length"
+      :total="total"
+      @update:page="go"
     />
   </section>
 </template>

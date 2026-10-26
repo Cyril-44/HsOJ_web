@@ -1327,7 +1327,38 @@ export default {
     expires: 'Expires',
     deleted: 'Permission deleted',
   },
+  temporarySubmission: {
+    title: 'New temporary submission',
+    label: 'Temporary submission',
+    description:
+      'Judge your uploaded tests without creating a problem. Data and results remain private to you and administrators, with evaluation history retained.',
+    checker: 'Comparison',
+    tokens: 'Tokens (ignore whitespace)',
+    defaultChecker: 'Standard comparison',
+    run: 'Run tests',
+    testFiles: 'Test cases',
+    chooseFiles: 'Add test files',
+    fileHint:
+      'Select .in files and matching .out / .ans files together. Up to 500 tests and 128 MiB total. Empty files are valid.',
+    missingInput: 'Missing input',
+    missingAnswer: 'Missing answer',
+    removeCase: 'Remove test case',
+    invalidFiles:
+      'Use .in / .out / .ans files, at most 64 MiB each, 128 MiB total and 500 test cases.',
+    duplicateFiles: 'Each test case accepts only one input and one answer.',
+  },
   submission: {
+    sort: {
+      title: 'Sort priority',
+      newest: 'Newest first',
+      field: 'Sort field',
+      direction: 'Direction',
+      asc: 'Ascending ↑',
+      desc: 'Descending ↓',
+      remove: 'Remove sort field',
+      add: 'Add sort field',
+      reset: 'Reset to newest',
+    },
     communicationTiming: 'A: {a} ms + B: {b} ms = total {total} ms',
     detail: 'Submission detail',
     totalScore: 'Score',
@@ -1542,8 +1573,6 @@ export default {
     contests: {
       created: 'Hosted',
       participating: 'Participating',
-      participatingPending:
-        'The "participating" filter needs the backend participantId parameter (designed); not live yet',
     },
   },
   visibility: {

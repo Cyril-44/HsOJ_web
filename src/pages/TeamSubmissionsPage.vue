@@ -1,23 +1,18 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { formatScore } from '../shared/format/score'
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
 import { useDomain } from '../shared/domain/useDomain'
 import { getApiErrorMessage } from '../shared/api/http'
+import PaginationBar from '../shared/components/PaginationBar.vue'
+import { useServerPagination } from '../shared/composables/useServerPagination'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
 
-/**
- * 团队提交记录页（团队页「提交记录」选项卡）：
- * scope=team&teamId（designed）——本团队的完整提交流：团队成员的个人提交
- * + 团队主体提交，仅本团队可见（成员/管理员）。默认「全部」，可按
- * 个人 / 团队主体细分（按返回的 teamId 客户端区分）。
- */
+/** 团队提交：服务端按团队成员流、个人/团队主体筛选并分页。 */
 const { domainId, role } = useDomain()
 
-const submissions = ref<SubmissionView[]>([])
-const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
 const subjectFilter = ref<'all' | 'personal' | 'team'>('all')
 
@@ -33,28 +28,34 @@ function isTeamSubject(item: SubmissionView): boolean {
   return item.teamId === domainId.value
 }
 
-const filtered = computed(() => {
-  if (subjectFilter.value === 'all') return submissions.value
-  if (subjectFilter.value === 'team') {
-    return submissions.value.filter((item) => isTeamSubject(item))
-  }
-  return submissions.value.filter((item) => !isTeamSubject(item))
+const {
+  items: submissions,
+  isLoading,
+  page,
+  pageCount,
+  total,
+  go,
+  load: loadPage,
+} = useServerPagination<SubmissionView>({
+  kind: 'submissions',
+  fetchPage: (page, pageSize) =>
+    submissionApi
+      .listPaged({
+        scope: 'team',
+        teamId: domainId.value,
+        subject: subjectFilter.value,
+        page,
+        pageSize,
+      })
+      .then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+        errorMessage.value = getApiErrorMessage(cause)
+        throw cause
+      }),
 })
-
-async function load() {
-  isLoading.value = true
-  errorMessage.value = ''
-  try {
-    submissions.value = (
-      await submissionApi.list({ scope: 'team', teamId: domainId.value })
-    ).items
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+function load() {
+  return loadPage(1)
 }
-
+watch(subjectFilter, () => void loadPage(1))
 /** 主体标签：团队主体 / 个人（作者 UUID 前缀）。 */
 function subjectLabel(item: SubmissionView): { key: string; userId?: string } {
   if (isTeamSubject(item)) return { key: 'team.subjectTeam' }
@@ -63,9 +64,13 @@ function subjectLabel(item: SubmissionView): { key: string; userId?: string } {
 
 const canView = computed(() => role.value !== 'guest')
 
-onMounted(() => {
-  if (canView.value) void load()
-})
+watch(
+  canView,
+  (allowed) => {
+    if (allowed) void loadPage(1)
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -77,12 +82,19 @@ onMounted(() => {
         </p>
         <h1>{{ $t('team.tabs.submissions') }}</h1>
       </div>
-      <button class="secondary" type="button" @click="load">
+      <button
+        class="secondary"
+        type="button"
+        @click="load"
+      >
         {{ $t('common.retry') }}
       </button>
     </div>
 
-    <div v-if="!canView" class="card status-card">
+    <div
+      v-if="!canView"
+      class="card status-card"
+    >
       {{ $t('team.forbidden') }}
     </div>
 
@@ -103,13 +115,22 @@ onMounted(() => {
         <span class="muted scope-hint">{{ $t('team.submissionsHint') }}</span>
       </div>
 
-      <div v-if="isLoading" class="card status-card">
+      <div
+        v-if="isLoading"
+        class="card status-card"
+      >
         {{ $t('common.loading') }}
       </div>
-      <div v-else-if="filtered.length === 0" class="card status-card">
+      <div
+        v-else-if="submissions.length === 0"
+        class="card status-card"
+      >
         {{ $t('common.empty') }}
       </div>
-      <div v-else class="card data-table">
+      <div
+        v-else
+        class="card data-table"
+      >
         <div class="data-row data-head team-sub-grid">
           <span>{{ $t('submission.subject') }}</span>
           <span>{{ $t('problem.slug') }}</span>
@@ -122,16 +143,22 @@ onMounted(() => {
           <span />
         </div>
         <RouterLink
-          v-for="item in filtered"
+          v-for="item in submissions"
           :key="item.id"
           class="data-row team-sub-grid"
           :to="`/submissions/${item.id}`"
         >
           <span>
-            <span v-if="subjectLabel(item).key" class="team-subject-badge">{{
+            <span
+              v-if="subjectLabel(item).key"
+              class="team-subject-badge"
+            >{{
               $t(subjectLabel(item).key)
             }}</span>
-            <span v-else class="mono">{{
+            <span
+              v-else
+              class="mono"
+            >{{
               (subjectLabel(item).userId ?? '').slice(0, 8)
             }}</span>
           </span>
@@ -145,7 +172,10 @@ onMounted(() => {
               :verdict="item.currentRevision.verdict"
               :status="item.currentRevision.status"
             />
-            <span v-else class="muted">{{
+            <span
+              v-else
+              class="muted"
+            >{{
               $t('contest.resultsHiddenShort')
             }}</span>
           </span>
@@ -172,6 +202,12 @@ onMounted(() => {
           <span>{{ $t('common.view') }}</span>
         </RouterLink>
       </div>
+      <PaginationBar
+        :page="page"
+        :pages="pageCount"
+        :total="total"
+        @update:page="go"
+      />
     </template>
   </section>
 </template>

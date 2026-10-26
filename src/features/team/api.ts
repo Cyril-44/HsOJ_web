@@ -16,11 +16,21 @@ export type TeamJoinResult = {
 }
 
 export const teamApi = {
-  /** 团队列表（scope 筛选为 designed 契约，后端未上线时前端兜底过滤）。 */
-  list: (query: { scope?: TeamListScope; q?: string } = {}) =>
-    unwrapResponse<{ items: TeamProfile[] }>(
-      http.get('/teams', { params: query }),
-    ),
+  /** 服务端团队范围、搜索与单页查询。 */
+  list: (
+    query: {
+      scope?: TeamListScope
+      q?: string
+      page?: number
+      pageSize?: number
+    } = {},
+  ) =>
+    unwrapResponse<{
+      items: TeamProfile[]
+      total: number
+      page: number
+      pageSize: number
+    }>(http.get('/teams', { params: query })),
 
   create: (
     name: string,
@@ -55,7 +65,10 @@ export const teamApi = {
       http.get(`/teams/${teamId}/blacklist`),
     ),
 
-  blacklistUser: (teamId: string, payload: { userId: string; reason: string }) =>
+  blacklistUser: (
+    teamId: string,
+    payload: { userId: string; reason: string },
+  ) =>
     unwrapResponse<unknown>(
       http.post(`/teams/${teamId}/blacklist`, payload),
     ).then(() => undefined),

@@ -1,52 +1,39 @@
 <script setup lang="ts">
 import { useAuthStore } from '../features/auth/stores/auth'
 const auth = useAuthStore()
-import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { contestApi } from '../features/contest/api'
 import type { ContestRules } from '../features/contest/types'
+import PaginationBar from '../shared/components/PaginationBar.vue'
+import { useServerPagination } from '../shared/composables/useServerPagination'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
-import { getApiErrorMessage } from '../shared/api/http'
 
-/**
- * 个人主页 · 我的比赛：两个子列表——「我放出的」（ownerId，客户端按
- * createdBy 兜底）与「我参加的」（participantId，designed 契约；
- * 后端参数未上线时该子列表展示等待提示）。
- */
+/** 个人主页比赛：服务端分别查询创建和参加的比赛并分页。 */
 const route = useRoute()
 const userId = computed(() => String(route.params.id ?? ''))
 const isSelf = computed(() => auth.user?.id === userId.value)
 
-const created = ref<ContestRules[]>([])
-const participating = ref<ContestRules[]>([])
-const isLoading = ref(true)
-const errorMessage = useNotificationMessage('error')
-/** participantId 参数不被后端识别（返回全量）时置 true。 */
-const participatingUnsupported = ref(false)
-
+const createdPager = useServerPagination<ContestRules>({
+  kind: 'contests',
+  fetchPage: (page, pageSize) =>
+    contestApi.list({ ownerId: userId.value, page, pageSize }),
+})
+const participatingPager = useServerPagination<ContestRules>({
+  kind: 'contests',
+  fetchPage: (page, pageSize) =>
+    contestApi.list({ participantId: userId.value, page, pageSize }),
+})
+const created = createdPager.items,
+  participating = participatingPager.items
+const isLoading = computed(
+  () => createdPager.isLoading.value || participatingPager.isLoading.value,
+)
+const participatingFailed = participatingPager.hasError
 async function load() {
-  isLoading.value = true
-  errorMessage.value = ''
-  try {
-    const createdResult = await contestApi.list({ ownerId: userId.value })
-    created.value = createdResult.items.filter(
-      (item) => item.createdBy === userId.value,
-    )
-    // 「我参加的」无法客户端兜底（成员身份只有服务端知道）：
-    // 端点未实现（参数被忽略/报错）时显示等待后端提示。
-    try {
-      const joinedResult = await contestApi.list({ participantId: userId.value })
-      participating.value = joinedResult.items
-    } catch {
-      participatingUnsupported.value = true
-    }
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+  await Promise.all([createdPager.load(1), participatingPager.load(1)])
 }
+watch(userId, load)
 
 function contestState(item: ContestRules): 'upcoming' | 'running' | 'ended' {
   const now = Date.now()
@@ -91,8 +78,16 @@ onMounted(load)
     <template v-else>
       <div class="card">
         <h2>{{ $t('profile.contests.created') }}</h2>
+        <button
+          v-if="createdPager.hasError.value"
+          type="button"
+          class="secondary"
+          @click="createdPager.load(createdPager.page.value)"
+        >
+          {{ $t('common.retry') }}
+        </button>
         <p
-          v-if="created.length === 0"
+          v-else-if="created.length === 0"
           class="muted"
         >
           {{ $t('common.empty') }}
@@ -107,19 +102,33 @@ onMounted(load)
           <span class="muted">{{ formatTime(item.startsAt) }}</span>
           <VerdictBadge
             size="sm"
-            :verdict="contestState(item) === 'running' ? 'accepted' : contestState(item)"
+            :verdict="
+              contestState(item) === 'running' ? 'accepted' : contestState(item)
+            "
             :status="null"
           />
         </RouterLink>
+        <PaginationBar
+          :page="createdPager.page.value"
+          :pages="createdPager.pageCount.value"
+          :total="createdPager.total.value"
+          @update:page="createdPager.go"
+        />
       </div>
 
       <div class="card">
         <h2>{{ $t('profile.contests.participating') }}</h2>
         <p
-          v-if="participatingUnsupported"
+          v-if="participatingFailed"
           class="muted"
         >
-          {{ $t('profile.contests.participatingPending') }}
+          <button
+            type="button"
+            class="secondary"
+            @click="participatingPager.load(participatingPager.page.value)"
+          >
+            {{ $t('common.retry') }}
+          </button>
         </p>
         <p
           v-else-if="participating.length === 0"
@@ -136,6 +145,12 @@ onMounted(load)
           <span>{{ item.name }}</span>
           <span class="muted">{{ formatTime(item.startsAt) }}</span>
         </RouterLink>
+        <PaginationBar
+          :page="participatingPager.page.value"
+          :pages="participatingPager.pageCount.value"
+          :total="participatingPager.total.value"
+          @update:page="participatingPager.go"
+        />
       </div>
     </template>
   </section>

@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { discussionApi } from '../features/discussion/api'
 import type { DiscussionListItem } from '../features/discussion/types'
 import { getApiErrorMessage } from '../shared/api/http'
-import { fetchAllPages } from '../shared/api/fetch-all'
 import { useDomain } from '../shared/domain/useDomain'
 import { canCreateInDomainKind } from '../shared/domain/role-catalog'
-import { PAGE_SIZES } from '../shared/pagination'
-import { usePagination } from '../shared/composables/usePagination'
+import { useServerPagination } from '../shared/composables/useServerPagination'
+import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 
 /**
@@ -22,47 +21,55 @@ const { domainId, domainPath, isGlobal, profile, kind, can } = useDomain()
 
 /** 双重门控：权限位 + 域种类规则（个人域禁止讨论）。 */
 const canCreateThread = computed(
-  () => can('discussion.create') && canCreateInDomainKind(kind.value, 'discussion.create'),
+  () =>
+    can('discussion.create') &&
+    canCreateInDomainKind(kind.value, 'discussion.create'),
 )
 
-const items = ref<DiscussionListItem[]>([])
-const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
 
 const keyword = ref('')
 const sort = ref<'createdAt' | 'updatedAt' | 'floorCount'>('createdAt')
 const order = ref<'asc' | 'desc'>('desc')
 
-const { page, pageCount, paged } = usePagination(items, PAGE_SIZES.discussions)
-
-async function load() {
-  isLoading.value = true
-  errorMessage.value = ''
-  try {
-    items.value = await fetchAllPages((cursor) =>
-      discussionApi.list({
+const {
+  items,
+  isLoading,
+  page,
+  pageCount,
+  total,
+  go,
+  load: loadPage,
+} = useServerPagination<DiscussionListItem>({
+  kind: 'discussions',
+  fetchPage: (page, pageSize) =>
+    discussionApi
+      .list({
         q: keyword.value.trim() || undefined,
         sort: sort.value,
         order: order.value,
         domainId: domainId.value,
-        cursor,
+        page,
+        pageSize,
+      })
+      .catch((cause) => {
+        errorMessage.value = getApiErrorMessage(cause)
+        throw cause
       }),
-    )
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+})
+function load() {
+  errorMessage.value = ''
+  return loadPage(1)
 }
-
+useDebouncedSearch(keyword, 300, () => void loadPage(1))
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleDateString()
 }
 
-
 /** 错误可能是 i18n key（表单校验）或后端原文，按前缀区分展示。 */
 
+watch([sort, order], () => void loadPage(1))
 onMounted(load)
 </script>
 
@@ -71,14 +78,17 @@ onMounted(load)
     <div class="page-heading">
       <div>
         <p class="eyebrow">
-          {{ isGlobal ? $t('domain.global') : `${$t('domain.team')} · ${profile?.name ?? ''}` }}
+          {{
+            isGlobal
+              ? $t('domain.global')
+              : `${$t('domain.team')} · ${profile?.name ?? ''}`
+          }}
         </p>
         <h1>{{ $t('discussion.title') }}</h1>
       </div>
       <RouterLink
         v-if="canCreateThread"
         class="primary"
-
         :to="domainPath('/discussions/new')"
       >
         {{ $t('discussion.newThread') }}
@@ -86,7 +96,6 @@ onMounted(load)
     </div>
 
     <!-- 发新帖 -->
-
 
     <!-- 筛选 -->
     <form
@@ -105,9 +114,15 @@ onMounted(load)
       <label>
         {{ $t('common.sort') }}
         <select v-model="sort">
-          <option value="createdAt">{{ $t('discussion.sortCreatedAt') }}</option>
-          <option value="updatedAt">{{ $t('discussion.sortUpdatedAt') }}</option>
-          <option value="floorCount">{{ $t('discussion.sortFloorCount') }}</option>
+          <option value="createdAt">
+            {{ $t('discussion.sortCreatedAt') }}
+          </option>
+          <option value="updatedAt">
+            {{ $t('discussion.sortUpdatedAt') }}
+          </option>
+          <option value="floorCount">
+            {{ $t('discussion.sortFloorCount') }}
+          </option>
         </select>
       </label>
       <label>
@@ -143,7 +158,7 @@ onMounted(load)
       class="card discussion-list"
     >
       <RouterLink
-        v-for="item in paged"
+        v-for="item in items"
         :key="item.id"
         class="discussion-row"
         :to="domainPath(`/discussions/${item.id}`)"
@@ -174,9 +189,10 @@ onMounted(load)
     </div>
 
     <PaginationBar
-      v-model:page="page"
+      :page="page"
       :pages="pageCount"
-      :total="items.length"
+      :total="total"
+      @update:page="go"
     />
   </section>
 </template>

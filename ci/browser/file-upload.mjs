@@ -26,7 +26,7 @@ try {
     const request = route.request()
     const pathname = new URL(request.url()).pathname
     if (!pathname.startsWith('/api/')) return route.continue()
-    const path = pathname.replace(/^\/api/, '')
+    const path = pathname.replace(/^\/api/, '').replace(/\/editor$/, '')
     const method = request.method()
     requests.push({ path, method })
     let data = { items: [] }

@@ -1,35 +1,35 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { authApi } from '../features/auth/api'
 import type { PublicUserSummary } from '../features/auth/types'
 import { getApiErrorMessage } from '../shared/api/http'
-import { fetchAllPages } from '../shared/api/fetch-all'
-import { PAGE_SIZES } from '../shared/pagination'
-import { usePagination } from '../shared/composables/usePagination'
+import { useServerPagination } from '../shared/composables/useServerPagination'
+import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 
-/**
- * 用户列表（全站用户目录）：昵称搜索 + 客户端分页（50 人/页），
- * 点击进入个人主页；只展示公开只读字段（昵称/签名/角色/注册时间）。
- * GET /users 为 designed 契约，端点未上线时显示错误并可重试。
- */
-const users = ref<PublicUserSummary[]>([])
-const isLoading = ref(true)
+/** 用户目录：服务端昵称/签名搜索与分页，只展示公开只读字段。 */
 const errorMessage = useNotificationMessage('error')
 const keyword = ref('')
-
-const filtered = computed(() => {
-  const text = keyword.value.trim().toLowerCase()
-  if (!text) return users.value
-  return users.value.filter(
-    (user) =>
-      user.displayName.toLowerCase().includes(text) ||
-      (user.signature ?? '').toLowerCase().includes(text),
-  )
+const {
+  items: users,
+  isLoading,
+  page,
+  pageCount,
+  total,
+  go,
+  load: loadPage,
+} = useServerPagination<PublicUserSummary>({
+  kind: 'users',
+  fetchPage: (page, pageSize) =>
+    authApi
+      .listUsers({ q: keyword.value.trim() || undefined, page, pageSize })
+      .then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+        errorMessage.value = getApiErrorMessage(cause)
+        throw cause
+      }),
 })
-
-const { page, pageCount, paged } = usePagination(filtered, PAGE_SIZES.users)
+useDebouncedSearch(keyword, 300, () => void loadPage(1))
 
 function formatTime(iso?: string): string {
   return iso ? new Date(iso).toLocaleDateString() : '—'
@@ -39,18 +39,9 @@ function initials(name: string): string {
   return name.slice(0, 1).toUpperCase()
 }
 
-async function load() {
-  isLoading.value = true
+function load() {
   errorMessage.value = ''
-  try {
-    users.value = await fetchAllPages((cursor) =>
-      authApi.listUsers({ cursor }),
-    )
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+  return loadPage(1)
 }
 
 onMounted(load)
@@ -108,7 +99,7 @@ onMounted(load)
       </button>
     </div>
     <div
-      v-else-if="filtered.length === 0"
+      v-else-if="users.length === 0"
       class="card status-card"
     >
       {{ $t('common.empty') }}
@@ -116,7 +107,7 @@ onMounted(load)
     <template v-else>
       <div class="card user-list">
         <RouterLink
-          v-for="user in paged"
+          v-for="user in users"
           :key="user.id"
           class="user-row"
           :to="`/users/${user.id}/profile`"
@@ -140,9 +131,10 @@ onMounted(load)
         </RouterLink>
       </div>
       <PaginationBar
-        v-model:page="page"
+        :page="page"
         :pages="pageCount"
-        :total="filtered.length"
+        :total="total"
+        @update:page="go"
       />
     </template>
   </section>

@@ -1,0 +1,100 @@
+// Local fixtures exercise ordered server queries and one-request private testcase uploads.
+import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+const base = process.env.SMOKE_URL
+assert(base)
+const id = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`
+const user = { id: id(1), displayName: 'Fixture', role: 'admin', isActive: true, preferredLocale: 'zh-CN' }
+const token = [Buffer.from('{"alg":"HS256"}').toString('base64url'), Buffer.from(JSON.stringify({sub:user.id,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'signature'].join('.')
+const now = new Date().toISOString()
+const revision = {id:id(10),jobId:id(11),runId:id(12),revisionNo:1,status:'done',verdict:'accepted',verdictCode:'accepted',score:100,totalTimeMs:20,maxTimeMs:10,peakMemoryKb:1024,cases:[],createdAt:now,finishedAt:now}
+const view = n => ({id:id(n),userId:user.id,problemId:id(4),problemSlug:'sorting',language:'cpp/17',createdAt:now,updatedAt:now,currentRevisionId:revision.id,currentRevision:revision,revisions:[revision],sourceAvailable:true,codePermission:'owner'})
+const temporary = {...view(20),temporary:true,problemId:id(0),problemSlug:'',source:'int main(){}',canRejudge:true}
+const requests = [], posts = [], errors = []
+let failTemporary = true
+const browser = await chromium.launch({headless:true})
+try {
+ const context = await browser.newContext({viewport:{width:1280,height:1000}})
+ await context.addInitScript(token => {
+  localStorage.setItem('oj.accessToken',token);localStorage.setItem('oj.locale','zh-CN');localStorage.setItem('oj.theme','dark');localStorage.setItem('oj.submission.disableAdvancedEditor','true')
+  window.__tokens = []
+ },token)
+ await context.route('https://www.recaptcha.net/recaptcha/api.js**',route => route.fulfill({contentType:'application/javascript',body:`window.grecaptcha={ready:cb=>cb(),render:()=>0,reset:()=>{},execute:async(key,{action})=>{window.__tokens.push(action);return 'fixture-token'}};window.__hsojRecaptchaOnload()`}))
+ await context.route(/\/api\//,async route => {
+  const request = route.request(), url = new URL(request.url())
+  if(!url.pathname.startsWith('/api/')) return route.continue()
+  const path=url.pathname.replace(/^\/api/,'')
+  requests.push({path,method:request.method(),params:Object.fromEntries(url.searchParams)})
+  let data = {items:[],total:0,page:1,pageSize:50}
+  if(path==='/auth/me') data=user
+  else if(path==='/security/recaptcha-policy') data={deploymentEnabled:true,groups:['submissions'],revision:{revisionNo:1,enabled:{submission_create:true,read:false}},catalog:[{id:'read',group:'read',action:'read',version:3,methods:['GET'],pattern:'.*',defaultEnabled:false},{id:'submission_create',group:'submissions',action:'submission',version:3,methods:['POST'],pattern:'^/submissions(/temporary)?$',defaultEnabled:true}]}
+  else if(path==='/domains/0') data={id:'0',name:'HsOJ',kind:'root'}
+  else if(path==='/domains/0/me') data={domainId:'0',userId:user.id,isMember:true,role:'owner',allowPermissions:[],denyPermissions:[],globalAllowPermissions:[],globalDenyPermissions:[]}
+  else if(path==='/languages') data={items:[{language:'cpp',version:'17',displayName:'C++17'}]}
+  else if(path==='/submissions/temporary') {
+    const form=await new Response(request.postDataBuffer(),{headers:{'Content-Type':request.headers()['content-type']}}).formData()
+    const metadata=JSON.parse(form.get('metadata')),files=form.getAll('files')
+    posts.push({metadata,files:await Promise.all(files.map(async file=>({name:file.name,bytes:Buffer.from(await file.arrayBuffer())}))),headers:request.headers()})
+    if(failTemporary) {failTemporary=false;await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'unavailable',message:'Fixture retry'}})});return}
+    data=temporary
+  }
+  else if(path===`/submissions/${temporary.id}`) data=temporary
+  else if(path==='/submissions') data={items:[view(url.searchParams.get('page')==='2'?31:30)],total:101,page:Number(url.searchParams.get('page')||1),pageSize:50}
+  else if(path==='/users') data={items:[{...user,id:id(Number(url.searchParams.get('page')||1)+50),displayName:'Server page user',signature:'',createdAt:now}],total:101,page:Number(url.searchParams.get('page')||1),pageSize:50}
+  else if(path==='/posts') data={items:[{id:id(60),slug:'server-post',title:'Server page blog',authorId:user.id,visibility:'public',createdAt:now,updatedAt:now}],total:41,page:Number(url.searchParams.get('page')||1),pageSize:20}
+  await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data})})
+ })
+ const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',error=>errors.push(error.message))
+ await page.goto(`${base}/problems/sorting/submissions`)
+ await page.locator('.problem-sub-grid').nth(1).waitFor().catch(async error => {console.error({url:page.url(),errors,requests,body:(await page.locator('body').innerText()).slice(0,3000)});throw error})
+ await page.getByRole('button',{name:'添加排序字段',exact:true}).click()
+ await page.waitForFunction(()=>document.querySelector('.sort-rule'))
+ await page.getByRole('button',{name:'添加排序字段',exact:true}).click()
+ await page.locator('.sort-rule').nth(1).locator('select').first().selectOption('peakMemoryKb')
+ await page.waitForResponse(response=>{const u=new URL(response.url());return u.pathname==='/api/submissions'&&u.searchParams.get('sort')==='maxTimeMs:asc,peakMemoryKb:asc'})
+ await page.getByRole('button',{name:'下一页',exact:true}).click()
+ await page.waitForResponse(response=>new URL(response.url()).searchParams.get('page')==='2')
+ assert.equal(requests.filter(r=>r.path==='/submissions').at(-1).params.sort,'maxTimeMs:asc,peakMemoryKb:asc')
+ await page.locator('.sort-rule').first().locator('select').nth(1).selectOption('desc')
+ await page.waitForResponse(response=>new URL(response.url()).searchParams.get('sort')==='maxTimeMs:desc,peakMemoryKb:asc')
+ assert.equal(requests.filter(r=>r.path==='/submissions').at(-1).params.page,'1')
+ await page.getByRole('link',{name:'新建临时提交',exact:true}).click()
+ await page.locator('.plain-code-editor').fill('int main(){}')
+ const upload=page.locator('input[type=file]'),run=page.getByRole('button',{name:'开始测试',exact:true})
+ await upload.setInputFiles([{name:'1.in',mimeType:'application/octet-stream',buffer:Buffer.alloc(2048,49)}])
+ assert.equal(await run.isDisabled(),true)
+ await upload.setInputFiles([{name:'1.out',mimeType:'application/octet-stream',buffer:Buffer.from('2\n')},{name:'empty.in',mimeType:'application/octet-stream',buffer:Buffer.alloc(0)},{name:'empty.ans',mimeType:'application/octet-stream',buffer:Buffer.alloc(0)}])
+ await page.waitForFunction(()=>!document.querySelector('.temporary-options button[type=submit]').disabled)
+ await run.click()
+ await page.waitForFunction(()=>!document.querySelector('.temporary-options button[type=submit]').disabled)
+ assert.equal(posts.length,1,'first upload reached the single multipart endpoint')
+ assert.equal(await page.locator('.plain-code-editor').inputValue(),'int main(){}')
+ assert.equal(await page.locator('.temporary-file-row').count(),2)
+ await run.click()
+ await page.waitForURL(`**/submissions/${temporary.id}`)
+ await page.getByRole('heading',{name:/临时提交/}).waitFor()
+ assert.equal(posts.length,2)
+ assert.equal(posts[1].metadata.cases.length,2)
+ assert.equal(posts[1].files.find(f=>f.name==='1.in').bytes.length,2048)
+ assert.equal(posts[1].files.find(f=>f.name==='empty.in').bytes.length,0)
+ assert(posts[1].headers['idempotency-key'])
+ if(process.env.BROWSER_RECAPTCHA_SITE_KEY) {
+  assert.equal(posts[1].headers['x-recaptcha-token'],'fixture-token')
+  assert.deepEqual(await page.evaluate(()=>window.__tokens),['submission','submission'])
+ }
+ assert.equal(requests.filter(r=>r.path.startsWith('/files')||r.path.startsWith('/problems/')).length,0,'no per-file uploads or fake problem reads')
+ // The directories fetch only a page, never drain nextCursor or filter a local catalog.
+ for(const [path,endpoint,label] of [['/users','/users','Server page user'],['/blogs','/posts','Server page blog']]) {
+  const before=requests.filter(r=>r.path===endpoint).length
+  await page.goto(base+path);await page.getByText(label,{exact:false}).first().waitFor()
+  assert.equal(requests.filter(r=>r.path===endpoint).length-before,1)
+  await page.getByRole('button',{name:'下一页',exact:true}).click()
+  await page.waitForResponse(response=>new URL(response.url()).pathname==='/api'+endpoint&&new URL(response.url()).searchParams.get('page')==='2')
+  await page.locator('input[type=search]').fill('server-query')
+  await page.waitForResponse(response=>new URL(response.url()).searchParams.get('q')==='server-query')
+  const query=requests.filter(r=>r.path===endpoint).at(-1).params
+  assert.equal(query.page,'1');assert.equal(query.q,'server-query');assert(query.pageSize)
+ }
+ assert.deepEqual(errors,[])
+ console.log('PASS ordered metrics, server pages/search, private multipart testcase retry and exact bytes')
+} finally {await browser.close()}

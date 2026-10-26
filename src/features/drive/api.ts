@@ -19,8 +19,15 @@ import type {
 export const driveApi = {
   drive: () => unwrapResponse<Drive>(http.get('/drives/me')),
 
-  nodes: () =>
-    unwrapResponse<{ items: DriveNode[] }>(http.get('/drives/me/nodes')),
+  nodes: (
+    query: { page?: number; pageSize?: number; showDeleted?: boolean } = {},
+  ) =>
+    unwrapResponse<{
+      items: DriveNode[]
+      total: number
+      page: number
+      pageSize: number
+    }>(http.get('/drives/me/nodes', { params: query })),
 
   /** 上传新文件；带 nodeId 时上传该文件的新版本（不可变历史）。 */
   upload: (payload: DriveUploadRequest) => {

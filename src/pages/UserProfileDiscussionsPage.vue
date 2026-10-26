@@ -2,36 +2,44 @@
 import { useAuthStore } from '../features/auth/stores/auth'
 const auth = useAuthStore()
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { discussionApi } from '../features/discussion/api'
 import type { DiscussionListItem } from '../features/discussion/types'
+import PaginationBar from '../shared/components/PaginationBar.vue'
+import { useServerPagination } from '../shared/composables/useServerPagination'
 import { getApiErrorMessage } from '../shared/api/http'
 
-/**
- * 个人主页 · 我发布的讨论：authorId 过滤（契约已有），
- * 客户端按 authorId 兜底。讨论没有个人域，按作者归集。
- */
+/** 个人主页讨论：服务端按作者筛选并分页。 */
 const route = useRoute()
 const userId = computed(() => String(route.params.id ?? ''))
 const isSelf = computed(() => auth.user?.id === userId.value)
 
-const items = ref<DiscussionListItem[]>([])
-const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
 
-async function load() {
-  isLoading.value = true
+const {
+  items: items,
+  isLoading,
+  page,
+  pageCount,
+  total,
+  go,
+  load: loadPage,
+} = useServerPagination<DiscussionListItem>({
+  kind: 'discussions',
+  fetchPage: (page, pageSize) =>
+    discussionApi
+      .list({ authorId: userId.value, page, pageSize })
+      .then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+        errorMessage.value = getApiErrorMessage(cause)
+        throw cause
+      }),
+})
+function load() {
   errorMessage.value = ''
-  try {
-    const result = await discussionApi.list({ authorId: userId.value })
-    items.value = result.items.filter((item) => item.authorId === userId.value)
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+  return loadPage(1)
 }
+watch(userId, () => void loadPage(1))
 
 onMounted(load)
 </script>
@@ -78,9 +86,17 @@ onMounted(load)
         :to="`/discussions/${item.id}`"
       >
         <span>{{ item.title }}</span>
-        <span class="muted">{{ $t('discussion.floorCount', { n: item.floorCount }) }}</span>
+        <span class="muted">{{
+          $t('discussion.floorCount', { n: item.floorCount })
+        }}</span>
       </RouterLink>
     </div>
+    <PaginationBar
+      :page="page"
+      :pages="pageCount"
+      :total="total"
+      @update:page="go"
+    />
   </section>
 </template>
 

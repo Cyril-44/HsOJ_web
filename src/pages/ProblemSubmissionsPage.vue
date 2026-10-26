@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import SubmissionSortControls, {
+  type SortRule,
+} from '../features/submission/components/SubmissionSortControls.vue'
 import { useRoute } from 'vue-router'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
@@ -24,6 +27,10 @@ type ScopeTab = 'public' | 'mine' | 'team'
 const scope = ref<ScopeTab>('public')
 
 const userQuery = ref('')
+const sortRules = ref<SortRule[]>([])
+const sorting = computed(() =>
+  sortRules.value.map((item) => `${item.field}:${item.direction}`).join(','),
+)
 
 const SCOPE_TABS: Array<{ value: ScopeTab; labelKey: string }> = [
   { value: 'public', labelKey: 'submission.scope.public' },
@@ -48,6 +55,7 @@ const {
   fetchPage: (target, size) =>
     submissionApi.listPaged({
       problemSlug: slug.value,
+      sort: sorting.value || undefined,
       scope: scope.value === 'team' ? 'team' : scope.value,
       teamId: scope.value === 'team' ? domainId.value : undefined,
       user: userQuery.value.trim() || undefined,
@@ -66,6 +74,7 @@ function switchScope(next: ScopeTab) {
 
 useDebouncedSearch(userQuery, 300, () => void load(1))
 
+watch([sorting, slug], () => void load(1))
 onMounted(() => load(1))
 </script>
 
@@ -84,6 +93,14 @@ onMounted(() => load(1))
         </p>
         <h1>{{ $t('problem.submissions') }}</h1>
       </div>
+      <RouterLink
+        class="primary"
+        to="/submissions/temporary/new"
+      >
+        {{
+          $t('temporarySubmission.title')
+        }}
+      </RouterLink>
     </div>
 
     <div class="card submission-scope-bar">
@@ -106,6 +123,7 @@ onMounted(() => load(1))
       </label>
     </div>
 
+    <SubmissionSortControls v-model="sortRules" />
     <div
       v-if="hasError"
       class="card status-card"
@@ -151,20 +169,45 @@ onMounted(() => load(1))
         class="data-row problem-sub-grid"
         :to="`/submissions/${item.id}`"
       >
-        <span>{{ resolveUserName(item.userId) ?? item.userId.slice(0, 8) }}</span>
+        <span>{{
+          resolveUserName(item.userId) ?? item.userId.slice(0, 8)
+        }}</span>
         <span>{{ item.language }}</span>
         <span>
           <VerdictBadge
+            v-if="item.resultVisibility !== 'compile_only'"
             size="sm"
             :verdict-code="item.currentRevision.verdictCode"
             :verdict="item.currentRevision.verdict"
             :status="item.currentRevision.status"
           />
+          <span
+            v-else
+            class="muted"
+          >{{
+            $t('contest.resultsHiddenShort')
+          }}</span>
         </span>
-        <span>{{ formatScore(item.currentRevision.score) }} pts</span>
-        <span>{{ item.currentRevision.totalTimeMs }} ms</span>
-        <span>{{ item.currentRevision.maxTimeMs ?? 0 }} ms</span>
-        <span>{{ Math.round(item.currentRevision.peakMemoryKb / 1024) }} MiB</span>
+        <span>{{
+          item.resultVisibility === 'compile_only'
+            ? '—'
+            : `${formatScore(item.currentRevision.score)} pts`
+        }}</span>
+        <span>{{
+          item.resultVisibility === 'compile_only'
+            ? '—'
+            : `${item.currentRevision.totalTimeMs} ms`
+        }}</span>
+        <span>{{
+          item.resultVisibility === 'compile_only'
+            ? '—'
+            : `${item.currentRevision.maxTimeMs ?? 0} ms`
+        }}</span>
+        <span>{{
+          item.resultVisibility === 'compile_only'
+            ? '—'
+            : `${Math.round(item.currentRevision.peakMemoryKb / 1024)} MiB`
+        }}</span>
         <span>{{ $t('common.view') }}</span>
       </RouterLink>
       <PaginationBar

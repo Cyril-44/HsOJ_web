@@ -1,56 +1,49 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { useI18n } from 'vue-i18n'
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { problemApi } from '../features/problem/api'
 import type { DeletedProblemSummary } from '../features/problem/types'
 import { getApiErrorMessage } from '../shared/api/http'
-import { PAGE_SIZES } from '../shared/pagination'
-import { usePagination } from '../shared/composables/usePagination'
+import { useServerPagination } from '../shared/composables/useServerPagination'
+import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import AdminTabs from '../features/admin/components/AdminTabs.vue'
 
 const { t } = useI18n()
 
-/**
- * 题目回收站（管理员）：列出全部已删除（retracted）题目，
- * 支持题号/标题搜索与分页；行内「恢复」直接还原为 active 修订。
- * 删除永不销毁数据——不可变修订历史完整保留，回收站只增不减。
- * GET /admin/problems/trash 为 designed 契约，未上线时显示可重试错误。
- */
-const items = ref<DeletedProblemSummary[]>([])
-const isLoading = ref(true)
+/** 题目回收站：管理员服务端搜索和分页，恢复会创建新的历史版本。 */
 const errorMessage = useNotificationMessage('error')
 const actionMessage = useNotificationMessage('success')
-const restoringSlug = ref('')
-const keyword = ref('')
-
-const filtered = computed(() => {
-  const text = keyword.value.trim().toLowerCase()
-  if (!text) return items.value
-  return items.value.filter(
-    (item) =>
-      item.slug.toLowerCase().includes(text) ||
-      (item.title ?? '').toLowerCase().includes(text),
-  )
+const restoringSlug = ref(''),
+  keyword = ref('')
+const {
+  items,
+  isLoading,
+  page,
+  pageCount,
+  total,
+  go,
+  load: loadPage,
+} = useServerPagination<DeletedProblemSummary>({
+  kind: 'problems',
+  fetchPage: (page, pageSize) =>
+    problemApi
+      .trash({ q: keyword.value.trim() || undefined, page, pageSize })
+      .then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+        errorMessage.value = getApiErrorMessage(cause)
+        throw cause
+      }),
 })
-
-const { page, pageCount, paged } = usePagination(filtered, PAGE_SIZES.problems)
+useDebouncedSearch(keyword, 300, () => void loadPage(1))
 
 function formatDateTime(iso?: string): string {
   return iso ? new Date(iso).toLocaleString() : '—'
 }
 
-async function load() {
-  isLoading.value = true
+function load() {
   errorMessage.value = ''
-  try {
-    items.value = (await problemApi.trash()).items
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+  return loadPage(1)
 }
 
 async function restore(item: DeletedProblemSummary) {
@@ -60,7 +53,7 @@ async function restore(item: DeletedProblemSummary) {
     await problemApi.restore(item.slug, {
       reason: 'Restored from the problem recycle bin',
     })
-    items.value = items.value.filter((entry) => entry.slug !== item.slug)
+    await loadPage(page.value)
     actionMessage.value = t('trash.restored', { slug: item.slug })
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
@@ -130,7 +123,7 @@ onMounted(load)
       </button>
     </div>
     <div
-      v-else-if="filtered.length === 0"
+      v-else-if="items.length === 0"
       class="card status-card"
     >
       {{ $t('trash.empty') }}
@@ -145,7 +138,7 @@ onMounted(load)
           <span>{{ $t('common.actions') }}</span>
         </div>
         <div
-          v-for="item in paged"
+          v-for="item in items"
           :key="item.slug"
           class="data-row trash-grid"
         >
@@ -168,9 +161,10 @@ onMounted(load)
         </div>
       </div>
       <PaginationBar
-        v-model:page="page"
+        :page="page"
         :pages="pageCount"
-        :total="filtered.length"
+        :total="total"
+        @update:page="go"
       />
     </template>
   </section>
@@ -182,6 +176,8 @@ onMounted(load)
   font-size: 0.84rem;
 }
 .trash-grid {
-  grid-template-columns: minmax(140px, 1fr) minmax(180px, 2fr) minmax(160px, 1fr) minmax(160px, 1.4fr) 110px;
+  grid-template-columns:
+    minmax(140px, 1fr) minmax(180px, 2fr) minmax(160px, 1fr)
+    minmax(160px, 1.4fr) 110px;
 }
 </style>

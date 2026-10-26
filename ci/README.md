@@ -107,3 +107,7 @@ Fully Open 不请求测试点文件以及窄屏布局。不连接真实验证码
 `ci/browser/problem-read-performance.mjs` 验证指定题库的第一页不等待目录、无重复列表请求，
 编辑快照先显示且不读取历史/测试数据，延迟或失败的题型/语言目录不覆盖输入，
 目录、历史和快照的独立重试，以及历史只在打开抽屉时加载。全部使用本地 API fixture。
+
+`BROWSER_RECAPTCHA_SITE_KEY=fixture bash ci/browser/run.sh ci/browser/temporary-submissions.mjs`
+使用本地 Google/API fixture 验证单题多字段排序与页码、测试点配对、完整字节、失败重试保留输入、
+每次整批提交只申请一次 token，以及用户/博客目录单页搜索；不写入真实业务数据。

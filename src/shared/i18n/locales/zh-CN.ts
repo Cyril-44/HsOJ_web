@@ -1262,7 +1262,38 @@ export default {
     expires: '过期',
     deleted: '授权已删除',
   },
+  temporarySubmission: {
+    title: '新建临时提交',
+    label: '临时提交',
+    description:
+      '只使用本次上传的测试点进行评测，不创建题目。数据和结果仅本人及管理员可见，并保留评测历史。',
+    checker: '比较方式',
+    tokens: '按词比较（忽略空白）',
+    defaultChecker: '标准比较',
+    run: '开始测试',
+    testFiles: '测试点',
+    chooseFiles: '添加测试文件',
+    fileHint:
+      '一次选择多份 .in 和同名 .out / .ans，自动配对；最多 500 个测试点、合计 128 MiB。空文件有效。',
+    missingInput: '缺少输入文件',
+    missingAnswer: '缺少答案文件',
+    removeCase: '移除测试点',
+    invalidFiles:
+      '请选择 .in / .out / .ans 文件；每份不超过 64 MiB，合计不超过 128 MiB，最多 500 个测试点。',
+    duplicateFiles: '同一测试点不能同时提供两份输入或答案文件。',
+  },
   submission: {
+    sort: {
+      title: '排序优先级',
+      newest: '按提交时间倒序',
+      field: '排序字段',
+      direction: '排序方向',
+      asc: '升序 ↑',
+      desc: '降序 ↓',
+      remove: '移除排序字段',
+      add: '添加排序字段',
+      reset: '恢复时间排序',
+    },
     communicationTiming: 'A：{a} ms + B：{b} ms = 总用时 {total} ms',
     detail: '提交详情',
     totalScore: '总分',
@@ -1472,8 +1503,6 @@ export default {
     contests: {
       created: '放出的比赛',
       participating: '参加的比赛',
-      participatingPending:
-        '「我参加的」筛选依赖后端 participantId 参数（designed），尚未上线',
     },
   },
   visibility: {

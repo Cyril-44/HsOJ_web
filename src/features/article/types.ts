@@ -55,6 +55,8 @@ export type PostRevision = {
 }
 
 export type PostListQuery = {
+  page?: number
+  pageSize?: number
   q?: string
   sort?: 'createdAt' | 'updatedAt' | 'title'
   order?: 'asc' | 'desc'
@@ -66,6 +68,9 @@ export type PostListQuery = {
 }
 
 export type PostListResult = {
+  total: number
+  page?: number
+  pageSize?: number
   items: PostListItem[]
   nextCursor?: string
 }

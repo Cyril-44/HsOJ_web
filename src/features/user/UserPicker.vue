@@ -60,15 +60,12 @@ async function load() {
     } else {
       const result = await authApi.listUsers({
         q: query.value.trim() || undefined,
+        page: page.value,
+        pageSize: props.pageSize,
       })
       if (run !== generation) return
-      // 目录端点是 cursor 分页；选择器一次取一窗（分页在客户端切片）。
-      const all = result.items.map((user) => ({
-        id: user.id,
-        displayName: user.displayName,
-      }))
-      total.value = all.length
-      items.value = all.slice((page.value - 1) * props.pageSize, page.value * props.pageSize)
+      items.value = result.items.map((user) => ({ id: user.id, displayName: user.displayName }))
+      total.value = result.total
     }
   } catch (error) {
     if (run === generation) errorMessage.value = String(error)

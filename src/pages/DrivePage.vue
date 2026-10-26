@@ -12,33 +12,34 @@ import { driveApi } from '../features/drive/api'
 import type { DriveNode, DriveVersion } from '../features/drive/types'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import { getApiErrorMessage } from '../shared/api/http'
-import { PAGE_SIZES } from '../shared/pagination'
-import { usePagination } from '../shared/composables/usePagination'
+import { useServerPagination } from '../shared/composables/useServerPagination'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 
-/**
- * 个人云盘：文件列表（软删可见）、文件/链接/纯文本三种上传模式、
- * 版本历史 + 一键恢复（产出新版本号）、软删（历史保留）、
- * 鉴权 Blob 下载，支持文本与二进制文件；列表客户端分页（30 个/页）。
- */
+/** 个人云盘：服务端分页和已删除筛选；保留文件版本与批量操作。 */
 const { t } = useI18n()
 
 const driveName = ref('')
-const nodes = ref<DriveNode[]>([])
-const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
 const actionMessage = useNotificationMessage('success')
-
 const showDeleted = ref(false)
-const visibleNodes = computed(() =>
-  showDeleted.value
-    ? nodes.value
-    : nodes.value.filter((node) => !node.deletedAt),
-)
-const { page, pageCount, paged } = usePagination(
-  visibleNodes,
-  PAGE_SIZES.driveFiles,
-)
+const {
+  items: nodes,
+  isLoading,
+  page,
+  pageCount,
+  total,
+  go,
+  load: loadPage,
+} = useServerPagination<DriveNode>({
+  kind: 'driveFiles',
+  fetchPage: (page, pageSize) =>
+    driveApi
+      .nodes({ page, pageSize, showDeleted: showDeleted.value })
+      .then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+        errorMessage.value = getApiErrorMessage(cause)
+        throw cause
+      }),
+})
 
 /* ------------------------------- 上传 ------------------------------- */
 
@@ -183,7 +184,7 @@ const deleting = ref(false)
 const deleteDialog = ref<InstanceType<typeof ConfirmDialog>>()
 const pendingDelete = ref<{ ids: string[]; reason: string } | null>(null)
 const selectableNodes = computed(() =>
-  paged.value.filter((node) => !node.deletedAt),
+  nodes.value.filter((node) => !node.deletedAt),
 )
 const allPageSelected = computed(
   () =>
@@ -238,21 +239,19 @@ async function confirmDelete() {
   try {
     const result = await driveApi.removeMany(pending.ids, pending.reason)
     const removed = new Set(result.nodeIds)
-    const now = new Date().toISOString()
-    nodes.value = nodes.value.map((node) =>
-      removed.has(node.id) ? { ...node, deletedAt: now, updatedAt: now } : node,
-    )
     selectedNodeIds.value = new Set(
       [...selectedNodeIds.value].filter((id) => !removed.has(id)),
     )
     selectionAnchor.value = null
     actionMessage.value = t('problemFiles.deleted', { count: result.count })
+    await loadPage(page.value)
   } catch (error) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
     deleting.value = false
   }
 }
+watch(showDeleted, () => void loadPage(1))
 watch([page, showDeleted], () => {
   selectionAnchor.value = null
 })
@@ -276,22 +275,17 @@ function formatTime(iso?: string | null): string {
 }
 
 async function load() {
-  isLoading.value = true
   errorMessage.value = ''
-  try {
-    const [drive, nodeList] = await Promise.all([
-      driveName.value
-        ? Promise.resolve({ name: driveName.value })
-        : driveApi.drive(),
-      driveApi.nodes(),
-    ])
-    driveName.value = drive.name
-    nodes.value = nodeList.items
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+  if (!driveName.value)
+    void driveApi
+      .drive()
+      .then((drive) => {
+        driveName.value = drive.name
+      })
+      .then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+        errorMessage.value = getApiErrorMessage(cause)
+      })
+  await loadPage(page.value)
 }
 
 onMounted(load)
@@ -306,7 +300,11 @@ onMounted(load)
         </p>
         <h1>{{ driveName || $t('drive.title') }}</h1>
       </div>
-      <button class="primary" type="button" @click="beginUpload()">
+      <button
+        class="primary"
+        type="button"
+        @click="beginUpload()"
+      >
         + {{ $t('drive.upload') }}
       </button>
     </div>
@@ -346,7 +344,7 @@ onMounted(load)
           maxlength="255"
           :required="uploadMode === 'text'"
           :disabled="isUploading"
-        />
+        >
       </label>
 
       <div
@@ -360,7 +358,7 @@ onMounted(load)
             :aria-label="$t('drive.modes.file')"
             :disabled="isUploading"
             @change="pickFile"
-          />
+          >
           <ul
             v-if="uploadFile"
             class="drive-pending-files"
@@ -397,7 +395,7 @@ onMounted(load)
             :placeholder="$t('fileImport.placeholder')"
             :disabled="isUploading"
             required
-          />
+          >
         </label>
         <label v-else>
           {{ $t('drive.content') }}
@@ -429,13 +427,19 @@ onMounted(load)
       </div>
     </form>
 
-    <div v-if="isLoading" class="card status-card">
+    <div
+      v-if="isLoading"
+      class="card status-card"
+    >
       {{ $t('common.loading') }}
     </div>
 
     <template v-else>
       <label class="checkbox-label card drive-deleted-toggle">
-        <input v-model="showDeleted" type="checkbox" />
+        <input
+          v-model="showDeleted"
+          type="checkbox"
+        >
         {{ $t('drive.showDeleted') }}
       </label>
 
@@ -446,7 +450,7 @@ onMounted(load)
             :checked="allPageSelected"
             :disabled="deleting || selectableNodes.length === 0"
             @change="selectPage"
-          />
+          >
           {{ $t('drive.selectPage') }}
         </label>
         <button
@@ -459,8 +463,8 @@ onMounted(load)
             deleting
               ? $t('common.loading')
               : $t('problemFiles.deleteSelected', {
-                  count: selectedNodeIds.size,
-                })
+                count: selectedNodeIds.size,
+              })
           }}
         </button>
       </div>
@@ -472,7 +476,10 @@ onMounted(load)
           <span>{{ $t('submission.finishedAt') }}</span>
           <span>{{ $t('common.actions') }}</span>
         </div>
-        <template v-for="node in paged" :key="node.id">
+        <template
+          v-for="node in nodes"
+          :key="node.id"
+        >
           <div
             class="data-row drive-grid"
             :class="{ 'drive-row--selected': selectedNodeIds.has(node.id) }"
@@ -490,11 +497,12 @@ onMounted(load)
                 :disabled="deleting"
                 @click.stop="selectNode(node, $event)"
                 @keydown.space.prevent="selectNode(node, $event)"
-              />
-              {{ node.name }}
-              <span v-if="node.deletedAt" class="muted"
-                >（{{ $t('drive.deletedTag') }}）</span
               >
+              {{ node.name }}
+              <span
+                v-if="node.deletedAt"
+                class="muted"
+              >（{{ $t('drive.deletedTag') }}）</span>
             </span>
             <span>v{{ node.version }}</span>
             <span>{{ formatSize(node.size) }}</span>
@@ -534,7 +542,10 @@ onMounted(load)
           </div>
 
           <!-- 版本历史 + 恢复 -->
-          <div v-if="versionsOf[node.id]" class="drive-versions">
+          <div
+            v-if="versionsOf[node.id]"
+            class="drive-versions"
+          >
             <div
               v-for="version in versionsOf[node.id]"
               :key="version.versionNo"
@@ -559,16 +570,20 @@ onMounted(load)
                   (reason) => restoreVersion(node, version.versionNo, reason)
                 "
               />
-              <span v-else class="muted">{{ $t('drive.currentVersion') }}</span>
+              <span
+                v-else
+                class="muted"
+              >{{ $t('drive.currentVersion') }}</span>
             </div>
           </div>
         </template>
       </div>
 
       <PaginationBar
-        v-model:page="page"
+        :page="page"
         :pages="pageCount"
-        :total="visibleNodes.length"
+        :total="total"
+        @update:page="go"
       />
     </template>
     <ConfirmDialog

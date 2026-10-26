@@ -2,35 +2,42 @@
 import { useAuthStore } from '../features/auth/stores/auth'
 const auth = useAuthStore()
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { postApi } from '../features/article/api'
 import type { PostListItem } from '../features/article/types'
+import PaginationBar from '../shared/components/PaginationBar.vue'
+import { useServerPagination } from '../shared/composables/useServerPagination'
 import { getApiErrorMessage } from '../shared/api/http'
 
-/**
- * 个人主页 · 我写的博客：authorId 过滤（契约已有）+ 客户端兜底。
- */
+/** 个人主页博客：服务端按作者筛选并返回当前页。 */
 const route = useRoute()
 const userId = computed(() => String(route.params.id ?? ''))
 const isSelf = computed(() => auth.user?.id === userId.value)
 
-const items = ref<PostListItem[]>([])
-const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
 
-async function load() {
-  isLoading.value = true
+const {
+  items: items,
+  isLoading,
+  page,
+  pageCount,
+  total,
+  go,
+  load: loadPage,
+} = useServerPagination<PostListItem>({
+  kind: 'blogs',
+  fetchPage: (page, pageSize) =>
+    postApi.list({ authorId: userId.value, page, pageSize }).then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+      errorMessage.value = getApiErrorMessage(cause)
+      throw cause
+    }),
+})
+function load() {
   errorMessage.value = ''
-  try {
-    const result = await postApi.list({ authorId: userId.value })
-    items.value = result.items.filter((item) => item.authorId === userId.value)
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+  return loadPage(1)
 }
+watch(userId, () => void loadPage(1))
 
 onMounted(load)
 </script>
@@ -39,11 +46,7 @@ onMounted(load)
   <section class="page">
     <div class="page-heading">
       <h1>
-        {{
-          isSelf
-            ? $t('profile.tabs.blogs')
-            : $t('profile.tabs.other.blogs')
-        }}
+        {{ isSelf ? $t('profile.tabs.blogs') : $t('profile.tabs.other.blogs') }}
       </h1>
       <RouterLink
         v-if="auth.user?.id === userId"
@@ -82,6 +85,12 @@ onMounted(load)
         </span>
       </RouterLink>
     </div>
+    <PaginationBar
+      :page="page"
+      :pages="pageCount"
+      :total="total"
+      @update:page="go"
+    />
   </section>
 </template>
 

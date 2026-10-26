@@ -9,14 +9,7 @@ import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import { useUserNames } from '../shared/user-names/useUserNames'
 
-/**
- * 提交记录页：
- * - 公开广场（默认）：仅公开可见的提交——全域题目 + 「公开榜且公开成绩」
- *   的比赛提交（scope=public，designed 契约；后端未上线前降级为我的记录）；
- * - 我的：个人提交历史（scope=mine）。
- * 团队维度的提交记录在团队页的「提交记录」选项卡（scope=team&teamId）。
- * 5s 自动刷新，评测中的记录在详情页内由 SSE/轮询实时更新。
- */
+/** 提交目录：服务端执行范围、搜索和分页，临时提交仅本人和管理员可见。 */
 type ScopeTab = 'public' | 'mine'
 const scope = ref<ScopeTab>('public')
 
@@ -83,22 +76,39 @@ onMounted(async () => {
   <section class="page">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">JUDGE</p>
+        <p class="eyebrow">
+          JUDGE
+        </p>
         <h1>{{ $t('nav.submissions') }}</h1>
       </div>
-      <button class="secondary" type="button" @click="loadSubmissions">
+      <RouterLink
+        class="primary"
+        to="/submissions/temporary/new"
+      >
+        {{
+          $t('temporarySubmission.title')
+        }}
+      </RouterLink>
+      <button
+        class="secondary"
+        type="button"
+        @click="loadSubmissions"
+      >
         {{ $t('common.retry') }}
       </button>
     </div>
 
-    <form class="filter-bar card" @submit.prevent="loadSubmissions">
+    <form
+      class="filter-bar card"
+      @submit.prevent="loadSubmissions"
+    >
       <label>
         {{ $t('common.search') }}
         <input
           v-model="keyword"
           type="search"
           :placeholder="$t('submission.searchPlaceholder')"
-        />
+        >
       </label>
       <label>
         {{ $t('submission.userSearch') }}
@@ -106,9 +116,12 @@ onMounted(async () => {
           v-model="userQuery"
           type="search"
           :placeholder="$t('submission.userSearchPlaceholder')"
-        />
+        >
       </label>
-      <button class="secondary" type="submit">
+      <button
+        class="secondary"
+        type="submit"
+      >
         {{ $t('common.search') }}
       </button>
     </form>
@@ -129,18 +142,34 @@ onMounted(async () => {
       </span>
     </div>
 
-    <div v-if="isLoading" class="card status-card">
+    <div
+      v-if="isLoading"
+      class="card status-card"
+    >
       {{ $t('common.loading') }}
     </div>
-    <div v-else-if="hasError" class="card status-card">
-      <button class="primary" type="button" @click="loadSubmissions">
+    <div
+      v-else-if="hasError"
+      class="card status-card"
+    >
+      <button
+        class="primary"
+        type="button"
+        @click="loadSubmissions"
+      >
         {{ $t('common.retry') }}
       </button>
     </div>
-    <div v-else-if="submissions.length === 0" class="card status-card">
+    <div
+      v-else-if="submissions.length === 0"
+      class="card status-card"
+    >
       {{ $t('common.empty') }}
     </div>
-    <div v-else class="card data-table">
+    <div
+      v-else
+      class="card data-table"
+    >
       <div class="data-row data-head submission-grid">
         <span>{{ $t('problem.slug') }}</span>
         <span>{{ $t('submission.submitter') }}</span>
@@ -158,7 +187,11 @@ onMounted(async () => {
         class="data-row submission-grid"
         :to="`/submissions/${submission.id}`"
       >
-        <span class="mono">{{ submission.problemSlug }}</span>
+        <span class="mono">{{
+          submission.temporary
+            ? $t('temporarySubmission.label')
+            : submission.problemSlug
+        }}</span>
         <span>{{ resolveUserName(submission.userId) ?? '—' }}</span>
         <span>{{ submission.language }}</span>
         <span>
@@ -177,8 +210,7 @@ onMounted(async () => {
         >
           {{ formatScore(submission.currentRevision.score)
           }}<template v-if="submission.currentRevision.maxScore !== undefined">
-            / {{ formatScore(submission.currentRevision.maxScore) }}</template
-          >
+            / {{ formatScore(submission.currentRevision.maxScore) }}</template>
           pts
         </span>
         <span v-else>—</span>

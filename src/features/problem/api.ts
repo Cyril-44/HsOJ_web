@@ -98,8 +98,8 @@ export const problemApi = {
    * 题目回收站（designed 契约）：全部已删除（retracted）题目，
    * 管理员专用；恢复复用 restore。端点未上线时页面显示可重试错误。
    */
-  trash: (query: { q?: string } = {}) =>
-    unwrapResponse<List<DeletedProblemSummary>>(
+  trash: (query: { q?: string; page?: number; pageSize?: number } = {}) =>
+    unwrapResponse<Paged<DeletedProblemSummary>>(
       http.get('/admin/problems/trash', { params: query }),
     ),
   /** 发起 LLM 翻译（202 任务；429 普通用户超 1h/3 题；503 服务未配置）。 */

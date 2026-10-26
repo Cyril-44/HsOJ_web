@@ -138,6 +138,7 @@ export type SubmissionRevision = {
 }
 
 export type Submission = {
+  temporary?: boolean
   contestId?: string
   id: string
   userId: string

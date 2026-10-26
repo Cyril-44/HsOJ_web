@@ -17,9 +17,17 @@ import type {
 
 export const authApi = {
   register: (payload: RegisterRequest, captchaToken?: string) =>
-    unwrapResponse<AuthResponse>(http.post('/auth/register', payload, { headers: { 'X-Recaptcha-Token': captchaToken } })),
+    unwrapResponse<AuthResponse>(
+      http.post('/auth/register', payload, {
+        headers: { 'X-Recaptcha-Token': captchaToken },
+      }),
+    ),
   login: (payload: LoginRequest, captchaToken?: string) =>
-    unwrapResponse<AuthResponse>(http.post('/auth/login', payload, { headers: { 'X-Recaptcha-Token': captchaToken } })),
+    unwrapResponse<AuthResponse>(
+      http.post('/auth/login', payload, {
+        headers: { 'X-Recaptcha-Token': captchaToken },
+      }),
+    ),
   refresh: () => unwrapResponse<AuthResponse>(http.post('/auth/refresh')),
   me: () => unwrapResponse<User>(http.get('/auth/me')),
   logout: () => http.post('/auth/logout').then(() => undefined),
@@ -43,23 +51,41 @@ export const authApi = {
     ),
   publicProfile: (userId: string) =>
     unwrapResponse<PublicProfile>(http.get(`/users/${userId}/profile`)),
-  /**
-   * 用户目录（designed 契约）：q 按昵称子串过滤；游标分页由
-   * fetchAllPages 拉全后客户端分页。端点未上线前页面显示可重试错误。
-   */
-  listUsers: (query: { q?: string; cursor?: string } = {}) =>
-    unwrapResponse<{ items: PublicUserSummary[]; nextCursor?: string }>(
-      http.get('/users', { params: query }),
-    ),
+  /** 服务端用户目录搜索与单页查询。 */
+  listUsers: (
+    query: {
+      q?: string
+      cursor?: string
+      page?: number
+      pageSize?: number
+    } = {},
+  ) =>
+    unwrapResponse<{
+      items: PublicUserSummary[]
+      total: number
+      nextCursor?: string
+    }>(http.get('/users', { params: query })),
 }
 
 /** 域用户目录（后台权限页数据源）：q 搜索 + offset 分页。 */
 export const domainUsersApi = {
-  list: (domainId: string, query: { q?: string; page?: number; pageSize?: number } = {}) =>
+  list: (
+    domainId: string,
+    query: { q?: string; page?: number; pageSize?: number } = {},
+  ) =>
     unwrapResponse<{
-      items: Array<{ userId: string; role: string; displayName: string; email?: string }>
+      items: Array<{
+        userId: string
+        role: string
+        displayName: string
+        email?: string
+      }>
       total: number
       page: number
       pageSize: number
-    }>(http.get(`/domains/${encodeURIComponent(domainId)}/users`, { params: query })),
+    }>(
+      http.get(`/domains/${encodeURIComponent(domainId)}/users`, {
+        params: query,
+      }),
+    ),
 }

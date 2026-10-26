@@ -1,3 +1,4 @@
+import TemporarySubmissionPage from '../pages/TemporarySubmissionPage.vue'
 import TeamCreatePage from '../pages/TeamCreatePage.vue'
 import type { RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHistory } from 'vue-router'
@@ -55,6 +56,11 @@ const routes: RouteRecordRaw[] = [
         path: 'submissions',
         component: SubmissionsPage,
         meta: { title: 'nav.submissions', authRequired: true },
+      },
+      {
+        path: 'submissions/temporary/new',
+        component: TemporarySubmissionPage,
+        meta: { title: 'temporarySubmission.title', authRequired: true },
       },
       {
         path: 'submissions/:id',

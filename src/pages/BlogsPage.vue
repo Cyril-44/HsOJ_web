@@ -1,30 +1,20 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { postApi } from '../features/article/api'
-import type {
-  PostListItem,
-  PostVisibility,
-} from '../features/article/types'
+import type { PostListItem, PostVisibility } from '../features/article/types'
 import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import { getApiErrorMessage } from '../shared/api/http'
-import { fetchAllPages } from '../shared/api/fetch-all'
 import { useDomain } from '../shared/domain/useDomain'
-import { PAGE_SIZES } from '../shared/pagination'
-import { usePagination } from '../shared/composables/usePagination'
+import { useServerPagination } from '../shared/composables/useServerPagination'
+import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 
-/**
- * 博客列表（域感知）：全域 /blogs 与团队 /team/:uuid/blogs 复用。
- * 支持 markdown 关键词搜索、排序与可见性筛选；服务端游标分页被
- * fetchAllPages 拉全后转为客户端数字分页（20 篇/页）。
- */
+/** 博客目录：全域与团队复用；搜索、可见性、排序和分页由服务端完成。 */
 const { domainId, domainPath, isGlobal, profile } = useDomain()
 /** 公开性由归属域推导（全域=public、团队=domain、个人=private），不可选择。 */
 
-const items = ref<PostListItem[]>([])
-const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
 
 const keyword = ref('')
@@ -32,40 +22,49 @@ const sort = ref<'createdAt' | 'updatedAt' | 'title'>('createdAt')
 const order = ref<'asc' | 'desc'>('desc')
 const visibility = ref<PostVisibility | 'all'>('all')
 
-const { page, pageCount, paged } = usePagination(items, PAGE_SIZES.blogs)
-
 const visibilityLabels: Record<PostVisibility, string> = {
   public: 'blog.visibilityPublic',
   domain: 'blog.visibilityDomain',
   private: 'blog.visibilityPrivate',
 }
 
-async function load() {
-  isLoading.value = true
-  errorMessage.value = ''
-  try {
-    items.value = await fetchAllPages((cursor) =>
-      postApi.list({
+const {
+  items,
+  isLoading,
+  page,
+  pageCount,
+  total,
+  go,
+  load: loadPage,
+} = useServerPagination<PostListItem>({
+  kind: 'blogs',
+  fetchPage: (page, pageSize) =>
+    postApi
+      .list({
         q: keyword.value.trim() || undefined,
         sort: sort.value,
         order: order.value,
         domainId: domainId.value,
         visibility: visibility.value === 'all' ? undefined : visibility.value,
-        cursor,
+        page,
+        pageSize,
+      })
+      .then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+        errorMessage.value = getApiErrorMessage(cause)
+        throw cause
       }),
-    )
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+})
+function load() {
+  errorMessage.value = ''
+  return loadPage(1)
 }
-
+useDebouncedSearch(keyword, 300, () => void loadPage(1))
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleDateString()
 }
 
+watch([sort, order, visibility], () => void loadPage(1))
 onMounted(load)
 </script>
 
@@ -74,14 +73,17 @@ onMounted(load)
     <div class="page-heading">
       <div>
         <p class="eyebrow">
-          {{ isGlobal ? $t('domain.global') : `${$t('domain.team')} · ${profile?.name ?? ''}` }}
+          {{
+            isGlobal
+              ? $t('domain.global')
+              : `${$t('domain.team')} · ${profile?.name ?? ''}`
+          }}
         </p>
         <h1>{{ $t('blog.title') }}</h1>
       </div>
       <PermissionGuard permission="blog.create">
         <RouterLink
           class="primary"
-
           :to="domainPath('/blogs/new')"
         >
           {{ $t('blog.newPost') }}
@@ -93,7 +95,6 @@ onMounted(load)
     </div>
 
     <!-- 发布博客 -->
-
 
     <!-- 筛选 -->
     <form
@@ -112,8 +113,12 @@ onMounted(load)
       <label>
         {{ $t('common.sort') }}
         <select v-model="sort">
-          <option value="createdAt">{{ $t('discussion.sortCreatedAt') }}</option>
-          <option value="updatedAt">{{ $t('discussion.sortUpdatedAt') }}</option>
+          <option value="createdAt">
+            {{ $t('discussion.sortCreatedAt') }}
+          </option>
+          <option value="updatedAt">
+            {{ $t('discussion.sortUpdatedAt') }}
+          </option>
           <option value="title">{{ $t('blog.sortTitle') }}</option>
         </select>
       </label>
@@ -159,7 +164,7 @@ onMounted(load)
       class="card blog-list"
     >
       <RouterLink
-        v-for="item in paged"
+        v-for="item in items"
         :key="item.id"
         class="blog-row"
         :to="domainPath(`/blogs/${item.slug}`)"
@@ -180,16 +185,19 @@ onMounted(load)
           <span
             v-if="item.visibility !== 'public'"
             class="blog-badge"
-          >{{ $t(visibilityLabels[item.visibility]) }}</span>
+          >{{
+            $t(visibilityLabels[item.visibility])
+          }}</span>
           <span class="mono blog-slug">{{ item.slug }}</span>
         </span>
       </RouterLink>
     </div>
 
     <PaginationBar
-      v-model:page="page"
+      :page="page"
       :pages="pageCount"
-      :total="items.length"
+      :total="total"
+      @update:page="go"
     />
   </section>
 </template>

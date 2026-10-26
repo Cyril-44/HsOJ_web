@@ -134,7 +134,7 @@ async function loadSubmission() {
           }
         })
         .catch(() => undefined)
-    } else
+    } else if (!current.temporary)
       void problemApi
         .detail(current.problemSlug)
         .then((detail) => (problemDetail.value = detail))
@@ -284,7 +284,12 @@ async function downloadCompileOutput() {
             {{ submission.id }}
           </p>
           <h1>
-            {{ submission.problemSlug }} ·
+            {{
+              submission.temporary
+                ? $t('temporarySubmission.label')
+                : submission.problemSlug
+            }}
+            ·
             {{
               submission.language === 'output_only'
                 ? $t('outputAnswers.title')
@@ -294,6 +299,7 @@ async function downloadCompileOutput() {
         </div>
         <div class="heading-actions">
           <RouterLink
+            v-if="!submission.temporary"
             class="secondary"
             :to="contestProblemLink || `/problems/${submission.problemSlug}`"
           >

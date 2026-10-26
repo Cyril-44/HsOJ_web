@@ -242,11 +242,9 @@ async function loadSidebarData() {
   } else mySubmissions.value = []
   requests.push(
     contestApi
-      .list({ domainId: domainId.value, limit: 50 })
+      .list({ domainId: domainId.value, problemSlug: slug.value, limit: 50 })
       .then((result) => {
-        relatedContests.value = result.items.filter((contest) =>
-          (contest.problems ?? []).some((p) => p.problemSlug === slug.value),
-        )
+        relatedContests.value = result.items
       })
       .catch(() => {
         relatedContests.value = []

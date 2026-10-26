@@ -17,6 +17,8 @@ import type {
 export type SubmissionListQuery = {
   /** mine=我的历史（默认）；public=公开广场；team=本团队完整提交流（需 teamId）。 */
   scope?: 'mine' | 'public' | 'team'
+  sort?: string
+  subject?: 'all' | 'personal' | 'team'
   problemSlug?: string
   contestId?: string
   /** 团队提交筛选（个人 vs 团队）。 */
@@ -82,6 +84,27 @@ export const submissionApi = {
   /** 单页拉取（服务端分页 + 搜索）。 */
   listPaged: (query: SubmissionListQuery = {}) =>
     unwrapResponse<SubmissionPage>(http.get('/submissions', { params: query })),
+  createTemporary: (
+    metadata: {
+      language: string
+      source: string
+      timeLimitMs: number
+      memoryLimitKb: number
+      checker: string
+      cases: { name: string; input: string; answer: string }[]
+    },
+    files: File[],
+  ) => {
+    const form = new FormData()
+    form.append('metadata', JSON.stringify(metadata))
+    for (const file of files) form.append('files', file, file.name)
+    return unwrapResponse<SubmissionView>(
+      http.post('/submissions/temporary', form, {
+        headers: { 'Content-Type': undefined },
+        timeout: 0,
+      }),
+    )
+  },
   create: (payload: SubmissionCreateRequest) =>
     unwrapResponse<SubmissionView>(http.post('/submissions', payload)),
   detail: (id: string) =>
