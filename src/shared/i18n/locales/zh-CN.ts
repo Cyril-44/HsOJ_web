@@ -30,8 +30,10 @@ export default {
     default: '内置比对',
     token: '忽略空白',
     communication: '通信模式',
-    sequentialHint: '一个交互器通过两组独立管道与 A、B 交互。A 退出后才启动 B，CPU 用时按 A+B 计算。',
-    singleRunHint: '只启动一次选手程序，按普通交互题处理。harness 为可选的链接程序。',
+    sequentialHint:
+      '一个交互器通过两组独立管道与 A、B 交互。A 退出后才启动 B，CPU 用时按 A+B 计算。',
+    singleRunHint:
+      '只启动一次选手程序，按普通交互题处理。harness 为可选的链接程序。',
     dual: '双源码：两个程序，各有 main',
     single: '运行一次（普通交互）',
     headerName: '文件名（不可含路径或 ..）',
@@ -347,6 +349,35 @@ export default {
     },
   },
   contest: {
+    resultsHiddenShort: '成绩赛后公布',
+    edit: '编辑比赛',
+    editReason: '编辑比赛规则',
+    editForbidden: '你没有管理这场比赛的权限',
+    description: '比赛简介',
+    descriptionPlaceholder: '使用 Markdown 编写比赛介绍与参赛说明',
+    noDescription: '暂无比赛简介。',
+    invalidDates: '结束时间必须晚于开始时间。',
+    penaltyMode: '罚时方式',
+    fakePenalty: '假罚时 · 计入排名用时',
+    realPenalty: '真罚时 · 暂停本题提交',
+    fakePenaltyHint: '判题失败后追加排名用时；编译错误和系统错误不计罚时。',
+    realPenaltyHint:
+      '本题判题失败后，从评测完成时起暂停提交指定分钟数；其他题目仍可提交。编译错误和系统错误不触发。',
+    hideScoreboard: '不提供排行榜',
+    addProblem: '添加题目',
+    problemSlug: '题目标识符',
+    points: '分值',
+    removeProblem: '移除题目 {label}',
+    otherProblems: '本场比赛题目',
+    resultsHidden:
+      '本场比赛采用 CSP 规则：比赛结束前不展示评测结果，仅提供编译信息。',
+    caseFilesHidden:
+      '比赛提交不提供测试点输入、答案、输出、交互过程、stderr 或 checker 文件的预览和下载。',
+    problemsUnavailable:
+      '比赛进行期间，有权参赛的选手可以在此打开赛题；邀请制需先完成报名。',
+    withdraw: '退出报名',
+    totalDuration: '排名用时',
+    tabs: { intro: '比赛简介', problems: '题目列表', scoreboard: '排行榜' },
     title: '比赛',
     list: '比赛列表',
     rank: '榜单',
@@ -358,10 +389,6 @@ export default {
     startsAt: '开始时间',
     endsAt: '结束时间',
     problems: '题目',
-    problemsPlaceholder:
-      '每行一道题：标签 题目slug，例如\nA two-sum\nB graph-walk',
-    problemsRequired: '至少需要一道题目（每行：标签 题目slug）',
-    formRequired: '请填写名称、开始与结束时间',
     problemCount: '{n} 道题',
     globalVisibility: '已公开为全站可见',
     state: {
@@ -373,11 +400,8 @@ export default {
     registered: '报名成功',
     withdrawn: '已退出报名',
     inContestSubmit: '赛内提交',
-    submitHint:
-      '已报名选手在比赛期间可提交；团队私有题在赛内自动获得临时权限。',
     problemLabel: '题目',
     maxSubmissions: '提交上限',
-    submitted: '提交成功，正在评测',
     retracted: '比赛已撤回',
     retract: '撤回比赛',
     participationLabel: '参与方式',
@@ -403,6 +427,7 @@ export default {
       fully_open: 'Fully Open · 实时榜',
       csp: 'CSP · 赛后公布',
       noi: 'NOI · 隐藏总榜',
+      cf: 'CF · 积分榜',
       acm: 'ACM · 气球榜',
     },
   },
@@ -1046,6 +1071,8 @@ export default {
     providerDirect: '直接上传到服务器',
   },
   apiError: {
+    contest_submission_required: '本题正在参赛，请从比赛页面提交。',
+    contest_submission_locked: '本题仍在真罚时等待期内，请稍后再次提交。',
     file_history_conflict:
       '文件列表已变化或目标路径已被占用，请刷新文件历史并检查路径后重试。',
     history_conflict:

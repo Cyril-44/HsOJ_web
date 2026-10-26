@@ -25,6 +25,8 @@ import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
 import { contestApi } from '../features/contest/api'
 import type { ContestRules } from '../features/contest/types'
+import { contestProblemPath } from '../features/contest/rules'
+import ContestProblemNavigation from '../features/contest/components/ContestProblemNavigation.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -32,13 +34,28 @@ const { t } = useI18n()
 const { locale } = useLocale()
 const auth = useAuthStore()
 const { domainPath, domainId } = useDomain()
+const contestId = computed(() => String(route.params.contestId ?? ''))
+const contestLabel = computed(() => String(route.params.problemLabel ?? ''))
+const inContest = computed(() => Boolean(contestId.value && contestLabel.value))
+const currentContest = ref<ContestRules | null>(null)
 
 /** 从列表进入时走历史返回（保留筛选状态）；直达时回退到列表。 */
 function goBackToProblems() {
+  if (inContest.value) {
+    void router.push({
+      path: domainPath(`/contests/${contestId.value}`),
+      query: { tab: 'problems' },
+    })
+    return
+  }
   if (window.history.state?.back != null) router.back()
   else void router.push(domainPath('/problems'))
 }
-const slug = computed(() => String(route.params.slug ?? ''))
+const slug = computed(() =>
+  inContest.value
+    ? (problem.value?.slug ?? '')
+    : String(route.params.slug ?? ''),
+)
 const problem = ref<ProblemDetail | null>(null)
 const selectedBranch = ref(
   typeof route.query.branch === 'string' ? route.query.branch : '',
@@ -64,7 +81,9 @@ const isRetracted = computed(
 )
 
 /** 出题人/管理员/被授权者才显示编辑入口（后端仍是真裁决方）。 */
-const canManage = computed(() => canManageProblem(problem.value, auth.user))
+const canManage = computed(
+  () => !inContest.value && canManageProblem(problem.value, auth.user),
+)
 /** 可见性人话标签：团队域/个人域的 private 不再裸展示。 */
 const visibilityLabelKey = computed(() =>
   problemVisibilityLabelKey({
@@ -83,22 +102,35 @@ function syncSelectedBranch() {
     selectedBranch.value = availableBranches.value[0] ?? ''
 }
 
+let loadGeneration = 0
 async function loadProblem() {
+  const run = ++loadGeneration
   isLoading.value = true
   hasError.value = false
   errorMessage.value = ''
   try {
-    problem.value = await problemApi.detail(slug.value)
+    const [detail, contest] = inContest.value
+      ? await Promise.all([
+          contestApi
+            .problem(contestId.value, contestLabel.value)
+            .then((result) => result.problem),
+          contestApi.detail(contestId.value),
+        ])
+      : [await problemApi.detail(slug.value), null]
+    if (run !== loadGeneration) return
+    problem.value = detail
+    currentContest.value = contest
     syncSelectedBranch()
     void loadSidebarData()
   } catch (error: unknown) {
+    if (run !== loadGeneration) return
     hasError.value = true
     errorMessage.value = getApiErrorMessage(
       error,
       t('problem.notFoundOrForbidden'),
     )
   } finally {
-    isLoading.value = false
+    if (run === loadGeneration) isLoading.value = false
   }
 }
 
@@ -112,6 +144,7 @@ const relatedContests = ref<ContestRules[]>([])
  */
 const translateTargets = computed<('zh-CN' | 'en-US')[]>(() => {
   const source = content.value
+  if (inContest.value) return []
   return source && source.title.trim() ? ['zh-CN', 'en-US'] : []
 })
 const isTranslating = ref(false)
@@ -189,6 +222,11 @@ const myLatest = computed(() => {
 })
 
 async function loadSidebarData() {
+  if (inContest.value) {
+    mySubmissions.value = []
+    relatedContests.value = []
+    return
+  }
   const requests: Promise<unknown>[] = []
   if (auth.user) {
     requests.push(
@@ -250,7 +288,7 @@ watch(selectedBranch, (branch) => {
   else delete query.branch
   void router.replace({ query })
 })
-watch(slug, loadProblem)
+watch([() => route.params.slug, contestId, contestLabel], loadProblem)
 onMounted(loadProblem)
 </script>
 
@@ -261,23 +299,13 @@ onMounted(loadProblem)
       href="javascript:void(0)"
       @click.prevent="goBackToProblems"
     >
-      ← {{ $t('problem.list') }}
+      ← {{ $t(inContest ? 'contest.problems' : 'problem.list') }}
     </a>
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
-    <div
-      v-else-if="hasError"
-      class="card status-card"
-    >
-      <button
-        class="primary"
-        type="button"
-        @click="loadProblem"
-      >
+    <div v-else-if="hasError" class="card status-card">
+      <button class="primary" type="button" @click="loadProblem">
         {{ $t('common.retry') }}
       </button>
     </div>
@@ -290,12 +318,14 @@ onMounted(loadProblem)
               :type="problem.currentRevision.typeCode"
               :config="problem.currentRevision.typeConfig ?? {}"
             />
-            <span class="problem-title-text">{{ content?.title ?? problem.slug }}
+            <span class="problem-title-text"
+              >{{ content?.title ?? problem.slug }}
               <span
                 v-if="problem.isGloballyExposed"
                 class="problem-domain-badge"
                 :title="$t('problem.isGloballyExposed')"
-              >🌐</span>
+                >🌐</span
+              >
             </span>
           </h1>
         </div>
@@ -331,24 +361,54 @@ onMounted(loadProblem)
         </div>
 
         <aside class="problem-sidebar">
+          <ContestProblemNavigation
+            v-if="inContest && currentContest"
+            :contest="currentContest"
+            :active-label="contestLabel"
+            :path="domainPath"
+          />
+          <section v-if="inContest" class="card side-info">
+            <h2>{{ contestLabel }} · {{ $t('contest.inContestSubmit') }}</h2>
+            <dl class="side-info-list">
+              <div>
+                <dt>{{ $t('problem.timeLimit') }}</dt>
+                <dd>{{ problem.currentRevision.timeLimitMs }} ms</dd>
+              </div>
+              <div>
+                <dt>{{ $t('problem.memoryLimit') }}</dt>
+                <dd>
+                  {{
+                    Math.round(problem.currentRevision.memoryLimitKb / 1024)
+                  }}
+                  MiB
+                </dd>
+              </div>
+            </dl>
+            <p class="muted">{{ $t('contest.caseFilesHidden') }}</p>
+          </section>
           <!-- 上：操作按钮（LOJ 风格：整块连续、行间细分隔线、图标+文字左对齐） -->
-          <nav
-            class="card side-actions"
-            :aria-label="$t('common.actions')"
-          >
+          <nav class="card side-actions" :aria-label="$t('common.actions')">
             <RouterLink
               class="side-action side-action--primary side-action--submit"
-              :to="domainPath(`/problems/${problem.slug}/submit`)"
+              :to="
+                domainPath(
+                  inContest
+                    ? contestProblemPath(contestId, contestLabel, true)
+                    : `/problems/${problem.slug}/submit`,
+                )
+              "
             >
               {{ $t('problem.solve') }}
             </RouterLink>
             <RouterLink
+              v-if="!inContest"
               class="side-action side-action--submissions"
               :to="domainPath(`/problems/${problem.slug}/submissions`)"
             >
               {{ $t('problem.submissions') }}
             </RouterLink>
             <RouterLink
+              v-if="!inContest"
               class="side-action side-action--ide"
               :to="domainPath(`/problems/${problem.slug}/ide`)"
             >
@@ -375,14 +435,14 @@ onMounted(loadProblem)
                 isTranslating
                   ? $t('translation.running')
                   : $t('translation.toBranch', {
-                    language: languageLabel(target),
-                  })
+                      language: languageLabel(target),
+                    })
               }}
             </button>
           </nav>
 
           <!-- 下：题目信息 -->
-          <section class="card side-info">
+          <section v-if="!inContest" class="card side-info">
             <h2>{{ $t('problem.info.title') }}</h2>
             <dl class="side-info-list">
               <div>
@@ -392,11 +452,9 @@ onMounted(loadProblem)
                     v-if="problem.myStatus"
                     class="side-status"
                     :class="`side-status--${problem.myStatus}`"
-                  >{{ $t(`problem.myStatus.${problem.myStatus}`) }}</span>
-                  <span
-                    v-else
-                    class="muted"
-                  >{{
+                    >{{ $t(`problem.myStatus.${problem.myStatus}`) }}</span
+                  >
+                  <span v-else class="muted">{{
                     $t('problem.info.notSubmitted')
                   }}</span>
                 </dd>
@@ -407,11 +465,9 @@ onMounted(loadProblem)
                   <span
                     v-if="!isUnratedDifficulty(problem.difficulty)"
                     class="difficulty-badge"
-                  >{{ difficultyBadge(problem.difficulty) }}</span>
-                  <span
-                    v-else
-                    class="muted"
-                  >{{
+                    >{{ difficultyBadge(problem.difficulty) }}</span
+                  >
+                  <span v-else class="muted">{{
                     $t('problem.difficultyUnrated')
                   }}</span>
                 </dd>
@@ -431,10 +487,7 @@ onMounted(loadProblem)
                 <dt>{{ $t('problem.stats.acceptanceRate') }}</dt>
                 <dd>
                   {{ acceptancePercent(problem.stats) }}
-                  <span
-                    v-if="problem.stats"
-                    class="muted side-info-note"
-                  >
+                  <span v-if="problem.stats" class="muted side-info-note">
                     {{ problem.stats.acceptedCount }}/{{
                       problem.stats.submissionCount
                     }}
@@ -453,12 +506,10 @@ onMounted(loadProblem)
                     <span
                       v-if="myBest.maxScore !== undefined"
                       class="muted side-info-note"
-                    >/ {{ formatScore(myBest.maxScore) }}</span>
+                      >/ {{ formatScore(myBest.maxScore) }}</span
+                    >
                   </template>
-                  <span
-                    v-else
-                    class="muted"
-                  >—</span>
+                  <span v-else class="muted">—</span>
                 </dd>
               </div>
               <div>
@@ -469,12 +520,10 @@ onMounted(loadProblem)
                     <span
                       v-if="myLatest.maxScore !== undefined"
                       class="muted side-info-note"
-                    >/ {{ formatScore(myLatest.maxScore) }}</span>
+                      >/ {{ formatScore(myLatest.maxScore) }}</span
+                    >
                   </template>
-                  <span
-                    v-else
-                    class="muted"
-                  >—</span>
+                  <span v-else class="muted">—</span>
                 </dd>
               </div>
               <div>
@@ -503,22 +552,13 @@ onMounted(loadProblem)
           </section>
 
           <!-- 相关比赛：包含本题的比赛（本域第一页内匹配） -->
-          <section class="card side-info">
+          <section v-if="!inContest" class="card side-info">
             <h2>{{ $t('problem.info.contests') }}</h2>
-            <p
-              v-if="relatedContests.length === 0"
-              class="muted"
-            >
+            <p v-if="relatedContests.length === 0" class="muted">
               {{ $t('problem.info.noContests') }}
             </p>
-            <ul
-              v-else
-              class="side-contest-list"
-            >
-              <li
-                v-for="contest in relatedContests"
-                :key="contest.id"
-              >
+            <ul v-else class="side-contest-list">
+              <li v-for="contest in relatedContests" :key="contest.id">
                 <RouterLink :to="domainPath(`/contests/${contest.id}`)">
                   {{ contest.name }}
                 </RouterLink>

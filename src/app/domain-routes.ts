@@ -120,6 +120,25 @@ export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
       meta: { title: 'contest.create', authRequired: true, domainKind },
     },
     {
+      path: 'contests/:contestId/edit',
+      component: ContestCreatePage,
+      meta: { title: 'contest.edit', authRequired: true, domainKind },
+    },
+    {
+      path: 'contests/:contestId/problems/:problemLabel',
+      component: ProblemDetailPage,
+      meta: { title: 'problem.detail', authRequired: true, domainKind },
+    },
+    {
+      path: 'contests/:contestId/problems/:problemLabel/submit',
+      component: ProblemSubmitPage,
+      meta: {
+        title: 'contest.inContestSubmit',
+        authRequired: true,
+        domainKind,
+      },
+    },
+    {
       path: 'contests/:contestId',
       component: ContestDetailPage,
       meta: { title: 'contest.title', authRequired: true, domainKind },

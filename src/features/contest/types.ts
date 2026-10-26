@@ -1,5 +1,5 @@
 /** 与 openapi.yaml ContestFormat 枚举一致。 */
-export type ContestFormat = 'fully_open' | 'csp' | 'noi' | 'acm'
+export type ContestFormat = 'fully_open' | 'csp' | 'noi' | 'acm' | 'cf'
 
 export type ContestVisibility = 'domain' | 'global'
 
@@ -19,6 +19,16 @@ export type ContestProblem = {
 
 /** 与 openapi ContestRules 对齐。 */
 export type ContestRules = {
+  permissions?: {
+    manage: boolean
+    readProblems: boolean
+    submit: boolean
+    scoreboard: boolean
+    registered: boolean
+  }
+  description?: string
+  penaltyMode?: 'score' | 'submission_lock'
+  hideScoreboard?: boolean
   id: string
   domainId: string
   name: string
@@ -60,6 +70,9 @@ export type ContestListResult = {
 }
 
 export type ContestCreateRequest = {
+  description?: string
+  penaltyMode?: 'score' | 'submission_lock'
+  hideScoreboard?: boolean
   domainId?: string
   name: string
   slug?: string
@@ -71,18 +84,12 @@ export type ContestCreateRequest = {
   freezeMinutes?: number
   penaltyMinutes?: number
   maxSubmissionsPerProblem?: number
-  problems: Array<{ label: string; problemSlug: string; points?: number }>
+  problems: ContestProblem[]
 }
 
-export type ContestUpdateRequest = {
-  name?: string
-  startsAt?: string
-  endsAt?: string
-  freezeMinutes?: number
-  penaltyMinutes?: number
-  maxSubmissionsPerProblem?: number
-  reason: string
-}
+export type ContestUpdateRequest = Partial<
+  Omit<ContestCreateRequest, 'domainId' | 'slug'>
+> & { reason: string }
 
 export type ContestSubmitRequest = {
   problemLabel: string

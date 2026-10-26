@@ -23,7 +23,7 @@ function recordDraft() {
   scoringHistory.unshift({ ...structuredClone(draft), updatedAt: new Date().toISOString(), updatedBy: user.id, groups: draft.groups.map(group => ({ name: group.name, score: group.score, scoringType: group.scoringType, caseCount: group.cases.length })) })
 }
 recordDraft()
-const contest = { id: id(7), domainId: '0', name: 'Language fixture', startsAt: new Date(Date.now()-3600000).toISOString(), endsAt: new Date(Date.now()+3600000).toISOString(), format: 'fully_open', visibility: 'global', participation: 'open', scoreBasis: 'best', scoreboardVisibility: 'live', ownScoreVisible: true, createdBy: user.id, createdAt: new Date().toISOString(), problems: [{ label: 'A', problemSlug: 'configured-language' }, { label: 'B', problemSlug: 'empty-language' }] }
+const contest = { id: id(7), domainId: '0', name: 'Language fixture', permissions: { manage: true, readProblems: true, submit: true, scoreboard: true, registered: true }, startsAt: new Date(Date.now()-3600000).toISOString(), endsAt: new Date(Date.now()+3600000).toISOString(), format: 'fully_open', visibility: 'global', participation: 'open', scoreBasis: 'best', scoreboardVisibility: 'live', ownScoreVisible: true, createdBy: user.id, createdAt: new Date().toISOString(), problems: [{ label: 'A', problemSlug: 'configured-language' }, { label: 'B', problemSlug: 'empty-language' }] }
 const writes = []
 const errors = []
 const browser = await chromium.launch({ headless: true })
@@ -391,8 +391,8 @@ try {
   assert.equal(await page.locator('.statement-title-input').inputValue(), '')
 
   console.log('Contest submission uses the same configured languages')
-  await page.goto(`${base}/contests/${contest.id}`)
-  const contestSubmit = page.locator('.contest-submit')
+  await page.goto(`${base}/contests/${contest.id}/problems/A/submit`)
+  const contestSubmit = page.locator('section.page')
   await picker.waitFor()
   assert.deepEqual(await values(picker.locator('select').nth(1)), ['cpp/14', 'cpp/17', 'cpp/20'])
   await picker.locator('select').nth(1).selectOption('cpp/20')
@@ -403,7 +403,7 @@ try {
   assert.equal(writes.at(-1).body.language, 'cpp/20')
   assert.equal(writes.at(-1).body.problemLabel, 'A')
   assert.equal(await contestSubmit.locator('.plain-code-editor').inputValue(), source)
-  await contestSubmit.locator('select').first().selectOption('B')
+  await page.goto(`${base}/contests/${contest.id}/problems/B/submit`)
   await page.waitForFunction(() => document.querySelector('.language-picker select')?.disabled)
   assert.deepEqual(await values(picker.locator('select').nth(0)), [])
   assert.equal(await contestSubmit.getByRole('button', { name: '提交', exact: true }).isDisabled(), true)

@@ -19,6 +19,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { isAxiosError } from 'axios'
 import { problemApi } from '../features/problem/api'
+import { contestApi } from '../features/contest/api'
+import { contestProblemPath } from '../features/contest/rules'
+import type { ContestRules } from '../features/contest/types'
 import type { ProblemDetail } from '../features/problem/types'
 import { submissionApi } from '../features/submission/api'
 import { teamApi } from '../features/team/api'
@@ -43,7 +46,15 @@ const router = useRouter()
 const { t } = useI18n()
 const { locale } = useLocale()
 const { domainPath } = useDomain()
-const slug = computed(() => String(route.params.slug ?? ''))
+const contestId = computed(() => String(route.params.contestId ?? ''))
+const contestLabel = computed(() => String(route.params.problemLabel ?? ''))
+const inContest = computed(() => Boolean(contestId.value && contestLabel.value))
+const currentContest = ref<ContestRules | null>(null)
+const slug = computed(() =>
+  inContest.value
+    ? (problem.value?.slug ?? '')
+    : String(route.params.slug ?? ''),
+)
 const problem = ref<ProblemDetail | null>(null)
 usePageTitle(
   () =>
@@ -85,6 +96,7 @@ const editorLanguage = computed(
 )
 const canSubmit = computed(
   () =>
+    (!inContest.value || currentContest.value?.permissions?.submit === true) &&
     !isLoading.value &&
     !isSubmitting.value &&
     !answersBusy.value &&
@@ -150,12 +162,22 @@ async function load() {
   languageRef.value = ''
   errorMessage.value = ''
   try {
-    const [detail, teamResult] = await Promise.all([
-      problemApi.detail(slug.value),
-      teamApi.list(),
-    ])
+    const [detail, teamResult, contest] = inContest.value
+      ? await Promise.all([
+          contestApi
+            .problem(contestId.value, contestLabel.value)
+            .then((result) => result.problem),
+          Promise.resolve({ items: [] as TeamProfile[] }),
+          contestApi.detail(contestId.value),
+        ])
+      : await Promise.all([
+          problemApi.detail(slug.value),
+          teamApi.list(),
+          Promise.resolve(null),
+        ])
     if (request !== loadRequest) return
     problem.value = detail
+    currentContest.value = contest
     teams.value = teamResult.items
     const first = firstLanguageRef(detail) ?? ''
     languageRef.value = first
@@ -176,15 +198,21 @@ async function submit() {
     isSubmitting.value = true
     errorMessage.value = ''
     try {
-      const submission = await submissionApi.createAnswers(
-        {
-          problemSlug: slug.value,
-          teamId: teamId.value || null,
-          openSource: openSource.value,
-          reason: t('submission.reasons.submit'),
-        },
-        answerFiles(answers.value),
-      )
+      const submission = inContest.value
+        ? await contestApi.submitAnswers(
+            contestId.value,
+            { problemLabel: contestLabel.value },
+            answerFiles(answers.value),
+          )
+        : await submissionApi.createAnswers(
+            {
+              problemSlug: slug.value,
+              teamId: teamId.value || null,
+              openSource: openSource.value,
+              reason: t('submission.reasons.submit'),
+            },
+            answerFiles(answers.value),
+          )
       await router.push(`/submissions/${submission.id}`)
     } catch (error) {
       errorMessage.value =
@@ -218,14 +246,20 @@ async function submit() {
   isSubmitting.value = true
   errorMessage.value = ''
   try {
-    const submission = await submissionApi.create({
-      problemSlug: slug.value,
-      language: languageRef.value,
-      ...sources,
-      teamId: teamId.value || null,
-      openSource: openSource.value,
-      reason: t('submission.reasons.submit'),
-    })
+    const submission = inContest.value
+      ? await contestApi.submit(contestId.value, {
+          problemLabel: contestLabel.value,
+          language: languageRef.value,
+          ...sources,
+        })
+      : await submissionApi.create({
+          problemSlug: slug.value,
+          language: languageRef.value,
+          ...sources,
+          teamId: teamId.value || null,
+          openSource: openSource.value,
+          reason: t('submission.reasons.submit'),
+        })
     await router.push(`/submissions/${submission.id}`)
   } catch (error: unknown) {
     const code = isAxiosError(error)
@@ -256,13 +290,22 @@ function onSwitchCancel() {
   pickerRef.value?.reset()
 }
 
-watch(slug, load)
+watch([() => route.params.slug, contestId, contestLabel], load)
 onMounted(load)
 </script>
 
 <template>
   <section class="page">
-    <RouterLink class="back-link" :to="domainPath(`/problems/${slug}`)">
+    <RouterLink
+      class="back-link"
+      :to="
+        domainPath(
+          inContest
+            ? contestProblemPath(contestId, contestLabel)
+            : `/problems/${slug}`,
+        )
+      "
+    >
       ← {{ $t('problem.detail') }}
     </RouterLink>
     <div v-if="isLoading" class="card status-card">
@@ -286,6 +329,15 @@ onMounted(load)
         </button>
       </div>
 
+      <p v-if="inContest" class="card contest-submission-notice">
+        {{
+          $t(
+            currentContest?.format === 'csp'
+              ? 'contest.resultsHidden'
+              : 'contest.caseFilesHidden',
+          )
+        }}
+      </p>
       <form class="card submit-options" @submit.prevent="submit">
         <LanguagePicker
           v-if="!outputOnly"
@@ -294,7 +346,7 @@ onMounted(load)
           :problem="problem"
           @change="onLanguageRefChange"
         />
-        <label>
+        <label v-if="!inContest">
           {{ $t('problemSubmit.team') }}
           <select v-model="teamId">
             <option value="">{{ $t('problemSubmit.personal') }}</option>
@@ -303,7 +355,7 @@ onMounted(load)
             </option>
           </select>
         </label>
-        <label class="checkbox-label">
+        <label v-if="!inContest" class="checkbox-label">
           <input
             type="checkbox"
             :checked="openSource === true"
@@ -340,7 +392,7 @@ onMounted(load)
             >{{ $t('problemSubmit.uploadSourceHint') }}
           </small>
         </div>
-        <p class="muted">
+        <p v-if="!inContest" class="muted">
           {{ $t('problemSubmit.openSourceHint') }}
         </p>
       </form>

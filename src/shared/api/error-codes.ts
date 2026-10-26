@@ -32,6 +32,8 @@ export const API_ERROR_KEYS: Record<string, string> = {
   judge_unavailable: 'apiError.judge_unavailable',
   submission_limit_exceeded: 'apiError.submission_limit_exceeded',
   scoreboard_hidden: 'apiError.scoreboard_hidden',
+  contest_submission_required: 'apiError.contest_submission_required',
+  contest_submission_locked: 'apiError.contest_submission_locked',
   contest_not_running: 'apiError.contest_not_running',
   not_registered: 'apiError.not_registered',
   discussion_locked: 'apiError.discussion_locked',

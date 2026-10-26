@@ -12,6 +12,31 @@ function revision(version: string, status = 'running', n = 1) {
 }
 
 describe('live submission ordering', () => {
+  it('replaces cached visible results when contest policy becomes compilation-only', () => {
+    const visible = {
+      ...revision('10-2', 'done'),
+      resultVisibility: 'full' as const,
+      score: 100,
+    }
+    const hidden = {
+      ...revision('10-1'),
+      resultVisibility: 'compile_only' as const,
+    }
+    expect(latestRevision(visible, hidden)).toBe(hidden)
+    const before = {
+      id: 'submission',
+      resultVisibility: 'full',
+      currentRevision: visible,
+      revisions: [visible],
+    } as SubmissionView
+    const after = {
+      ...before,
+      resultVisibility: 'compile_only',
+      currentRevision: hidden,
+      revisions: [hidden],
+    } as SubmissionView
+    expect(mergeSubmission(before, after)).toBe(after)
+  })
   it('keeps the newest progress when SSE, polling and reconnect overlap', () => {
     const current = revision('10-10')
     expect(latestRevision(current, revision('10-9'))).toBe(current)

@@ -65,7 +65,9 @@ const policy = computed(() =>
 )
 
 /** 服务端 freeze 优先于本地时间预判。 */
-const isFrozen = computed(() => board.value?.freeze.isFrozen ?? policy.value.isFrozen)
+const isFrozen = computed(
+  () => board.value?.freeze.isFrozen ?? policy.value.isFrozen,
+)
 const freezeBypassed = computed(() => board.value?.freeze.bypassed ?? false)
 
 const visibility = computed(() => {
@@ -93,13 +95,14 @@ const firstSolveOwners = computed<Map<string, string>>(() => {
       if (!cell.isSolved || !cell.firstSolvedAt) continue
       const current = earliest.get(cell.label)
       if (!current || cell.firstSolvedAt < current.at) {
-        earliest.set(cell.label, { userId: entry.userId, at: cell.firstSolvedAt })
+        earliest.set(cell.label, {
+          userId: entry.userId,
+          at: cell.firstSolvedAt,
+        })
       }
     }
   }
-  return new Map(
-    Array.from(earliest, ([label, info]) => [label, info.userId]),
-  )
+  return new Map(Array.from(earliest, ([label, info]) => [label, info.userId]))
 })
 
 /** fully_open 总分最高分（榜单第一名），用于突出显示。 */
@@ -112,9 +115,12 @@ const topTotalScore = computed(() => {
 })
 
 function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString(locale.value === 'zh-CN' ? 'zh-CN' : 'en-US', {
-    hour12: false,
-  })
+  return new Date(iso).toLocaleString(
+    locale.value === 'zh-CN' ? 'zh-CN' : 'en-US',
+    {
+      hour12: false,
+    },
+  )
 }
 
 async function loadBoard() {
@@ -138,8 +144,9 @@ async function loadBoard() {
 }
 
 function extractErrorCode(error: unknown): string {
-  const details = (error as { response?: { data?: { error?: { code?: string } } } })
-    ?.response?.data?.error
+  const details = (
+    error as { response?: { data?: { error?: { code?: string } } } }
+  )?.response?.data?.error
   return details?.code ?? ''
 }
 
@@ -147,7 +154,8 @@ function extractErrorCode(error: unknown): string {
 function schedulePolling() {
   stopPolling()
   const interval = policy.value.refreshIntervalMs
-  const frozenPaused = isFrozen.value && !freezeBypassed.value && !props.isManager
+  const frozenPaused =
+    isFrozen.value && !freezeBypassed.value && !props.isManager
   if (!interval || frozenPaused) return
   pollTimer = setInterval(() => {
     if (document.visibilityState === 'visible') void loadBoard()
@@ -159,7 +167,10 @@ function stopPolling() {
   pollTimer = null
 }
 
-function cellClass(cell: ScoreboardProblemEntry, entry: ScoreboardEntry): string[] {
+function cellClass(
+  cell: ScoreboardProblemEntry,
+  entry: ScoreboardEntry,
+): string[] {
   const classes = ['score-cell']
   if (cell.frozen) classes.push('score-cell--frozen')
   if (cell.isSolved) classes.push('score-cell--solved')
@@ -173,7 +184,9 @@ function acmCellText(cell: ScoreboardProblemEntry): string {
   if (cell.frozen) return '❄?'
   if (cell.isSolved) {
     const penalty = formatPenaltyMinutes(cell.penaltyMinutes ?? 0)
-    return cell.attempts && cell.attempts > 1 ? `+${cell.attempts - 1} ${penalty}` : penalty
+    return cell.attempts && cell.attempts > 1
+      ? `+${cell.attempts - 1} ${penalty}`
+      : penalty
   }
   if (cell.attempts) return `−${cell.attempts}`
   return ''
@@ -204,10 +217,10 @@ onBeforeUnmount(() => {
       <h2>{{ $t('contest.rank') }}</h2>
       <div class="scoreboard-meta">
         <span class="scoreboard-format">{{ $t(formatLabelKey) }}</span>
-        <span
-          v-if="board"
-          class="muted"
-        >{{ $t('scoreboard.generatedAt') }} {{ formatDateTime(board.generatedAt) }}</span>
+        <span v-if="board" class="muted"
+          >{{ $t('scoreboard.generatedAt') }}
+          {{ formatDateTime(board.generatedAt) }}</span
+        >
       </div>
     </header>
 
@@ -215,14 +228,14 @@ onBeforeUnmount(() => {
     <div
       v-if="isFrozen"
       class="scoreboard-freeze-banner"
-      :class="{ 'scoreboard-freeze-banner--bypassed': freezeBypassed || isManager }"
+      :class="{
+        'scoreboard-freeze-banner--bypassed': freezeBypassed || isManager,
+      }"
     >
       <template v-if="freezeBypassed || isManager">
         ❄ {{ $t('scoreboard.frozenBypassed') }}
       </template>
-      <template v-else>
-        ❄ {{ $t('scoreboard.frozen') }}
-      </template>
+      <template v-else> ❄ {{ $t('scoreboard.frozen') }} </template>
     </div>
 
     <!-- CSP：进行中隐藏任何分数与榜单入口 -->
@@ -234,17 +247,11 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- NOI：参赛者只能看自己 -->
-    <div
-      v-else-if="visibility === 'own-only'"
-      class="scoreboard-own"
-    >
+    <div v-else-if="visibility === 'own-only'" class="scoreboard-own">
       <p class="muted">
         {{ $t('scoreboard.noiHidden') }}
       </p>
-      <div
-        v-if="ownEntry"
-        class="own-entry"
-      >
+      <div v-if="ownEntry" class="own-entry">
         <h3>{{ $t('scoreboard.ownScores') }}</h3>
         <div class="own-grid">
           <div
@@ -269,7 +276,12 @@ onBeforeUnmount(() => {
             class="own-cell card"
           >
             <span class="own-label">{{ label }}</span>
-            <strong :class="{ 'quota-exhausted': usage.limit !== undefined && usage.used >= usage.limit }">
+            <strong
+              :class="{
+                'quota-exhausted':
+                  usage.limit !== undefined && usage.used >= usage.limit,
+              }"
+            >
               {{ formatSubmissionUsage(usage.used, usage.limit) }}
             </strong>
           </div>
@@ -278,23 +290,13 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 错误 -->
-    <div
-      v-else-if="errorMessage"
-      class="status-card scoreboard-notice"
-    >
-      <button
-        class="secondary"
-        type="button"
-        @click="loadBoard"
-      >
+    <div v-else-if="errorMessage" class="status-card scoreboard-notice">
+      <button class="secondary" type="button" @click="loadBoard">
         {{ $t('common.retry') }}
       </button>
     </div>
 
-    <div
-      v-else-if="isLoading"
-      class="status-card"
-    >
+    <div v-else-if="isLoading" class="status-card">
       {{ $t('common.loading') }}
     </div>
 
@@ -302,14 +304,14 @@ onBeforeUnmount(() => {
     <div
       v-else-if="board"
       class="scoreboard-table"
-      :class="{ 'scoreboard-table--frozen': isFrozen && !freezeBypassed && !isManager }"
+      :class="{
+        'scoreboard-table--frozen': isFrozen && !freezeBypassed && !isManager,
+      }"
     >
       <table>
         <thead>
           <tr>
-            <th class="col-rank">
-              #
-            </th>
+            <th class="col-rank">#</th>
             <th class="col-user">
               {{ $t('scoreboard.participant') }}
             </th>
@@ -326,12 +328,11 @@ onBeforeUnmount(() => {
               <th class="col-total">
                 {{ $t('scoreboard.totalScore') }}
               </th>
+              <th v-if="format === 'cf'" class="col-total">
+                {{ $t('contest.totalDuration') }}
+              </th>
             </template>
-            <th
-              v-for="label in problemLabels"
-              :key="label"
-              class="col-problem"
-            >
+            <th v-for="label in problemLabels" :key="label" class="col-problem">
               {{ label }}
             </th>
           </tr>
@@ -361,9 +362,17 @@ onBeforeUnmount(() => {
             <template v-else>
               <td
                 class="col-total"
-                :class="{ 'top-score': topTotalScore !== null && (entry.totalScore ?? 0) === topTotalScore && topTotalScore > 0 }"
+                :class="{
+                  'top-score':
+                    topTotalScore !== null &&
+                    (entry.totalScore ?? 0) === topTotalScore &&
+                    topTotalScore > 0,
+                }"
               >
                 {{ Math.round(entry.totalScore ?? 0) }}
+              </td>
+              <td v-if="format === 'cf'" class="col-total">
+                {{ formatPenaltyMinutes(entry.penaltyMinutes ?? 0) }}
               </td>
             </template>
             <td

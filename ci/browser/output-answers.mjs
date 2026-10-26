@@ -10,7 +10,7 @@ const user = { id: id(1), email: 'answers@example.com', displayName: 'Author', r
 const token = [Buffer.from('{"alg":"HS256"}').toString('base64url'), Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now()/1000)+3600 })).toString('base64url'), 'signature'].join('.')
 const revision = { id: id(2), revisionNo: 1, typeCode: 'output_only', typeConfig: {}, timeLimitMs: 1000, memoryLimitKb: 262144, visibility: 'public', state: 'active', publishedAt: new Date().toISOString(), branches: [{ branch: 'Default', language: 'en-US', title: 'Answer files', statementMode: 'markdown', statement: 'Submit answer1.out and answer2.out.' }] }
 const problem = { id: id(3), slug: 'answer-files', ownerId: user.id, currentRevisionId: revision.id, currentRevision: revision, revisions: [revision], grants: [], permissions: { edit: true, assignPermissions: true }, tags: [], difficulty: 0, languages: [], submissionFiles: ['answer1.out', 'answer2.out'] }
-const contest = { id: id(4), domainId: '0', name: 'Answer contest', startsAt: new Date(Date.now()-3600000).toISOString(), endsAt: new Date(Date.now()+3600000).toISOString(), format: 'fully_open', visibility: 'global', participation: 'open', scoreBasis: 'best', scoreboardVisibility: 'live', ownScoreVisible: true, createdBy: user.id, createdAt: new Date().toISOString(), problems: [{ label: 'A', problemSlug: problem.slug }] }
+const contest = { id: id(4), domainId: '0', name: 'Answer contest', permissions: { manage: true, readProblems: true, submit: true, scoreboard: true, registered: true }, startsAt: new Date(Date.now()-3600000).toISOString(), endsAt: new Date(Date.now()+3600000).toISOString(), format: 'fully_open', visibility: 'global', participation: 'open', scoreBasis: 'best', scoreboardVisibility: 'live', ownScoreVisible: true, createdBy: user.id, createdAt: new Date().toISOString(), problems: [{ label: 'A', problemSlug: problem.slug }] }
 const writes = [], errors = []
 let submission
 const browser = await chromium.launch({ headless: true })
@@ -109,7 +109,7 @@ try {
   assert.deepEqual(writes[2].files.map(file => file.text), ['zip first', 'zip second'])
 
   console.log('Contest submissions share the same answer editor and multipart transport')
-  await page.goto(`${base}/contests/${contest.id}`)
+  await page.goto(`${base}/contests/${contest.id}/problems/A/submit`)
   await editor.waitFor()
   await editor.locator('input[multiple]').setInputFiles([
     { name: 'answer1.out', mimeType: 'text/plain', buffer: Buffer.from('contest first') },

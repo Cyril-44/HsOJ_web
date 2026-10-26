@@ -29,7 +29,6 @@ const SCOPE_TABS: Array<{ value: ScopeTab; labelKey: string }> = [
   { value: 'mine', labelKey: 'submission.scope.mine' },
 ]
 
-
 /**
  * 服务端分页 + 服务端搜索：q=题号/提交 ID 子串；user=提交人姓名子串或
  * UUID。每次只请求一页；5s 自动刷新仅重拉当前页。
@@ -78,38 +77,28 @@ useDebouncedSearch([keyword, userQuery], 300, () => void load(1))
 onMounted(async () => {
   await load(1)
 })
-
 </script>
 
 <template>
   <section class="page">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          JUDGE
-        </p>
+        <p class="eyebrow">JUDGE</p>
         <h1>{{ $t('nav.submissions') }}</h1>
       </div>
-      <button
-        class="secondary"
-        type="button"
-        @click="loadSubmissions"
-      >
+      <button class="secondary" type="button" @click="loadSubmissions">
         {{ $t('common.retry') }}
       </button>
     </div>
 
-    <form
-      class="filter-bar card"
-      @submit.prevent="loadSubmissions"
-    >
+    <form class="filter-bar card" @submit.prevent="loadSubmissions">
       <label>
         {{ $t('common.search') }}
         <input
           v-model="keyword"
           type="search"
           :placeholder="$t('submission.searchPlaceholder')"
-        >
+        />
       </label>
       <label>
         {{ $t('submission.userSearch') }}
@@ -117,12 +106,9 @@ onMounted(async () => {
           v-model="userQuery"
           type="search"
           :placeholder="$t('submission.userSearchPlaceholder')"
-        >
+        />
       </label>
-      <button
-        class="secondary"
-        type="submit"
-      >
+      <button class="secondary" type="submit">
         {{ $t('common.search') }}
       </button>
     </form>
@@ -143,34 +129,18 @@ onMounted(async () => {
       </span>
     </div>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
-    <div
-      v-else-if="hasError"
-      class="card status-card"
-    >
-      <button
-        class="primary"
-        type="button"
-        @click="loadSubmissions"
-      >
+    <div v-else-if="hasError" class="card status-card">
+      <button class="primary" type="button" @click="loadSubmissions">
         {{ $t('common.retry') }}
       </button>
     </div>
-    <div
-      v-else-if="submissions.length === 0"
-      class="card status-card"
-    >
+    <div v-else-if="submissions.length === 0" class="card status-card">
       {{ $t('common.empty') }}
     </div>
-    <div
-      v-else
-      class="card data-table"
-    >
+    <div v-else class="card data-table">
       <div class="data-row data-head submission-grid">
         <span>{{ $t('problem.slug') }}</span>
         <span>{{ $t('submission.submitter') }}</span>
@@ -193,21 +163,40 @@ onMounted(async () => {
         <span>{{ submission.language }}</span>
         <span>
           <VerdictBadge
+            v-if="submission.resultVisibility !== 'compile_only'"
             size="sm"
             :verdict-code="submission.currentRevision.verdictCode"
             :verdict="submission.currentRevision.verdict"
             :status="submission.currentRevision.status"
           />
+          <span v-else>{{ $t('contest.resultsHiddenShort') }}</span>
         </span>
-        <span class="submission-score">
-          {{ formatScore(submission.currentRevision.score) }}<template v-if="submission.currentRevision.maxScore !== undefined"> / {{ formatScore(submission.currentRevision.maxScore) }}</template> pts
+        <span
+          v-if="submission.resultVisibility !== 'compile_only'"
+          class="submission-score"
+        >
+          {{ formatScore(submission.currentRevision.score)
+          }}<template v-if="submission.currentRevision.maxScore !== undefined">
+            / {{ formatScore(submission.currentRevision.maxScore) }}</template
+          >
+          pts
         </span>
-        <span>{{ submission.currentRevision.totalTimeMs }} ms</span>
-        <span>{{ submission.currentRevision.maxTimeMs ?? 0 }} ms</span>
+        <span v-else>—</span>
         <span>{{
-          Math.round(submission.currentRevision.peakMemoryKb / 1024)
-        }}
-          MiB</span>
+          submission.resultVisibility === 'compile_only'
+            ? '—'
+            : `${submission.currentRevision.totalTimeMs} ms`
+        }}</span>
+        <span>{{
+          submission.resultVisibility === 'compile_only'
+            ? '—'
+            : `${submission.currentRevision.maxTimeMs ?? 0} ms`
+        }}</span>
+        <span>{{
+          submission.resultVisibility === 'compile_only'
+            ? '—'
+            : `${Math.round(submission.currentRevision.peakMemoryKb / 1024)} MiB`
+        }}</span>
         <span>{{ $t('common.view') }}</span>
       </RouterLink>
       <PaginationBar

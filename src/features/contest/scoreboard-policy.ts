@@ -35,6 +35,7 @@ export type ScoreboardPolicy = {
 export const LIVE_REFRESH_MS: Record<ContestFormat, number> = {
   fully_open: 15_000,
   acm: 30_000,
+  cf: 30_000,
   noi: 30_000,
   csp: 60_000,
 }
@@ -104,6 +105,7 @@ export function scoreboardPolicy(
         isFrozen: false,
         isEnded,
       }
+    case 'cf':
     case 'acm':
       // 标准气球榜：封榜窗口内普通视角暂停实时更新、格子遮蔽；
       // 管理员（freeze.bypassed）始终实时。

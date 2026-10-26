@@ -10,6 +10,7 @@ export function latestRevision(
   current: SubmissionRevision,
   next: SubmissionRevision,
 ): SubmissionRevision {
+  if (current.resultVisibility !== next.resultVisibility) return next
   if (next.revisionNo !== current.revisionNo)
     return next.revisionNo > current.revisionNo ? next : current
   const finished = (item: SubmissionRevision) =>
@@ -33,6 +34,7 @@ export function mergeSubmission(
   next: SubmissionView,
 ): SubmissionView {
   if (!current || current.id !== next.id) return next
+  if (current.resultVisibility !== next.resultVisibility) return next
   const revisions = new Map(current.revisions.map((item) => [item.id, item]))
   for (const item of [...next.revisions, next.currentRevision]) {
     const previous = revisions.get(item.id)

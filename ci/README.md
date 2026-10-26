@@ -99,3 +99,7 @@ Google API 与业务接口均由本地 fixture 模拟，验证九类与子项勾
 `BROWSER_RECAPTCHA_SITE_KEY=fixture bash ci/browser/run.sh ci/browser/problem-list-loading.mjs`
 验证关闭验证后的题库、标签、题目列表不加载 Google 脚本、不申请 token，
 其他标签页关闭后的旧策略会先刷新；重新启用后仍会验证，关闭后不复用旧凭证。
+
+`ci/browser/contest-workflow.mjs` 使用本地 fixture 验证赛制默认零值、管理员编辑、真假罚时设置、
+可选排行榜、三个选项卡、赛内私有题跳转与侧栏、专用提交入口、CSP 仅编译信息、
+Fully Open 不请求测试点文件以及窄屏布局。不连接真实验证码或写入业务数据。

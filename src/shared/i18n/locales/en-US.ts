@@ -35,8 +35,10 @@ export default {
     default: 'Built-in comparison',
     token: 'Ignore whitespace',
     communication: 'Communication mode',
-    sequentialHint: 'One interactor uses independent streams for A and B. B starts after A exits; contestant CPU time is A+B.',
-    singleRunHint: 'Start the contestant once, using ordinary interactive judging. A linked harness is optional.',
+    sequentialHint:
+      'One interactor uses independent streams for A and B. B starts after A exits; contestant CPU time is A+B.',
+    singleRunHint:
+      'Start the contestant once, using ordinary interactive judging. A linked harness is optional.',
     dual: 'Two source files: two programs with main',
     single: 'Run once (ordinary interaction)',
     headerName: 'File name (no paths or ..)',
@@ -363,6 +365,41 @@ export default {
     },
   },
   contest: {
+    resultsHiddenShort: 'Results after contest',
+    edit: 'Edit contest',
+    editReason: 'Edit contest rules',
+    editForbidden: 'You cannot manage this contest.',
+    description: 'Introduction',
+    descriptionPlaceholder:
+      'Write the introduction and participation rules in Markdown',
+    noDescription: 'No introduction yet.',
+    invalidDates: 'The end time must be after the start time.',
+    penaltyMode: 'Penalty mode',
+    fakePenalty: 'Score penalty · add ranking time',
+    realPenalty: 'Real penalty · lock this problem',
+    fakePenaltyHint:
+      'Unsuccessful judgments add ranking time. Compilation and system errors do not count.',
+    realPenaltyHint:
+      'An unsuccessful judgment locks this problem for the configured minutes after judging finishes. Other problems remain available. Compilation and system errors do not trigger a lock.',
+    hideScoreboard: 'Disable the scoreboard',
+    addProblem: 'Add problem',
+    problemSlug: 'Problem identifier',
+    points: 'Points',
+    removeProblem: 'Remove problem {label}',
+    otherProblems: 'Problems in this contest',
+    resultsHidden:
+      'CSP rules hide judging results until the contest ends. Only compilation information is available.',
+    caseFilesHidden:
+      'Contest submissions do not provide previews or downloads of testcase input, answers, output, interactions, stderr, or checker files.',
+    problemsUnavailable:
+      'Eligible contestants can open the problems while the contest is running. Invitation-only contests require registration.',
+    withdraw: 'Withdraw',
+    totalDuration: 'Ranking time',
+    tabs: {
+      intro: 'Introduction',
+      problems: 'Problems',
+      scoreboard: 'Scoreboard',
+    },
     title: 'Contests',
     list: 'Contest list',
     rank: 'Rankings',
@@ -374,11 +411,6 @@ export default {
     startsAt: 'Starts at',
     endsAt: 'Ends at',
     problems: 'Problems',
-    problemsPlaceholder:
-      'One per line: label problem-slug, e.g.\nA two-sum\nB graph-walk',
-    problemsRequired:
-      'At least one problem is required (label + slug per line)',
-    formRequired: 'Name, start and end times are required',
     problemCount: '{n} problem(s)',
     globalVisibility: 'Exposed site-wide',
     state: {
@@ -390,11 +422,8 @@ export default {
     registered: 'Registered',
     withdrawn: 'Registration withdrawn',
     inContestSubmit: 'Submit in contest',
-    submitHint:
-      'Registered participants may submit during the contest; team-private problems gain temporary in-contest access.',
     problemLabel: 'Problem',
     maxSubmissions: 'Submission cap',
-    submitted: 'Submitted; judging',
     retracted: 'Contest retracted',
     retract: 'Retract contest',
     participationLabel: 'Participation',
@@ -420,6 +449,7 @@ export default {
       fully_open: 'Fully Open · live board',
       csp: 'CSP · revealed after contest',
       noi: 'NOI · hidden board',
+      cf: 'CF · points ranking',
       acm: 'ACM · balloon board',
     },
   },
@@ -758,7 +788,8 @@ export default {
   adminRecaptcha: {
     title: 'reCAPTCHA verification',
     hint: 'Choose verification by category or operation. Login and registration use V2; other operations use V3. Authentication and permissions still apply. Session refresh, public bootstrap and asset files remain exempt.',
-    deploymentDisabled: 'reCAPTCHA is disabled for this deployment. Saved policies apply when it is enabled.',
+    deploymentDisabled:
+      'reCAPTCHA is disabled for this deployment. Saved policies apply when it is enabled.',
     saved: 'Verification policy saved with revision history',
     saveReason: 'Update API reCAPTCHA verification policy',
     defaults: 'Load default selections',
@@ -1089,6 +1120,10 @@ export default {
     providerDirect: 'Direct upload to server',
   },
   apiError: {
+    contest_submission_required:
+      'Submit this problem through its active contest.',
+    contest_submission_locked:
+      'This problem is temporarily locked after an unsuccessful submission. Try again later.',
     file_history_conflict:
       'The file list changed or a target path is occupied. Refresh file history and check the paths before retrying.',
     history_conflict:
@@ -1201,7 +1236,8 @@ export default {
     baseUrl: 'Base URL',
     model: 'Model',
     apiKey: 'API Key',
-    required: 'Provider and model are required; HTTP providers also require a base URL and API key',
+    required:
+      'Provider and model are required; HTTP providers also require a base URL and API key',
     saved: 'Translation service configuration saved',
   },
   adminLogin: {

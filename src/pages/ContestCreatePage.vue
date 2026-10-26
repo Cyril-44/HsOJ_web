@@ -1,174 +1,395 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useNotificationMessage } from '../shared/notifications/notifications'
+import { contestApi } from '../features/contest/api'
+import {
+  contestDefaults,
+  contestFormats,
+  localDateTime,
+} from '../features/contest/rules'
+import type {
+  ContestCreateRequest,
+  ContestFormat,
+  ContestParticipation,
+  ContestProblem,
+} from '../features/contest/types'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
-import PermissionGuard from '../shared/components/PermissionGuard.vue'
-const router = useRouter()
+import { useNotificationMessage } from '../shared/notifications/notifications'
+
+const route = useRoute(),
+  router = useRouter()
 const { t } = useI18n()
-const { apiDomainId, domainPath } = useDomain()
-const isCreating = ref(false)
-const createError = useNotificationMessage('error')
-import { contestApi } from '../features/contest/api'
-import type { ContestFormat } from '../features/contest/types'
+const { apiDomainId, domainPath, can } = useDomain()
+const id = computed(() => String(route.params.contestId ?? ''))
+const editing = computed(() => Boolean(id.value))
+const loading = ref(editing.value),
+  saving = ref(false),
+  editable = ref(!editing.value)
+const error = useNotificationMessage('error')
 const form = ref({
   name: '',
+  description: '',
   format: 'fully_open' as ContestFormat,
+  participation: 'open' as ContestParticipation,
   startsAt: '',
   endsAt: '',
-  freezeMinutes: 60,
-  penaltyMinutes: 20,
-  problemsText: '',
+  ...contestDefaults('fully_open'),
+  penaltyMode: 'score' as 'score' | 'submission_lock',
+  hideScoreboard: false,
+  maxSubmissionsPerProblem: 0,
+  problems: [
+    { label: 'A', problemSlug: '', points: 100, maxSubmissions: 0 },
+  ] as ContestProblem[],
+  reason: '',
 })
-
-/** 题目清单文本（每行 `A problem-slug`）→ problems 数组。 */
-function parseProblems(): Array<{ label: string; problemSlug: string }> {
-  return form.value.problemsText
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const [label, ...rest] = line.split(/\s+/)
-      return { label, problemSlug: rest.join(' ') }
-    })
-    .filter((item) => item.label && item.problemSlug)
+let hydrating = false
+watch(
+  () => form.value.format,
+  (format) => {
+    if (!hydrating) Object.assign(form.value, contestDefaults(format))
+  },
+)
+function addProblem() {
+  const labels = new Set(
+    form.value.problems.map((item) => item.label.toUpperCase()),
+  )
+  let index = 0
+  while (
+    labels.has(index < 26 ? String.fromCharCode(65 + index) : `P${index + 1}`)
+  )
+    index++
+  form.value.problems.push({
+    label: index < 26 ? String.fromCharCode(65 + index) : `P${index + 1}`,
+    problemSlug: '',
+    points: 100,
+    maxSubmissions: 0,
+  })
 }
-
-async function createContest() {
-  const problems = parseProblems()
-  if (!form.value.name.trim() || !form.value.startsAt || !form.value.endsAt) {
-    createError.value = t('contest.formRequired')
-    return
-  }
-  if (problems.length === 0) {
-    createError.value = t('contest.problemsRequired')
-    return
-  }
-  isCreating.value = true
-  createError.value = ''
+onMounted(async () => {
+  if (!editing.value) return
   try {
-    const created = await contestApi.create({
-      domainId: apiDomainId.value,
-      name: form.value.name.trim(),
-      format: form.value.format,
-      startsAt: new Date(form.value.startsAt).toISOString(),
-      endsAt: new Date(form.value.endsAt).toISOString(),
-      freezeMinutes: form.value.freezeMinutes,
-      penaltyMinutes: form.value.penaltyMinutes,
-      problems,
+    const contest = await contestApi.detail(id.value)
+    editable.value = contest.permissions?.manage === true
+    hydrating = true
+    Object.assign(form.value, {
+      ...contest,
+      problems: contest.problems.map((item) => ({ ...item })),
+      startsAt: localDateTime(contest.startsAt),
+      endsAt: localDateTime(contest.endsAt),
+      freezeMinutes: contest.freezeMinutes ?? 0,
+      penaltyMinutes: contest.penaltyMinutes ?? 0,
+      penaltyMode: contest.penaltyMode || 'score',
+      description: contest.description ?? '',
+      hideScoreboard: Boolean(contest.hideScoreboard),
+      maxSubmissionsPerProblem: contest.maxSubmissionsPerProblem ?? 0,
+      reason: t('contest.editReason'),
     })
-    await router.push(domainPath(`/contests/${created.id}`))
-  } catch (error: unknown) {
-    createError.value = getApiErrorMessage(error)
+    await nextTick()
+  } catch (cause) {
+    error.value = getApiErrorMessage(cause)
   } finally {
-    isCreating.value = false
+    hydrating = false
+    loading.value = false
+  }
+})
+async function save() {
+  if (saving.value) return
+  if (
+    new Date(form.value.endsAt).getTime() <=
+    new Date(form.value.startsAt).getTime()
+  ) {
+    error.value = t('contest.invalidDates')
+    return
+  }
+  saving.value = true
+  try {
+    const f = form.value
+    const payload: ContestCreateRequest = {
+      name: f.name.trim(),
+      description: f.description,
+      format: f.format,
+      participation: f.participation,
+      startsAt: new Date(f.startsAt).toISOString(),
+      endsAt: new Date(f.endsAt).toISOString(),
+      freezeMinutes: f.freezeMinutes,
+      penaltyMinutes: f.penaltyMinutes,
+      penaltyMode: f.penaltyMode,
+      hideScoreboard: f.hideScoreboard,
+      maxSubmissionsPerProblem: f.maxSubmissionsPerProblem,
+      problems: f.problems.map((item) => ({
+        ...item,
+        label: item.label.trim(),
+        problemSlug: item.problemSlug.trim(),
+      })),
+    }
+    const result = editing.value
+      ? await contestApi.update(id.value, {
+          ...payload,
+          reason: f.reason.trim(),
+        })
+      : await contestApi.create({ ...payload, domainId: apiDomainId.value })
+    await router.push(domainPath(`/contests/${result.id}`))
+  } catch (cause) {
+    error.value = getApiErrorMessage(cause)
+  } finally {
+    saving.value = false
   }
 }
 </script>
+
 <template>
-  <section class="page">
+  <section class="page contest-editor">
     <RouterLink
       class="back-link"
-      :to="domainPath('/contests')"
+      :to="domainPath(editing ? `/contests/${id}` : '/contests')"
+      >← {{ $t('contest.list') }}</RouterLink
     >
-      ← {{ $t('contest.list') }}
-    </RouterLink>
-    <h1>{{ $t('contest.create') }}</h1>
-    <PermissionGuard permission="contest.create">
-      <form
-        class="card contest-create-form"
-        @submit.prevent="createContest"
-      >
-        <label>
-          {{ $t('contest.name') }}
-          <input
-            v-model="form.name"
-            maxlength="128"
-            required
-          >
+    <h1>{{ $t(editing ? 'contest.edit' : 'contest.create') }}</h1>
+    <div v-if="loading" class="card status-card">
+      {{ $t('common.loading') }}
+    </div>
+    <form
+      v-else-if="editing ? editable : can('contest.create')"
+      class="card contest-form"
+      @submit.prevent="save"
+    >
+      <fieldset :disabled="saving">
+        <label
+          >{{ $t('contest.name')
+          }}<input v-model="form.name" maxlength="128" required
+        /></label>
+        <label
+          >{{ $t('contest.description')
+          }}<textarea
+            v-model="form.description"
+            rows="6"
+            :placeholder="$t('contest.descriptionPlaceholder')"
+          />
         </label>
         <div class="contest-form-grid">
-          <label>
-            {{ $t('contest.formatLabel') }}
-            <select v-model="form.format">
-              <option value="fully_open">
-                fully_open · {{ $t('contest.format.fully_open') }}
+          <label
+            >{{ $t('contest.formatLabel')
+            }}<select v-model="form.format">
+              <option
+                v-for="format in contestFormats"
+                :key="format"
+                :value="format"
+              >
+                {{ $t(`contest.format.${format}`) }}
               </option>
-              <option value="acm">acm · {{ $t('contest.format.acm') }}</option>
-              <option value="noi">noi · {{ $t('contest.format.noi') }}</option>
-              <option value="csp">csp · {{ $t('contest.format.csp') }}</option>
-            </select>
-          </label>
-          <label>
-            {{ $t('contest.freezeMinutes') }}
-            <input
+            </select></label
+          >
+          <label
+            >{{ $t('contest.participationLabel')
+            }}<select v-model="form.participation">
+              <option
+                v-for="mode in ['open', 'domain_members', 'invite']"
+                :key="mode"
+                :value="mode"
+              >
+                {{ $t(`contest.participation.${mode}`) }}
+              </option>
+            </select></label
+          >
+          <label
+            >{{ $t('contest.startsAt')
+            }}<input v-model="form.startsAt" type="datetime-local" required
+          /></label>
+          <label
+            >{{ $t('contest.endsAt')
+            }}<input v-model="form.endsAt" type="datetime-local" required
+          /></label>
+          <label
+            >{{ $t('contest.freezeMinutes')
+            }}<input
               v-model.number="form.freezeMinutes"
               type="number"
               min="0"
-            >
-          </label>
-          <label>
-            {{ $t('contest.penaltyMinutes') }}
-            <input
+              required
+          /></label>
+          <label
+            >{{ $t('contest.penaltyMinutes')
+            }}<input
               v-model.number="form.penaltyMinutes"
               type="number"
               min="0"
-            >
-          </label>
-        </div>
-        <div class="contest-form-grid">
-          <label>
-            {{ $t('contest.startsAt') }}
-            <input
-              v-model="form.startsAt"
-              type="datetime-local"
               required
-            >
-          </label>
-          <label>
-            {{ $t('contest.endsAt') }}
-            <input
-              v-model="form.endsAt"
-              type="datetime-local"
+          /></label>
+          <label
+            >{{ $t('contest.penaltyMode')
+            }}<select v-model="form.penaltyMode">
+              <option value="score">{{ $t('contest.fakePenalty') }}</option>
+              <option value="submission_lock">
+                {{ $t('contest.realPenalty') }}
+              </option>
+            </select></label
+          >
+          <label
+            >{{ $t('contest.maxSubmissions')
+            }}<input
+              v-model.number="form.maxSubmissionsPerProblem"
+              type="number"
+              :min="form.format === 'noi' ? 1 : 0"
               required
-            >
-          </label>
+          /></label>
         </div>
-        <label>
-          {{ $t('contest.problems') }}
-          <textarea
-            v-model="form.problemsText"
-            rows="4"
-            class="mono"
-            :placeholder="$t('contest.problemsPlaceholder')"
-          />
-        </label>
-
-        <button
-          class="primary"
-          type="submit"
-          :disabled="isCreating"
+        <p class="muted">
+          {{
+            $t(
+              form.penaltyMode === 'submission_lock'
+                ? 'contest.realPenaltyHint'
+                : 'contest.fakePenaltyHint',
+            )
+          }}
+        </p>
+        <label class="checkbox-label"
+          ><input v-model="form.hideScoreboard" type="checkbox" />{{
+            $t('contest.hideScoreboard')
+          }}</label
         >
-          {{ $t('common.create') }}
-        </button>
-      </form>
-    </PermissionGuard>
+        <div class="problem-heading">
+          <h2>{{ $t('contest.problems') }}</h2>
+          <button type="button" class="secondary" @click="addProblem">
+            {{ $t('contest.addProblem') }}
+          </button>
+        </div>
+        <div class="contest-problem-fields">
+          <div
+            v-for="(item, index) in form.problems"
+            :key="index"
+            class="contest-problem-input"
+          >
+            <label
+              >{{ $t('contest.problemLabel')
+              }}<input v-model="item.label" required maxlength="16"
+            /></label>
+            <label
+              >{{ $t('contest.problemSlug')
+              }}<input v-model="item.problemSlug" required
+            /></label>
+            <label
+              >{{ $t('contest.points')
+              }}<input
+                v-model.number="item.points"
+                type="number"
+                min="0"
+                required
+            /></label>
+            <label
+              >{{ $t('contest.maxSubmissions')
+              }}<input
+                v-model.number="item.maxSubmissions"
+                type="number"
+                min="0"
+            /></label>
+            <button
+              type="button"
+              class="secondary"
+              :disabled="form.problems.length < 2"
+              :aria-label="$t('contest.removeProblem', { label: item.label })"
+              @click="form.problems.splice(index, 1)"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+        <label v-if="editing"
+          >{{ $t('problemEditor.reason')
+          }}<input v-model="form.reason" required maxlength="2048"
+        /></label>
+        <div class="form-actions">
+          <button class="primary" type="submit" :disabled="saving">
+            {{ $t(editing ? 'common.save' : 'common.create') }}
+          </button>
+        </div>
+      </fieldset>
+    </form>
+    <div v-else class="card status-card">{{ $t('contest.editForbidden') }}</div>
   </section>
 </template>
+
 <style scoped>
-form {
+.contest-form {
+  padding: 24px;
+}
+.contest-form fieldset {
+  display: grid;
+  gap: 20px;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.contest-form label {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 7px;
+  min-width: 0;
 }
-label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.contest-form input,
+.contest-form select,
+.contest-form textarea {
+  width: 100%;
+  box-sizing: border-box;
 }
-.checkbox-label {
+.contest-form .checkbox-label {
   flex-direction: row;
+  align-items: center;
+}
+.contest-form .checkbox-label input {
+  width: auto;
+}
+.contest-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.problem-heading,
+.form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.problem-heading h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.contest-problem-fields {
+  display: grid;
+  gap: 12px;
+}
+.contest-problem-input {
+  display: grid;
+  grid-template-columns: 70px minmax(100px, 1fr) 90px 110px 36px;
+  gap: 10px;
+  align-items: end;
+}
+.contest-problem-input button {
+  height: 40px;
+  padding: 4px;
+}
+.form-actions {
+  justify-content: flex-end;
+}
+@media (max-width: 680px) {
+  .contest-form {
+    padding: 16px;
+  }
+  .contest-form-grid {
+    grid-template-columns: 1fr;
+  }
+  .contest-problem-input {
+    grid-template-columns: 60px minmax(0, 1fr) 36px;
+  }
+  .contest-problem-input label:nth-child(3),
+  .contest-problem-input label:nth-child(4) {
+    grid-row: 2;
+  }
+  .contest-problem-input button {
+    grid-column: 3;
+    grid-row: 1;
+  }
 }
 </style>

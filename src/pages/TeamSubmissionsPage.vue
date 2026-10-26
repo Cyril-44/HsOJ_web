@@ -21,11 +21,12 @@ const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
 const subjectFilter = ref<'all' | 'personal' | 'team'>('all')
 
-const FILTERS: Array<{ value: 'all' | 'personal' | 'team'; labelKey: string }> = [
-  { value: 'all', labelKey: 'problem.all' },
-  { value: 'personal', labelKey: 'submission.scope.mine' },
-  { value: 'team', labelKey: 'team.subjectTeam' },
-]
+const FILTERS: Array<{ value: 'all' | 'personal' | 'team'; labelKey: string }> =
+  [
+    { value: 'all', labelKey: 'problem.all' },
+    { value: 'personal', labelKey: 'submission.scope.mine' },
+    { value: 'team', labelKey: 'team.subjectTeam' },
+  ]
 
 /** 团队主体提交：submission.teamId == 本团队；个人提交：零 UUID/空。 */
 function isTeamSubject(item: SubmissionView): boolean {
@@ -76,19 +77,12 @@ onMounted(() => {
         </p>
         <h1>{{ $t('team.tabs.submissions') }}</h1>
       </div>
-      <button
-        class="secondary"
-        type="button"
-        @click="load"
-      >
+      <button class="secondary" type="button" @click="load">
         {{ $t('common.retry') }}
       </button>
     </div>
 
-    <div
-      v-if="!canView"
-      class="card status-card"
-    >
+    <div v-if="!canView" class="card status-card">
       {{ $t('team.forbidden') }}
     </div>
 
@@ -97,7 +91,10 @@ onMounted(() => {
         <button
           v-for="filter in FILTERS"
           :key="filter.value"
-          :class="['submission-scope-tab', { active: subjectFilter === filter.value }]"
+          :class="[
+            'submission-scope-tab',
+            { active: subjectFilter === filter.value },
+          ]"
           type="button"
           @click="subjectFilter = filter.value"
         >
@@ -106,22 +103,13 @@ onMounted(() => {
         <span class="muted scope-hint">{{ $t('team.submissionsHint') }}</span>
       </div>
 
-      <div
-        v-if="isLoading"
-        class="card status-card"
-      >
+      <div v-if="isLoading" class="card status-card">
         {{ $t('common.loading') }}
       </div>
-      <div
-        v-else-if="filtered.length === 0"
-        class="card status-card"
-      >
+      <div v-else-if="filtered.length === 0" class="card status-card">
         {{ $t('common.empty') }}
       </div>
-      <div
-        v-else
-        class="card data-table"
-      >
+      <div v-else class="card data-table">
         <div class="data-row data-head team-sub-grid">
           <span>{{ $t('submission.subject') }}</span>
           <span>{{ $t('problem.slug') }}</span>
@@ -140,29 +128,47 @@ onMounted(() => {
           :to="`/submissions/${item.id}`"
         >
           <span>
-            <span
-              v-if="subjectLabel(item).key"
-              class="team-subject-badge"
-            >{{ $t(subjectLabel(item).key) }}</span>
-            <span
-              v-else
-              class="mono"
-            >{{ (subjectLabel(item).userId ?? '').slice(0, 8) }}</span>
+            <span v-if="subjectLabel(item).key" class="team-subject-badge">{{
+              $t(subjectLabel(item).key)
+            }}</span>
+            <span v-else class="mono">{{
+              (subjectLabel(item).userId ?? '').slice(0, 8)
+            }}</span>
           </span>
           <span class="mono">{{ item.problemSlug }}</span>
           <span>{{ item.language }}</span>
           <span>
             <VerdictBadge
+              v-if="item.resultVisibility !== 'compile_only'"
               size="sm"
               :verdict-code="item.currentRevision.verdictCode"
               :verdict="item.currentRevision.verdict"
               :status="item.currentRevision.status"
             />
+            <span v-else class="muted">{{
+              $t('contest.resultsHiddenShort')
+            }}</span>
           </span>
-          <span>{{ formatScore(item.currentRevision.score) }} pts</span>
-          <span>{{ item.currentRevision.totalTimeMs }} ms</span>
-          <span>{{ item.currentRevision.maxTimeMs ?? 0 }} ms</span>
-          <span>{{ Math.round(item.currentRevision.peakMemoryKb / 1024) }} MiB</span>
+          <span>{{
+            item.resultVisibility === 'compile_only'
+              ? '—'
+              : `${formatScore(item.currentRevision.score)} pts`
+          }}</span>
+          <span>{{
+            item.resultVisibility === 'compile_only'
+              ? '—'
+              : `${item.currentRevision.totalTimeMs} ms`
+          }}</span>
+          <span>{{
+            item.resultVisibility === 'compile_only'
+              ? '—'
+              : `${item.currentRevision.maxTimeMs ?? 0} ms`
+          }}</span>
+          <span>{{
+            item.resultVisibility === 'compile_only'
+              ? '—'
+              : `${Math.round(item.currentRevision.peakMemoryKb / 1024)} MiB`
+          }}</span>
           <span>{{ $t('common.view') }}</span>
         </RouterLink>
       </div>

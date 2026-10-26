@@ -104,6 +104,7 @@ export type SubmissionProgress = {
 }
 
 export type SubmissionRevision = {
+  resultVisibility?: 'full' | 'compile_only'
   id: string
   revisionNo: number
   trigger: 'submit' | 'rejudge' | 'appeal' | 'admin'
@@ -137,6 +138,7 @@ export type SubmissionRevision = {
 }
 
 export type Submission = {
+  contestId?: string
   id: string
   userId: string
   teamId?: string | null
@@ -149,6 +151,9 @@ export type Submission = {
 }
 
 export type SubmissionView = Submission & {
+  resultVisibility?: 'full' | 'compile_only'
+  caseFilesAvailable?: boolean
+  canRejudge?: boolean
   answers?: {
     name: string
     fileId: string

@@ -24,6 +24,7 @@ import { useI18n } from 'vue-i18n'
  * answer/output/checker，通信题 input/answer/stageAOutput/output/stderr/checker。
  */
 const props = defineProps<{
+  filesAvailable?: boolean
   cases: SubmissionCaseResult[]
   subtaskResults?: SubmissionSubtaskResult[]
   /** 下载文件名用：题号（problem slug）。 */
@@ -44,12 +45,25 @@ const { t } = useI18n()
 onBeforeUnmount(() => controller.abort())
 
 async function loadPreviews(caseId: string) {
-  const item = props.cases.find(item => item.caseId === caseId)
-  if (!item?.artifacts || isCompilationCase(item) || ['queued', 'running', 'pending'].includes(item.status) || loadingPreviews.value.has(caseId) || filePreviews.value[caseId]) return
+  if (props.filesAvailable === false) return
+  const item = props.cases.find((item) => item.caseId === caseId)
+  if (
+    !item?.artifacts ||
+    isCompilationCase(item) ||
+    ['queued', 'running', 'pending'].includes(item.status) ||
+    loadingPreviews.value.has(caseId) ||
+    filePreviews.value[caseId]
+  )
+    return
   loadingPreviews.value.add(caseId)
   failedPreviews.value.delete(caseId)
   try {
-    const data = await submissionApi.casePreviews(props.submissionId, props.revisionId, caseId, controller.signal)
+    const data = await submissionApi.casePreviews(
+      props.submissionId,
+      props.revisionId,
+      caseId,
+      controller.signal,
+    )
     if (!data.artifacts) throw new Error('Missing case previews')
     filePreviews.value[caseId] = data
   } catch {
@@ -59,22 +73,38 @@ async function loadPreviews(caseId: string) {
   }
 }
 
-watch(() => props.cases, () => { for (const id of expandedCaseIds.value) void loadPreviews(id) })
+watch(
+  () => props.cases,
+  () => {
+    for (const id of expandedCaseIds.value) void loadPreviews(id)
+  },
+)
 
-function artifactOf(item: SubmissionCaseResult, key: keyof SubmissionArtifacts): SubmissionArtifact | undefined {
+function artifactOf(
+  item: SubmissionCaseResult,
+  key: keyof SubmissionArtifacts,
+): SubmissionArtifact | undefined {
   const stored = item.artifacts?.[key]
   const preview = filePreviews.value[item.caseId]?.artifacts[key]
-  return stored && preview?.status === 'ready' ? { ...stored, ...preview } : stored
+  return stored && preview?.status === 'ready'
+    ? { ...stored, ...preview }
+    : stored
 }
 
-function previewText(item: SubmissionCaseResult, key: keyof SubmissionArtifacts): string {
+function previewText(
+  item: SubmissionCaseResult,
+  key: keyof SubmissionArtifacts,
+): string {
   const preview = filePreviews.value[item.caseId]?.artifacts[key]
-  if (preview?.status === 'forbidden') return t('submission.artifact.previewForbidden')
-  if (preview?.status === 'unavailable') return t('submission.artifact.previewUnavailable')
+  if (preview?.status === 'forbidden')
+    return t('submission.artifact.previewForbidden')
+  if (preview?.status === 'unavailable')
+    return t('submission.artifact.previewUnavailable')
   const value = artifactOf(item, key)?.preview
   if (value !== undefined) return value || t('submission.artifact.emptyFile')
   if (loadingPreviews.value.has(item.caseId)) return t('common.loading')
-  if (failedPreviews.value.has(item.caseId)) return t('submission.artifact.previewUnavailable')
+  if (failedPreviews.value.has(item.caseId))
+    return t('submission.artifact.previewUnavailable')
   return t('submission.artifact.noPreview')
 }
 
@@ -134,6 +164,7 @@ const groups = computed<Group[]>(() => {
 })
 
 function toggleExpand(caseId: string) {
+  if (props.filesAvailable === false) return
   const next = new Set(expandedCaseIds.value)
   if (next.has(caseId)) next.delete(caseId)
   else next.add(caseId)
@@ -147,7 +178,12 @@ function retryPreviews(caseId: string) {
 }
 
 function previewsFailed(caseId: string) {
-  return failedPreviews.value.has(caseId) || Object.values(filePreviews.value[caseId]?.artifacts ?? {}).some(item => item?.status === 'unavailable')
+  return (
+    failedPreviews.value.has(caseId) ||
+    Object.values(filePreviews.value[caseId]?.artifacts ?? {}).some(
+      (item) => item?.status === 'unavailable',
+    )
+  )
 }
 
 /** 工件展示目录（仅渲染存在的工件，label 由 i18n 提供）。 */
@@ -289,6 +325,7 @@ function formatBytes(bytes?: number): string {
         <button
           class="case-row"
           type="button"
+          :disabled="filesAvailable === false"
           @click="toggleExpand(item.caseId)"
         >
           <span class="mono case-no">#{{ item.caseNo }}</span>
@@ -300,32 +337,49 @@ function formatBytes(bytes?: number): string {
           />
           <span class="case-score">
             {{ formatScore(item.score) }}
-            <template v-if="item.maxScore !== undefined">/ {{ formatScore(item.maxScore) }}</template>
+            <template v-if="item.maxScore !== undefined"
+              >/ {{ formatScore(item.maxScore) }}</template
+            >
             pts
           </span>
           <span
             class="case-stat"
-            :title="item.stageATimeMs !== undefined ? $t('submission.communicationTiming', { a: item.stageATimeMs, b: item.stageBTimeMs ?? 0, total: item.timeMs }) : undefined"
-          >{{ item.timeMs }} ms</span>
+            :title="
+              item.stageATimeMs !== undefined
+                ? $t('submission.communicationTiming', {
+                    a: item.stageATimeMs,
+                    b: item.stageBTimeMs ?? 0,
+                    total: item.timeMs,
+                  })
+                : undefined
+            "
+            >{{ item.timeMs }} ms</span
+          >
           <span class="case-stat">{{ formatMemory(item.memoryKb) }}</span>
           <span
+            v-if="filesAvailable !== false"
             class="case-toggle"
             aria-hidden="true"
-          >{{
-            expandedCaseIds.has(item.caseId) ? '▴' : '▾'
-          }}</span>
+            >{{ expandedCaseIds.has(item.caseId) ? '▴' : '▾' }}</span
+          >
         </button>
 
         <!-- 展开详情：持久化工件（1KiB 截断预览 + 下载） -->
         <div
-          v-if="expandedCaseIds.has(item.caseId)"
+          v-if="filesAvailable !== false && expandedCaseIds.has(item.caseId)"
           class="case-detail"
         >
           <p
             v-if="item.stageATimeMs !== undefined"
             class="communication-timing"
           >
-            {{ $t('submission.communicationTiming', { a: item.stageATimeMs, b: item.stageBTimeMs ?? 0, total: item.timeMs }) }}
+            {{
+              $t('submission.communicationTiming', {
+                a: item.stageATimeMs,
+                b: item.stageBTimeMs ?? 0,
+                total: item.timeMs,
+              })
+            }}
           </p>
           <p
             v-if="props.testdataDownloads === false"
@@ -337,26 +391,17 @@ function formatBytes(bytes?: number): string {
             v-if="item.message && !isCompilationCase(item)"
             class="case-message"
             role="status"
-          >{{
-            item.message
-          }}</pre>
+            >{{ item.message }}</pre>
           <p
             v-if="item.checkerMessage && !isCompilationCase(item)"
             class="case-checker-message"
           >
             checker: {{ item.checkerMessage }}
           </p>
-          <p
-            v-if="item.exitCode !== 0"
-            class="muted"
-          >
+          <p v-if="item.exitCode !== 0" class="muted">
             exit={{ item.exitCode
-            }}<template v-if="item.signal">
-              signal={{ item.signal }}
-            </template>
-            <template v-if="item.sandbox">
-              · {{ item.sandbox }}
-            </template>
+            }}<template v-if="item.signal"> signal={{ item.signal }} </template>
+            <template v-if="item.sandbox"> · {{ item.sandbox }} </template>
           </p>
 
           <button
@@ -385,8 +430,8 @@ function formatBytes(bytes?: number): string {
                 <span
                   v-if="
                     artifactOf(item, field.key)?.bytes !== undefined ||
-                      artifactOf(item, field.key)?.captureTruncated ||
-                      artifactOf(item, field.key)?.truncated
+                    artifactOf(item, field.key)?.captureTruncated ||
+                    artifactOf(item, field.key)?.truncated
                   "
                   class="muted"
                 >
@@ -394,7 +439,8 @@ function formatBytes(bytes?: number): string {
                   <template
                     v-if="artifactOf(item, field.key)?.captureTruncated"
                   >
-                    · {{ $t('workspaceUpdates.captureTruncated') }}</template>
+                    · {{ $t('workspaceUpdates.captureTruncated') }}</template
+                  >
                   <template v-if="artifactOf(item, field.key)?.truncated">
                     · {{ $t('submission.artifact.truncated') }}
                   </template>
@@ -418,7 +464,9 @@ function formatBytes(bytes?: number): string {
                   }}
                 </button>
               </div>
-              <pre class="mono case-artifact-preview">{{ previewText(item, field.key) }}</pre>
+              <pre class="mono case-artifact-preview">{{
+                previewText(item, field.key)
+              }}</pre>
             </div>
           </div>
         </div>
@@ -480,6 +528,11 @@ function formatBytes(bytes?: number): string {
   border: none;
   cursor: pointer;
   text-align: left;
+}
+
+.case-row:disabled {
+  opacity: 1;
+  cursor: default;
 }
 
 .case-no {
@@ -568,12 +621,32 @@ function formatBytes(bytes?: number): string {
   color: var(--danger, #e5484d);
 }
 @media (max-width: 700px) {
-  .case-row { grid-template-columns: 32px minmax(0, 1fr) auto 20px; }
-  .case-no { grid-column: 1; grid-row: 1 / 3; }
-  .case-row > :nth-child(2) { grid-column: 2; grid-row: 1; }
-  .case-score { grid-column: 3; grid-row: 1; }
-  .case-row > :nth-child(4) { grid-column: 2; grid-row: 2; }
-  .case-row > :nth-child(5) { grid-column: 3; grid-row: 2; }
-  .case-toggle { grid-column: 4; grid-row: 1 / 3; }
+  .case-row {
+    grid-template-columns: 32px minmax(0, 1fr) auto 20px;
+  }
+  .case-no {
+    grid-column: 1;
+    grid-row: 1 / 3;
+  }
+  .case-row > :nth-child(2) {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .case-score {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .case-row > :nth-child(4) {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .case-row > :nth-child(5) {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .case-toggle {
+    grid-column: 4;
+    grid-row: 1 / 3;
+  }
 }
 </style>
