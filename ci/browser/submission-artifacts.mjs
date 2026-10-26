@@ -8,9 +8,11 @@ const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const user = { id: id(1), role: 'admin', email: 'preview@example.com', displayName: 'Preview author', isActive: true, preferredLocale: 'zh-CN' }
 const token = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
 const compiler = '\x1b[1mmain.cpp:1:2:\x1b[0m \x1b[1;31merror:\x1b[0m missing ;\n\x1b[32m  ^~~\x1b[0m\n<img src=x onerror="window.badMarkup=true">\n\x1b]8;;https://example.org\x1b\\link text\x1b]8;;\x1b\\\x1b[31'
-const caseResult = { caseId: id(5), caseNo: 1, status: 'done', verdict: 'accepted', verdictCode: 'accepted', score: 100, maxScore: 100, timeMs: 1, wallTimeMs: 1, memoryKb: 100, exitCode: 0,
-  artifacts: { input: { fileId: id(6), bytes: 5000, truncated: false }, output: { fileId: id(7), bytes: 4096, truncated: true }, answer: { fileId: id(8), bytes: 0, truncated: false } } }
-const oldRevision = { id: id(3), revisionNo: 1, verdict: 'accepted', verdictCode: 'accepted', status: 'done', score: 100, maxScore: 100, totalTimeMs: 1, peakMemoryKb: 100, createdAt: '2026-10-24T00:00:00Z', finishedAt: '2026-10-24T00:00:01Z', cases: [caseResult] }
+const checkerMessage = 'CHECKER-DIAGNOSTIC\n' + 'c'.repeat(3000) + '\nRAW-CHECKER-TAIL'
+const checkerPreview = checkerMessage.slice(0, 1024)
+const caseResult = { caseId: id(5), caseNo: 1, status: 'done', verdict: 'wrong_answer', verdictCode: 'wrong_answer', score: 0, maxScore: 100, timeMs: 1, wallTimeMs: 1, memoryKb: 100, exitCode: 0, message: checkerMessage, checkerMessage,
+  artifacts: { input: { fileId: id(6), bytes: 5000, truncated: false }, output: { fileId: id(7), bytes: 4096, truncated: true }, answer: { fileId: id(8), bytes: 0, truncated: false }, checkerOutput: { fileId: id(10), bytes: checkerMessage.length, preview: checkerPreview, truncated: true } } }
+const oldRevision = { id: id(3), revisionNo: 1, verdict: 'wrong_answer', verdictCode: 'wrong_answer', status: 'done', score: 0, maxScore: 100, totalTimeMs: 1, peakMemoryKb: 100, createdAt: '2026-10-24T00:00:00Z', finishedAt: '2026-10-24T00:00:01Z', cases: [caseResult] }
 let current = { ...oldRevision, id: id(4), revisionNo: 2, verdict: 'compile_error', verdictCode: 'compile_error', message: compiler, compileOutput: { preview: compiler, truncated: true, bytes: 5000, fileId: id(9) }, cases: [{ ...caseResult, verdict: 'compile_error', verdictCode: 'compile_error', message: compiler, artifacts: undefined }] }
 let denyInput = false, failPreview = true
 const previewRequests = []
@@ -36,6 +38,7 @@ try {
         input: denyInput ? { status: 'forbidden', bytes: 5000, truncated: false } : { status: 'ready', preview: historical ? 'original input' : 'i'.repeat(1023), bytes: 5000, truncated: true },
         output: { status: 'ready', preview: 'o'.repeat(1024), bytes: 4096, truncated: true },
         answer: { status: 'ready', preview: '', bytes: 0, truncated: false },
+        checkerOutput: { status: 'ready', preview: checkerPreview, bytes: checkerMessage.length, truncated: true },
       } }
     }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
@@ -71,6 +74,15 @@ try {
   current = { ...oldRevision, id: id(4), revisionNo: 2 }
   await page.reload()
   await page.locator('.case-row').click()
+  const assertSingleChecker = async () => {
+    const detail = page.locator('.case-detail')
+    assert.equal((await detail.innerText()).split('CHECKER-DIAGNOSTIC').length - 1, 1, 'checker diagnostic repeated outside its file preview')
+    assert.equal(await detail.locator('.case-checker-message').count(), 0)
+    assert.equal(await detail.locator('.case-message').count(), 0, 'checker was repeated as a generic error message')
+    assert.equal((await detail.locator('.case-artifact-preview').last().innerText()).length, 1024)
+    assert(!(await detail.innerText()).includes('RAW-CHECKER-TAIL'), 'raw checker bypassed the preview limit')
+  }
+  await assertSingleChecker()
   await page.getByRole('button', { name: '重新加载预览', exact: true }).click()
   const previews = page.locator('.case-artifact-preview')
   await previews.nth(0).filter({ hasText: /^i+$/ }).waitFor()
@@ -80,21 +92,34 @@ try {
   assert.equal(await page.getByText('（无预览内容）', { exact: true }).count(), 0)
   assert((await page.locator('.case-artifact').first().innerText()).includes('已截断'))
   assert.equal(previewRequests.length, 2, 'expected one batch read and one manual retry')
+  await assertSingleChecker()
   await page.locator('.case-row').click()
   await page.locator('.case-row').click()
   assert.equal(previewRequests.length, 2, 'reopening a testcase repeated the preview request')
+  await assertSingleChecker()
   await page.locator('.tabs button').nth(2).click()
   await page.locator('.submission-revision-grid button').click()
   await page.locator('.case-row').click()
   await page.getByText('original input', { exact: true }).waitFor()
+  await assertSingleChecker()
   assert(previewRequests.at(-1).includes(`/revisions/${oldRevision.id}/`), 'history fetched current files')
   denyInput = true
   await page.reload()
   await page.locator('.case-row').click()
   await page.getByText('无权预览此测试文件', { exact: true }).waitFor()
   assert.equal((await page.locator('.case-artifact-preview').nth(1).innerText()).length, 1024)
+  await assertSingleChecker()
+  current = { ...current, cases: [{ ...caseResult, message: 'Independent runtime diagnostic' }] }
+  await page.reload()
+  await page.locator('.case-row').click()
+  await page.locator('.case-message').getByText('Independent runtime diagnostic', { exact: true }).waitFor()
+  assert.equal((await page.locator('.case-detail').innerText()).split('CHECKER-DIAGNOSTIC').length - 1, 1)
+  current = { ...current, cases: [{ ...caseResult, verdict: 'accepted', verdictCode: 'accepted', score: 100, message: undefined }] }
+  await page.reload()
+  await page.locator('.case-row').click()
+  await assertSingleChecker()
   await page.setViewportSize({ width: 390, height: 844 })
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'preview layout overflows mobile viewport')
   assert.deepEqual(errors, [])
-  console.log('Submission artifacts: independent 1 KiB previews, UTF-8 boundary, empty files, permission state, retry, pinned history, one compilation panel and safe ANSI colours passed')
+  console.log('Submission artifacts: independent 1 KiB previews, UTF-8 boundary, empty files, permission state, retry, pinned history, one checker panel, distinct runtime diagnostics, one compilation panel and safe ANSI colours passed')
 } finally { await browser.close() }

@@ -388,16 +388,15 @@ function formatBytes(bytes?: number): string {
             {{ $t('submission.artifact.historyDownloadsDisabled') }}
           </p>
           <pre
-            v-if="item.message && !isCompilationCase(item)"
+            v-if="
+              item.message &&
+              !isCompilationCase(item) &&
+              (!item.artifacts?.checkerOutput ||
+                item.message !== item.checkerMessage)
+            "
             class="case-message"
             role="status"
             >{{ item.message }}</pre>
-          <p
-            v-if="item.checkerMessage && !isCompilationCase(item)"
-            class="case-checker-message"
-          >
-            checker: {{ item.checkerMessage }}
-          </p>
           <p v-if="item.exitCode !== 0" class="muted">
             exit={{ item.exitCode
             }}<template v-if="item.signal"> signal={{ item.signal }} </template>
@@ -562,12 +561,6 @@ function formatBytes(bytes?: number): string {
 .history-download-note {
   font-size: 12px;
   margin: 6px 0 0;
-}
-
-.case-checker-message {
-  font-size: 13px;
-  margin: 8px 0 4px;
-  color: #b8860b;
 }
 
 .case-artifacts {
