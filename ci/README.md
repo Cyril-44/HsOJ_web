@@ -113,3 +113,10 @@ Fully Open 不请求测试点文件以及窄屏布局。不连接真实验证码
 `BROWSER_RECAPTCHA_SITE_KEY=fixture bash ci/browser/run.sh ci/browser/temporary-submissions.mjs`
 使用本地 Google/API fixture 验证单题多字段排序与页码、测试点配对、完整字节、失败重试保留输入、
 每次整批提交只申请一次 token，以及用户/博客目录单页搜索；不写入真实业务数据。
+
+`ci/browser/refresh-cookie-protocol.mjs` 由相邻 API 的真实 fixture 驱动。
+安装依赖和 Chromium 后，在 `api/` 运行
+`HSOJ_BROWSER_SESSIONS=1 go test -race ./internal/api -run '^TestProductionRefreshCookieInBrowser$' -count=1 -v`。
+使用非 localhost 测试域名验证 production HTTP、直接 HTTPS、HTTPS 代理的实际 Cookie
+存储、短令牌过期刷新、轮换、浏览器恢复和退出；鉴权请求不拦截、Cookie 不伪造。
+现有 `login-persistence.mjs` 另行验证前端自动刷新和临时网络失败保留状态。
