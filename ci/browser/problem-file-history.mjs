@@ -24,7 +24,7 @@ try {
     const request = route.request()
     const url = new URL(request.url())
     if (!url.pathname.startsWith('/api/')) return route.continue()
-    const path = url.pathname.replace(/^\/api/, '')
+    const path = url.pathname.replace(/^\/api/, '').replace(/\/editor$/, '')
     let data = { items: [] }
     if (request.method() === 'GET') reads.push(path)
     if (path === '/auth/me') data = user

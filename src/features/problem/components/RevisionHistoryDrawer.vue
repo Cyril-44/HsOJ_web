@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { ProblemDetail, ProblemRevision } from '../types'
+import { problemApi } from '../api'
+import type { ProblemEditorSnapshot, ProblemRevision } from '../types'
 import { selectContent, availableContents } from '../statement'
 import {
   testdataWorkspaceApi,
@@ -23,7 +24,7 @@ import { getApiErrorMessage } from '../../../shared/api/http'
  */
 const props = defineProps<{
   open: boolean
-  problem: ProblemDetail | null
+  problem: ProblemEditorSnapshot | null
   slug: string
   /** 恢复中的修订 id（禁用按钮用）。 */
   restoringId?: string
@@ -36,19 +37,41 @@ const { t } = useI18n()
 const { locale } = useLocale()
 const auth = useAuthStore()
 
-const revisions = computed(() =>
-  [...(props.problem?.revisions ?? [])].sort(
-    (a, b) => b.revisionNo - a.revisionNo,
-  ),
-)
+const revisions = ref<ProblemRevision[]>([])
+const historyLoading = ref(false)
+const historyError = ref('')
 const selected = ref<ProblemRevision | null>(null)
 const previewTab = ref<'statement' | 'config' | 'testdata'>('statement')
 const previewBranch = ref('')
-
+let historyRequest = 0
+async function loadHistory() {
+  const request = ++historyRequest
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    const result = await problemApi.revisions(props.slug)
+    if (request !== historyRequest) return
+    revisions.value = result.items
+    selected.value =
+      result.items.find((item) => item.id === selected.value?.id) ??
+      result.items[0] ??
+      null
+  } catch (error) {
+    if (request === historyRequest)
+      historyError.value = getApiErrorMessage(error)
+  } finally {
+    if (request === historyRequest) historyLoading.value = false
+  }
+}
 watch(
-  () => props.open,
-  (open) => {
-    if (open && !selected.value) selected.value = revisions.value[0] ?? null
+  [() => props.open, () => props.slug, () => props.problem?.currentRevisionId],
+  ([open]) => {
+    if (open) void loadHistory()
+    else {
+      historyRequest++
+      selected.value = null
+      revisions.value = []
+    }
   },
 )
 watch(selected, () => {
@@ -177,6 +200,13 @@ function startResize(event: PointerEvent) {
       <div class="history-drawer-body">
         <!-- 修订列表 -->
         <div class="history-list">
+          <p v-if="historyLoading" role="status">{{ $t('common.loading') }}</p>
+          <div v-else-if="historyError" role="alert">
+            {{ historyError }}
+            <button type="button" @click="loadHistory">
+              {{ $t('common.retry') }}
+            </button>
+          </div>
           <button
             v-for="revision in revisions"
             :key="revision.id"

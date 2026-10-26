@@ -103,3 +103,7 @@ Google API 与业务接口均由本地 fixture 模拟，验证九类与子项勾
 `ci/browser/contest-workflow.mjs` 使用本地 fixture 验证赛制默认零值、管理员编辑、真假罚时设置、
 可选排行榜、三个选项卡、赛内私有题跳转与侧栏、专用提交入口、CSP 仅编译信息、
 Fully Open 不请求测试点文件以及窄屏布局。不连接真实验证码或写入业务数据。
+
+`ci/browser/problem-read-performance.mjs` 验证指定题库的第一页不等待目录、无重复列表请求，
+编辑快照先显示且不读取历史/测试数据，延迟或失败的题型/语言目录不覆盖输入，
+目录、历史和快照的独立重试，以及历史只在打开抽屉时加载。全部使用本地 API fixture。

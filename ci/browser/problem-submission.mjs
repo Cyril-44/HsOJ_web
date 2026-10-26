@@ -39,7 +39,7 @@ try {
     const request = route.request()
     const pathname = new URL(request.url()).pathname
     if (!pathname.startsWith('/api/')) return route.continue()
-    const path = pathname.replace(/^\/api/, '')
+    const path = pathname.replace(/^\/api/, '').replace(/\/editor$/, '')
     const method = request.method()
     const body = request.postData() ? request.postDataJSON() : undefined
     if (!['GET', 'HEAD'].includes(method) && path !== '/auth/refresh') writes.push({ path, method, body })
@@ -86,6 +86,7 @@ try {
         : { ...current, isGloballyExposed: body.exposed }
       problems.set(data.slug, data)
     }
+    else if (/^\/problems\/[^/]+\/revisions$/.test(path)) data = { items: problems.get(path.split('/')[2]).revisions }
     else if (path.endsWith('/testdata/draft')) {
       if (method === 'PUT') { draft = { ...body, version: draft.version + 1 }; recordDraft() }
       data = draft

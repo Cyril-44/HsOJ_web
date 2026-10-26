@@ -1,4 +1,6 @@
 import type { ProblemDetail } from './types'
+type PermissionProblem = Pick<ProblemDetail, 'ownerId' | 'permissions'> &
+  Partial<Pick<ProblemDetail, 'grants'>>
 
 /**
  * 当前用户能否编辑/管理该题目：出题人、平台管理员，或持有未过期的
@@ -6,7 +8,7 @@ import type { ProblemDetail } from './types'
  * 近似——真权限仍由后端裁决，这里只控制按钮显隐与前置提示）。
  */
 export function canManageProblem(
-  problem: ProblemDetail | null | undefined,
+  problem: PermissionProblem | null | undefined,
   user: { id: string; role: string } | null | undefined,
 ): boolean {
   if (!problem || !user) return false
@@ -25,7 +27,7 @@ export function canManageProblem(
 }
 
 export function canAssignProblemPermissions(
-  problem: ProblemDetail | null | undefined,
+  problem: PermissionProblem | null | undefined,
   user: { id: string; role: string } | null | undefined,
 ): boolean {
   if (!problem || !user) return false

@@ -159,6 +159,9 @@ export type ProblemDetail = ProblemSummary & {
   permissions?: { edit: boolean; assignPermissions: boolean }
 }
 
+/** Current editable state; histories and grants have separate read endpoints. */
+export type ProblemEditorSnapshot = Omit<ProblemDetail, 'revisions' | 'grants'>
+
 export type BatchProblemGrants = {
   subjects?: { kind: 'user' | 'team'; id: string }[]
   permissions?: ('view' | 'edit')[]

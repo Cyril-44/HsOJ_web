@@ -22,7 +22,7 @@ try{
  const context=await browser.newContext({viewport:{width:1440,height:1000}})
  await context.addInitScript(token=>{localStorage.setItem('oj.accessToken',token);localStorage.setItem('oj.locale','zh-CN');localStorage.setItem('oj.theme','dark');localStorage.setItem('oj.submission.disableAdvancedEditor','true')},token)
  await context.route(/\/api\//,async route=>{
-  const request=route.request(),url=new URL(request.url()),path=url.pathname.slice(4),method=request.method()
+  const request=route.request(),url=new URL(request.url()),path=url.pathname.slice(4).replace(/\/editor$/, ''),method=request.method()
   if(!url.pathname.startsWith('/api/'))return route.continue()
   requests.push(path)
   let data={items:[]}

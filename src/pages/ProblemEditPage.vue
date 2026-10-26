@@ -17,7 +17,7 @@ import type {
   LanguageCatalogEntry,
   LocalizedContent,
   ProblemBank,
-  ProblemDetail,
+  ProblemEditorSnapshot,
   ProblemDifficulty,
   ProblemLanguage,
   ProblemRevision,
@@ -28,10 +28,7 @@ import type {
 import LanguageManager from '../features/problem/components/LanguageManager.vue'
 import TestdataWorkspacePanel from '../features/problem/components/TestdataWorkspacePanel.vue'
 import ProblemGrantsPanel from '../features/problem/components/ProblemGrantsPanel.vue'
-import {
-  DEFAULT_PROBLEM_LANGUAGES,
-  LANGUAGE_CATALOG,
-} from '../features/problem/problem-languages'
+import { DEFAULT_PROBLEM_LANGUAGES } from '../features/problem/problem-languages'
 import {
   testdataWorkspaceApi,
   workspaceFromSnapshot,
@@ -139,7 +136,7 @@ function goBack() {
 
 const banks = ref<ProblemBank[]>([])
 const types = ref<ProblemType[]>([])
-const problem = ref<ProblemDetail | null>(null)
+const problem = ref<ProblemEditorSnapshot | null>(null)
 usePageTitle(
   () =>
     selectContent(problem.value?.currentRevision?.branches ?? [], '')?.title,
@@ -537,7 +534,7 @@ async function discardDraft() {
   await load()
 }
 
-function applyProblem(detail: ProblemDetail, clearStash = true) {
+function applyProblem(detail: ProblemEditorSnapshot, clearStash = true) {
   acknowledgedJudgeConfig.value = null
   problem.value = detail
   const revision = detail.currentRevision
@@ -575,29 +572,46 @@ function applyProblem(detail: ProblemDetail, clearStash = true) {
   if (clearStash) clearDraftStash()
 }
 
-async function loadReferenceData() {
-  const [bankResult, typeResult] = await Promise.all([
-    problemApi.banks(),
-    problemApi.types(),
-  ])
-  banks.value = bankResult.items.filter((item) => item.isEnabled)
-  types.value = typeResult.items.filter((item) => item.isEnabled)
-  // 语言目录：后端端点未上线时回退内置目录。
-  languageCatalog.value = await problemApi
-    .languageCatalog()
-    .then((result) => result.items)
-    .catch(() => LANGUAGE_CATALOG)
+const initialLoadFailed = ref(false)
+const referencesLoading = ref(false)
+const referenceError = ref('')
+async function loadReferenceData(session = editorSession) {
+  referencesLoading.value = true
+  referenceError.value = ''
+  const jobs = [
+    problemApi.banks().then((result) => {
+      if (session === editorSession)
+        banks.value = result.items.filter((item) => item.isEnabled)
+    }),
+    problemApi.types().then((result) => {
+      if (session === editorSession)
+        types.value = result.items.filter((item) => item.isEnabled)
+    }),
+    problemApi.languageCatalog().then((result) => {
+      if (session === editorSession) languageCatalog.value = result.items
+    }),
+  ]
+  const results = await Promise.allSettled(jobs)
+  if (session !== editorSession) return
+  const failure = results.find((result) => result.status === 'rejected')
+  if (failure?.status === 'rejected')
+    referenceError.value = getApiErrorMessage(failure.reason)
+  referencesLoading.value = false
 }
 
 async function load() {
-  editorSession++
+  const session = ++editorSession
+  const target = slug.value
+  initialLoadFailed.value = false
   isLoading.value = true
+  problem.value = null
   errorMessage.value = ''
-  // applyProblem 会清掉手稿暂存，先取出原始手稿再加载。
   const rawDraft = localStorage.getItem(draftKey.value)
+  const references = loadReferenceData(session)
   try {
-    await loadReferenceData()
     if (isNew.value) {
+      await references
+      if (session !== editorSession) return
       slugValue.value = ''
       bankId.value =
         banks.value.find((item) => item.isPrimary)?.id ??
@@ -610,21 +624,26 @@ async function load() {
       selectedBranchId.value = seed.id
       tagDraft.value = []
       difficulty.value = 0
-      languageDraft.value = DEFAULT_PROBLEM_LANGUAGES.map((l) => ({ ...l }))
+      languageDraft.value = DEFAULT_PROBLEM_LANGUAGES.map((item) => ({
+        ...item,
+      }))
     } else {
-      applyProblem(await problemApi.detail(slug.value))
+      const snapshot = await problemApi.editor(target)
+      if (session !== editorSession) return
+      applyProblem(snapshot)
     }
-    // 基线 = 服务端内容；随后尝试恢复手稿（恢复态记入手稿快照，不立刻重存）。
     draftBaseline = JSON.stringify(serializeDraftState())
     draftSavedSnapshot = ''
     if (rawDraft) applyRestoredDraft(rawDraft)
   } catch (error: unknown) {
+    if (session !== editorSession) return
+    initialLoadFailed.value = true
     errorMessage.value = getApiErrorMessage(
       error,
       t('problemEditor.errors.loadFailed'),
     )
   } finally {
-    isLoading.value = false
+    if (session === editorSession) isLoading.value = false
   }
 }
 
@@ -667,7 +686,7 @@ function buildUpdatePayload(
   return hasChanges ? payload : null
 }
 
-async function ensureCurrentRevisionIsPublished(detail: ProblemDetail) {
+async function ensureCurrentRevisionIsPublished(detail: ProblemEditorSnapshot) {
   const revision = detail.currentRevision
   const alreadyCurrentAndActive =
     revision.state === 'active' &&
@@ -1083,6 +1102,9 @@ onBeforeRouteUpdate(async (to) => {
 })
 
 let serverAutosaveTimer = 0
+watch(slug, () => {
+  if (!isNew.value) void load()
+})
 onMounted(() => {
   void load()
   draftTimer = window.setInterval(autosaveTick, DRAFT_INTERVAL_MS)
@@ -1097,11 +1119,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="page problem-editor-page">
-    <a
-      class="back-link"
-      href="javascript:void(0)"
-      @click.prevent="goBack"
-    >
+    <a class="back-link" href="javascript:void(0)" @click.prevent="goBack">
       ← {{ isNew ? $t('problem.list') : $t('problem.detail') }}
     </a>
 
@@ -1115,9 +1133,7 @@ onBeforeUnmount(() => {
         </h1>
       </div>
       <p class="muted editor-status">
-        <template v-if="isSaving">
-          {{ $t('common.loading') }}…
-        </template>
+        <template v-if="isSaving"> {{ $t('common.loading') }}… </template>
         <template
           v-else-if="revisionDirty || metaChanged() || testdataPanel?.dirty"
         >
@@ -1215,11 +1231,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div
-      v-if="restoredDraftAt"
-      class="card draft-restored"
-      role="status"
-    >
+    <div v-if="restoredDraftAt" class="card draft-restored" role="status">
       <span>
         {{
           $t('problemEditor.draft.restored', {
@@ -1227,20 +1239,21 @@ onBeforeUnmount(() => {
           })
         }}
       </span>
-      <button
-        type="button"
-        class="secondary"
-        @click="discardDraft"
-      >
+      <button type="button" class="secondary" @click="discardDraft">
         {{ $t('problemEditor.draft.discard') }}
       </button>
     </div>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
+    </div>
+    <div
+      v-else-if="initialLoadFailed"
+      class="card status-card editor-load-error"
+    >
+      <button type="button" class="secondary" @click="load">
+        {{ $t('common.retry') }}
+      </button>
     </div>
     <template v-else>
       <div class="editor-workspace">
@@ -1291,6 +1304,28 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="editor-panel">
+          <div
+            v-if="
+              (editorPanel === 'config' || isNew) &&
+              (referencesLoading || referenceError)
+            "
+            class="status-card"
+            role="status"
+          >
+            <template v-if="referencesLoading">{{
+              $t('common.loading')
+            }}</template>
+            <template v-else
+              >{{ referenceError }}
+              <button
+                type="button"
+                class="secondary"
+                @click="loadReferenceData()"
+              >
+                {{ $t('common.retry') }}
+              </button></template
+            >
+          </div>
           <form
             v-if="editorPanel === 'config'"
             class="card form-grid"
@@ -1314,14 +1349,11 @@ onBeforeUnmount(() => {
                     pattern="[a-z0-9][a-z0-9_\-]+"
                     minlength="2"
                     maxlength="128"
-                  >
+                  />
                 </label>
                 <label>
                   {{ $t('problemEditor.fields.bank') }}
-                  <select
-                    v-model="bankId"
-                    :disabled="!isNew"
-                  >
+                  <select v-model="bankId" :disabled="!isNew">
                     <option
                       v-for="bank in banks"
                       :key="bank.id"
@@ -1350,7 +1382,7 @@ onBeforeUnmount(() => {
                     type="number"
                     min="0"
                     step="1"
-                  >
+                  />
                 </label>
               </div>
             </div>
@@ -1416,17 +1448,14 @@ onBeforeUnmount(() => {
 
           <template v-else-if="editorPanel === 'statement'">
             <!-- 新建态：本页只收集 slug + 题面，其余配置创建后在完整编辑页填。 -->
-            <label
-              v-if="isNew"
-              class="new-problem-slug"
-            >
+            <label v-if="isNew" class="new-problem-slug">
               {{ $t('problemEditor.fields.slug') }}
               <input
                 v-model="slugValue"
                 pattern="[a-z0-9][a-z0-9_\-]+"
                 maxlength="64"
                 required
-              >
+              />
             </label>
             <div class="tabs language-tabs">
               <div
@@ -1451,24 +1480,23 @@ onBeforeUnmount(() => {
                     @keydown.esc.prevent="cancelRename"
                     @blur="commitRename"
                     @click.stop
-                  >
+                  />
                 </template>
                 <template v-else>
                   <span
                     class="branch-tab-name"
                     :title="$t('problemEditor.renameHint')"
-                  >{{ form.branch }}</span>
-                  <span
-                    v-if="form.language"
-                    class="branch-tab-lang"
-                  >{{
+                    >{{ form.branch }}</span
+                  >
+                  <span v-if="form.language" class="branch-tab-lang">{{
                     form.language
                   }}</span>
                   <span
                     class="branch-tab-close"
                     :title="$t('problemEditor.removeBranch')"
                     @click.stop="removeBranch(form)"
-                  >×</span>
+                    >×</span
+                  >
                 </template>
               </div>
               <button
@@ -1481,10 +1509,7 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <section
-              v-if="selectedForm"
-              class="card locale-editor"
-            >
+            <section v-if="selectedForm" class="card locale-editor">
               <div
                 class="statement-title"
                 :class="{ 'has-title-error': !selectedForm.title.trim() }"
@@ -1503,7 +1528,7 @@ onBeforeUnmount(() => {
                       : undefined
                   "
                   required
-                >
+                />
               </div>
               <p
                 v-if="!selectedForm.title.trim()"
@@ -1550,7 +1575,7 @@ onBeforeUnmount(() => {
                       class="secondary"
                       :disabled="
                         branchForms.indexOf(selectedForm) ===
-                          branchForms.length - 1
+                        branchForms.length - 1
                       "
                       :title="$t('problemEditor.moveBranchRight')"
                       @click="moveBranch(selectedForm, 1)"

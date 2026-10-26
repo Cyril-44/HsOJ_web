@@ -37,7 +37,7 @@ try {
     }).observe(document, { childList: true, subtree: true })
   }, token)
   await context.route(/\/api\//, async route => {
-    const request = route.request(), url = new URL(request.url()), path = url.pathname.slice(4), method = request.method()
+    const request = route.request(), url = new URL(request.url()), path = url.pathname.slice(4).replace(/\/editor$/, ''), method = request.method()
     if (!url.pathname.startsWith('/api/')) return route.continue()
     let data = { items: [] }
     if (path === '/auth/me') data = actor

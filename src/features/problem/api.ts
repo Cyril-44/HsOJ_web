@@ -6,6 +6,7 @@ import type {
   ProblemBankInput,
   ProblemCreateRequest,
   ProblemDetail,
+  ProblemEditorSnapshot,
   ProblemGrant,
   ProblemGrantInput,
   ProblemMetaUpdateRequest,
@@ -73,6 +74,8 @@ export const problemApi = {
     ),
   create: (payload: ProblemCreateRequest) =>
     unwrapResponse<ProblemDetail>(http.post('/problems', payload)),
+  editor: (slug: string) =>
+    unwrapResponse<ProblemEditorSnapshot>(http.get(`/problems/${slug}/editor`)),
   detail: (slug: string) =>
     unwrapResponse<ProblemDetail>(http.get(`/problems/${slug}`)),
   update: (slug: string, payload: ProblemUpdateRequest) =>

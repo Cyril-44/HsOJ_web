@@ -26,7 +26,9 @@ const router = useRouter()
 const errorMessage = useNotificationMessage('error')
 /** 筛选状态与 URL 双向同步（?search=&visibility=&banks=&tags=），
  * 从详情/编辑页返回时可完整追溯。 */
-const keyword = ref(typeof route.query.search === 'string' ? route.query.search : '')
+const keyword = ref(
+  typeof route.query.search === 'string' ? route.query.search : '',
+)
 const visibility = ref<ProblemVisibility | 'all'>(
   ['public', 'unlisted', 'private', 'archived'].includes(
     String(route.query.visibility),
@@ -88,7 +90,9 @@ const {
         : { domainId: domainId.value }),
       q: keyword.value.trim() || undefined,
       difficulty: difficulty.value ?? undefined,
-      tags: selectedTags.value.length ? selectedTags.value.join(',') : undefined,
+      tags: selectedTags.value.length
+        ? selectedTags.value.join(',')
+        : undefined,
       visibility: visibility.value === 'all' ? undefined : visibility.value,
       bankIds: selectedBankIds.value.length
         ? selectedBankIds.value.join(',')
@@ -124,7 +128,6 @@ function syncQueryToUrl() {
   void router.replace({ query })
 }
 
-
 /** 任一筛选变化（深层）都会改变签名字符串。 */
 const filterSignature = computed(() =>
   JSON.stringify([
@@ -158,9 +161,7 @@ watch(page, (value) => {
 })
 
 function localized(revision: ProblemRevision) {
-  return (
-    selectContent(revision.branches, '')
-  )
+  return selectContent(revision.branches, '')
 }
 
 function tags(problem: ProblemSummary) {
@@ -173,7 +174,9 @@ async function loadBanks() {
   banks.value = bankResult.items.filter((bank) => bank.isEnabled)
   // 默认只选主题库；无 isPrimary 标记时回退为全选（不限题库）。
   if (selectedBankIds.value.length === 0 && !bankTouched.value) {
-    const primary = banks.value.filter((bank) => bank.isPrimary).map((bank) => bank.id)
+    const primary = banks.value
+      .filter((bank) => bank.isPrimary)
+      .map((bank) => bank.id)
     selectedBankIds.value =
       primary.length > 0 ? primary : banks.value.map((bank) => bank.id)
   }
@@ -216,13 +219,11 @@ function removeTag(tag: string) {
 }
 
 onMounted(async () => {
-  try {
-    await loadBanks()
-  } catch (error: unknown) {
+  const catalog = loadBanks().catch((error: unknown) => {
     errorMessage.value = getApiErrorMessage(error)
-    return
-  }
+  })
   void loadTagCandidates()
+  if (!bankTouched.value) await catalog
   await load(initialPage)
   primingFilters = false
 })
@@ -243,25 +244,19 @@ onMounted(async () => {
         </p>
         <h1>{{ $t('problem.list') }}</h1>
       </div>
-      <RouterLink
-        class="primary"
-        :to="domainPath('/problems/new')"
-      >
+      <RouterLink class="primary" :to="domainPath('/problems/new')">
         {{ $t('common.create') }}
       </RouterLink>
     </div>
 
-    <form
-      class="filter-bar card"
-      @submit.prevent
-    >
+    <form class="filter-bar card" @submit.prevent>
       <label>
         {{ $t('common.search') }}
         <input
           v-model="keyword"
           type="search"
           :placeholder="$t('problem.searchPlaceholder')"
-        >
+        />
       </label>
       <label>
         {{ $t('problem.visibility') }}
@@ -297,13 +292,10 @@ onMounted(async () => {
               :aria-label="$t('problem.removeTag', { name: tag })"
               @click.prevent="removeTag(tag)"
               @keydown.enter.prevent="removeTag(tag)"
-            >×</span>
+              >×</span
+            >
           </label>
-          <button
-            type="button"
-            class="bank-chip"
-            @click="openTagModal"
-          >
+          <button type="button" class="bank-chip" @click="openTagModal">
             ＋ {{ $t('problem.selectTags') }}
           </button>
         </div>
@@ -330,12 +322,11 @@ onMounted(async () => {
               type="checkbox"
               :value="bank.id"
               @change="bankTouched = true"
-            >
+            />
             {{ bank.displayName }}
-            <span
-              v-if="bank.isPrimary"
-              class="bank-chip-primary"
-            >{{ $t('problem.primaryBank') }}</span>
+            <span v-if="bank.isPrimary" class="bank-chip-primary">{{
+              $t('problem.primaryBank')
+            }}</span>
           </label>
         </div>
       </div>
@@ -347,39 +338,22 @@ onMounted(async () => {
           min="0"
           step="1"
           :placeholder="$t('problem.difficultyUnrated')"
-        >
+        />
       </label>
-      <button
-        class="secondary"
-        type="button"
-        @click="reload"
-      >
+      <button class="secondary" type="button" @click="reload">
         {{ $t('common.retry') }}
       </button>
     </form>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
-    <div
-      v-else-if="hasError"
-      class="card status-card"
-    >
-      <button
-        class="primary"
-        type="button"
-        @click="reload"
-      >
+    <div v-else-if="hasError" class="card status-card">
+      <button class="primary" type="button" @click="reload">
         {{ $t('common.retry') }}
       </button>
     </div>
-    <div
-      v-else-if="problems.length === 0"
-      class="card status-card"
-    >
+    <div v-else-if="problems.length === 0" class="card status-card">
       {{ $t('problem.noProblems') }}
     </div>
     <template v-else>
@@ -390,8 +364,12 @@ onMounted(async () => {
           <span>{{ $t('problem.name') }}</span>
           <span>{{ $t('problem.tags') }}</span>
           <span class="problem-stat-col">{{ $t('problem.difficulty') }}</span>
-          <span class="problem-stat-col">{{ $t('problem.stats.submissions') }}</span>
-          <span class="problem-stat-col">{{ $t('problem.stats.acceptanceRate') }}</span>
+          <span class="problem-stat-col">{{
+            $t('problem.stats.submissions')
+          }}</span>
+          <span class="problem-stat-col">{{
+            $t('problem.stats.acceptanceRate')
+          }}</span>
         </div>
         <RouterLink
           v-for="problem in problems"
@@ -401,8 +379,14 @@ onMounted(async () => {
         >
           <span
             class="problem-status-col problem-status"
-            :class="problem.myStatus ? `problem-status--${problem.myStatus}` : ''"
-            :title="problem.myStatus ? $t(`problem.myStatus.${problem.myStatus}`) : undefined"
+            :class="
+              problem.myStatus ? `problem-status--${problem.myStatus}` : ''
+            "
+            :title="
+              problem.myStatus
+                ? $t(`problem.myStatus.${problem.myStatus}`)
+                : undefined
+            "
           >
             <template v-if="problem.myStatus === 'solved'">✓</template>
             <template v-else-if="problem.myStatus === 'attempted'">✗</template>
@@ -412,7 +396,8 @@ onMounted(async () => {
             <span
               v-if="problem.isGloballyExposed"
               :title="$t('problem.isGloballyExposed')"
-            >🌐</span>
+              >🌐</span
+            >
             {{ localized(problem.currentRevision)?.title ?? problem.slug }}
           </span>
           <span class="problem-tags">
@@ -428,10 +413,7 @@ onMounted(async () => {
             >
               {{ tag }}
             </span>
-            <span
-              v-if="tags(problem).length === 0"
-              class="muted"
-            >—</span>
+            <span v-if="tags(problem).length === 0" class="muted">—</span>
           </span>
           <span class="problem-stat-col">
             {{ difficultyBadge(problem.difficulty) || '—' }}
@@ -439,7 +421,9 @@ onMounted(async () => {
           <span class="problem-stat-col">
             {{ problem.stats?.submissionCount ?? '—' }}
           </span>
-          <span class="problem-stat-col">{{ acceptancePercent(problem.stats) }}</span>
+          <span class="problem-stat-col">{{
+            acceptancePercent(problem.stats)
+          }}</span>
         </RouterLink>
       </div>
       <PaginationBar

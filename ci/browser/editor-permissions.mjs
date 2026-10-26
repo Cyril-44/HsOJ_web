@@ -27,7 +27,7 @@ try {
     const request = route.request()
     const pathname = new URL(request.url()).pathname
     if (!pathname.startsWith('/api/')) return route.continue()
-    const path = pathname.replace(/^\/api/, '')
+    const path = pathname.replace(/^\/api/, '').replace(/\/editor$/, '')
     requests.push(path)
     const method = request.method()
     if (!['GET', 'HEAD'].includes(method) && path !== '/auth/refresh') writes.push({ path, body: request.postDataJSON() })
