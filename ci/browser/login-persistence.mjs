@@ -19,7 +19,7 @@ const fresh = jwt(Math.floor(Date.now() / 1000) + 3600)
 let refreshes = 0
 const requests = []
 let unavailable = false
-let revisions = [{ id: 'initial', revisionNo: 1, persistenceDays: 30, changedBy: user.id, reason: 'initial configuration', createdAt: new Date().toISOString() }]
+let revisions = [{ id: 'initial', revisionNo: 1, persistenceDays: 30, registrationEnabled: true, changedBy: user.id, reason: 'initial configuration', createdAt: new Date().toISOString() }]
 
 const browser = await chromium.launch({ headless: true })
 try {
@@ -45,12 +45,12 @@ try {
       data = { items: [...revisions].reverse() }
     } else if (path === '/admin/auth/settings' && request.method() === 'PATCH') {
       const payload = request.postDataJSON()
-      assert(payload.reason.trim())
-      revisions.push({ ...revisions[0], id: `revision-${revisions.length + 1}`, revisionNo: revisions.length + 1, persistenceDays: payload.persistenceDays, reason: payload.reason })
+      assert(payload.reason.trim()); assert.equal(payload.expectedRevision,revisions.at(-1).revisionNo)
+      revisions.push({ ...revisions[0], id: `revision-${revisions.length + 1}`, revisionNo: revisions.length + 1, persistenceDays: payload.persistenceDays, registrationEnabled: payload.registrationEnabled, reason: payload.reason })
       data = revisions.at(-1)
     } else if (path.endsWith('/restore')) {
       const payload = request.postDataJSON()
-      assert(payload.reason.trim())
+      assert(payload.reason.trim()); assert.equal(payload.expectedRevision,revisions.at(-1).revisionNo)
       revisions.push({ ...revisions[0], id: `revision-${revisions.length + 1}`, revisionNo: revisions.length + 1, reason: payload.reason })
       data = revisions.at(-1)
     } else if (path === '/admin/auth/settings') {

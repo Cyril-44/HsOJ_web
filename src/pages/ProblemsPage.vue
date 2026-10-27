@@ -8,7 +8,6 @@ import type {
   ProblemBank,
   ProblemRevision,
   ProblemSummary,
-  ProblemVisibility,
 } from '../features/problem/types'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
@@ -17,10 +16,12 @@ import {
   difficultyBadge,
 } from '../features/problem/problem-meta'
 import { useServerPagination } from '../shared/composables/useServerPagination'
+import AccessSummaryBadge from '../features/problem/components/AccessSummaryBadge.vue'
+import { useAuthStore } from '../features/auth/stores/auth'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import TagSelectModal from '../features/problem/components/TagSelectModal.vue'
 
-const { domainPath, profile, kind, domainId } = useDomain()
+const { domainPath, profile, kind, domainId, isPersonalWorkspace } = useDomain()
 const route = useRoute()
 const router = useRouter()
 const errorMessage = useNotificationMessage('error')
@@ -29,12 +30,18 @@ const errorMessage = useNotificationMessage('error')
 const keyword = ref(
   typeof route.query.search === 'string' ? route.query.search : '',
 )
-const visibility = ref<ProblemVisibility | 'all'>(
-  ['public', 'unlisted', 'private', 'archived'].includes(
-    String(route.query.visibility),
-  )
-    ? (route.query.visibility as ProblemVisibility)
-    : 'all',
+const auth = useAuthStore()
+type ProblemScope = 'public' | 'owned' | 'shared' | 'all'
+const scope = ref<ProblemScope>(
+  ['public', 'owned', 'shared', 'all'].includes(String(route.query.scope))
+    ? (route.query.scope as ProblemScope)
+    : isPersonalWorkspace.value
+      ? 'owned'
+      : kind.value === 'team'
+        ? 'all'
+        : auth.user?.role === 'admin'
+          ? 'all'
+          : 'public',
 )
 function stringList(value: unknown): string[] {
   return typeof value === 'string' && value
@@ -85,15 +92,13 @@ const {
   kind: 'problems',
   fetchPage: (target, size) =>
     problemApi.list({
-      ...(kind.value === 'global'
-        ? { domainId: '0' }
-        : { domainId: domainId.value }),
+      ...(kind.value === 'team' ? { domainId: domainId.value } : {}),
       q: keyword.value.trim() || undefined,
       difficulty: difficulty.value ?? undefined,
       tags: selectedTags.value.length
         ? selectedTags.value.join(',')
         : undefined,
-      visibility: visibility.value === 'all' ? undefined : visibility.value,
+      scope: scope.value,
       bankIds: selectedBankIds.value.length
         ? selectedBankIds.value.join(',')
         : undefined,
@@ -109,7 +114,7 @@ function syncQueryToUrl() {
   const query: Record<string, string> = {}
   const text = keyword.value.trim()
   if (text) query.search = text
-  if (visibility.value !== 'all') query.visibility = visibility.value
+  query.scope = scope.value
   // banks 三态：不出现 = 默认仅主库；all = 显式不限；否则为钉死列表。
   if (bankTouched.value)
     query.banks = selectedBankIds.value.length
@@ -121,7 +126,7 @@ function syncQueryToUrl() {
   const current = route.query
   const same =
     (current.search ?? '') === (query.search ?? '') &&
-    (current.visibility ?? '') === (query.visibility ?? '') &&
+    (current.scope ?? '') === (query.scope ?? '') &&
     (current.banks ?? '') === (query.banks ?? '') &&
     (current.tags ?? '') === (query.tags ?? '')
   if (same) return
@@ -132,7 +137,7 @@ function syncQueryToUrl() {
 const filterSignature = computed(() =>
   JSON.stringify([
     keyword.value.trim(),
-    visibility.value,
+    scope.value,
     selectedBankIds.value,
     selectedTags.value,
     difficulty.value ?? 'all',
@@ -237,7 +242,7 @@ onMounted(async () => {
           {{
             kind === 'global'
               ? $t('problem.title')
-              : kind === 'personal'
+              : isPersonalWorkspace
                 ? $t('domain.personal')
                 : `${$t('domain.team')} · ${profile?.name ?? ''}`
           }}
@@ -259,13 +264,15 @@ onMounted(async () => {
         />
       </label>
       <label>
-        {{ $t('problem.visibility') }}
-        <select v-model="visibility">
-          <option value="all">{{ $t('problem.all') }}</option>
-          <option value="public">public</option>
-          <option value="unlisted">unlisted</option>
-          <option value="private">private</option>
-          <option value="archived">archived</option>
+        {{ $t('problemScope.range') }}
+        <select v-model="scope">
+          <option
+            v-for="value in ['public', 'owned', 'shared', 'all']"
+            :key="value"
+            :value="value"
+          >
+            {{ $t(`problemScope.${value}`) }}
+          </option>
         </select>
       </label>
       <div class="bank-filter">
@@ -393,13 +400,12 @@ onMounted(async () => {
           </span>
           <span class="mono">{{ problem.slug }}</span>
           <span class="problem-name">
-            <span
-              v-if="problem.isGloballyExposed"
-              :title="$t('problem.isGloballyExposed')"
-              >🌐</span
-            >
             {{ localized(problem.currentRevision)?.title ?? problem.slug }}
           </span>
+          <AccessSummaryBadge
+            v-if="auth.user?.role === 'admin'"
+            :summary="problem.accessSummary"
+          />
           <span class="problem-tags">
             <span
               v-for="tag in tags(problem)"

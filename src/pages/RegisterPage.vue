@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { useI18n } from 'vue-i18n'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
@@ -34,6 +34,7 @@ const captchaReady = computed(
 const { t } = useI18n()
 const router = useRouter()
 const auth = useAuthStore()
+onMounted(() => auth.loadCapabilities())
 const displayName = ref('')
 const email = ref('')
 const password = ref('')
@@ -41,7 +42,12 @@ const confirmPassword = ref('')
 const errorMessage = useNotificationMessage('error')
 
 async function register() {
-  if (auth.isLoading || !captchaReady.value) return
+  if (
+    auth.isLoading ||
+    !captchaReady.value ||
+    auth.registrationEnabled !== true
+  )
+    return
   errorMessage.value = ''
   // UI 层数据审计：先前端核验（规则与 openapi RegisterRequest 对齐），
   // 不合法不发起请求，错误信息具体到字段。
@@ -66,6 +72,7 @@ async function register() {
     await router.push('/problems')
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error, t('auth.registerFailed'))
+    void auth.loadCapabilities()
   } finally {
     captchaRef.value?.reset()
     captchaToken.value = ''
@@ -76,13 +83,21 @@ async function register() {
 <template>
   <section class="login-card">
     <div>
-      <p class="eyebrow">
-        HsOJ
-      </p>
+      <p class="eyebrow">HsOJ</p>
       <h1>{{ $t('auth.registerTitle') }}</h1>
     </div>
 
-    <form @submit.prevent="register">
+    <p v-if="auth.capabilitiesError" role="alert">
+      {{ t('errors.requestFailed') }}
+      <button type="button" @click="auth.loadCapabilities()">
+        {{ t('common.retry') }}
+      </button>
+    </p>
+    <p v-else-if="auth.registrationEnabled === false" role="status">
+      {{ t('auth.registrationClosed') }}
+      <RouterLink to="/login">{{ t('auth.backToLogin') }}</RouterLink>
+    </p>
+    <form v-if="auth.registrationEnabled === true" @submit.prevent="register">
       <label>
         {{ $t('auth.displayName') }}
         <input
@@ -90,7 +105,7 @@ async function register() {
           autocomplete="nickname"
           required
           maxlength="128"
-        >
+        />
       </label>
       <label>
         {{ $t('auth.email') }}
@@ -100,7 +115,7 @@ async function register() {
           autocomplete="email"
           required
           maxlength="320"
-        >
+        />
       </label>
       <label>
         {{ $t('auth.password') }}
@@ -111,7 +126,7 @@ async function register() {
           required
           minlength="12"
           maxlength="72"
-        >
+        />
         <small class="muted">{{ $t('auth.passwordHint') }}</small>
       </label>
       <label>
@@ -122,17 +137,11 @@ async function register() {
           autocomplete="new-password"
           required
           minlength="12"
-        >
+        />
       </label>
-      <p
-        v-if="policyFailed"
-        role="alert"
-      >
+      <p v-if="policyFailed" role="alert">
         {{ $t('errors.requestFailed') }}
-        <button
-          type="button"
-          @click="reloadPolicy"
-        >
+        <button type="button" @click="reloadPolicy">
           {{ $t('common.retry') }}
         </button>
       </p>
@@ -149,10 +158,7 @@ async function register() {
       >
         {{ auth.isLoading ? $t('common.loading') : $t('auth.register') }}
       </button>
-      <RouterLink
-        class="secondary-action"
-        to="/login"
-      >
+      <RouterLink class="secondary-action" to="/login">
         {{ $t('auth.backToLogin') }}
       </RouterLink>
     </form>

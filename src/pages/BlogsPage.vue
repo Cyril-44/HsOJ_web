@@ -9,14 +9,17 @@ import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
+import { useAuthStore } from '../features/auth/stores/auth'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 
 /** 博客目录：全域与团队复用；搜索、可见性、排序和分页由服务端完成。 */
-const { domainId, domainPath, isGlobal, profile } = useDomain()
+const { domainId, domainPath, isGlobal, profile, isPersonalWorkspace } =
+  useDomain()
 /** 公开性由归属域推导（全域=public、团队=domain、个人=private），不可选择。 */
 
 const errorMessage = useNotificationMessage('error')
 
+const auth = useAuthStore()
 const keyword = ref('')
 const sort = ref<'createdAt' | 'updatedAt' | 'title'>('createdAt')
 const order = ref<'asc' | 'desc'>('desc')
@@ -44,12 +47,17 @@ const {
         q: keyword.value.trim() || undefined,
         sort: sort.value,
         order: order.value,
-        domainId: domainId.value,
+        domainId: isPersonalWorkspace.value ? undefined : domainId.value,
+        authorId: isPersonalWorkspace.value ? auth.user?.id : undefined,
         visibility: visibility.value === 'all' ? undefined : visibility.value,
         page,
         pageSize,
       })
-      .then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+      .then((result) => {
+        errorMessage.value = ''
+        return result
+      })
+      .catch((cause) => {
         errorMessage.value = getApiErrorMessage(cause)
         throw cause
       }),
@@ -82,10 +90,7 @@ onMounted(load)
         <h1>{{ $t('blog.title') }}</h1>
       </div>
       <PermissionGuard permission="blog.create">
-        <RouterLink
-          class="primary"
-          :to="domainPath('/blogs/new')"
-        >
+        <RouterLink class="primary" :to="domainPath('/blogs/new')">
           {{ $t('blog.newPost') }}
         </RouterLink>
         <template #fallback>
@@ -97,10 +102,7 @@ onMounted(load)
     <!-- 发布博客 -->
 
     <!-- 筛选 -->
-    <form
-      class="filter-bar card"
-      @submit.prevent="load"
-    >
+    <form class="filter-bar card" @submit.prevent="load">
       <label>
         {{ $t('common.search') }}
         <input
@@ -108,7 +110,7 @@ onMounted(load)
           type="search"
           maxlength="256"
           :placeholder="$t('blog.searchPlaceholder')"
-        >
+        />
       </label>
       <label>
         {{ $t('common.sort') }}
@@ -138,18 +140,12 @@ onMounted(load)
           <option value="private">{{ $t('blog.visibilityPrivate') }}</option>
         </select>
       </label>
-      <button
-        class="secondary"
-        type="submit"
-      >
+      <button class="secondary" type="submit">
         {{ $t('common.search') }}
       </button>
     </form>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
     <div
@@ -159,10 +155,7 @@ onMounted(load)
       {{ $t('common.empty') }}
     </div>
 
-    <div
-      v-else
-      class="card blog-list"
-    >
+    <div v-else class="card blog-list">
       <RouterLink
         v-for="item in items"
         :key="item.id"
@@ -181,11 +174,9 @@ onMounted(load)
           <span
             v-if="item.moderationState !== 'published'"
             class="blog-badge blog-badge--muted"
-          >{{ $t(`moderation.${item.moderationState}`) }}</span>
-          <span
-            v-if="item.visibility !== 'public'"
-            class="blog-badge"
-          >{{
+            >{{ $t(`moderation.${item.moderationState}`) }}</span
+          >
+          <span v-if="item.visibility !== 'public'" class="blog-badge">{{
             $t(visibilityLabels[item.visibility])
           }}</span>
           <span class="mono blog-slug">{{ item.slug }}</span>

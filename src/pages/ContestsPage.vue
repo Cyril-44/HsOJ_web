@@ -8,6 +8,7 @@ import { useDomain } from '../shared/domain/useDomain'
 import { canCreateInDomainKind } from '../shared/domain/role-catalog'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
+import { useAuthStore } from '../features/auth/stores/auth'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 
 /**
@@ -16,10 +17,12 @@ import PaginationBar from '../shared/components/PaginationBar.vue'
  * + 域种类规则；比赛时间为本地时区展示；游标分页被拉全后转为
  * 客户端数字分页（50 个/页）。
  */
-const { domainId, domainPath, kind, profile, can } = useDomain()
+const { domainId, domainPath, kind, profile, can, isPersonalWorkspace } =
+  useDomain()
 
 const errorMessage = useNotificationMessage('error')
 
+const auth = useAuthStore()
 const keyword = ref('')
 const sort = ref<'createdAt' | 'startsAt'>('startsAt')
 const order = ref<'asc' | 'desc'>('asc')
@@ -46,7 +49,8 @@ const {
         q: keyword.value.trim() || undefined,
         sort: sort.value,
         order: order.value,
-        domainId: domainId.value,
+        domainId: isPersonalWorkspace.value ? undefined : domainId.value,
+        ownerId: isPersonalWorkspace.value ? auth.user?.id : undefined,
         page,
         pageSize,
       })
@@ -84,7 +88,7 @@ onMounted(load)
           {{
             kind === 'global'
               ? $t('domain.global')
-              : kind === 'personal'
+              : isPersonalWorkspace
                 ? $t('domain.personal')
                 : `${$t('domain.team')} · ${profile?.name ?? ''}`
           }}
@@ -103,17 +107,10 @@ onMounted(load)
     <!-- 创建比赛 -->
 
     <!-- 筛选 -->
-    <form
-      class="filter-bar card"
-      @submit.prevent="load"
-    >
+    <form class="filter-bar card" @submit.prevent="load">
       <label>
         {{ $t('common.search') }}
-        <input
-          v-model="keyword"
-          type="search"
-          maxlength="256"
-        >
+        <input v-model="keyword" type="search" maxlength="256" />
       </label>
       <label>
         {{ $t('common.sort') }}
@@ -131,18 +128,12 @@ onMounted(load)
           <option value="desc">{{ $t('common.orderDesc') }}</option>
         </select>
       </label>
-      <button
-        class="secondary"
-        type="submit"
-      >
+      <button class="secondary" type="submit">
         {{ $t('common.search') }}
       </button>
     </form>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
     <div
@@ -152,10 +143,7 @@ onMounted(load)
       {{ $t('common.empty') }}
     </div>
 
-    <div
-      v-else
-      class="contest-card-list"
-    >
+    <div v-else class="contest-card-list">
       <RouterLink
         v-for="item in items"
         :key="item.id"
@@ -169,7 +157,8 @@ onMounted(load)
               v-if="item.visibility === 'global'"
               class="contest-badge contest-badge--global"
               :title="$t('contest.globalVisibility')"
-            >🌐</span>
+              >🌐</span
+            >
           </span>
           <span class="muted contest-card-meta">
             {{ formatTime(item.startsAt) }} ~ {{ formatTime(item.endsAt) }} ·

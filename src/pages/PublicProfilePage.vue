@@ -20,7 +20,10 @@ async function load() {
   try {
     profile.value = await authApi.publicProfile(userId.value)
   } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error, t('profile.notFoundOrInvisible'))
+    errorMessage.value = getApiErrorMessage(
+      error,
+      t('profile.notFoundOrInvisible'),
+    )
   } finally {
     isLoading.value = false
   }
@@ -31,53 +34,31 @@ onMounted(load)
 
 <template>
   <section class="page">
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
-    <div
-      v-else-if="errorMessage"
-      class="card status-card"
-    >
-      <button
-        class="primary"
-        type="button"
-        @click="load"
-      >
+    <div v-else-if="errorMessage" class="card status-card">
+      <button class="primary" type="button" @click="load">
         {{ $t('common.retry') }}
       </button>
     </div>
-    <article
-      v-else-if="profile"
-      class="card profile-card"
-    >
+    <article v-else-if="profile" class="card profile-card">
       <img
         v-if="profile.avatarUrl"
         :src="profile.avatarUrl"
         alt=""
         class="profile-avatar"
-      >
-      <div
-        v-else
-        class="profile-avatar placeholder-avatar"
-        aria-hidden="true"
-      >
+      />
+      <div v-else class="profile-avatar placeholder-avatar" aria-hidden="true">
         {{ profile.displayName.slice(0, 1).toUpperCase() }}
       </div>
       <div>
-        <p class="eyebrow">
-          {{ profile.profileVisibility }}
-        </p>
         <h1>{{ profile.displayName }}</h1>
         <p class="muted">
-          {{ $t('profile.updatedAt') }} {{ new Date(profile.updatedAt).toLocaleString() }}
+          {{ $t('profile.updatedAt') }}
+          {{ new Date(profile.updatedAt).toLocaleString() }}
         </p>
-        <blockquote
-          v-if="profile.signature"
-          class="profile-signature"
-        >
+        <blockquote v-if="profile.signature" class="profile-signature">
           {{ profile.signature }}
         </blockquote>
         <p class="pre-line">

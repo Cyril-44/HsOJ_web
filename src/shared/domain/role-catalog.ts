@@ -1,8 +1,4 @@
-import type {
-  DomainKind,
-  DomainRole,
-  PermissionCode,
-} from './types'
+import type { DomainKind, DomainRole, PermissionCode } from './types'
 
 /** 角色等级数值，仅用于比较（高等级管理低等级）。 */
 export const ROLE_LEVEL: Record<DomainRole, number> = {
@@ -33,9 +29,18 @@ export const DOMAIN_CREATABLE_OBJECTS: Record<
   DomainKind,
   readonly PermissionCode[]
 > = {
-  global: ['problem.create', 'contest.create', 'discussion.create', 'blog.create'],
-  team: ['problem.create', 'contest.create', 'discussion.create', 'blog.create'],
-  personal: ['problem.create', 'contest.create', 'blog.create'],
+  global: [
+    'problem.create',
+    'contest.create',
+    'discussion.create',
+    'blog.create',
+  ],
+  team: [
+    'problem.create',
+    'contest.create',
+    'discussion.create',
+    'blog.create',
+  ],
 }
 
 /** 域种类 + 权限位是否允许创建该对象（讨论在个人域一律禁止）。 */
@@ -62,11 +67,11 @@ export const MIN_ROLE_FOR_PERMISSION_MANAGEMENT: DomainRole = 'admin'
  * 角色默认权限基线（继承来源）。目录与后端 iam.permissions 一致；
  * 未列出的权限一律拒绝。管理员后台的「重置为默认权限」即回到此基线。
  */
-export const ROLE_DEFAULT_PERMISSIONS: Record<DomainRole, readonly PermissionCode[]> = {
+export const ROLE_DEFAULT_PERMISSIONS: Record<
+  DomainRole,
+  readonly PermissionCode[]
+> = {
   owner: [
-    'problem.view',
-    'problem.edit',
-    'problem.manage',
     'problem.create',
     'contest.view',
     'contest.create',
@@ -84,9 +89,6 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<DomainRole, readonly PermissionCod
     'domain.manage',
   ],
   super_admin: [
-    'problem.view',
-    'problem.edit',
-    'problem.manage',
     'problem.create',
     'contest.view',
     'contest.create',
@@ -104,8 +106,6 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<DomainRole, readonly PermissionCod
     'domain.manage',
   ],
   admin: [
-    'problem.view',
-    'problem.edit',
     'problem.create',
     'contest.view',
     'contest.create',
@@ -122,7 +122,6 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<DomainRole, readonly PermissionCod
     'team.join',
   ],
   member: [
-    'problem.view',
     'contest.view',
     'contest.participate',
     'discussion.view',
@@ -158,7 +157,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   {
     key: 'problem',
     labelKey: 'permissions.group.problem',
-    codes: ['problem.view', 'problem.create', 'problem.edit', 'problem.manage'],
+    codes: ['problem.create'],
   },
   {
     key: 'contest',

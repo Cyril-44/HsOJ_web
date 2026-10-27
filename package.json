@@ -13,7 +13,6 @@
     "deploy": "bash scripts/deploy.sh"
   },
   "dependencies": {
-    "@monaco-editor/loader": "^1.4.0",
     "axios": "^1.7.9",
     "dompurify": "^3.2.3",
     "highlight.js": "^11.12.0",

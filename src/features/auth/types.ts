@@ -1,7 +1,6 @@
 import type { Locale } from '../../shared/i18n/types'
 
 export type UserRole = 'user' | 'moderator' | 'admin'
-export type ProfileVisibility = 'public' | 'registered' | 'private'
 
 export type User = {
   id: string
@@ -36,7 +35,6 @@ export type PublicProfile = {
   bio: string
   signature: string
   avatarUrl: string
-  profileVisibility: ProfileVisibility
   updatedAt: string
 }
 
@@ -50,10 +48,7 @@ export type PublicUserSummary = {
 }
 
 export type ProfileUpdate = Partial<
-  Pick<
-    PublicProfile,
-    'displayName' | 'bio' | 'signature' | 'avatarUrl' | 'profileVisibility'
-  >
+  Pick<PublicProfile, 'displayName' | 'bio' | 'signature' | 'avatarUrl'>
 > & {
   reason?: string
 }

@@ -7,9 +7,11 @@
  */
 export const API_ERROR_KEYS: Record<string, string> = {
   history_conflict: 'apiError.history_conflict',
+  history_evidence_only: 'apiError.history_evidence_only',
   file_history_conflict: 'apiError.file_history_conflict',
   invalid_input: 'apiError.invalid_input',
   unauthorized: 'apiError.unauthorized',
+  registration_closed: 'auth.registrationClosed',
   forbidden: 'apiError.forbidden',
   not_found: 'apiError.not_found',
   internal_error: 'apiError.internal_error',
@@ -21,7 +23,7 @@ export const API_ERROR_KEYS: Record<string, string> = {
   email_exists: 'apiError.email_exists',
   already_registered: 'apiError.already_registered',
   invalid_credentials: 'apiError.invalid_credentials',
-  draft_conflict: 'apiError.draft_conflict',
+  revision_conflict: 'apiError.revision_conflict',
   invalid_idempotency_key: 'apiError.invalid_idempotency_key',
   idempotency_key_reused: 'apiError.idempotency_key_reused',
   idempotency_in_progress: 'apiError.idempotency_in_progress',

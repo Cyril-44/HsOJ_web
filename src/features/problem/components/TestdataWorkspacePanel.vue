@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import '../testdata-recovery'
-import { validateDraft } from '../testdata-draft'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../../../features/auth/stores/auth'
 import type { TestCaseType } from '../types'
 import { resourceGeneration } from '../../../shared/files/resources'
 import { getApiErrorMessage } from '../../../shared/api/http'
-import { problemApi } from '../api'
 import { notify } from '../../../shared/notifications/notifications'
 import TestdataWorkspaceEditor from './TestdataWorkspaceEditor.vue'
-import TestdataScoreSummary from './TestdataScoreSummary.vue'
+import { useProblemEditorSession } from '../editor-session'
 import ProblemFilesPanel from './ProblemFilesPanel.vue'
 import SplitPane from '../../../shared/components/SplitPane.vue'
 import { pairForDrop, type TreeFile } from '../file-tree'
@@ -23,7 +21,6 @@ import {
   workspaceFromSnapshot,
   workspaceSignature,
   type TestdataDocument,
-  type TestdataHistoryEntry,
   type TestdataSnapshot,
 } from '../testdata-workspace'
 
@@ -39,13 +36,18 @@ const props = defineProps<{
   problemType?: string
 }>()
 const emit = defineEmits<{
+  openHistory: []
   problemLimitsChanged: [value: { timeLimitMs: number; memoryLimitKb: number }]
   setJudgeAsset: [
-    role: 'interactor' | 'checker' | 'header' | 'harness' | 'prepend' | 'append',
+    role:
+      'interactor' | 'checker' | 'header' | 'harness' | 'prepend' | 'append',
     file: { id: string; path: string },
   ]
 }>()
-const workspaceEditor = ref<InstanceType<typeof TestdataWorkspaceEditor> | null>(null)
+const coordinator = useProblemEditorSession()
+const workspaceEditor = ref<InstanceType<
+  typeof TestdataWorkspaceEditor
+> | null>(null)
 const auth = useAuthStore()
 const { t } = useI18n()
 const document = ref(emptyWorkspace()),
@@ -56,10 +58,8 @@ const loading = ref(true),
   saving = ref(false),
   uploading = ref(false),
   paused = ref(false)
-const loadError = ref(''),
-  restoreDialog = ref<HTMLDialogElement>(),
-  history = ref<TestdataHistoryEntry[]>([])
-const restoreReasons = ref<Record<number, string>>({})
+const loadError = ref('')
+const recoveryConflict = ref(false)
 const dirty = computed(() => workspaceSignature(document.value) !== saved.value)
 /** 题型唯一来源是题目配置：题目类型变化时同步到草稿文档（保存载荷随行）。 */
 watch(
@@ -103,42 +103,15 @@ function accept(snapshot: TestdataSnapshot) {
   // 先记 saved 再同步：题型差异计入 dirty，离开守卫才会把新题型落盘。
   if (props.problemType && document.value.typeCode !== props.problemType)
     document.value.typeCode = props.problemType as TestCaseType
-  savedFileIds = collectFileIds(document.value)
 }
 
-/** 草稿引用的全部文件 id（输入/答案两侧）。 */
-function collectFileIds(doc: TestdataDocument): Set<string> {
-  const ids = new Set<string>()
-  for (const group of doc.groups)
-    for (const item of group.cases) {
-      if (item.input?.fileId) ids.add(item.input.fileId)
-      if (item.expectedOutput?.fileId) ids.add(item.expectedOutput.fileId)
-    }
-  return ids
-}
-
-/** 上次落盘版本引用的文件集合：本次保存的新增文件写入历史 reason。 */
-let savedFileIds = new Set<string>()
-function describeAddedFiles(snapshot: TestdataDocument): string {
-  const added = [...collectFileIds(snapshot)].filter(
-    (id) => !savedFileIds.has(id),
-  )
-  if (!added.length) return ''
-  const shown = added
-    .slice(0, 8)
-    .map((id) => pathById.value.get(id) ?? `#${id.slice(0, 8)}`)
-  if (added.length > 8)
-    shown.push(
-      t('testdataWorkspace.reasons.filesAddedMore', { n: added.length - 8 }),
-    )
-  return t('testdataWorkspace.reasons.filesAdded', { files: shown.join('、') })
-}
 async function load() {
   const run = ++context
   ready.value = false
   loading.value = true
   loadError.value = ''
   paused.value = false
+  recoveryConflict.value = false
   try {
     const snapshot = await testdataWorkspaceApi.read(props.slug)
     if (run !== context || !alive) return
@@ -152,6 +125,7 @@ async function load() {
       if (local.document && Array.isArray(local.document.groups)) {
         document.value = local.document
         if (local.version !== snapshot.version) {
+          recoveryConflict.value = true
           version.value = local.version
           paused.value = true
           notify(t('testdataWorkspace.recoveryConflict'), 'error')
@@ -167,75 +141,62 @@ async function load() {
     if (run === context) loading.value = false
   }
 }
-async function save(reason: string, publish = false): Promise<boolean> {
-  clearTimeout(timer)
-  if (!(workspaceEditor.value?.commitScores() ?? true)) return false
-  if (publish) {
-    const errors = validateDraft(document.value.groups)
-    if (errors.length) {
-      notify(errors.map((key) => t(key)).join('；'), 'error')
-      return false
-    }
+const unregister = coordinator.register((strict) => {
+  if (recoveryConflict.value) {
+    if (strict) throw new Error(t('problemScope.recoveryConflict'))
+    return null
   }
-  while (pending) {
-    if (!(await pending)) return false
+  if (!ready.value || !dirty.value || loading.value) return null
+  if (uploading.value || !(workspaceEditor.value?.commitScores() ?? true)) {
+    if (strict) throw new Error(t('testdataWorkspace.waitUpload'))
+    return null
   }
-  if (!ready.value || uploading.value || !auth.user) return false
-  if (!dirty.value && !publish) return true
-  const run = context,
-    session = resourceGeneration.value,
-    target = props.slug,
-    key = recoveryKey.value
   const snapshot = JSON.parse(
     JSON.stringify(document.value),
   ) as TestdataDocument
   const signature = workspaceSignature(snapshot)
-  saving.value = true
-  pending = (async () => {
-    try {
-      const filesNote = describeAddedFiles(snapshot)
-      const payload = {
-        ...workspacePayload(snapshot),
-        expectedVersion: version.value,
-        reason: filesNote ? `${reason}；${filesNote}` : reason,
-      }
-      // Prevent an in-flight upload from writing a draft after account/logout changes.
-      if (run !== context || session !== resourceGeneration.value) return false
-      const response = publish
-        ? (await testdataWorkspaceApi.publish(target, payload)).draft
-        : await testdataWorkspaceApi.save(target, payload)
-      if (run !== context || session !== resourceGeneration.value) return false
-      version.value = response.version
+  const payload = workspacePayload(snapshot)
+  return {
+    changes: {
+      testdata: { subtaskMode: payload.subtaskMode, groups: payload.groups },
+    },
+    accept: (ack) => {
+      version.value = ack.version
       saved.value = signature
-      savedFileIds = collectFileIds(snapshot)
       paused.value = false
       if (workspaceSignature(document.value) === signature)
-        localStorage.removeItem(key)
+        localStorage.removeItem(recoveryKey.value)
       else persistRecovery()
-      if (publish) notify(t('testdataWorkspace.published'), 'success')
-      return true
-    } catch (error) {
-      if (run === context) {
-        paused.value = true
-        persistRecovery()
-        notify(getApiErrorMessage(error), 'error')
-      }
+    },
+  }
+})
+async function save(reason: string): Promise<boolean> {
+  if (!ready.value || uploading.value || !auth.user) return false
+  saving.value = true
+  pending = coordinator
+    .flush(reason)
+    .then(() => true)
+    .catch((error) => {
+      paused.value = true
+      persistRecovery()
+      notify(getApiErrorMessage(error), 'error')
       return false
-    } finally {
+    })
+    .finally(() => {
       saving.value = false
-    }
-  })()
+    })
   const result = await pending
   pending = undefined
   return result
 }
+function useRecoveredDraft() {
+  recoveryConflict.value = false
+  paused.value = false
+  schedule()
+}
 function schedule() {
-  clearTimeout(timer)
   if (ready.value && dirty.value && !paused.value && !uploading.value)
-    timer = setTimeout(
-      () => void save(t('testdataWorkspace.reasons.auto')),
-      1200,
-    )
+    coordinator.schedule()
 }
 watch(
   document,
@@ -243,7 +204,7 @@ watch(
     if (!loading.value) {
       persistRecovery()
       // 手动保存按钮已移除：失败暂停后，用户的下一次编辑即重试自动保存。
-      paused.value = false
+      if (!recoveryConflict.value) paused.value = false
       schedule()
     }
   },
@@ -252,51 +213,8 @@ watch(
 watch(uploading, (value) => {
   if (!value) schedule()
 })
-async function openHistory() {
-  if (busy.value) return
-  try {
-    history.value = (await testdataWorkspaceApi.history(props.slug)).items
-    for (const entry of history.value)
-      restoreReasons.value[entry.version] = t(
-        'testdataWorkspace.reasons.restore',
-        { n: entry.version },
-      )
-    restoreDialog.value?.showModal()
-  } catch (error) {
-    notify(getApiErrorMessage(error), 'error')
-  }
-}
-async function restore(entry: TestdataHistoryEntry, reason: string) {
-  clearTimeout(timer)
-  // Preserve pending edits as their own historical draft before restoring.
-  if (
-    dirty.value &&
-    !paused.value &&
-    !(await save(t('testdataWorkspace.reasons.beforeRestore')))
-  )
-    return
-  saving.value = true
-  try {
-    if (paused.value)
-      version.value = (await testdataWorkspaceApi.read(props.slug)).version
-    const snapshot = await testdataWorkspaceApi.restore(
-      props.slug,
-      entry.version,
-      version.value,
-      reason,
-    )
-    loading.value = true
-    accept(snapshot)
-    localStorage.removeItem(recoveryKey.value)
-    paused.value = false
-    restoreDialog.value?.close()
-    notify(t('testdataWorkspace.restored'), 'success')
-  } catch (error) {
-    notify(getApiErrorMessage(error), 'error')
-  } finally {
-    loading.value = false
-    saving.value = false
-  }
+function openHistory() {
+  emit('openHistory')
 }
 /** 供宿主在切走选项卡/离开路由前调用：上传中阻止，脏数据自动落盘。 */
 const filesPanel = ref<InstanceType<typeof ProblemFilesPanel> | null>(null)
@@ -334,16 +252,9 @@ async function updateProblemLimits(value: {
   timeLimitMs: number
   memoryLimitKb: number
 }) {
+  emit('problemLimitsChanged', value)
   try {
-    const updated = await problemApi.update(props.slug, {
-      timeLimitMs: value.timeLimitMs,
-      memoryLimitKb: value.memoryLimitKb,
-      reason: t('testdataWorkspace.problemLimitsReason'),
-    })
-    emit('problemLimitsChanged', {
-      timeLimitMs: updated.currentRevision.timeLimitMs,
-      memoryLimitKb: updated.currentRevision.memoryLimitKb,
-    })
+    await coordinator.flush(t('testdataWorkspace.problemLimitsReason'))
     notify(t('testdataWorkspace.problemLimitsSaved'), 'success')
   } catch (error) {
     notify(getApiErrorMessage(error), 'error')
@@ -496,6 +407,9 @@ watch(
   },
   { flush: 'sync' },
 )
+watch(coordinator.reload, () => {
+  if (ready.value) void load()
+})
 watch(
   () => props.slug,
   () => void load(),
@@ -506,20 +420,14 @@ onMounted(() => {
   globalThis.document.addEventListener('visibilitychange', hidden)
 })
 onBeforeUnmount(() => {
+  unregister()
   alive = false
   context++
   clearTimeout(timer)
   window.removeEventListener('beforeunload', beforeUnload)
   globalThis.document.removeEventListener('visibilitychange', hidden)
 })
-/** 发布调用：校验并发布当前草稿。 */
-async function publish(reason: string): Promise<boolean> {
-  if (dirty.value && !(await save(t('testdataWorkspace.reasons.auto'))))
-    return false
-  return save(reason, true)
-}
-
-defineExpose({ leave, dirty, publish, paused, draggedFiles, applyDroppedFiles })
+defineExpose({ leave, dirty, paused, draggedFiles, applyDroppedFiles })
 </script>
 <template>
   <section class="testdata-panel stack">
@@ -546,32 +454,31 @@ defineExpose({ leave, dirty, publish, paused, draggedFiles, applyDroppedFiles })
         </button>
       </div>
     </div>
-    <p
-      v-if="loadError"
-      class="card"
-      role="alert"
-    >
+    <p v-if="loadError" class="card" role="alert">
       {{ loadError }}
-      <button
-        type="button"
-        @click="load"
-      >
+      <button type="button" @click="load">
         {{ $t('common.retry') }}
       </button>
     </p>
-    <p
-      v-else-if="loading"
-      class="card"
-    >
+    <p v-else-if="loading" class="card">
       {{ $t('common.loading') }}
     </p>
     <template v-else-if="ready">
-      <p
-        v-if="paused"
-        class="card"
-        role="status"
-      >
-        {{ $t('testdataWorkspace.savePaused') }}
+      <p v-if="paused" class="card" role="status">
+        {{
+          $t(
+            recoveryConflict
+              ? 'problemScope.recoveryConflict'
+              : 'testdataWorkspace.savePaused',
+          )
+        }}
+        <button
+          v-if="recoveryConflict"
+          type="button"
+          @click="useRecoveredDraft"
+        >
+          {{ t('problemScope.useLocal') }}
+        </button>
       </p>
       <SplitPane
         :storage-key="`oj.testdata.split:${slug}`"
@@ -603,45 +510,6 @@ defineExpose({ leave, dirty, publish, paused, draggedFiles, applyDroppedFiles })
         </template>
       </SplitPane>
     </template>
-    <dialog
-      ref="restoreDialog"
-      class="restore-dialog"
-    >
-      <h2>{{ $t('testdataWorkspace.restore') }}</h2>
-      <p v-if="!history.length">
-        {{ $t('common.empty') }}
-      </p>
-      <div
-        v-for="entry in history"
-        :key="entry.version"
-        class="history-row"
-      >
-        <span>#{{ entry.version }} · {{ new Date(entry.updatedAt).toLocaleString()
-        }}<br>{{ entry.reason }}</span>
-        <details class="history-score-preview">
-          <summary>{{ $t('problemEditor.history.scores') }}</summary>
-          <TestdataScoreSummary :groups="entry.groups" />
-        </details>
-        <label>{{ $t('problemEditor.reason')
-        }}<input
-          v-model="restoreReasons[entry.version]"
-          maxlength="2048"
-        ></label>
-        <button
-          type="button"
-          :disabled="saving || !restoreReasons[entry.version]?.trim()"
-          @click="restore(entry, restoreReasons[entry.version].trim())"
-        >
-          {{ $t('common.restore') }}
-        </button>
-      </div>
-      <button
-        type="button"
-        @click="restoreDialog?.close()"
-      >
-        {{ $t('common.cancel') }}
-      </button>
-    </dialog>
   </section>
 </template>
 <style scoped>
@@ -679,29 +547,5 @@ defineExpose({ leave, dirty, publish, paused, draggedFiles, applyDroppedFiles })
   .testdata-editor-col {
     padding-left: 0;
   }
-}
-.restore-dialog {
-  width: min(720px, 94vw);
-  max-height: 80vh;
-  overflow: auto;
-  padding: 24px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-raised);
-  color: var(--text);
-  background: var(--surface, #fff);
-  color: var(--text, #222);
-}
-.restore-dialog::backdrop {
-  background: #0007;
-}
-.history-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: start;
-  flex-wrap: wrap;
-  gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid #8883;
 }
 </style>

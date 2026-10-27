@@ -35,7 +35,7 @@ try {
     else if (path === '/problem-banks') data = { items: [bank] }
     else if (path === '/problem-types') data = { items: [{ code: 'traditional', displayName: 'Traditional', isEnabled: true }] }
     else if (path === '/problems/upload-fixture') data = { id: id(4), slug: 'upload-fixture', ownerId: user.id, bankId: bank.id, bank, currentRevisionId: revision.id, currentRevision: revision, revisions: [revision], permissions: { edit: true, assignPermissions: true }, tags: [], grants: [] }
-    else if (path === '/problems/upload-fixture/testdata/draft') data = { version: 1, typeCode: 'traditional', groups: [], subtaskMode: false }
+    else if (path === '/problems/upload-fixture/editor/testdata') data = { version: 1, typeCode: 'traditional', groups: [], subtaskMode: false }
     else if (path === '/problems/upload-fixture/files' && method === 'GET') { fileLists++; data = { items: files } }
     else if (path === '/problems/upload-fixture/files' && method === 'POST') {
       const names = [...request.postDataBuffer().toString().matchAll(/name="file"; filename="([^"]+)"/g)].map(match => match[1])

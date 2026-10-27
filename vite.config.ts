@@ -1,10 +1,9 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { pdfAssets } from './build/pdf-assets'
-import { monacoAssets } from './build/monaco-assets'
 
 export default defineConfig({
-  plugins: [vue(), pdfAssets(), monacoAssets()],
+  plugins: [vue(), pdfAssets()],
   build: {
     // 拆分后的 vendor 家族块（编辑器/markdown/naive-ui）在 700K 量级且
     // 独立缓存、按页面按需加载；500K 默认阈值不再适用。
@@ -52,6 +51,11 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/api/, ''),
       },
     },
-    allowedHosts: ['localhost', '192.168.0.115', '127.0.0.1', '4r778587p8.zicp.fun']
+    allowedHosts: [
+      'localhost',
+      '192.168.0.115',
+      '127.0.0.1',
+      '4r778587p8.zicp.fun',
+    ],
   },
 })

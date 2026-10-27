@@ -35,7 +35,7 @@ try {
     else if (path === '/problem-banks') data = { items: [bank] }
     else if (path === '/problem-types') data = { items: [{ code: 'traditional', displayName: 'Traditional', isEnabled: true }] }
     else if (path === '/problems/delete-fixture') data = { id: id(4), slug: 'delete-fixture', ownerId: user.id, bankId: bank.id, bank, currentRevisionId: revision.id, currentRevision: revision, revisions: [revision], permissions: { edit: true, assignPermissions: true }, tags: [], grants: [] }
-    else if (path === '/problems/delete-fixture/testdata/draft') data = { version: 1, typeCode: 'traditional', groups: [], subtaskMode: false }
+    else if (path === '/problems/delete-fixture/editor/testdata') data = { version: 1, typeCode: 'traditional', groups: [], subtaskMode: false }
     else if (path === '/problems/delete-fixture/files' && method === 'GET') { fileLists++; data = { items: files } }
     else if (path === '/drives/me') data = { id: id(9), ownerId: user.id, name: 'Fixture drive' }
     else if (path === '/drives/me/nodes' && method === 'GET') { nodeLists++; const visible = new URL(request.url()).searchParams.get('showDeleted') === 'true' ? nodes : nodes.filter(node => !node.deletedAt); data = { items: visible, total: visible.length, page: 1, pageSize: 30 } }

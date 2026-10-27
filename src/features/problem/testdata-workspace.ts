@@ -46,36 +46,13 @@ export type TestdataPreview = {
   text?: string
   contentType: string
 }
-const path = (slug: string) => `/problems/${encodeURIComponent(slug)}/testdata`
+const path = (slug: string) => `/problems/${encodeURIComponent(slug)}/editor`
 export const testdataWorkspaceApi = {
   read: (slug: string) =>
-    unwrapResponse<TestdataSnapshot>(http.get(`${path(slug)}/draft`)),
-  history: (slug: string) =>
-    unwrapResponse<{ items: TestdataHistoryEntry[] }>(
-      http.get(`${path(slug)}/draft/history`),
-    ),
-  save: (slug: string, payload: TestdataWrite) =>
-    unwrapResponse<TestdataSnapshot>(http.put(`${path(slug)}/draft`, payload)),
-  publish: (slug: string, payload: TestdataWrite) =>
-    unwrapResponse<{ draft: TestdataSnapshot; publishedRevisionId: string }>(
-      http.post(`${path(slug)}/publish`, payload),
-    ),
-  restore: (
-    slug: string,
-    version: number,
-    expectedVersion: number,
-    reason: string,
-  ) =>
-    unwrapResponse<TestdataSnapshot>(
-      http.post(`${path(slug)}/draft/restore`, {
-        version,
-        expectedVersion,
-        reason,
-      }),
-    ),
+    unwrapResponse<TestdataSnapshot>(http.get(`${path(slug)}/testdata`)),
   preview: (slug: string, id: string) =>
     fileJson<TestdataPreview>(
-      `${path(slug)}/files/${encodeURIComponent(id)}/preview`,
+      `/problems/${encodeURIComponent(slug)}/testdata/files/${encodeURIComponent(id)}/preview`,
       { action: 'file_read' },
     ),
 }

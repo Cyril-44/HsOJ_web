@@ -1,4 +1,6 @@
-vi.mock('../../shared/domain/recaptcha-settings', () => ({ resolveRecaptchaPolicy: vi.fn(async (_path, _method, fallback) => fallback) }))
+vi.mock('../../shared/domain/recaptcha-settings', () => ({
+  resolveRecaptchaPolicy: vi.fn(async (_path, _method, fallback) => fallback),
+}))
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, AxiosHeaders } from 'axios'
 vi.mock('../../shared/api/http', () => ({
@@ -53,13 +55,23 @@ beforeEach(() => {
   vi.stubGlobal('window', { dispatchEvent: vi.fn() })
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockReset()
-  vi.mocked(getValidAccessToken).mockReset().mockImplementation(async () => localStorage.getItem('oj.accessToken'))
-  vi.mocked(refreshAccessToken).mockReset().mockImplementation(async () => {
-    throw new AxiosError('expired', '401', undefined, undefined, {
-      status: 401, data: {}, statusText: '', headers: new AxiosHeaders(), config: { headers: new AxiosHeaders() },
+  vi.mocked(getValidAccessToken)
+    .mockReset()
+    .mockImplementation(async () => localStorage.getItem('oj.accessToken'))
+  vi.mocked(refreshAccessToken)
+    .mockReset()
+    .mockImplementation(async () => {
+      throw new AxiosError('expired', '401', undefined, undefined, {
+        status: 401,
+        data: {},
+        statusText: '',
+        headers: new AxiosHeaders(),
+        config: { headers: new AxiosHeaders() },
+      })
     })
-  })
-  vi.mocked(resolveRecaptchaPolicy).mockReset().mockImplementation(async (_path, _method, fallback) => fallback)
+  vi.mocked(resolveRecaptchaPolicy)
+    .mockReset()
+    .mockImplementation(async (_path, _method, fallback) => fallback)
   captcha.mockReset()
   let count = 0
   captcha.mockImplementation(async (action) => `${action}-${++count}`)
@@ -75,24 +87,43 @@ describe('authenticated file transport', () => {
     fetchMock.mockResolvedValue(new Response('testdata'))
     await fileApi.blob(id, 'testdata')
     expect(captcha).not.toHaveBeenCalled()
-    expect(fetchMock.mock.calls[0]![1].headers['X-Recaptcha-Token']).toBeUndefined()
+    expect(
+      fetchMock.mock.calls[0]![1].headers['X-Recaptcha-Token'],
+    ).toBeUndefined()
   })
 
   it('renews a rejected access token instead of logging out, preserving the upload and request key', async () => {
-    const token = (exp: number) => `header.${btoa(JSON.stringify({ sub: 'same-user', exp }))}.signature`
+    const token = (exp: number) =>
+      `header.${btoa(JSON.stringify({ sub: 'same-user', exp }))}.signature`
     const old = token(Math.floor(Date.now() / 1000) - 60)
     const fresh = token(Math.floor(Date.now() / 1000) + 3600)
     localStorage.setItem('oj.accessToken', old)
-    const attempts: Array<{ auth: string; body: string; key: string; captcha: string }> = []
+    const attempts: Array<{
+      auth: string
+      body: string
+      key: string
+      captcha: string
+    }> = []
     vi.mocked(refreshAccessToken).mockImplementation(async () => {
       localStorage.setItem('oj.accessToken', fresh)
       return fresh
     })
     fetchMock.mockImplementation(async (_url, options) => {
-      attempts.push({ auth: options.headers.Authorization, body: options.body, key: options.headers['Idempotency-Key'], captcha: options.headers['X-Recaptcha-Token'] })
-      return attempts.length === 1 ? failure(401, 'unauthorized') : json({ id }, 201)
+      attempts.push({
+        auth: options.headers.Authorization,
+        body: options.body,
+        key: options.headers['Idempotency-Key'],
+        captcha: options.headers['X-Recaptcha-Token'],
+      })
+      return attempts.length === 1
+        ? failure(401, 'unauthorized')
+        : json({ id }, 201)
     })
-    await fileApi.upload({ category: 'testdata', problemSlug: 'a', content: '123' })
+    await fileApi.upload({
+      category: 'testdata',
+      problemSlug: 'a',
+      content: '123',
+    })
     expect(attempts).toHaveLength(2)
     expect(attempts[1].auth).toBe(`Bearer ${fresh}`)
     expect(attempts[1].body).toBe(attempts[0].body)
@@ -102,7 +133,8 @@ describe('authenticated file transport', () => {
   })
 
   it('allows an asset download to finish after renewal in the same account', async () => {
-    const token = (exp: number) => `header.${btoa(JSON.stringify({ sub: 'same-user', exp }))}.signature`
+    const token = (exp: number) =>
+      `header.${btoa(JSON.stringify({ sub: 'same-user', exp }))}.signature`
     localStorage.setItem('oj.accessToken', token(1))
     vi.mocked(getValidAccessToken).mockImplementation(async () => {
       const fresh = token(Math.floor(Date.now() / 1000) + 3600)
@@ -340,7 +372,12 @@ describe('multipart upload transport', () => {
       headers: Record<string, string> = {}
       onload?: () => void
       open() {}
-      setRequestHeader(name: string, value: string) { this.headers[name] = value }
+      setRequestHeader(name: string, value: string) {
+        this.headers[name] = value
+      }
+      getResponseHeader() {
+        return null
+      }
       send(form: FormData) {
         sent.push({ headers: this.headers, form })
         const next = responses.shift()!
@@ -354,17 +391,29 @@ describe('multipart upload transport', () => {
   }
   it('applies disabled subitems to multipart uploads as well as JSON requests', async () => {
     vi.mocked(resolveRecaptchaPolicy).mockResolvedValue(null)
-    const sent = xhrResponses([{ status: 201, body: JSON.stringify({ data: { items: [] } }) }])
+    const sent = xhrResponses([
+      { status: 201, body: JSON.stringify({ data: { items: [] } }) },
+    ])
     await multipartJson('/problems/sum/files', new FormData())
     expect(captcha).not.toHaveBeenCalled()
     expect(sent[0]!.headers['X-Recaptcha-Token']).toBeUndefined()
-    expect(resolveRecaptchaPolicy).toHaveBeenCalledWith('/problems/sum/files', 'POST', 'problem_write', false)
+    expect(resolveRecaptchaPolicy).toHaveBeenCalledWith(
+      '/problems/sum/files',
+      'POST',
+      'problem_write',
+      false,
+    )
   })
   it('verifies once for a whole batch and handles HTML 413 without retrying', async () => {
-    const sent = xhrResponses([{ status: 413, body: '<html><h1>Too large</h1></html>' }])
+    const sent = xhrResponses([
+      { status: 413, body: '<html><h1>Too large</h1></html>' },
+    ])
     const form = new FormData()
-    for (let index = 0; index < 30; index++) form.append('file', new File(['x'], `${index}.in`))
-    await expect(multipartJson('/problems/sum/files', form)).rejects.toMatchObject({ status: 413, code: 'request_too_large' })
+    for (let index = 0; index < 30; index++)
+      form.append('file', new File(['x'], `${index}.in`))
+    await expect(
+      multipartJson('/problems/sum/files', form),
+    ).rejects.toMatchObject({ status: 413, code: 'request_too_large' })
     expect(sent).toHaveLength(1)
     expect(captcha.mock.calls).toEqual([['problem_write']])
   })
@@ -375,14 +424,25 @@ describe('multipart upload transport', () => {
     ])
     const form = new FormData()
     await multipartJson('/problems/sum/files', form)
-    expect(sent.map(request => request.form)).toEqual([form, form])
-    expect(sent[0].headers['X-Recaptcha-Token']).not.toBe(sent[1].headers['X-Recaptcha-Token'])
+    expect(sent.map((request) => request.form)).toEqual([form, form])
+    expect(sent[0].headers['X-Recaptcha-Token']).not.toBe(
+      sent[1].headers['X-Recaptcha-Token'],
+    )
     expect(captcha).toHaveBeenCalledTimes(2)
   })
   it('does not replay a partially committed storage failure', async () => {
     const items = [{ id, path: 'first.in' }]
-    const sent = xhrResponses([{ status: 503, body: JSON.stringify({ error: { code: 'storage_error', details: { items } } }) }])
-    await expect(multipartJson('/problems/sum/files', new FormData())).rejects.toMatchObject({ code: 'storage_error', details: { items } })
+    const sent = xhrResponses([
+      {
+        status: 503,
+        body: JSON.stringify({
+          error: { code: 'storage_error', details: { items } },
+        }),
+      },
+    ])
+    await expect(
+      multipartJson('/problems/sum/files', new FormData()),
+    ).rejects.toMatchObject({ code: 'storage_error', details: { items } })
     expect(sent).toHaveLength(1)
   })
 })

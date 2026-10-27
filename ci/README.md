@@ -21,7 +21,7 @@
 `bash ci/browser/run.sh ci/browser/problem-statement.mjs`。
 
 `ci/browser/editor-permissions.mjs` 覆盖语言选择折叠、个人与团队的一次批量授权、
-编辑者不可分配权限、权限覆盖重置、弹窗遮罩与测试点分栏。
+编辑者不可分配权限、授权历史分页与详情、恢复冲突保留选择、带手动原因的恢复、弹窗遮罩与测试点分栏。
 标签输入覆盖新建项优先、回车创建、完全匹配复用、方向键和鼠标选择、重复与空值防护、
 中文输入法确认，以及快速改字和同一查询的过期响应隔离。
 测试点全选仅作用于当前 Subtask，保留其他分组的选择，并覆盖部分选中、空分组和键盘切换；
@@ -34,10 +34,10 @@
 预设、原因与一次提交。另覆盖分页清理选择、搜索期间的新查询优先和窄屏布局。
 运行 `bash ci/browser/run.sh ci/browser/admin-users.mjs`，仅使用虚构用户。
 
-`ci/browser/statement-autosave.mjs` 延迟题面及元数据响应，验证继续输入、切换分支、
+`ci/browser/statement-autosave.mjs` 延迟统一编辑响应，验证继续输入、切换分支、
 配置与语言改动、光标选择和页面滚动不会被自动保存打断。成功、失败和校验异常
 均不弹通知；失败保留本地手稿并重试，显式发布等待自动保存后写入最新输入。
-对应的页面保存竞态单元测试位于 `src/features/problem/statement-autosave.test.ts`，
+对应的页面保存竞态单元测试位于 `src/features/problem/editor-session.test.ts`，
 无需本地服务或浏览器即可运行。
 
 `ci/browser/problem-info.mjs` 验证题目标题左侧提示图标、交互与通信题说明、
@@ -57,7 +57,7 @@
 新建成功清除原始草稿、重新新建为空，以及空代码的简明提示。
 同时覆盖子任务分数失焦保存、重复确认不会重置、逐历史版本的分数预览、
 管理员批量重测的确认/取消与一次请求，以及普通编辑者不可见。
-题目管理操作在四个选项卡中均位于历史记录左侧，删除确认、恢复和全站公开的原因菜单仍可用；
+题目管理操作在四个选项卡中均位于历史记录左侧，删除确认、恢复和重测操作仍可用；全站查看改为根域 ACL。
 同时检查明暗主题与窄屏下的操作栏、选中下划线，以及选项卡和内容区无间隙的衔接。
 运行 `bash ci/browser/run.sh ci/browser/problem-submission.mjs`。
 
@@ -120,3 +120,13 @@ Fully Open 不请求测试点文件以及窄屏布局。不连接真实验证码
 使用非 localhost 测试域名验证 production HTTP、直接 HTTPS、HTTPS 代理的实际 Cookie
 存储、短令牌过期刷新、轮换、浏览器恢复和退出；鉴权请求不拦截、Cookie 不伪造。
 现有 `login-persistence.mjs` 另行验证前端自动刷新和临时网络失败保留状态。
+
+整题版本回归使用 `/editor` PATCH、按需 `/editor/testdata`、分页 `/history`
+及独立 `/acl`，不再模拟旧的独立题面/元数据/测试数据发布接口。文件恢复只恢复
+文件模块；冲突保留内容，重新获取当前快照后才使用新版本重试。
+
+Monaco 使用同源 ES 模块和按需 Worker，不向页面安装全局 AMD `define`。
+题面 Markdown 与代码编辑器同时挂载的浏览器回归必须无脚本异常。
+
+`ci/browser/registration.mjs` 覆盖匿名注册开关读取、失败重试、关闭时隐藏入口及表单，
+以及已打开的注册页在提交时遇到关闭的提示；不创建真实账号。

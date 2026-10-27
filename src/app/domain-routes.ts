@@ -28,106 +28,156 @@ import type { DomainKind } from '../shared/domain/types'
  * - `meta.domainKind` 标记作用域，供导航守卫与布局读取；
  * - 比赛列表/详情页就绪后加入 SECTIONS 即可。
  */
-export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
-  const domainKind: DomainKind = scope
+export function createDomainRoutes(
+  scope: DomainKind | 'personal',
+): RouteRecordRaw[] {
+  const domainKind: DomainKind = scope === 'personal' ? 'global' : scope
+  const personalWorkspace = scope === 'personal'
 
   const sections: RouteRecordRaw[] = [
     {
       path: 'problems',
       name: `${scope}-problems`,
       component: ProblemsPage,
-      meta: { title: 'problem.list', authRequired: true, domainKind },
+      meta: {
+        title: 'problem.list',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'problems/new',
       name: `${scope}-problem-new`,
       component: ProblemEditPage,
-      meta: { title: 'personalProblem.new', authRequired: true, domainKind },
+      meta: {
+        title: 'personalProblem.new',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'problems/:slug',
       component: ProblemDetailPage,
-      meta: { title: 'problem.detail', authRequired: true, domainKind },
+      meta: {
+        title: 'problem.detail',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'problems/:slug/edit',
       component: ProblemEditPage,
-      meta: { title: 'personalProblem.edit', authRequired: true, domainKind },
+      meta: {
+        title: 'personalProblem.edit',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'problems/:slug/submit',
       component: ProblemSubmitPage,
-      meta: { title: 'problem.submitCode', authRequired: true, domainKind },
+      meta: {
+        title: 'problem.submitCode',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'problems/:slug/ide',
       component: ProblemIdePage,
-      meta: { title: 'ide.title', authRequired: true, domainKind },
+      meta: {
+        title: 'ide.title',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'problems/:slug/submissions',
       component: ProblemSubmissionsPage,
-      meta: { title: 'problem.submissions', authRequired: true, domainKind },
-    },
-    {
-      // 测试数据工作台已并入题目编辑页的「测试数据」选项卡；
-      // 旧地址永久重定向，保持既有链接/收藏可用。
-      path: 'problems/:slug/testdata',
-      redirect: (to) => ({
-        path: String(to.params.slug)
-          ? to.path.replace(/\/testdata$/, '/edit')
-          : to.path,
-        query: { ...to.query, tab: 'testdata' },
-        replace: true,
-      }),
-    },
-    {
-      // 用户权限设置已并入编辑页的「用户权限」选项卡；旧地址重定向。
-      path: 'problems/:slug/grants',
-      redirect: (to) => ({
-        path: String(to.params.slug)
-          ? to.path.replace(/\/grants$/, '/edit')
-          : to.path,
-        query: { ...to.query, tab: 'grants' },
-        replace: true,
-      }),
+      meta: {
+        title: 'problem.submissions',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'blogs',
       name: `${scope}-blogs`,
       component: BlogsPage,
-      meta: { title: 'blog.title', authRequired: true, domainKind },
+      meta: {
+        title: 'blog.title',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'blogs/new',
       component: BlogCreatePage,
-      meta: { title: 'blog.newPost', authRequired: true, domainKind },
+      meta: {
+        title: 'blog.newPost',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'blogs/:slug',
       component: BlogDetailPage,
-      meta: { title: 'blog.title', authRequired: true, domainKind },
+      meta: {
+        title: 'blog.title',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'contests',
       name: `${scope}-contests`,
       component: ContestsPage,
-      meta: { title: 'contest.list', authRequired: true, domainKind },
+      meta: {
+        title: 'contest.list',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'contests/new',
       component: ContestCreatePage,
-      meta: { title: 'contest.create', authRequired: true, domainKind },
+      meta: {
+        title: 'contest.create',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'contests/:contestId/edit',
       component: ContestCreatePage,
-      meta: { title: 'contest.edit', authRequired: true, domainKind },
+      meta: {
+        title: 'contest.edit',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'contests/:contestId/problems/:problemLabel',
       component: ProblemDetailPage,
-      meta: { title: 'problem.detail', authRequired: true, domainKind },
+      meta: {
+        title: 'problem.detail',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
     {
       path: 'contests/:contestId/problems/:problemLabel/submit',
@@ -141,7 +191,12 @@ export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
     {
       path: 'contests/:contestId',
       component: ContestDetailPage,
-      meta: { title: 'contest.title', authRequired: true, domainKind },
+      meta: {
+        title: 'contest.title',
+        authRequired: true,
+        domainKind,
+        personalWorkspace,
+      },
     },
   ]
 
@@ -152,17 +207,32 @@ export function createDomainRoutes(scope: DomainKind): RouteRecordRaw[] {
         path: 'discussions',
         name: scope === 'team' ? 'team-discussions' : 'global-discussions',
         component: DiscussionsPage,
-        meta: { title: 'discussion.title', authRequired: true, domainKind },
+        meta: {
+          title: 'discussion.title',
+          authRequired: true,
+          domainKind,
+          personalWorkspace,
+        },
       },
       {
         path: 'discussions/new',
         component: DiscussionCreatePage,
-        meta: { title: 'discussion.newThread', authRequired: true, domainKind },
+        meta: {
+          title: 'discussion.newThread',
+          authRequired: true,
+          domainKind,
+          personalWorkspace,
+        },
       },
       {
         path: 'discussions/:id',
         component: DiscussionDetailPage,
-        meta: { title: 'discussion.title', authRequired: true, domainKind },
+        meta: {
+          title: 'discussion.title',
+          authRequired: true,
+          domainKind,
+          personalWorkspace,
+        },
       },
     )
   }

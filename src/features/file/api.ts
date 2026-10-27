@@ -198,6 +198,10 @@ export async function multipartJson<T>(
   form: FormData,
   onProgress: (percent: number) => void = () => undefined,
   action: string | null = recaptchaPolicy(path, 'POST'),
+  options: {
+    headers?: Record<string, string>
+    onRevision?: (revision: number) => void
+  } = {},
 ): Promise<T> {
   const generation = resourceGeneration.value
   let token = await fileAccessToken()
@@ -231,7 +235,13 @@ export async function multipartJson<T>(
         const finish = (error?: FileRequestError) => {
           unregister()
           if (error) reject(error)
-          else resolve({ status: xhr.status, body: xhr.responseText })
+          else {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              const version = Number(xhr.getResponseHeader('X-HsOJ-Revision'))
+              if (version) options.onRevision?.(version)
+            }
+            resolve({ status: xhr.status, body: xhr.responseText })
+          }
         }
         controller.signal.addEventListener('abort', () => xhr.abort(), {
           once: true,
@@ -240,6 +250,8 @@ export async function multipartJson<T>(
         xhr.withCredentials = true
         xhr.timeout = 600_000
         xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+        for (const [key, value] of Object.entries(options.headers ?? {}))
+          xhr.setRequestHeader(key, value)
         for (const [name, value] of Object.entries(captcha))
           xhr.setRequestHeader(name, value)
         xhr.upload.onprogress = (event) => {

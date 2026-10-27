@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import loader from '@monaco-editor/loader'
-
-// 本地部署（build/monaco-assets.ts 从 node_modules 同源供应），
-// 不再依赖 jsDelivr CDN——国内网络下 CDN 失败会让编辑器完全没有高亮。
-loader.config({ paths: { vs: '/monaco/vs' } })
+import { loadMonaco } from '../monaco/loadMonaco'
 import { useTheme } from '../theme/useTheme'
 
 const props = withDefaults(
@@ -20,11 +16,11 @@ let editor: {
   setValue: (value: string) => void
   getModel?: () => unknown
 } | null = null
-let monacoApi: Awaited<ReturnType<typeof loader.init>> | null = null
+let monacoApi: Awaited<ReturnType<typeof loadMonaco>> | null = null
 
 onMounted(async () => {
   if (!container.value) return
-  const monaco = await loader.init()
+  const monaco = await loadMonaco()
   if (!container.value) return
   monacoApi = monaco
   const instance = monaco.editor.create(container.value, {

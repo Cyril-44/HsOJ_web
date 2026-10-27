@@ -9,6 +9,7 @@ import { useNotificationMessage } from '../../../shared/notifications/notificati
 
 const { t } = useI18n()
 const days = ref(30)
+const registrationEnabled = ref(true)
 const current = ref<LoginSettingsRevision | null>(null)
 const revisions = ref<LoginSettingsRevision[]>([])
 const loading = ref(true)
@@ -28,6 +29,7 @@ async function load() {
     ])
     current.value = settings
     days.value = settings.persistenceDays
+    registrationEnabled.value = settings.registrationEnabled
     revisions.value = history.items
   } catch (cause) {
     error.value = getApiErrorMessage(cause)
@@ -41,9 +43,19 @@ async function save(reason: string, revisionId?: string) {
   saving.value = true
   try {
     current.value = revisionId
-      ? await loginSettingsApi.restore(revisionId, reason)
-      : await loginSettingsApi.update(days.value, reason)
+      ? await loginSettingsApi.restore(
+          revisionId,
+          current.value!.revisionNo,
+          reason,
+        )
+      : await loginSettingsApi.update(
+          days.value,
+          registrationEnabled.value,
+          current.value!.revisionNo,
+          reason,
+        )
     days.value = current.value.persistenceDays
+    registrationEnabled.value = current.value.registrationEnabled
     revisions.value = (await loginSettingsApi.history()).items
     success.value = t('adminLogin.saved')
   } catch (cause) {
@@ -71,14 +83,18 @@ onMounted(load)
         max="3650"
         step="1"
         :disabled="loading || saving"
-      >
+      />
     </label>
-    <p
-      v-if="!validDays"
-      class="muted"
-    >
+    <p v-if="!validDays" class="muted">
       {{ t('adminLogin.invalidDays') }}
     </p>
+    <label class="button-row"
+      ><input
+        v-model="registrationEnabled"
+        type="checkbox"
+        :disabled="loading || saving"
+      />{{ t('adminLogin.registrationEnabled') }}</label
+    >
     <div class="button-row">
       <ReasonAction
         :action-label="t('common.save')"
@@ -111,7 +127,14 @@ onMounted(load)
           }}</strong>
           <p class="muted">
             {{ new Date(revision.createdAt).toLocaleString() }} ·
-            {{ revision.reason }}
+            {{ revision.reason }} ·
+            {{
+              t(
+                revision.registrationEnabled
+                  ? 'adminLogin.registrationOpen'
+                  : 'adminLogin.registrationClosed',
+              )
+            }}
           </p>
         </div>
         <span v-if="revision.id === current?.id">{{

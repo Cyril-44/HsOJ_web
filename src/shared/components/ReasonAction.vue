@@ -28,6 +28,7 @@ const root = ref<HTMLElement | null>(null)
 const trigger = ref<HTMLButtonElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
 const panelId = useId()
+const panelTarget = ref<HTMLElement | string>('body')
 
 const selectedReason = computed(() =>
   useManualReason.value ? manualReason.value.trim() : props.autoReason,
@@ -38,9 +39,9 @@ function updatePosition() {
   const rectangle = trigger.value.getBoundingClientRect()
   const width = Math.min(430, document.documentElement.clientWidth - 24)
   panelStyle.value = {
-    position: 'absolute',
-    top: `${rectangle.bottom + window.scrollY + 8}px`,
-    left: `${window.scrollX + Math.max(12, Math.min(rectangle.right - width, document.documentElement.clientWidth - width - 12))}px`,
+    position: 'fixed',
+    top: `${rectangle.bottom + 8}px`,
+    left: `${Math.max(12, Math.min(rectangle.right - width, document.documentElement.clientWidth - width - 12))}px`,
     width: `${width}px`,
   }
 }
@@ -53,6 +54,8 @@ function closePanel(restoreFocus = false) {
 function toggleReasonPanel() {
   if (isReasonPanelOpen.value) return closePanel()
   if (!manualReason.value) manualReason.value = props.autoReason
+  panelTarget.value =
+    (root.value?.closest('dialog[open]') as HTMLElement) || 'body'
   updatePosition()
   isReasonPanelOpen.value = true
   void nextTick(() => {
@@ -61,7 +64,10 @@ function toggleReasonPanel() {
 }
 
 function isInside(target: EventTarget | null) {
-  return target instanceof Node && (root.value?.contains(target) || panel.value?.contains(target))
+  return (
+    target instanceof Node &&
+    (root.value?.contains(target) || panel.value?.contains(target))
+  )
 }
 
 watchEffect((onCleanup) => {
@@ -75,7 +81,12 @@ watchEffect((onCleanup) => {
     if (!isInside(event.target)) closePanel()
   }
   const dismissOnBlur = (event: FocusEvent) => {
-    if (event.relatedTarget && isInside(event.target) && !isInside(event.relatedTarget)) closePanel()
+    if (
+      event.relatedTarget &&
+      isInside(event.target) &&
+      !isInside(event.relatedTarget)
+    )
+      closePanel()
   }
   const onKeydown = (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
@@ -102,7 +113,12 @@ watchEffect((onCleanup) => {
     window.removeEventListener('resize', reposition)
   })
 })
-watch(() => props.disabled, (disabled) => { if (disabled) closePanel() })
+watch(
+  () => props.disabled,
+  (disabled) => {
+    if (disabled) closePanel()
+  },
+)
 
 function handleManualReasonChange(event: Event) {
   if ((event.target as HTMLInputElement).checked && !manualReason.value)
@@ -118,10 +134,7 @@ function run() {
 </script>
 
 <template>
-  <div
-    ref="root"
-    class="reason-action"
-  >
+  <div ref="root" class="reason-action">
     <div class="split-button-group">
       <button
         :class="buttonClass"
@@ -146,7 +159,7 @@ function run() {
       </button>
     </div>
 
-    <Teleport to="body">
+    <Teleport :to="panelTarget">
       <div
         v-if="isReasonPanelOpen"
         :id="panelId"
@@ -168,7 +181,7 @@ function run() {
             v-model="useManualReason"
             type="checkbox"
             @change="handleManualReasonChange"
-          >
+          />
           {{ $t('reasonAction.useManual') }}
         </label>
         <textarea
@@ -179,11 +192,7 @@ function run() {
           :placeholder="$t('reasonAction.placeholder')"
         />
         <div class="button-row">
-          <button
-            class="secondary"
-            type="button"
-            @click="closePanel(true)"
-          >
+          <button class="secondary" type="button" @click="closePanel(true)">
             {{ $t('common.confirm') }}
           </button>
         </div>

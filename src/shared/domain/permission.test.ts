@@ -5,35 +5,28 @@ import {
   isDiscussionShutDown,
   resolvePermission,
 } from './permission'
-import { canCreateInDomainKind } from './role-catalog'
-
-describe('canCreateInDomainKind（域种类对象创建规则）', () => {
-  it('根域与团队域允许四类对象；个人域禁止讨论', () => {
-    for (const kind of ['global', 'team'] as const) {
-      expect(canCreateInDomainKind(kind, 'problem.create')).toBe(true)
-      expect(canCreateInDomainKind(kind, 'contest.create')).toBe(true)
-      expect(canCreateInDomainKind(kind, 'discussion.create')).toBe(true)
-      expect(canCreateInDomainKind(kind, 'blog.create')).toBe(true)
-    }
-    expect(canCreateInDomainKind('personal', 'discussion.create')).toBe(false)
-    expect(canCreateInDomainKind('personal', 'blog.create')).toBe(true)
-    expect(canCreateInDomainKind('personal', 'problem.create')).toBe(true)
-    expect(canCreateInDomainKind('personal', 'contest.create')).toBe(true)
-  })
-})
 
 describe('resolvePermission', () => {
   it('拒绝未登录用户的一切权限（anonymous）', () => {
-    const verdict = resolvePermission('problem.view', 'owner', {}, {
-      isAuthenticated: false,
+    const verdict = resolvePermission(
+      'blog.view',
+      'owner',
+      {},
+      {
+        isAuthenticated: false,
+      },
+    )
+    expect(verdict).toEqual({
+      code: 'blog.view',
+      granted: false,
+      source: 'anonymous',
     })
-    expect(verdict).toEqual({ code: 'problem.view', granted: false, source: 'anonymous' })
   })
 
-  it('按角色基线放行成员浏览题目', () => {
+  it('按角色基线放行成员浏览博客', () => {
     expect(
-      resolvePermission('problem.view', 'member', {}, { isAuthenticated: true }),
-    ).toEqual({ code: 'problem.view', granted: true, source: 'role' })
+      resolvePermission('blog.view', 'member', {}, { isAuthenticated: true }),
+    ).toEqual({ code: 'blog.view', granted: true, source: 'role' })
   })
 
   it('deny 覆盖优先于 allow 覆盖', () => {
@@ -63,13 +56,22 @@ describe('resolvePermission', () => {
 
   it('普通成员默认无 domain.manage，超管有', () => {
     expect(
-      resolvePermission('domain.manage', 'member', {}, { isAuthenticated: true })
-        .granted,
+      resolvePermission(
+        'domain.manage',
+        'member',
+        {},
+        { isAuthenticated: true },
+      ).granted,
     ).toBe(false)
     expect(
-      resolvePermission('domain.manage', 'super_admin', {}, {
-        isAuthenticated: true,
-      }).granted,
+      resolvePermission(
+        'domain.manage',
+        'super_admin',
+        {},
+        {
+          isAuthenticated: true,
+        },
+      ).granted,
     ).toBe(true)
   })
 })
@@ -96,24 +98,22 @@ describe('buildPermissionUpdate', () => {
         'discussion.reply': 'deny',
         'discussion.create': 'deny',
         'blog.create': 'allow',
-        'problem.edit': 'inherit',
+        'blog.moderate': 'inherit',
       },
-      { allow: ['problem.edit'] },
+      { allow: ['blog.moderate'] },
     )
     expect(update).toEqual({
       userId: 'u1',
       deny: ['discussion.reply', 'discussion.create'],
       allow: ['blog.create'],
-      clear: ['problem.edit'],
+      clear: ['blog.moderate'],
     })
   })
 })
 
 describe('isDiscussionShutDown', () => {
   it('发帖与跟帖同时被禁才视为关停', () => {
-    expect(
-      isDiscussionShutDown({ deny: ['discussion.reply'] }),
-    ).toBe(false)
+    expect(isDiscussionShutDown({ deny: ['discussion.reply'] })).toBe(false)
     expect(
       isDiscussionShutDown({ deny: ['discussion.reply', 'discussion.create'] }),
     ).toBe(true)

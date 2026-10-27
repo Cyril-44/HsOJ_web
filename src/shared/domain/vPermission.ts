@@ -30,13 +30,11 @@ function evaluate(binding: DirectiveBinding<unknown>): boolean {
 
   let role: Parameters<typeof checkPermissions>[1] = 'guest'
   let overrides: PermissionOverrides = {}
-  if (kind === 'personal') {
-    // 个人域：作者即 owner，无个人覆盖。
-    if (!auth.isAuthenticated) return false
-    role = 'owner'
-  } else {
+  {
     const domainId =
-      kind === 'team' && typeof teamUuid === 'string' ? teamUuid : GLOBAL_DOMAIN_ID
+      kind === 'team' && typeof teamUuid === 'string'
+        ? teamUuid
+        : GLOBAL_DOMAIN_ID
     const membership = domainStore.membershipOf(domainId, auth.user?.id)
     role = membership?.role ?? 'guest'
     overrides = {
@@ -54,7 +52,7 @@ function evaluate(binding: DirectiveBinding<unknown>): boolean {
 /**
  * v-permission 细粒度权限指令，同时校验域内角色基线与个人 allow/deny 覆盖：
  *
- * - `v-permission="'problem.edit'"`：无权限时隐藏元素（可恢复，非销毁）。
+ * - `v-permission="'blog.create'"`：无权限时隐藏元素（可恢复，非销毁）。
  * - `v-permission="[...'discussion.moderate', 'blog.moderate']"`：默认须全部满足。
  * - `v-permission.any="[...]"`：任一满足即可。
  * - `v-permission.disable="'discussion.reply'"`：不隐藏，改为禁用并提示原因，

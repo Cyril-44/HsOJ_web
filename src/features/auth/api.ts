@@ -16,6 +16,10 @@ import type {
 } from './types'
 
 export const authApi = {
+  capabilities: () =>
+    unwrapResponse<{ registrationEnabled: boolean }>(
+      http.get('/auth/capabilities'),
+    ),
   register: (payload: RegisterRequest, captchaToken?: string) =>
     unwrapResponse<AuthResponse>(
       http.post('/auth/register', payload, {

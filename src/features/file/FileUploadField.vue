@@ -3,7 +3,9 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { fileApi, isValidImportUrl } from './api'
 import { uploadBatches } from './upload-queue'
-import { problemFilesApi } from '../problem/problem-files-api'
+import { createProblemFilesApi } from '../problem/problem-files-api'
+import { editorSessionKey } from '../problem/editor-session'
+import { inject } from 'vue'
 import { IMPORT_MAX_BYTES, importHosts } from './import-hosts'
 import type { StoredFile } from './types'
 import { notify } from '../../shared/notifications/notifications'
@@ -27,6 +29,10 @@ export type UploadedFile = { id: string; path?: string; name?: string }
 export type UploadTarget = 'assets' | 'testdata' | 'problem-files' | 'local'
 export type UploadVia = 'direct' | 'link'
 
+const editingSession = inject(editorSessionKey, null)
+const problemFilesApi = editingSession
+  ? createProblemFilesApi(editingSession)
+  : null
 const props = withDefaults(
   defineProps<{
     target?: UploadTarget
@@ -133,7 +139,7 @@ async function transferLink(link: string): Promise<boolean> {
   try {
     if (props.target === 'problem-files') {
       const [entry] = (
-        await problemFilesApi.importUrl(
+        await problemFilesApi!.importUrl(
           props.problemSlug,
           link,
           props.uploadDir,
@@ -229,7 +235,7 @@ async function submit() {
       }
       try {
         if (props.target === 'problem-files') {
-          const entries = await problemFilesApi.upload(
+          const entries = await problemFilesApi!.upload(
             props.problemSlug,
             batch.map((item) => ({
               file: item.file,

@@ -3,7 +3,15 @@ import {
   notify,
   useNotificationMessage,
 } from '../shared/notifications/notifications'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  ref,
+  watch,
+} from 'vue'
 import {
   onBeforeRouteLeave,
   onBeforeRouteUpdate,
@@ -23,17 +31,11 @@ import type {
   ProblemRevision,
   ProblemType,
   ProblemUpdateRequest,
-  TestCaseType,
 } from '../features/problem/types'
 import LanguageManager from '../features/problem/components/LanguageManager.vue'
 import TestdataWorkspacePanel from '../features/problem/components/TestdataWorkspacePanel.vue'
 import ProblemGrantsPanel from '../features/problem/components/ProblemGrantsPanel.vue'
 import { DEFAULT_PROBLEM_LANGUAGES } from '../features/problem/problem-languages'
-import {
-  testdataWorkspaceApi,
-  workspaceFromSnapshot,
-  workspacePayload,
-} from '../features/problem/testdata-workspace'
 import { validateSlug } from '../shared/forms/validation'
 import { getApiErrorMessage } from '../shared/api/http'
 import JudgeConfigEditor from '../features/problem/components/JudgeConfigEditor.vue'
@@ -48,10 +50,8 @@ import StatementEditor from '../features/problem/components/StatementEditor.vue'
 import TagInput from '../features/problem/components/TagInput.vue'
 import {
   createBranchDraft,
-  newDraftId,
   selectContent,
   serializeBranches,
-  serializeDraft,
   activeDraft,
   reconcileContent,
   validBranchName,
@@ -62,8 +62,11 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
-import { visibilityConceptFor } from '../shared/domain/object-visibility'
-import { GLOBAL_DOMAIN_ID } from '../shared/domain/types'
+import {
+  ProblemEditorSession,
+  editorSessionKey,
+  type EditorChanges,
+} from '../features/problem/editor-session'
 import {
   canManageProblem,
   canAssignProblemPermissions,
@@ -77,21 +80,9 @@ const { t } = useI18n()
 const { locale } = useLocale()
 const auth = useAuthStore()
 const { domainPath, apiDomainId, kind } = useDomain()
-/**
- * 公开性由归属域推导，创建表单不再提供可见性选择。
- * 个人主页的「出题」入口通过 ?domain=<用户UUID> 显式指定个人域归属。
- */
-const explicitDomainId = computed(() => {
-  const value = route.query.domain
-  return typeof value === 'string' && value.length > 0 ? value : undefined
-})
-const effectiveKind = computed(() =>
-  explicitDomainId.value ? 'personal' : kind.value,
-)
-const visibilityConcept = computed(() =>
-  visibilityConceptFor(effectiveKind.value),
-)
-
+const coordinator = new ProblemEditorSession()
+provide(editorSessionKey, coordinator)
+const testdataVisited = ref(false)
 const slug = computed(() =>
   route.params.slug ? String(route.params.slug) : '',
 )
@@ -113,6 +104,13 @@ function initialPanel(): EditorPanel {
   return 'statement'
 }
 const editorPanel = ref<EditorPanel>(initialPanel())
+watch(
+  editorPanel,
+  (value) => {
+    if (value === 'testdata') testdataVisited.value = true
+  },
+  { immediate: true },
+)
 watch(isNew, (value) => {
   // 新建态只编辑题面；创建完成后仍停在题面（完整配置随之可见）。
   if (value) editorPanel.value = 'statement'
@@ -190,7 +188,7 @@ function configBusy(busy: boolean) {
 }
 /**
  * 标签、难度与语言在编辑页暂存，
- * 保存时与题目当前值比对，走独立的 /problems/{slug}/meta 端点。
+ * 与题面、配置共用编辑队列，仅通过统一 editor PATCH 保存变化部分。
  */
 const tagDraft = ref<string[]>([])
 const difficulty = ref<ProblemDifficulty>(0)
@@ -225,23 +223,6 @@ function snapshotMetaDrafts(): MetaDrafts {
     difficulty: difficulty.value,
     languages: languageDraft.value.map((item) => ({ ...item })),
   }
-}
-function restoreMetaDrafts(snapshot: MetaDrafts) {
-  tagDraft.value = snapshot.tags
-  difficulty.value = snapshot.difficulty
-  languageDraft.value = snapshot.languages
-}
-
-async function persistMeta() {
-  if (!metaChanged()) return
-  applyProblem(
-    await problemApi.updateMeta(slug.value || problem.value!.slug, {
-      tags: tagDraft.value,
-      difficulty: difficulty.value,
-      languages: languageDraft.value,
-    }),
-    false,
-  )
 }
 
 const branchForms = ref<BranchDraft[]>([])
@@ -284,7 +265,7 @@ const titleInput = ref<HTMLInputElement | null>(null)
 
 const isLoading = ref(true)
 const isSaving = ref(false)
-let pendingServerAutosave: Promise<void> | null = null
+const localRecoveryConflict = ref(false)
 let editorSession = 0
 // The API materializes inline judge assets to UUIDs; compare against the
 // acknowledged input without replacing the editor with canonical response data.
@@ -474,7 +455,11 @@ function autosaveTick() {
   try {
     localStorage.setItem(
       draftKey.value,
-      JSON.stringify({ state: JSON.parse(snapshot), savedAt: Date.now() }),
+      JSON.stringify({
+        state: JSON.parse(snapshot),
+        baseRevision: coordinator.version.value,
+        savedAt: Date.now(),
+      }),
     )
     draftSavedSnapshot = snapshot
   } catch {
@@ -486,6 +471,7 @@ function applyRestoredDraft(raw: string) {
   try {
     const parsed = JSON.parse(raw) as {
       state?: Partial<ReturnType<typeof serializeDraftState>>
+      baseRevision?: number
       savedAt?: number
     }
     const state = parsed.state
@@ -494,6 +480,8 @@ function applyRestoredDraft(raw: string) {
       localStorage.removeItem(draftKey.value)
       return
     }
+    localRecoveryConflict.value =
+      !isNew.value && parsed.baseRevision !== coordinator.version.value
     if (typeof state.slugValue === 'string') slugValue.value = state.slugValue
     if (typeof state.bankId === 'string') bankId.value = state.bankId
     if (typeof state.typeCode === 'string') typeCode.value = state.typeCode
@@ -512,8 +500,6 @@ function applyRestoredDraft(raw: string) {
     if (Array.isArray(state.languageDraft))
       languageDraft.value = state.languageDraft
     branchForms.value = state.branchForms
-    // 旧版本手稿没有稳定 id：补齐并让选中态落回原名对应的分支。
-    for (const form of branchForms.value) if (!form.id) form.id = newDraftId()
     selectedBranchId.value =
       branchForms.value.find(
         (item) => item.branch === selectedForm.value?.branch,
@@ -526,8 +512,13 @@ function applyRestoredDraft(raw: string) {
     localStorage.removeItem(draftKey.value)
   }
 }
+function useRecoveredDraft() {
+  localRecoveryConflict.value = false
+  coordinator.schedule()
+}
 async function discardDraft() {
-  await pendingServerAutosave
+  await coordinator.idle()
+  localRecoveryConflict.value = false
   restoredDraftAt.value = null
   clearDraftStash()
   isLoading.value = true
@@ -538,6 +529,7 @@ function applyProblem(detail: ProblemEditorSnapshot, clearStash = true) {
   acknowledgedJudgeConfig.value = null
   problem.value = detail
   const revision = detail.currentRevision
+  coordinator.reset(detail.slug, detail.currentRevision.revisionNo)
   slugValue.value = detail.slug
   bankId.value = detail.bankId
   typeCode.value = revision.typeCode
@@ -686,21 +678,6 @@ function buildUpdatePayload(
   return hasChanges ? payload : null
 }
 
-async function ensureCurrentRevisionIsPublished(detail: ProblemEditorSnapshot) {
-  const revision = detail.currentRevision
-  const alreadyCurrentAndActive =
-    revision.state === 'active' &&
-    Boolean(revision.publishedAt) &&
-    detail.currentRevisionId === revision.id
-
-  if (alreadyCurrentAndActive) return detail
-
-  return problemApi.publish(slug.value || detail.slug, {
-    revisionId: detail.currentRevisionId || revision.id,
-    reason: t('problemEditor.reasons.autoActivate'),
-  })
-}
-
 function draftReason() {
   return t('problemEditor.reasons.draft')
 }
@@ -709,108 +686,74 @@ function publishReason() {
   return t('problemEditor.reasons.publish')
 }
 
-async function publishTestdata(reason: string): Promise<boolean> {
-  if (testdataPanel.value) return testdataPanel.value.publish(reason)
-  // Publish saved testdata even when its editor tab is not mounted.
-  const snapshot = await testdataWorkspaceApi.read(slug.value)
-  if (!snapshot.groups.some((group) => group.cases?.length)) return true
-  await testdataWorkspaceApi.publish(slug.value, {
-    ...workspacePayload({
-      ...workspaceFromSnapshot(snapshot),
-      typeCode: typeCode.value as TestCaseType,
-    }),
-    expectedVersion: snapshot.version,
-    reason,
-  })
-  return true
-}
-
-/** 只更新已保存基线，绝不回填表单、切换面板、移动焦点或弹出通知。 */
-async function autosaveToServer() {
-  const session = editorSession
-  const targetSlug = slug.value
-  const snapshot = JSON.stringify(serializeDraftState())
-  const reason = t('problemEditor.reasons.autosave')
-  const stillCurrent = () =>
-    session === editorSession && targetSlug === slug.value
-  try {
-    const payload = buildUpdatePayload(reason, false)
-    const metadata = metaChanged() ? snapshotMetaDrafts() : null
-    if (payload) {
-      const updated = await persistRevision(payload, reason)
-      if (!stillCurrent()) return
-      problem.value = updated
-      if (payload.typeConfig) acknowledgedJudgeConfig.value = payload.typeConfig
-    }
-    if (metadata) {
-      const updated = await problemApi.updateMeta(targetSlug, metadata)
-      if (!stillCurrent()) return
-      problem.value = updated
-    }
-    // 请求期间继续输入时，保留最新手稿，并在下一轮保存这些新改动。
-    if (snapshot === JSON.stringify(serializeDraftState())) clearDraftStash()
-    else autosaveTick()
-  } catch {
-    // 校验或网络失败保留输入与本地手稿，下一轮自动重试。
-    if (stillCurrent()) autosaveTick()
+coordinator.register((strict) => {
+  if (localRecoveryConflict.value) {
+    if (strict) throw new Error(t('problemScope.recoveryConflict'))
+    return null
   }
-}
-
-/** 服务端自动保存：有改动时每分钟落一次草稿（不发布）。 */
-function serverAutosaveTick() {
   if (
-    isLoading.value ||
-    isSaving.value ||
-    pendingServerAutosave ||
-    restoringRevisionId.value ||
-    configUploads.value > 0 ||
     isNew.value ||
+    isLoading.value ||
+    !problem.value ||
     !canManage.value ||
-    isRetracted.value ||
-    isExposing.value ||
-    historyOpen.value ||
-    branchForms.value.some((draft) => !draft.title.trim()) ||
-    pausedForTests()
+    isRetracted.value
   )
-    return
-  if (!revisionDirty.value && !metaChanged()) return
-  pendingServerAutosave = autosaveToServer().finally(() => {
-    pendingServerAutosave = null
+    return null
+  if (configUploads.value) {
+    if (strict) throw new Error(t('problemEditor.errors.validation'))
+    return null
+  }
+  const payload = buildUpdatePayload(draftReason(), false)
+  const metadata = metaChanged() ? snapshotMetaDrafts() : null
+  if (!payload && !metadata) return null
+  const changes: EditorChanges = {
+    ...(payload ?? {}),
+    ...(metadata ? { metadata } : {}),
+  }
+  const captured = JSON.parse(JSON.stringify(changes)) as EditorChanges
+  return {
+    changes,
+    accept: (ack) => {
+      const current = problem.value
+      if (!current) return
+      for (const key of [
+        'branches',
+        'typeCode',
+        'typeConfig',
+        'timeLimitMs',
+        'memoryLimitKb',
+      ] as const) {
+        if (captured[key] !== undefined)
+          Object.assign(current.currentRevision, { [key]: captured[key] })
+      }
+      if (captured.typeConfig)
+        acknowledgedJudgeConfig.value = captured.typeConfig as JudgeConfig
+      if (captured.metadata) {
+        if (captured.metadata.tags) current.tags = captured.metadata.tags
+        if (captured.metadata.languages)
+          current.languages = captured.metadata.languages
+        if (captured.metadata.difficulty !== undefined)
+          current.difficulty = captured.metadata.difficulty
+      }
+      current.currentRevisionId = ack.revisionId
+      current.currentRevision.id = ack.revisionId
+      current.currentRevision.revisionNo = ack.version
+      current.currentRevision.state = 'draft'
+      if (!revisionDirty.value && !metaChanged()) clearDraftStash()
+    },
+  }
+})
+function acknowledgePublication(
+  ack: import('../features/problem/editor-session').EditorAcknowledgement,
+) {
+  if (!problem.value) return
+  problem.value.currentRevisionId = ack.revisionId
+  Object.assign(problem.value.currentRevision, {
+    id: ack.revisionId,
+    revisionNo: ack.version,
+    state: 'active',
+    publishedAt: ack.updatedAt,
   })
-}
-
-function persistRevision(payload: ProblemUpdateRequest, reason: string) {
-  const before = buildBranchDrafts(problem.value!.currentRevision.branches)
-  const changed = branchForms.value.filter((draft) => {
-    const previous = before.find((item) => item.branch === draft.branch)
-    return (
-      !previous || !sameJson(serializeDraft(draft), serializeDraft(previous))
-    )
-  })
-  // 只有替换这一分支即可精确重现整个载荷时，才使用轻量端点。
-  if (
-    payload.branches &&
-    changed.length === 1 &&
-    Object.keys(payload).every(
-      (key) => key === 'branches' || key === 'reason',
-    ) &&
-    sameJson(
-      before.map((draft) =>
-        serializeDraft(draft.branch === changed[0].branch ? changed[0] : draft),
-      ),
-      payload.branches,
-    )
-  )
-    return problemApi.replaceBranch(slug.value, {
-      ...serializeDraft(changed[0]),
-      reason: reason.trim() || draftReason(),
-    })
-  return problemApi.update(slug.value, payload)
-}
-
-/** 测试数据面板处于保存暂停态时不做自动保存（避免覆盖恢复流程）。 */
-function pausedForTests() {
-  return testdataPanel.value?.paused === true
 }
 
 /**
@@ -819,12 +762,6 @@ function pausedForTests() {
  */
 async function save(reason: string, publish: boolean) {
   if (configUploads.value || isSaving.value) return
-  // 显式保存等待当前自动保存结束，再捕获此刻最新输入。
-  if (pendingServerAutosave) {
-    isSaving.value = true
-    await pendingServerAutosave
-    isSaving.value = false
-  }
   errorMessage.value = ''
   successMessage.value = ''
   // 权限前置：身份已知且明确无权时直接提示（而不是被表单校验误导）；
@@ -856,10 +793,20 @@ async function save(reason: string, publish: boolean) {
         bankId: bankId.value || undefined,
         // 归属域随创建上下文：主题库→根域（省略走后端默认），团队页→团队域，
         // 个人页→个人域。body 字段为严格 UUID，根域哨兵 `0` 不能直接发送。
-        domainId: explicitDomainId.value ?? apiDomainId.value,
+        grants:
+          kind.value === 'team' && apiDomainId.value
+            ? [
+                {
+                  subjectKind: 'domain',
+                  subjectId: apiDomainId.value,
+                  permission: 'edit',
+                  effect: 'allow',
+                  reason: reason.trim() || draftReason(),
+                },
+              ]
+            : [],
         // 公开性由归属域推导（全域=public、团队=域内 private、个人=private），
         // 创建者不可选择；跨域公开只能由管理员映像（expose）。
-        visibility: visibilityConcept.value.problemVisibility,
         branches: normalizedBranches.value,
         typeCode: typeCode.value,
         typeConfig: Object.keys(config).length > 0 ? config : undefined,
@@ -875,58 +822,22 @@ async function save(reason: string, publish: boolean) {
       restoredDraftAt.value = null
       applyProblem(created)
       await router.push(domainPath(`/problems/${created.slug}/edit`))
-      applyProblem(
-        publish ? await ensureCurrentRevisionIsPublished(created) : created,
-      )
+      if (publish) {
+        const ack = await coordinator.publish(reason.trim() || publishReason())
+        acknowledgePublication(ack)
+      }
       return
     }
 
-    const payload = buildUpdatePayload(reason)
-    const testdataChanged = Boolean(testdataPanel.value?.dirty)
-    if (!publish && testdataPanel.value && !(await testdataPanel.value.leave()))
-      return
-    if (!publish && !payload && !metaChanged()) {
-      successMessage.value = t(
-        testdataChanged
-          ? 'problemEditor.draftSaved'
-          : 'problemEditor.noChanges',
+    if (publish)
+      acknowledgePublication(
+        await coordinator.publish(reason.trim() || publishReason()),
       )
-      return
-    }
-    if (payload) {
-      const updated = await persistRevision(payload, reason)
-      // applyProblem 会按回包重置标签/难度/语言草稿——先快照再恢复，
-      // 否则同次保存里的元数据改动会被静默丢弃（历史 bug）。
-      const metaSnapshot = snapshotMetaDrafts()
-      applyProblem(updated, false)
-      restoreMetaDrafts(metaSnapshot)
-    }
-    const hadMetaChanges = metaChanged()
-    try {
-      await persistMeta()
-    } catch (metaError) {
-      errorMessage.value = getApiErrorMessage(
-        metaError,
-        t('problemEditor.errors.metaSaveFailed'),
-      )
-      return
-    }
-    if (publish) {
-      // 所有配置先写入草稿，再显式发布题目修订和测试数据。
-      applyProblem(
-        await ensureCurrentRevisionIsPublished(problem.value!),
-        false,
-      )
-      if (!(await publishTestdata(reason))) return
-    }
-    clearDraftStash()
-    successMessage.value = publish
-      ? payload || hadMetaChanges
-        ? t('problemEditor.savedPublished')
-        : t('problemEditor.publishedOnly')
-      : payload
-        ? t('problemEditor.draftSaved')
-        : t('problemEditor.metaSaved')
+    else await coordinator.flush(reason.trim() || draftReason())
+    if (!revisionDirty.value && !metaChanged()) clearDraftStash()
+    successMessage.value = t(
+      publish ? 'problemEditor.savedPublished' : 'problemEditor.draftSaved',
+    )
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(
       error,
@@ -945,15 +856,16 @@ function restoreReason(revision: ProblemRevision) {
 
 async function restoreRevision(revision: ProblemRevision, reason: string) {
   restoringRevisionId.value = revision.id
-  await pendingServerAutosave
+  await coordinator.idle()
   errorMessage.value = ''
   successMessage.value = ''
   try {
-    applyProblem(
-      await problemApi.restoreRevision(slug.value, revision.id, {
-        reason: reason.trim() || restoreReason(revision),
-      }),
+    await coordinator.restore(
+      revision.id,
+      [],
+      reason.trim() || restoreReason(revision),
     )
+    applyProblem(await problemApi.editor(slug.value))
     successMessage.value = t('problemEditor.revisionRestored')
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(
@@ -968,12 +880,6 @@ async function restoreRevision(revision: ProblemRevision, reason: string) {
 /* ---------------- 题目管理（原详情页侧栏动作收拢至此） ---------------- */
 
 const actionMessage = useNotificationMessage('success')
-/** 域内题目（团队/个人域，而非根域主题库）才有“全站公开”。 */
-const isDomainOwned = computed(
-  () =>
-    Boolean(problem.value?.domainId) &&
-    problem.value?.domainId !== GLOBAL_DOMAIN_ID,
-)
 const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
 const isRetracted = computed(
   () =>
@@ -999,7 +905,6 @@ async function rejudgeAll() {
     isRejudging.value = false
   }
 }
-const isExposing = ref(false)
 const deleteDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 const deleteConfirmMessage = computed(() =>
   t('problem.deleteConfirmMessage', {
@@ -1017,7 +922,7 @@ async function retractProblem(reason: string) {
   actionMessage.value = ''
   errorMessage.value = ''
   try {
-    await pendingServerAutosave
+    await coordinator.idle()
     await problemApi.retract(slug.value, {
       reason: reason.trim() || t('problemEditor.reasons.autoRetract'),
     })
@@ -1035,7 +940,7 @@ async function restoreProblem(reason: string) {
   actionMessage.value = ''
   errorMessage.value = ''
   try {
-    await pendingServerAutosave
+    await coordinator.idle()
     applyProblem(
       await problemApi.restore(slug.value, {
         reason: reason.trim() || t('problemEditor.reasons.autoRestoreProblem'),
@@ -1046,29 +951,6 @@ async function restoreProblem(reason: string) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
     isSaving.value = false
-  }
-}
-
-/** 全站公开/取消（平台管理员，域内题目）。 */
-async function exposeProblem(reason: string) {
-  if (!problem.value) return
-  isExposing.value = true
-  actionMessage.value = ''
-  try {
-    await pendingServerAutosave
-    applyProblem(
-      await problemApi.expose(slug.value, {
-        exposed: !problem.value.isGloballyExposed,
-        reason: reason.trim(),
-      }),
-    )
-    actionMessage.value = problem.value.isGloballyExposed
-      ? t('problem.exposeUpdated.exposed')
-      : t('problem.exposeUpdated.unexposed')
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isExposing.value = false
   }
 }
 
@@ -1085,35 +967,44 @@ function formatDateTime(value: string | null) {
 const testdataPanel = ref<InstanceType<typeof TestdataWorkspacePanel> | null>(
   null,
 )
-onBeforeRouteLeave(async () => {
-  if (editorPanel.value === 'testdata' && testdataPanel.value)
-    return await testdataPanel.value.leave()
-  return true
-})
-onBeforeRouteUpdate(async (to) => {
-  // 同一题目内仅测试数据面板需要离开前落盘；切题时同样先落盘。
-  if (
-    editorPanel.value === 'testdata' &&
-    testdataPanel.value &&
-    to.params.slug === route.params.slug
-  )
-    return await testdataPanel.value.leave()
-  return true
-})
+async function leaveEditor() {
+  if (configUploads.value > 0) return false
+  if (isNew.value) {
+    autosaveTick()
+    return true
+  }
+  if (testdataPanel.value && !(await testdataPanel.value.leave())) return false
+  try {
+    await coordinator.flush(draftReason())
+    return true
+  } catch (error) {
+    errorMessage.value = getApiErrorMessage(error)
+    return false
+  }
+}
+onBeforeRouteLeave(leaveEditor)
+onBeforeRouteUpdate(
+  async (to) => to.params.slug === route.params.slug || (await leaveEditor()),
+)
 
-let serverAutosaveTimer = 0
+watch(
+  () => JSON.stringify(serializeDraftState()),
+  () => {
+    coordinator.schedule()
+  },
+  { flush: 'post' },
+)
 watch(slug, () => {
   if (!isNew.value) void load()
 })
 onMounted(() => {
   void load()
   draftTimer = window.setInterval(autosaveTick, DRAFT_INTERVAL_MS)
-  serverAutosaveTimer = window.setInterval(serverAutosaveTick, 60_000)
 })
 onBeforeUnmount(() => {
   editorSession++
   window.clearInterval(draftTimer)
-  window.clearInterval(serverAutosaveTimer)
+  coordinator.dispose()
 })
 </script>
 
@@ -1168,22 +1059,6 @@ onBeforeUnmount(() => {
             >
               {{ $t('problemEditor.manage.restore') }}
             </button>
-            <ReasonAction
-              v-if="problem && isPlatformAdmin && isDomainOwned"
-              :action-label="
-                problem.isGloballyExposed
-                  ? $t('problem.revokeExpose')
-                  : $t('problemEditor.manage.expose')
-              "
-              :auto-reason="
-                problem.isGloballyExposed
-                  ? $t('problem.reasons.revokeExpose')
-                  : $t('problem.reasons.expose')
-              "
-              button-class="secondary editor-action"
-              :disabled="isLoading || isSaving || isExposing"
-              @run="exposeProblem"
-            />
           </template>
           <button
             v-if="isPlatformAdmin"
@@ -1231,6 +1106,18 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <p v-if="coordinator.failed.value" class="error-text" role="alert">
+      {{ t('problemScope.saveFailed') }}
+      <button type="button" @click="save(draftReason(), false)">
+        {{ t('common.retry') }}
+      </button>
+    </p>
+    <p v-if="localRecoveryConflict" role="alert">
+      {{ t('problemScope.recoveryConflict') }}
+      <button type="button" @click="useRecoveredDraft">
+        {{ t('problemScope.useLocal') }}
+      </button>
+    </p>
     <div v-if="restoredDraftAt" class="card draft-restored" role="status">
       <span>
         {{
@@ -1331,13 +1218,6 @@ onBeforeUnmount(() => {
             class="card form-grid"
             @submit.prevent="save(draftReason(), false)"
           >
-            <!-- 归属说明：可见性由创建上下文的域决定，不可选择 -->
-            <p class="span-2 domain-ownership-notice">
-              {{ $t(visibilityConcept.noticeKey) }}
-              <span class="mono">
-                ({{ visibilityConcept.problemVisibility }})
-              </span>
-            </p>
             <div class="span-2 problem-config-grid">
               <div class="form-grid problem-config-fields">
                 <label>
@@ -1424,7 +1304,8 @@ onBeforeUnmount(() => {
           </form>
 
           <TestdataWorkspacePanel
-            v-else-if="editorPanel === 'testdata'"
+            v-if="testdataVisited && !isNew"
+            v-show="editorPanel === 'testdata'"
             ref="testdataPanel"
             :slug="slug"
             :problem-limits="{
@@ -1439,14 +1320,15 @@ onBeforeUnmount(() => {
               }
             "
             @set-judge-asset="applyJudgeAsset"
+            @open-history="historyOpen = true"
           />
 
           <ProblemGrantsPanel
-            v-else-if="editorPanel === 'grants' && canAssignGrants"
+            v-if="editorPanel === 'grants' && canAssignGrants"
             :slug="slug"
           />
 
-          <template v-else-if="editorPanel === 'statement'">
+          <template v-if="editorPanel === 'statement'">
             <!-- 新建态：本页只收集 slug + 题面，其余配置创建后在完整编辑页填。 -->
             <label v-if="isNew" class="new-problem-slug">
               {{ $t('problemEditor.fields.slug') }}

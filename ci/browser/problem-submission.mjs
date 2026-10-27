@@ -9,18 +9,17 @@ const languages = ['14', '17', '20'].map(version => ({ language: 'cpp', version 
 const user = { id: id(1), email: 'author@example.com', displayName: 'Author', role: 'admin', isActive: true, preferredLocale: 'zh-CN' }
 const token = [Buffer.from('{"alg":"HS256"}').toString('base64url'), Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now()/1000)+3600 })).toString('base64url'), 'signature'].join('.')
 const bank = { id: id(2), slug: 'main', displayName: 'Main', kind: 'local', isEnabled: true, isPrimary: true }
-const revision = { id: id(3), revisionNo: 1, typeCode: 'traditional', typeConfig: {}, timeLimitMs: 1000, memoryLimitKb: 262144, visibility: 'public', state: 'active', publishedAt: new Date().toISOString(), branches: [{ branch: 'Default', language: 'zh-CN', title: 'Submission fixture', statementMode: 'markdown', statement: 'Text' }] }
-const problem = (slug, enabled) => ({ id: id(4), slug, bankId: bank.id, bank, ownerId: user.id, currentRevisionId: revision.id, currentRevision: revision, revisions: [revision], grants: [], permissions: { edit: true, assignPermissions: true }, tags: [], difficulty: 0, languages: enabled })
+const revision = { id: id(3), revisionNo: 1, typeCode: 'traditional', typeConfig: {}, timeLimitMs: 1000, memoryLimitKb: 262144, state: 'active', publishedAt: new Date().toISOString(), branches: [{ branch: 'Default', language: 'zh-CN', title: 'Submission fixture', statementMode: 'markdown', statement: 'Text' }] }
+const problem = (slug, enabled) => ({ id: id(4), slug, bankId: bank.id, bank, ownerId: user.id, currentRevisionId: revision.id, currentRevision: structuredClone(revision), revisions: [structuredClone(revision)], grants: [], permissions: { edit: true, assignPermissions: true }, tags: [], difficulty: 0, languages: enabled })
 const problems = new Map([
   ['configured-language', problem('configured-language', languages)],
   ['empty-language', problem('empty-language', [])],
   ['missing-language', problem('missing-language', undefined)],
 ])
-problems.get('configured-language').domainId = id(40)
-let draft = { version: 5, typeCode: 'traditional', subtaskMode: false, groups: [{ name: 'default', ordinal: 1, score: 100, scoringType: 'sum', cases: [{ type: 'traditional', input: { fileId: id(5) }, expectedOutput: { fileId: id(6) } }] }], reason: 'Saved testdata' }
+let draft = { version: 1, typeCode: 'traditional', subtaskMode: false, groups: [{ name: 'default', ordinal: 1, score: 100, scoringType: 'sum', cases: [{ type: 'traditional', input: { fileId: id(5) }, expectedOutput: { fileId: id(6) } }] }], reason: 'Saved testdata' }
 const scoringHistory = []
-function recordDraft() {
-  scoringHistory.unshift({ ...structuredClone(draft), updatedAt: new Date().toISOString(), updatedBy: user.id, groups: draft.groups.map(group => ({ name: group.name, score: group.score, scoringType: group.scoringType, caseCount: group.cases.length })) })
+function recordDraft(current = problems.get('configured-language')) {
+ scoringHistory.unshift({ id: current.currentRevisionId, revision: structuredClone(current.currentRevision), testdata: structuredClone(draft), tags: [...current.tags], languages: [...current.languages] })
 }
 recordDraft()
 const contest = { id: id(7), domainId: '0', name: 'Language fixture', permissions: { manage: true, readProblems: true, submit: true, scoreboard: true, registered: true }, startsAt: new Date(Date.now()-3600000).toISOString(), endsAt: new Date(Date.now()+3600000).toISOString(), format: 'fully_open', visibility: 'global', participation: 'open', scoreBasis: 'best', scoreboardVisibility: 'live', ownScoreVisible: true, createdBy: user.id, createdAt: new Date().toISOString(), problems: [{ label: 'A', problemSlug: 'configured-language' }, { label: 'B', problemSlug: 'empty-language' }] }
@@ -39,7 +38,7 @@ try {
     const request = route.request()
     const pathname = new URL(request.url()).pathname
     if (!pathname.startsWith('/api/')) return route.continue()
-    const path = pathname.replace(/^\/api/, '').replace(/\/editor$/, '')
+    const path = pathname.replace(/^\/api/, '')
     const method = request.method()
     const body = request.postData() ? request.postDataJSON() : undefined
     if (!['GET', 'HEAD'].includes(method) && path !== '/auth/refresh') writes.push({ path, method, body })
@@ -53,51 +52,38 @@ try {
       data = { ...problem(body.slug, body.languages), currentRevision: { ...revision, state: 'draft', publishedAt: null, branches: body.branches } }
       problems.set(body.slug, data)
     }
+    else if (/^\/problems\/[^/]+\/editor$/.test(path)) {
+      const current = problems.get(path.split('/')[2])
+      if (method === 'GET') data = current
+      else {
+        assert.equal(body.expectedRevision, current.currentRevision.revisionNo)
+        const fields = Object.fromEntries(Object.entries(body).filter(([key]) => ['branches','typeCode','typeConfig','timeLimitMs','memoryLimitKb'].includes(key)))
+        const version = current.currentRevision.revisionNo + 1
+        data = { ...current, ...body.metadata, currentRevisionId: id(1000 + version), currentRevision: { ...current.currentRevision, ...fields, id: id(1000 + version), revisionNo: version, state: 'draft', publishedAt: null } }
+        problems.set(data.slug, data)
+        if (body.testdata) draft = { ...draft, ...body.testdata, version }
+        recordDraft(data)
+        data = { version, revisionId: data.currentRevisionId, publishedRevisionId: id(3), updatedAt: new Date().toISOString() }
+      }
+    }
     else if (/^\/problems\/[^/]+$/.test(path)) {
       data = problems.get(path.split('/')[2])
-      if (method === 'PATCH') {
-        data = { ...data, currentRevision: { ...data.currentRevision, ...body, state: 'draft', publishedAt: null } }
-        problems.set(data.slug, data)
-      }
-      else if (method === 'DELETE') {
-        data = { ...data, deletedAt: new Date().toISOString(), currentRevision: { ...data.currentRevision, state: 'retracted' } }
-        problems.set(data.slug, data)
-      }
+      if (method === 'DELETE') { data = { ...data, deletedAt: new Date().toISOString(), currentRevision: { ...data.currentRevision, state: 'retracted' } }; problems.set(data.slug,data) }
     }
-    else if (/^\/problems\/[^/]+\/meta$/.test(path)) {
-      const current = problems.get(path.split('/')[2])
-      data = { ...current, ...body, currentRevision: { ...current.currentRevision, state: 'draft', publishedAt: null } }
-      problems.set(data.slug, data)
+    else if (path.endsWith('/publish')) {
+      const current = problems.get(path.split('/')[2]); assert.equal(body.expectedRevision, current.currentRevision.revisionNo)
+      const version = current.currentRevision.revisionNo + 1
+      data = { ...current, currentRevisionId: id(1000 + version), currentRevision: { ...current.currentRevision, id: id(1000 + version), revisionNo: version, state: 'active', publishedAt: new Date().toISOString() } }
+      problems.set(data.slug,data); recordDraft(data)
+      data = { version, revisionId: data.currentRevisionId, publishedRevisionId: data.currentRevisionId, updatedAt: new Date().toISOString() }
     }
-    else if (/^\/problems\/[^/]+\/branches(?:\/|$)/.test(path)) {
-      const current = problems.get(path.split('/')[2])
-      data = { ...current, currentRevision: { ...current.currentRevision, state: 'draft', publishedAt: null, branches: current.currentRevision.branches.map(branch => branch.branch === body.branch ? body : branch) } }
-      problems.set(data.slug, data)
+    else if (/^\/problems\/[^/]+\/restore$/.test(path)) {
+      const current = problems.get(path.split('/')[2]); data = { ...current, deletedAt: undefined, currentRevision: { ...current.currentRevision,state:'draft' } }; problems.set(data.slug,data)
     }
-    else if (/^\/problems\/[^/]+\/publish$/.test(path)) {
-      const current = problems.get(path.split('/')[2])
-      data = { ...current, currentRevision: { ...current.currentRevision, state: 'active', publishedAt: new Date().toISOString() } }
-      problems.set(data.slug, data)
-    }
-    else if (/^\/problems\/[^/]+\/(restore|expose)$/.test(path)) {
-      const current = problems.get(path.split('/')[2])
-      data = path.endsWith('/restore')
-        ? { ...current, deletedAt: undefined, currentRevision: { ...current.currentRevision, state: 'active' } }
-        : { ...current, isGloballyExposed: body.exposed }
-      problems.set(data.slug, data)
-    }
-    else if (/^\/problems\/[^/]+\/revisions$/.test(path)) data = { items: problems.get(path.split('/')[2]).revisions }
-    else if (path.endsWith('/testdata/draft')) {
-      if (method === 'PUT') { draft = { ...body, version: draft.version + 1 }; recordDraft() }
-      data = draft
-    }
-    else if (path.endsWith('/testdata/publish')) {
-      assert.equal(body.expectedVersion, draft.version)
-      draft = { ...body, version: draft.version + 1 }
-      recordDraft()
-      data = { draft, publishedRevisionId: id(8) }
-    }
-    else if (path.endsWith('/testdata/draft/history')) data = { items: scoringHistory }
+    else if (path.endsWith('/history')) data = { items: scoringHistory.map(item => ({ ...item.revision, action:'edit', reason:'Fixture', createdAt:new Date().toISOString() })), total:scoringHistory.length,page:1,pageSize:20 }
+    else if (/\/history\/[^/]+$/.test(path)) data = scoringHistory.find(item => item.id === path.split('/').at(-1))
+    else if (path.endsWith('/editor/testdata')) data = { ...draft, version: problems.get(path.split('/')[2]).currentRevision.revisionNo }
+    else if (path.endsWith('/acl')) data = { revision:0, items:[] }
     else if (path.endsWith('/rejudge')) data = { queued: 2 }
     else if (path === '/submissions' || path === `/contests/${contest.id}/submit`) {
       await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { code: 'testdata_unpublished', message: 'Testdata is not published' } }) })
@@ -161,7 +147,6 @@ try {
     await page.locator(activePanels[index]).waitFor()
     assert(await management.getByRole('button', { name: '删除题目', exact: true }).isVisible())
     assert(await management.getByRole('button', { name: '重测所有提交', exact: true }).isVisible())
-    assert(await management.getByRole('button', { name: '全站公开', exact: true }).isVisible())
     assert.equal(await page.getByRole('button', { name: '测试数据', exact: true }).count(), 0)
     assert.equal(await page.getByRole('button', { name: '权限管理', exact: true }).count(), 0)
     assert.equal(await tabs.nth(index).getAttribute('aria-selected'), 'true')
@@ -211,7 +196,7 @@ try {
   await setTheme('dark')
   await tabs.nth(0).click()
 
-  console.log('Relocated delete, restore and exposure actions retain confirmation and reason controls')
+  console.log('Relocated delete and restore actions retain confirmation and reason controls')
   const beforeDelete = writes.filter(write => write.method === 'DELETE').length
   const deleteButton = management.getByRole('button', { name: '删除题目', exact: true })
   await deleteButton.click()
@@ -223,19 +208,12 @@ try {
   await management.getByRole('button', { name: '恢复题目', exact: true }).click()
   await deleteButton.waitFor()
   assert.equal(writes.filter(write => write.method === 'DELETE').length, beforeDelete + 1)
-  await management.locator('.reason-caret').click()
-  await page.locator('.reason-panel').waitFor()
-  await page.keyboard.press('Escape')
-  await management.getByRole('button', { name: '全站公开', exact: true }).click()
-  await management.getByRole('button', { name: '恢复域边界', exact: true }).click()
-  await management.getByRole('button', { name: '全站公开', exact: true }).waitFor()
-  assert.deepEqual(writes.filter(write => write.path.endsWith('/expose')).map(write => write.body.exposed), [true, false])
 
   console.log('Unchanged statements publish testdata from visible and hidden tabs')
   await tabs.nth(2).click()
   await page.locator('.testdata-split').waitFor()
   const publish = async () => {
-    const response = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/testdata/publish'))
+    const response = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/publish'))
     await page.getByRole('button', { name: '发布', exact: true }).click()
     await (await response).finished()
     await page.getByRole('button', { name: '发布', exact: true }).waitFor()
@@ -243,12 +221,13 @@ try {
   await publish()
   await tabs.nth(1).click()
   await publish()
-  const publications = writes.filter(write => write.path.endsWith('/testdata/publish'))
+  const publications = writes.filter(write => write.path.endsWith('/publish'))
   assert.equal(publications.length, 2)
   for (const write of publications) {
-    assert.equal(write.body.groups[0].score, 100)
-    assert.equal(write.body.groups[0].cases[0].input.fileId, id(5))
-    assert.equal(write.body.groups[0].cases[0].expectedOutput.fileId, id(6))
+    assert(Number.isInteger(write.body.expectedRevision))
+    assert.equal(draft.groups[0].score, 100)
+    assert.equal(draft.groups[0].cases[0].input.fileId, id(5))
+    assert.equal(draft.groups[0].cases[0].expectedOutput.fileId, id(6))
   }
 
   console.log('Subtask scores commit on blur, survive repeated confirmation and appear per history version')
@@ -256,23 +235,19 @@ try {
   const scoreInput = page.locator('.subtask-score-input').first()
   await scoreInput.fill('10')
   await publish()
-  assert.equal(writes.filter(write => write.path.endsWith('/testdata/publish')).at(-1).body.groups[0].score, 10)
+  assert.equal(draft.groups[0].score, 10)
   await scoreInput.fill('10')
   await scoreInput.press('Enter')
   await page.locator('.subtask-score-commit').first().click()
   assert.equal(await scoreInput.inputValue(), '10')
   await page.getByRole('button', { name: '历史记录', exact: true }).click()
-  await page.locator('.history-preview-tabs button').nth(2).click()
-  const historySelect = page.locator('.history-testdata-version')
-  await historySelect.waitFor()
+  const historyDialog = page.getByRole('dialog', { name:'历史记录',exact:true })
+  await historyDialog.locator('.history-tabs button').nth(2).click()
   await page.waitForFunction(() => document.querySelector('.testdata-score-summary')?.textContent.includes('10 pts'))
-  await historySelect.selectOption('5')
+  const earlierIndex = scoringHistory.findIndex(item => item.testdata.groups[0].score === 100)
+  await historyDialog.locator('.history-list > button').nth(earlierIndex).click()
   await page.waitForFunction(() => document.querySelector('.testdata-score-summary')?.textContent.includes('100 pts'))
-  await page.locator('.history-drawer-head button').click()
-  await page.locator('.testdata-toolbar button').filter({ hasText: '恢复草稿' }).click()
-  await page.locator('.restore-dialog .history-score-preview').first().locator('summary').click()
-  assert.match(await page.locator('.restore-dialog .testdata-score-summary').first().innerText(), /10 pts/)
-  await page.locator('.restore-dialog > button').click()
+  await historyDialog.getByRole('button',{name:'关闭',exact:true}).click()
 
   console.log('Only administrators see batch rejudge, with confirmation and one request')
   await tabs.nth(0).click()
@@ -299,8 +274,8 @@ try {
   const beforeAutosave = publicationCount()
   const checker = page.locator('.judge-config select').first()
   await checker.selectOption('token')
-  let autosaved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/problems/configured-language' && response.request().method() === 'PATCH')
-  await page.clock.fastForward(60_001)
+  let autosaved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/problems/configured-language/editor' && response.request().method() === 'PATCH')
+  await page.clock.fastForward(2100)
   await (await autosaved).finished()
   await page.getByRole('button', { name: '发布', exact: true }).waitFor()
   assert.deepEqual(problems.get('configured-language').currentRevision.typeConfig.checker, { kind: 'token' })
@@ -308,16 +283,16 @@ try {
 
   await page.locator('.language-settings > summary').click()
   await page.locator('.language-settings input[type=checkbox]').first().uncheck()
-  autosaved = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/meta'))
-  await page.clock.fastForward(60_001)
+  autosaved = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/editor') && response.request().method() === 'PATCH')
+  await page.clock.fastForward(2100)
   await (await autosaved).finished()
   assert.equal(problems.get('configured-language').languages.length, 2)
   assert.equal(publicationCount(), beforeAutosave)
 
   await tabs.nth(0).click()
   await page.locator('.statement-title-input').fill('Autosaved statement draft')
-  autosaved = page.waitForResponse(response => new URL(response.url()).pathname.includes('/branches'))
-  await page.clock.fastForward(60_001)
+  autosaved = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/editor') && response.request().method() === 'PATCH')
+  await page.clock.fastForward(2100)
   await (await autosaved).finished()
   assert.equal(problems.get('configured-language').currentRevision.branches[0].title, 'Autosaved statement draft')
   assert.equal(publicationCount(), beforeAutosave)
@@ -329,7 +304,7 @@ try {
   const activationStart = writes.length
   await publish()
   const activation = writes.slice(activationStart)
-  assert(activation.findIndex(write => write.path.endsWith('/meta')) < activation.findIndex(write => write.path === '/problems/configured-language/publish'))
+  assert(activation.findIndex(write => write.path.endsWith('/editor')) < activation.findIndex(write => write.path === '/problems/configured-language/publish'))
   assert.equal(problems.get('configured-language').currentRevision.state, 'active')
 
   console.log('Empty code has a concise validation message')
@@ -343,7 +318,7 @@ try {
   await tabs.nth(2).click()
   const problemTime = page.locator('.problem-limits-bar input[type=number]').first()
   await problemTime.fill('120000')
-  const limitsSaved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/problems/configured-language' && response.request().method() === 'PATCH')
+  const limitsSaved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/problems/configured-language/editor' && response.request().method() === 'PATCH')
   await problemTime.press('Enter')
   await (await limitsSaved).finished()
   await page.waitForFunction(() => document.querySelector('.problem-limits-bar input[type=number]')?.getAttribute('placeholder') === '120000')

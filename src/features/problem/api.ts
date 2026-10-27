@@ -1,6 +1,5 @@
 import { http, unwrapResponse } from '../../shared/api/http'
 import type {
-  LocalizedContent,
   PrivilegedReason,
   ProblemBank,
   ProblemBankInput,
@@ -8,10 +7,6 @@ import type {
   ProblemDetail,
   ProblemEditorSnapshot,
   ProblemGrant,
-  ProblemGrantInput,
-  ProblemMetaUpdateRequest,
-  ProblemPublishRequest,
-  ProblemRevision,
   ProblemSummary,
   ProblemTag,
   ProblemType,
@@ -20,15 +15,6 @@ import type {
   BatchProblemGrants,
   TranslationTask,
   DeletedProblemSummary,
-  ProblemUpdateRequest,
-  RevisionReason,
-  TestCase,
-  TestCaseGroup,
-  TestCaseGroupInput,
-  TestCaseInput,
-  TestdataCreateRequest,
-  TestdataPatchRequest,
-  TestdataRevision,
 } from './types'
 
 type List<T> = { items: T[] }
@@ -36,6 +22,21 @@ type List<T> = { items: T[] }
 type Paged<T> = { items: T[]; total: number; page: number; pageSize: number }
 
 export const problemApi = {
+  history: (
+    slug: string,
+    query: { page?: number; pageSize?: number; kind?: string } = {},
+  ) =>
+    unwrapResponse<import('./types').ProblemHistoryPage>(
+      http.get(`/problems/${encodeURIComponent(slug)}/history`, {
+        params: query,
+      }),
+    ),
+  historyDetail: (slug: string, id: string) =>
+    unwrapResponse<import('./types').ProblemHistoryDetail>(
+      http.get(
+        `/problems/${encodeURIComponent(slug)}/history/${encodeURIComponent(id)}`,
+      ),
+    ),
   banks: () => unwrapResponse<List<ProblemBank>>(http.get('/problem-banks')),
   createBank: (payload: ProblemBankInput) =>
     unwrapResponse<ProblemBank>(http.post('/problem-banks', payload)),
@@ -49,11 +50,7 @@ export const problemApi = {
   /** 语言全集（designed）：两级选择器的可选项。端点未上线时前端用内置目录回退。 */
   languageCatalog: () =>
     unwrapResponse<List<LanguageCatalogEntry>>(http.get('/languages')),
-  /**
-   * 题目列表。domainId 为归属域过滤（designed 契约）：`0` = 根域题目
-   * + 经 expose 映像到全站的域内题目；团队/个人传对应 UUID。
-   * 后端参数未上线时前端按 domainId/isGloballyExposed 客户端兜底。
-   */
+  /** SQL scopes and filters are applied before server pagination. */
   list: (
     query: {
       domainId?: string
@@ -64,7 +61,7 @@ export const problemApi = {
       q?: string
       difficulty?: number
       tags?: string
-      visibility?: string
+      scope?: 'public' | 'owned' | 'shared' | 'all'
       page?: number
       pageSize?: number
     } = {},
@@ -78,16 +75,6 @@ export const problemApi = {
     unwrapResponse<ProblemEditorSnapshot>(http.get(`/problems/${slug}/editor`)),
   detail: (slug: string) =>
     unwrapResponse<ProblemDetail>(http.get(`/problems/${slug}`)),
-  update: (slug: string, payload: ProblemUpdateRequest) =>
-    unwrapResponse<ProblemDetail>(http.patch(`/problems/${slug}`, payload)),
-  /**
-   * 可变元数据更新（标签/难度，designed）：不产生题目修订，
-   * tags 全量替换、未知标签名即时入字典。
-   */
-  updateMeta: (slug: string, payload: ProblemMetaUpdateRequest) =>
-    unwrapResponse<ProblemDetail>(
-      http.patch(`/problems/${slug}/meta`, payload),
-    ),
   retract: (slug: string, payload: PrivilegedReason) =>
     http.delete(`/problems/${slug}`, { data: payload }).then(() => undefined),
   restore: (slug: string, payload: PrivilegedReason) =>
@@ -121,134 +108,36 @@ export const problemApi = {
     unwrapResponse<IdeRunResult>(
       http.post(`/problems/${slug}/ide/run`, payload, { timeout: 0 }),
     ),
-  revisions: (slug: string) =>
-    unwrapResponse<List<ProblemRevision>>(
-      http.get(`/problems/${slug}/revisions`),
-    ),
-  restoreRevision: (
-    slug: string,
-    revisionId: string,
-    payload: PrivilegedReason,
-  ) =>
-    unwrapResponse<ProblemDetail>(
-      http.post(`/problems/${slug}/revisions/${revisionId}/restore`, payload),
-    ),
-  publish: (slug: string, payload: ProblemPublishRequest) =>
-    unwrapResponse<ProblemDetail>(
-      http.post(`/problems/${slug}/publish`, payload),
-    ),
-  /**
-   * 平台管理员将域内题目提升为全站可见（exposed=true 跨越域墙），
-   * 或恢复域边界（exposed=false）。原因必填，写入审计。
-   */
-  expose: (slug: string, payload: { exposed: boolean; reason: string }) =>
-    unwrapResponse<ProblemDetail>(
-      http.post(`/problems/${slug}/expose`, payload),
-    ),
-  branches: (slug: string) =>
-    unwrapResponse<List<LocalizedContent>>(
-      http.get(`/problems/${slug}/branches`),
-    ),
-  replaceBranch: (slug: string, payload: LocalizedContent) =>
-    unwrapResponse<ProblemDetail>(
-      http.post(`/problems/${slug}/branches`, payload),
-    ),
-  updateBranch: (slug: string, branch: string, payload: LocalizedContent) =>
-    unwrapResponse<ProblemDetail>(
-      http.patch(
-        `/problems/${slug}/branches/${encodeURIComponent(branch)}`,
-        payload,
-      ),
-    ),
-  deleteBranch: (slug: string, branch: string, payload: RevisionReason) =>
-    unwrapResponse<ProblemDetail>(
-      http.delete(`/problems/${slug}/branches/${encodeURIComponent(branch)}`, {
-        data: payload,
+  aclHistory: (slug: string, page = 1) =>
+    unwrapResponse<Paged<import('./types').ProblemACLRevision>>(
+      http.get(`/problems/${encodeURIComponent(slug)}/acl/history`, {
+        params: { page, pageSize: 20 },
       }),
     ),
-  testdataRevisions: (slug: string) =>
-    unwrapResponse<List<TestdataRevision>>(
-      http.get(`/problems/${slug}/testdata-revisions`),
-    ),
-  createTestdataRevision: (slug: string, payload: TestdataCreateRequest) =>
-    unwrapResponse<TestdataRevision>(
-      http.post(`/problems/${slug}/testdata-revisions`, payload),
-    ),
-  testdataRevision: (slug: string, id: string) =>
-    unwrapResponse<TestdataRevision>(
-      http.get(`/problems/${slug}/testdata-revisions/${id}`),
-    ),
-  patchTestdataRevision: (
-    slug: string,
-    id: string,
-    payload: TestdataPatchRequest,
-  ) =>
-    unwrapResponse<TestdataRevision>(
-      http.patch(`/problems/${slug}/testdata-revisions/${id}`, payload),
-    ),
-  publishTestdataRevision: (
-    slug: string,
-    id: string,
-    payload: PrivilegedReason,
-  ) =>
-    unwrapResponse<TestdataRevision>(
-      http.post(`/problems/${slug}/testdata-revisions/${id}/publish`, payload),
-    ),
-  testGroups: (slug: string, revisionId: string) =>
-    unwrapResponse<List<TestCaseGroup>>(
-      http.get(`/problems/${slug}/testdata-revisions/${revisionId}/groups`),
-    ),
-  addTestGroup: (
-    slug: string,
-    revisionId: string,
-    payload: TestCaseGroupInput,
-  ) =>
-    unwrapResponse<TestdataRevision>(
-      http.post(
-        `/problems/${slug}/testdata-revisions/${revisionId}/groups`,
-        payload,
+  aclHistoryDetail: (slug: string, id: string) =>
+    unwrapResponse<import('./types').ProblemACLRevision>(
+      http.get(
+        `/problems/${encodeURIComponent(slug)}/acl/history/${encodeURIComponent(id)}`,
       ),
     ),
-  testCases: (slug: string, revisionId: string) =>
-    unwrapResponse<List<TestCase>>(
-      http.get(`/problems/${slug}/testdata-revisions/${revisionId}/cases`),
-    ),
-  addTestCase: (
+  restoreACL: (
     slug: string,
-    revisionId: string,
-    groupId: string,
-    payload: TestCaseInput,
+    id: string,
+    expectedRevision: number,
+    reason: string,
   ) =>
-    unwrapResponse<TestdataRevision>(
+    unwrapResponse<import('./types').ProblemACLRevision>(
       http.post(
-        `/problems/${slug}/testdata-revisions/${revisionId}/groups/${groupId}/cases`,
-        payload,
+        `/problems/${encodeURIComponent(slug)}/acl/history/${encodeURIComponent(id)}/restore`,
+        { expectedRevision, reason },
       ),
-    ),
-  updateTestCase: (caseId: string, payload: TestCaseInput) =>
-    unwrapResponse<TestdataRevision>(
-      http.patch(`/testcases/${caseId}`, payload),
-    ),
-  deleteTestCase: (caseId: string, payload: RevisionReason) =>
-    unwrapResponse<TestdataRevision>(
-      http.delete(`/testcases/${caseId}`, { data: payload }),
     ),
   grants: (slug: string) =>
-    unwrapResponse<List<ProblemGrant>>(http.get(`/problems/${slug}/grants`)),
+    unwrapResponse<{ revision: number; items: ProblemGrant[] }>(
+      http.get(`/problems/${slug}/acl`),
+    ),
   batchGrants: (slug: string, payload: BatchProblemGrants) =>
-    unwrapResponse<List<ProblemGrant>>(
-      http.post(`/problems/${slug}/grants/batch`, payload),
-    ),
-  addGrant: (slug: string, payload: ProblemGrantInput) =>
-    unwrapResponse<List<ProblemGrant>>(
-      http.post(`/problems/${slug}/grants`, payload),
-    ),
-  updateGrant: (slug: string, grantId: string, payload: ProblemGrantInput) =>
-    unwrapResponse<List<ProblemGrant>>(
-      http.patch(`/problems/${slug}/grants/${grantId}`, payload),
-    ),
-  deleteGrant: (slug: string, grantId: string, payload: PrivilegedReason) =>
-    unwrapResponse<List<ProblemGrant>>(
-      http.delete(`/problems/${slug}/grants/${grantId}`, { data: payload }),
+    unwrapResponse<{ revision: number; items: ProblemGrant[] }>(
+      http.post(`/problems/${slug}/acl`, payload),
     ),
 }

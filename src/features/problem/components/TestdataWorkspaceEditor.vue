@@ -11,13 +11,15 @@ import {
 import type { TestAsset } from '../types'
 import { autoAssetName } from '../file-tree'
 import { formatScoreInput, parseScoreInput } from '../testdata-draft'
-import { problemFilesApi } from '../problem-files-api'
+import { createProblemFilesApi } from '../problem-files-api'
+import { useProblemEditorSession } from '../editor-session'
 import { fileApi } from '../../file/api'
 import { notify } from '../../../shared/notifications/notifications'
 import TestdataAssetEditor from './TestdataAssetEditor.vue'
 import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 const model = defineModel<TestdataDocument>({ required: true })
 const { t } = useI18n()
+const problemFilesApi = createProblemFilesApi(useProblemEditorSession())
 const props = defineProps<{
   slug: string
   /** 题目级时空（继承基准，题目修订的字段）。 */
@@ -502,7 +504,11 @@ async function persistAssetText(
     // 旧文件已无任何引用 → 删除保持树干净（后端仍有 409 兜底）。
     if (priorId && priorId !== entry.id && countReferences(priorId) === 0) {
       try {
-        await problemFilesApi.remove(props.slug, priorId)
+        await problemFilesApi.removeMany(
+          props.slug,
+          [priorId],
+          '清理已替换的测试文件',
+        )
       } catch {
         // 引用计数竞态或已删除：忽略，树会随刷新对齐。
       }

@@ -5,10 +5,10 @@ const base = process.env.SMOKE_URL
 assert(base)
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const user = { id: id(1), email: 'editor@example.com', displayName: 'Author', role: 'admin', isActive: true, preferredLocale: 'zh-CN' }
-const target = { id: id(2), email: 'reader@example.com', displayName: 'Reader', role: 'user', isActive: true, createdAt: new Date().toISOString(), allowPermissions: ['problem.edit'], denyPermissions: ['blog.create'] }
+const target = { id: id(2), email: 'reader@example.com', displayName: 'Reader', role: 'user', isActive: true, createdAt: new Date().toISOString(), allowPermissions: ['contest.create'], denyPermissions: ['blog.create'] }
 const team = { id: id(3), name: 'Review team', kind: 'team', isPublic: true }
 const token = [Buffer.from('{"alg":"HS256"}').toString('base64url'), Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now()/1000)+3600 })).toString('base64url'), 'signature'].join('.')
-const revision = { id: id(4), revisionNo: 1, typeCode: 'interactive', typeConfig: { interactor: { text: 'int main() {}' } }, timeLimitMs: 1000, memoryLimitKb: 262144, visibility: 'private', state: 'draft', branches: [{ branch: 'Default', language: 'zh-CN', title: 'Editor fixture', statementMode: 'markdown', statement: 'Text' }] }
+const revision = { id: id(4), revisionNo: 1, typeCode: 'interactive', typeConfig: { interactor: { text: 'int main() {}' } }, timeLimitMs: 1000, memoryLimitKb: 262144, state: 'draft', branches: [{ branch: 'Default', language: 'zh-CN', title: 'Editor fixture', statementMode: 'markdown', statement: 'Text' }] }
 const bank = { id: id(5), name: 'Main', isEnabled: true, isPrimary: true }
 let canAssign = true
 const problem = () => ({ id: id(6), slug: 'editor-fixture', bankId: bank.id, bank, ownerId: user.id, currentRevisionId: revision.id, currentRevision: revision, revisions: [revision], grants: [], permissions: { edit: true, assignPermissions: canAssign }, tags: [], difficulty: 0 })
@@ -18,6 +18,9 @@ let result = { id: id(8), revisionNo: 2, trigger: 'submit', status: 'done', verd
 const oldResult = { ...result, id: id(10), revisionNo: 1, status: 'failed', verdict: 'compile_error', verdictCode: 'compile_error', message: 'Historical compiler diagnostic', compileOutput: artifact('Historical compile log'), cases: [] }
 const writes = []
 const requests=[]
+let aclVersion = 25
+let aclConflict = true
+const aclEntry = number => ({ id: id(500 + number), revision: number, changedBy: user.id, createdAt: new Date().toISOString(), reason: `ACL snapshot ${number}`, items: [{ id: id(600 + number), subjectKind: 'domain', subjectId: team.id, domainRoles:['admin'], permission:'edit', effect:'allow' }] })
 let heldTagSearch
 let releaseTagSearch
 const browser = await chromium.launch({ headless: true })
@@ -27,7 +30,7 @@ try {
     const request = route.request()
     const pathname = new URL(request.url()).pathname
     if (!pathname.startsWith('/api/')) return route.continue()
-    const path = pathname.replace(/^\/api/, '').replace(/\/editor$/, '')
+    const path = pathname.replace(/^\/api/, '')
     requests.push(path)
     const method = request.method()
     if (!['GET', 'HEAD'].includes(method) && path !== '/auth/refresh') writes.push({ path, body: request.postDataJSON() })
@@ -48,8 +51,17 @@ try {
       }
       data = { items: names.map(name => ({ name })) }
     }
-    else if (path === '/problems/editor-fixture') data = problem()
-    else if (path === '/problems/editor-fixture/testdata/draft') { if (method === 'PUT') draft = { ...request.postDataJSON(), version: draft.version+1 }; data = draft }
+    else if (path === '/problems/editor-fixture/editor' && method === 'GET') data = problem()
+    else if (path === '/problems/editor-fixture/editor' && method === 'PATCH') { const body = request.postDataJSON(); if (body.testdata) draft = { ...draft, ...body.testdata }; revision.revisionNo++; draft.version = revision.revisionNo; data = { version: revision.revisionNo, revisionId: id(100 + revision.revisionNo), publishedRevisionId: id(4), updatedAt: new Date().toISOString() } }
+    else if (path === '/problems/editor-fixture/acl') { if (method === 'POST') aclVersion++; data = { revision: aclVersion, items: [] } }
+    else if (path === '/problems/editor-fixture/acl/history') { const page = Number(new URL(request.url()).searchParams.get('page') || 1); data = { items: Array.from({length:aclVersion}, (_,i)=>aclEntry(aclVersion-i)).slice((page-1)*20,page*20), page, pageSize:20, total:aclVersion } }
+    else if (path.startsWith('/problems/editor-fixture/acl/history/') && path.endsWith('/restore')) {
+      assert.equal(request.postDataJSON().expectedRevision,aclVersion)
+      if (aclConflict) { aclConflict=false; aclVersion++; return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:{code:'revision_conflict'}})}) }
+      data=aclEntry(++aclVersion)
+    }
+    else if (path.startsWith('/problems/editor-fixture/acl/history/')) data=aclEntry(Number(path.split('/').at(-1).slice(-12))-500)
+    else if (path === '/problems/editor-fixture/editor/testdata') data = draft
     else if (path === '/users') data = { items: [target] }
     else if (path === '/teams') data = { items: [team] }
     else if (path === '/admin/users') data = { items: [target], total: 1, page: 1, pageSize: 50 }
@@ -187,17 +199,46 @@ try {
   await tabs.nth(3).click()
   const grants = page.locator('.problem-grants-panel')
   await grants.locator('.user-picker-row').filter({ hasText: 'Reader' }).locator('input').check()
-  await grants.locator('.n-base-selection').click()
+  await grants.locator('.grants-targets .n-base-selection').click()
   await page.locator('.n-base-select-option').filter({ hasText: 'Review team' }).click()
   await page.keyboard.press('Escape')
   await grants.locator('input[value=edit]').check()
   await grants.locator('input[maxlength="2048"]').fill('Bulk fixture assignment')
   await grants.locator('button[type=submit]').click()
   await page.waitForFunction(() => document.querySelector('.problem-grants-panel button[type=submit]')?.disabled === false)
-  const assignments = writes.filter(write => write.path.endsWith('/grants/batch'))
+  const assignments = writes.filter(write => write.path.endsWith('/acl'))
   assert.equal(assignments.length, 1)
-  assert.deepEqual(assignments[0].body.subjects, [{ kind: 'user', id: target.id }, { kind: 'team', id: team.id }])
+  assert.deepEqual(assignments[0].body.subjects, [{ kind: 'user', id: target.id }, { kind: 'domain', id: team.id }])
   assert.deepEqual(assignments[0].body.permissions, ['view','edit'])
+
+  console.log('Versioned ACL history and conflict preservation')
+  await grants.getByRole('button',{name:'授权历史',exact:true}).click()
+  const aclDialog=page.getByRole('dialog',{name:'授权历史',exact:true})
+  await aclDialog.locator('nav button').first().waitFor()
+  assert(await aclDialog.evaluate(node=>node.matches(':modal')))
+  assert.notEqual(await aclDialog.evaluate(node=>getComputedStyle(node,'::backdrop').backgroundColor),'rgba(0, 0, 0, 0)')
+  assert.equal(await aclDialog.locator('nav button').count(),20)
+  await aclDialog.locator('footer button').nth(1).click()
+  await aclDialog.locator('nav button').filter({hasText:'ACL snapshot 6'}).waitFor()
+  assert.equal(await aclDialog.locator('nav button').count(),6)
+  await aclDialog.getByRole('button',{name:'配置操作原因',exact:true}).click()
+  const reasonPanel=aclDialog.getByRole('dialog',{name:'操作原因',exact:true})
+  await reasonPanel.getByRole('checkbox').check()
+  await reasonPanel.locator('textarea').fill('Restore ACL fixture')
+  await reasonPanel.getByRole('button',{name:'确定',exact:true}).click()
+  const restoreACL=aclDialog.getByRole('button',{name:'恢复',exact:true})
+  await restoreACL.click()
+  await aclDialog.getByRole('alert').waitFor()
+  assert.equal(await aclDialog.locator('nav button.selected').innerText().then(text=>text.includes('ACL snapshot 6')),true)
+  await aclDialog.getByRole('alert').getByRole('button',{name:'重试',exact:true}).click()
+  await aclDialog.getByRole('alert').waitFor({state:'hidden'})
+  assert((await aclDialog.locator('nav button.selected').innerText()).includes('ACL snapshot 6'))
+  await restoreACL.click()
+  await aclDialog.waitFor({state:'hidden'})
+  const restores=writes.filter(write=>write.path.includes('/acl/history/') && write.path.endsWith('/restore'))
+  assert.equal(restores.length,2)
+  assert.equal(restores[1].body.expectedRevision,27)
+  assert.equal(restores[1].body.reason,'Restore ACL fixture')
 
   console.log('Testdata manager')
   await tabs.nth(2).click()
@@ -237,7 +278,7 @@ try {
   await page.locator('.case-table-row[data-key]').first().click()
   const recording = page.locator('.record-interaction input')
   assert(await recording.isChecked(), 'recording defaults on')
-  const recordingSaved = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith('/testdata/draft') && response.request().postDataJSON()?.groups[0]?.cases[0]?.config?.recordInteraction === false)
+  const recordingSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/editor') && response.request().postDataJSON()?.testdata?.groups[0]?.cases[0]?.config?.recordInteraction === false)
   await recording.uncheck()
   await page.locator('.case-head-btn--done').click()
   await page.waitForFunction(() => !document.querySelector('.case-head-btn--done'))
@@ -248,9 +289,9 @@ try {
   assert(await dialog.evaluate(node => getComputedStyle(node, '::backdrop').backgroundColor.includes('0.6')))
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await recordingSaved
-  const saves = writes.filter(write => write.path.endsWith('/testdata/draft'))
-  assert(saves.some(write => write.body.groups[0].cases[0].config?.recordInteraction === false))
-  const defaultModeSaved = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith('/testdata/draft') && response.request().postDataJSON()?.subtaskMode === false)
+  const saves = writes.filter(write => write.path.endsWith('/editor'))
+  assert(saves.some(write => write.body.testdata?.groups[0].cases[0].config?.recordInteraction === false))
+  const defaultModeSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/editor') && response.request().postDataJSON()?.testdata?.subtaskMode === false)
   await page.locator('.subtask-toggle input').uncheck()
   assert.equal(await groups.count(), 1)
   await groupCheck(0).click()
@@ -273,7 +314,7 @@ try {
   await permissionApplied
   const permissionWrite = writes.find(write => write.path.endsWith('/batch-permissions'))
   assert(permissionWrite, 'permission update missing')
-  assert.deepEqual(new Set(permissionWrite.body.updates[0].clear), new Set(['problem.edit','blog.create']))
+  assert.deepEqual(new Set(permissionWrite.body.updates[0].clear), new Set(['contest.create','blog.create']))
   assert.deepEqual(permissionWrite.body.updates[0].allow, [])
   assert.deepEqual(permissionWrite.body.updates[0].deny, [])
 

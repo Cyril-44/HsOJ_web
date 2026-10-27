@@ -80,6 +80,7 @@ const operation = {
   reason: 'Edit statement',
   occurredAt: '2026-10-25T00:00:00Z',
   rows: 2,
+  restorable: true,
 }
 
 beforeEach(() => {

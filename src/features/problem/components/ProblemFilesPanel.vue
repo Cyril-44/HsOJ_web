@@ -13,7 +13,11 @@ import ContextMenu, {
 } from '../../../shared/components/ContextMenu.vue'
 import FileUploadField from '../../file/FileUploadField.vue'
 import { uploadBatches } from '../../file/upload-queue'
-import { problemFilesApi, type ProblemFileEntry } from '../problem-files-api'
+import {
+  createProblemFilesApi,
+  type ProblemFileEntry,
+} from '../problem-files-api'
+import { useProblemEditorSession } from '../editor-session'
 import { buildImportPlan, type ImportPlan } from '../problem-package'
 import {
   buildTree,
@@ -34,6 +38,7 @@ import ProblemFileHistoryDialog from './ProblemFileHistoryDialog.vue'
  * - 引用徽标：被测试点引用的文件行显示次数（一个文件可被多处引用）；
  * - 勾选后：①「导成测试数据」格式识别导入，②指针拖拽到右侧组装测试点。
  */
+const problemFilesApi = createProblemFilesApi(useProblemEditorSession())
 const props = defineProps<{
   slug: string
   /** 当前题目类型（交互库菜单仅交互/通信题显示）。 */
@@ -48,7 +53,8 @@ const emit = defineEmits<{
   imported: [plan: ImportPlan]
   /** 右键「设为交互库 / 前置 / 后置代码」：交宿主写入评测配置草稿。 */
   setJudgeAsset: [
-    role: 'interactor' | 'checker' | 'header' | 'harness' | 'prepend' | 'append',
+    role:
+      'interactor' | 'checker' | 'header' | 'harness' | 'prepend' | 'append',
     file: { id: string; path: string },
   ]
 }>()
@@ -321,27 +327,48 @@ function openMenu(event: MouseEvent, target: MenuTarget) {
                   },
                 ]
               : []),
-            ...(props.problemType === 'traditional' || props.problemType === 'output_only'
-              ? [{ key: 'set-checker', label: t('problemFiles.menuSetChecker'), icon: '✓' }]
+            ...(props.problemType === 'traditional' ||
+            props.problemType === 'output_only'
+              ? [
+                  {
+                    key: 'set-checker',
+                    label: t('problemFiles.menuSetChecker'),
+                    icon: '✓',
+                  },
+                ]
               : []),
             ...(props.problemType !== 'output_only'
-              ? [{ key: 'set-header', label: t('problemFiles.menuSetHeader'), icon: '#' }]
+              ? [
+                  {
+                    key: 'set-header',
+                    label: t('problemFiles.menuSetHeader'),
+                    icon: '#',
+                  },
+                ]
               : []),
             ...(props.problemType === 'communication'
-              ? [{ key: 'set-harness', label: t('problemFiles.menuSetHarness'), icon: '⚙' }]
+              ? [
+                  {
+                    key: 'set-harness',
+                    label: t('problemFiles.menuSetHarness'),
+                    icon: '⚙',
+                  },
+                ]
               : []),
-            ...(props.problemType !== 'output_only' ? [
-            {
-              key: 'set-prepend',
-              label: t('problemFiles.menuSetPrepend'),
-              icon: '⬅',
-            },
-            {
-              key: 'set-append',
-              label: t('problemFiles.menuSetAppend'),
-              icon: '➡',
-            },
-            ] : []),
+            ...(props.problemType !== 'output_only'
+              ? [
+                  {
+                    key: 'set-prepend',
+                    label: t('problemFiles.menuSetPrepend'),
+                    icon: '⬅',
+                  },
+                  {
+                    key: 'set-append',
+                    label: t('problemFiles.menuSetAppend'),
+                    icon: '➡',
+                  },
+                ]
+              : []),
           ]
         : []),
       { key: 'rename', label: t('problemFiles.menuRename'), icon: '✎' },
@@ -772,11 +799,7 @@ defineExpose({ isDragging, selectedFiles, files, reload })
       </div>
     </div>
 
-    <button
-      class="secondary"
-      type="button"
-      @click="historyOpen = true"
-    >
+    <button class="secondary" type="button" @click="historyOpen = true">
       {{ t('fileHistory.title') }}
     </button>
     <ProblemFileHistoryDialog
@@ -803,18 +826,11 @@ defineExpose({ isDragging, selectedFiles, files, reload })
       }}
     </p>
 
-    <p
-      v-if="errorMessage"
-      class="problem-files-error"
-      role="alert"
-    >
+    <p v-if="errorMessage" class="problem-files-error" role="alert">
       {{ errorMessage }}
     </p>
 
-    <div
-      v-if="isLoading"
-      class="muted"
-    >
+    <div v-if="isLoading" class="muted">
       {{ $t('common.loading') }}
     </div>
 
@@ -852,18 +868,9 @@ defineExpose({ isDragging, selectedFiles, files, reload })
       class="problem-files-list"
       @pointerdown="startDrag"
     >
-      <nav
-        class="files-breadcrumb"
-        :aria-label="$t('problemFiles.breadcrumb')"
-      >
-        <template
-          v-for="(crumb, index) in breadcrumbs"
-          :key="crumb.path"
-        >
-          <span
-            v-if="index > 0"
-            class="muted"
-          >/</span>
+      <nav class="files-breadcrumb" :aria-label="$t('problemFiles.breadcrumb')">
+        <template v-for="(crumb, index) in breadcrumbs" :key="crumb.path">
+          <span v-if="index > 0" class="muted">/</span>
           <button
             type="button"
             class="crumb"
@@ -926,33 +933,30 @@ defineExpose({ isDragging, selectedFiles, files, reload })
             )
           "
         >
-          <span class="file-name">{{ node.file ? '📄' : '📁' }} {{ node.name }}</span>
+          <span class="file-name"
+            >{{ node.file ? '📄' : '📁' }} {{ node.name }}</span
+          >
           <span class="muted">{{
             node.file ? formatSize(node.file.size) : ''
           }}</span>
           <span class="muted">{{
             node.file
               ? new Date(
-                fileDetails.get(node.file.id)!.createdAt,
-              ).toLocaleDateString()
+                  fileDetails.get(node.file.id)!.createdAt,
+                ).toLocaleDateString()
               : ''
           }}</span>
           <span
             v-if="node.file && referenceCounts[node.file.id]"
             class="tree-ref"
-          >{{ referenceCounts[node.file.id] }}</span>
-          <span
-            v-else
-            class="muted"
-          />
+            >{{ referenceCounts[node.file.id] }}</span
+          >
+          <span v-else class="muted" />
         </div>
       </div>
     </div>
 
-    <p
-      v-else
-      class="muted problem-files-empty"
-    >
+    <p v-else class="muted problem-files-empty">
       {{ $t('problemFiles.empty') }}
     </p>
 
@@ -997,10 +1001,7 @@ defineExpose({ isDragging, selectedFiles, files, reload })
       {{ $t('problemFiles.dragHint') }}
     </p>
 
-    <ContextMenu
-      ref="menu"
-      @select="onMenuSelect"
-    />
+    <ContextMenu ref="menu" @select="onMenuSelect" />
 
     <!-- 新建目录 -->
     <dialog
@@ -1013,25 +1014,13 @@ defineExpose({ isDragging, selectedFiles, files, reload })
         <h3>{{ $t('problemFiles.menuMkdir') }}</h3>
         <label>
           {{ $t('problemFiles.dirname') }}
-          <input
-            v-model="mkdirName"
-            maxlength="200"
-            autofocus
-          >
+          <input v-model="mkdirName" maxlength="200" autofocus />
         </label>
         <div class="files-dialog-actions">
-          <button
-            type="button"
-            class="secondary"
-            @click="mkdirOpen = false"
-          >
+          <button type="button" class="secondary" @click="mkdirOpen = false">
             {{ $t('common.cancel') }}
           </button>
-          <button
-            type="submit"
-            class="primary"
-            :disabled="!mkdirName.trim()"
-          >
+          <button type="submit" class="primary" :disabled="!mkdirName.trim()">
             {{ $t('common.create') }}
           </button>
         </div>
@@ -1049,25 +1038,13 @@ defineExpose({ isDragging, selectedFiles, files, reload })
         <h3>{{ $t('problemFiles.menuRename') }}</h3>
         <label>
           {{ $t('problemFiles.newPath') }}
-          <input
-            v-model="renamePath"
-            maxlength="512"
-            autofocus
-          >
+          <input v-model="renamePath" maxlength="512" autofocus />
         </label>
         <div class="files-dialog-actions">
-          <button
-            type="button"
-            class="secondary"
-            @click="renameOpen = false"
-          >
+          <button type="button" class="secondary" @click="renameOpen = false">
             {{ $t('common.cancel') }}
           </button>
-          <button
-            type="submit"
-            class="primary"
-            :disabled="!renamePath.trim()"
-          >
+          <button type="submit" class="primary" :disabled="!renamePath.trim()">
             {{ $t('common.save') }}
           </button>
         </div>
@@ -1075,27 +1052,13 @@ defineExpose({ isDragging, selectedFiles, files, reload })
     </dialog>
 
     <!-- 查看引用 -->
-    <dialog
-      v-if="refsOpen"
-      open
-      class="files-dialog"
-      @close="refsOpen = false"
-    >
+    <dialog v-if="refsOpen" open class="files-dialog" @close="refsOpen = false">
       <h3>{{ $t('problemFiles.referencesTitle', { path: refsPath }) }}</h3>
-      <p
-        v-if="refsList.length === 0"
-        class="muted"
-      >
+      <p v-if="refsList.length === 0" class="muted">
         {{ $t('problemFiles.referencesEmpty') }}
       </p>
-      <ul
-        v-else
-        class="refs-list"
-      >
-        <li
-          v-for="(item, index) in refsList"
-          :key="index"
-        >
+      <ul v-else class="refs-list">
+        <li v-for="(item, index) in refsList" :key="index">
           {{ $t(`problemFiles.refSource.${item.source}`) }} ·
           {{
             $t('problemFiles.refCase', { group: item.group, no: item.caseNo })
@@ -1105,11 +1068,7 @@ defineExpose({ isDragging, selectedFiles, files, reload })
         </li>
       </ul>
       <div class="files-dialog-actions">
-        <button
-          type="button"
-          class="secondary"
-          @click="refsOpen = false"
-        >
+        <button type="button" class="secondary" @click="refsOpen = false">
           {{ $t('common.close') }}
         </button>
       </div>

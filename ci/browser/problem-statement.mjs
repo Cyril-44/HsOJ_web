@@ -49,6 +49,7 @@ try {
     else if (path === '/auth/refresh') data = { user, accessToken: token }
     else if (path === '/problem-banks') data = { items: [bank] }
     else if (path === '/problem-types') data = { items: [{ code: 'traditional', displayName: '传统题', isEnabled: true }] }
+    else if (path === '/problems/statement-smoke' && request.method() === 'PATCH') data = { version: ++problem.currentRevision.revisionNo, revisionId: problem.currentRevisionId, publishedRevisionId: problem.publishedRevisionId, updatedAt: new Date().toISOString() }
     else if (path === '/problems/statement-smoke') data = problem
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, role: 'owner', allowPermissions: [], denyPermissions: [] }
@@ -318,7 +319,7 @@ try {
   await checkMoveFollow(0, '↓')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await checkMoveFollow(1, '↑')
-  assert.deepEqual(writes, [], 'editor checks must not write to a real API')
+  assert(writes.every(path => path === '/problems/statement-smoke'), 'all writes must use the intercepted unified editor endpoint')
   assert.deepEqual(errors, [], 'editor emitted browser errors')
   console.log('PASS: required branch titles, anchored removal confirmation, presets/branch isolation, page following up/down, drag anchor/reorder/wheel, compact controls and light/dark/mobile/reduced-motion layout')
 } finally {

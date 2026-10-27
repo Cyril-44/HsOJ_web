@@ -10,6 +10,7 @@ import { getApiErrorMessage } from '../../../shared/api/http'
 import { notify } from '../../../shared/notifications/notifications'
 import { useUserNames } from '../../../shared/user-names/useUserNames'
 import UserPicker, { type PickedUser } from '../../user/UserPicker.vue'
+import ACLHistoryDialog from './ACLHistoryDialog.vue'
 import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 
 const props = defineProps<{ slug: string }>()
@@ -22,15 +23,22 @@ const users = ref<PickedUser[]>([])
 const teamIds = ref<string[]>([])
 const teams = ref<{ label: string; value: string }[]>([])
 const permissions = ref<('view' | 'edit')[]>(['view'])
-const effect = ref<'allow' | 'deny' | 'inherit'>('allow')
+const effect = ref<'allow' | 'deny'>('allow')
+const revision = ref(0)
+const historyOpen = ref(false)
+const sitewide = ref(false)
+const domainRoles = ref<string[]>([])
 const expiresAt = ref('')
 const reason = ref('')
 const selectedIds = ref<string[]>([])
 const deleteDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 const { names, resolve } = useUserNames()
 const subjects = computed(() => [
+  ...(sitewide.value
+    ? [{ kind: 'domain' as const, id: '00000000-0000-0000-0000-000000000000' }]
+    : []),
   ...users.value.map((user) => ({ kind: 'user' as const, id: user.id })),
-  ...teamIds.value.map((id) => ({ kind: 'team' as const, id })),
+  ...teamIds.value.map((id) => ({ kind: 'domain' as const, id })),
 ])
 const ready = computed(
   () =>
@@ -43,7 +51,9 @@ const ready = computed(
 async function load() {
   loading.value = true
   try {
-    grants.value = (await problemApi.grants(props.slug)).items
+    const result = await problemApi.grants(props.slug)
+    grants.value = result.items
+    revision.value = result.revision
     for (const grant of grants.value)
       if (grant.subjectKind === 'user') resolve(grant.subjectId)
     selectedIds.value = []
@@ -59,15 +69,33 @@ useDebouncedSearch(teamQuery, 300, () => void loadTeams())
 async function loadTeams() {
   const run = ++teamGeneration
   try {
-    const result = await teamApi.list({ q: teamQuery.value.trim() || undefined, page: 1, pageSize: 30 })
+    const result = await teamApi.list({
+      q: teamQuery.value.trim() || undefined,
+      page: 1,
+      pageSize: 30,
+    })
     if (run !== teamGeneration) return
-    const selected = teams.value.filter((item) => teamIds.value.includes(item.value))
-    teams.value = [...new Map([...selected, ...result.items.map((team) => ({ label: team.name, value: team.id }))].map((item) => [item.value,item])).values()]
+    const selected = teams.value.filter((item) =>
+      teamIds.value.includes(item.value),
+    )
+    teams.value = [
+      ...new Map(
+        [
+          ...selected,
+          ...result.items.map((team) => ({ label: team.name, value: team.id })),
+        ].map((item) => [item.value, item]),
+      ).values(),
+    ]
   } catch (e) {
     error.value = getApiErrorMessage(e)
   }
 }
 function subjectLabel(grant: ProblemGrant) {
+  if (
+    grant.subjectKind === 'domain' &&
+    grant.subjectId === '00000000-0000-0000-0000-000000000000'
+  )
+    return t('problemScope.public')
   return grant.subjectKind === 'user'
     ? names.value.get(grant.subjectId) || grant.subjectId
     : teams.value.find((team) => team.value === grant.subjectId)?.label ||
@@ -79,13 +107,14 @@ async function save() {
   error.value = ''
   try {
     await problemApi.batchGrants(props.slug, {
+      expectedRevision: revision.value,
+      domainRoles: sitewide.value ? [] : domainRoles.value,
       subjects: subjects.value,
       permissions: permissions.value,
       effect: effect.value,
-      expiresAt:
-        expiresAt.value && effect.value !== 'inherit'
-          ? new Date(expiresAt.value).toISOString()
-          : null,
+      expiresAt: expiresAt.value
+        ? new Date(expiresAt.value).toISOString()
+        : null,
       reason: reason.value.trim(),
     })
     notify(t('workspaceUpdates.grantsSaved'), 'success')
@@ -102,6 +131,7 @@ async function removeSelected() {
   error.value = ''
   try {
     await problemApi.batchGrants(props.slug, {
+      expectedRevision: revision.value,
       revokeIds: selectedIds.value,
       reason: reason.value.trim(),
     })
@@ -127,6 +157,11 @@ defineExpose({ reload: load })
     <p v-if="error" role="alert" class="error-text">{{ error }}</p>
     <form class="card grants-form" @submit.prevent="save">
       <h3>{{ t('workspaceUpdates.batchGrant') }}</h3>
+      <label class="permission-options"
+        ><input v-model="sitewide" type="checkbox" />{{
+          t('problemScope.public')
+        }}</label
+      >
       <div class="grants-targets">
         <label
           >{{ t('workspaceUpdates.people') }}<UserPicker v-model="users"
@@ -144,6 +179,18 @@ defineExpose({ reload: load })
           />
         </label>
       </div>
+      <label v-if="teamIds.length && !sitewide"
+        >{{ t('problemScope.domainRoles')
+        }}<NSelect
+          v-model:value="domainRoles"
+          multiple
+          :options="
+            ['member', 'admin', 'super_admin', 'owner'].map((value) => ({
+              value,
+              label: $t(`role.${value}`),
+            }))
+          "
+      /></label>
       <fieldset class="permission-options">
         <legend>{{ t('grants.permission') }}</legend>
         <label
@@ -163,15 +210,11 @@ defineExpose({ reload: load })
           <select v-model="effect">
             <option value="allow">{{ t('permissions.allow') }}</option>
             <option value="deny">{{ t('permissions.deny') }}</option>
-            <option value="inherit">{{ t('workspaceUpdates.inherit') }}</option>
           </select>
         </label>
         <label
           >{{ t('grants.expiresAt')
-          }}<input
-            v-model="expiresAt"
-            type="datetime-local"
-            :disabled="effect === 'inherit'"
+          }}<input v-model="expiresAt" type="datetime-local"
         /></label>
       </div>
       <label
@@ -188,6 +231,9 @@ defineExpose({ reload: load })
       </div>
     </form>
     <div class="grants-toolbar">
+      <button type="button" @click="historyOpen = true">
+        {{ t('problemScope.aclHistory') }}
+      </button>
       <span>{{
         t('grants.selectedCount', { count: selectedIds.length })
       }}</span>
@@ -224,7 +270,7 @@ defineExpose({ reload: load })
             <td :title="grant.subjectId">
               {{
                 t(
-                  grant.subjectKind === 'team'
+                  grant.subjectKind === 'domain'
                     ? 'workspaceUpdates.teams'
                     : 'workspaceUpdates.people',
                 )
@@ -232,6 +278,9 @@ defineExpose({ reload: load })
               · {{ subjectLabel(grant) }}
             </td>
             <td>
+              <span v-if="grant.domainRoles?.length"
+                >{{ grant.domainRoles.join(', ') }} ·
+              </span>
               {{
                 t(
                   grant.permission === 'edit'
@@ -261,6 +310,13 @@ defineExpose({ reload: load })
       </table>
       <p v-if="!grants.length" class="muted">{{ t('grants.empty') }}</p>
     </div>
+    <ACLHistoryDialog
+      :open="historyOpen"
+      :slug="slug"
+      :revision="revision"
+      @close="historyOpen = false"
+      @restored="load"
+    />
     <ConfirmDialog
       ref="deleteDialog"
       :title="t('grants.batchDelete', { count: selectedIds.length })"

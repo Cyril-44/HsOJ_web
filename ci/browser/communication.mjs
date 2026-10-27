@@ -10,7 +10,7 @@ const modes = ['dual_source','shared_source','single_source']
 const files = [...modes.map((mode,i)=>({id:id(20+i),path:`interactor_${mode}.cpp`,size:32})), {id:id(23),path:'checker.cpp',size:16},{id:id(24),path:'lib.h',size:16},{id:id(25),path:'prepend.cpp',size:16},{id:id(26),path:'custom.cpp',size:16}]
 const sources = new Map(files.map(file=>[file.id,`// ${file.path}\nint main() {}`]))
 const bank={id:id(2),slug:'main',displayName:'Main',isEnabled:true,isPrimary:true,kind:'local'}
-let problem={id:id(3),slug:'communication-fixture',bankId:bank.id,bank,ownerId:user.id,grants:[],permissions:{edit:true,assignPermissions:true},tags:[],difficulty:0,languages:[{language:'cpp',version:'17'}],currentRevisionId:id(4),revisions:[],currentRevision:{id:id(4),revisionNo:1,typeCode:'communication',timeLimitMs:1000,memoryLimitKb:262144,state:'draft',visibility:'public',branches:[{branch:'Default',language:'zh-CN',title:'Communication fixture',statementMode:'markdown',statement:'Text'}],typeConfig:{interactor:{fileId:id(20)},communication:{mode:'dual_source',interactors:Object.fromEntries(modes.map((mode,i)=>[mode,{fileId:id(20+i)}])),main:{prepend:{fileId:id(25)}}}}}}
+let problem={id:id(3),slug:'communication-fixture',bankId:bank.id,bank,ownerId:user.id,grants:[],permissions:{edit:true,assignPermissions:true},tags:[],difficulty:0,languages:[{language:'cpp',version:'17'}],currentRevisionId:id(4),revisions:[],currentRevision:{id:id(4),revisionNo:1,typeCode:'communication',timeLimitMs:1000,memoryLimitKb:262144,state:'draft',branches:[{branch:'Default',language:'zh-CN',title:'Communication fixture',statementMode:'markdown',statement:'Text'}],typeConfig:{interactor:{fileId:id(20)},communication:{mode:'dual_source',interactors:Object.fromEntries(modes.map((mode,i)=>[mode,{fileId:id(20+i)}])),main:{prepend:{fileId:id(25)}}}}}}
 const writes=[],errors=[],requests=[]
 let releaseA,startedA
 const aReady=new Promise(resolve=>{startedA=resolve}), aRelease=new Promise(resolve=>{releaseA=resolve})
@@ -22,7 +22,7 @@ try{
  const context=await browser.newContext({viewport:{width:1440,height:1000}})
  await context.addInitScript(token=>{localStorage.setItem('oj.accessToken',token);localStorage.setItem('oj.locale','zh-CN');localStorage.setItem('oj.theme','dark');localStorage.setItem('oj.submission.disableAdvancedEditor','true')},token)
  await context.route(/\/api\//,async route=>{
-  const request=route.request(),url=new URL(request.url()),path=url.pathname.slice(4).replace(/\/editor$/, ''),method=request.method()
+  const request=route.request(),url=new URL(request.url()),path=url.pathname.slice(4),method=request.method()
   if(!url.pathname.startsWith('/api/'))return route.continue()
   requests.push(path)
   let data={items:[]}
@@ -33,14 +33,14 @@ try{
   else if(path==='/problem-banks')data={items:[bank]}
   else if(path==='/problem-types')data={items:['traditional','communication','interactive'].map(code=>({code,displayName:code,isEnabled:true}))}
   else if(path==='/languages')data={items:[{language:'cpp',version:'17'}]}
-  else if(path==='/problems/communication-fixture'){
-   if(method==='PATCH'){const body=request.postDataJSON();writes.push(body);problem={...problem,currentRevision:{...problem.currentRevision,...body}}}
-   data=problem
+  else if(path==='/problems/communication-fixture/editor'){
+   if(method==='PATCH'){const body=request.postDataJSON();writes.push(body);problem={...problem,currentRevision:{...problem.currentRevision,...body,revisionNo:problem.currentRevision.revisionNo+1}};data={version:problem.currentRevision.revisionNo,revisionId:problem.currentRevisionId,publishedRevisionId:id(4),updatedAt:new Date().toISOString()}}
+   else data=problem
   }else if(path==='/files/upload'&&method==='POST'){
    assert(request.postDataBuffer().toString().includes('interactor_shared_source.cpp'))
    await uploadRelease
    data={id:id(30),category:'testdata',size:32}
-  }else if(path.endsWith('/testdata/draft'))data={version:1,typeCode:problem.currentRevision.typeCode,subtaskMode:false,groups:[],reason:'Fixture'}
+  }else if(path.endsWith('/editor/testdata'))data={version:1,typeCode:problem.currentRevision.typeCode,subtaskMode:false,groups:[],reason:'Fixture'}
   else if(path==='/problems/communication-fixture/files')data={items:files}
   else if(path.startsWith('/files/')&&path.endsWith('/raw')){
    const fileId=path.split('/')[2]
@@ -57,7 +57,7 @@ try{
  page.on('pageerror',error=>errors.push(error.message))
  const tabs=page.locator('.editor-tabs [role=tab]'), config=page.locator('.judge-config'), selector=config.locator('select').first(), code=config.locator('.judge-asset textarea')
  const waitCode=async value=>page.waitForFunction(value=>document.querySelector('.judge-asset textarea')?.value===value,value)
- const save=async()=>{const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/problems/communication-fixture'&&response.request().method()==='PATCH');await page.getByRole('button',{name:'保存草稿',exact:true}).click();await(await saved).finished()}
+ const save=async()=>{const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/problems/communication-fixture/editor'&&response.request().method()==='PATCH');await page.getByRole('button',{name:'保存草稿',exact:true}).click();await(await saved).finished()}
  await page.goto(`${base}/problems/communication-fixture/edit?tab=config`)
  await config.waitFor().catch(async error=>{console.error({requests,errors,url:page.url(),body:(await page.locator('body').innerText()).slice(0,2000)});throw error})
  console.log('Communication configuration loaded')

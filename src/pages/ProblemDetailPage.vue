@@ -19,7 +19,6 @@ import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
-import { problemVisibilityLabelKey } from '../shared/domain/object-visibility'
 import { canManageProblem } from '../features/problem/can-manage'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
@@ -85,12 +84,7 @@ const canManage = computed(
   () => !inContest.value && canManageProblem(problem.value, auth.user),
 )
 /** 可见性人话标签：团队域/个人域的 private 不再裸展示。 */
-const visibilityLabelKey = computed(() =>
-  problemVisibilityLabelKey({
-    domainId: problem.value?.domainId,
-    isGloballyExposed: problem.value?.isGloballyExposed,
-  }),
-)
+
 /** 目标语言显示名：zh-CN → 简体中文，en-US → English。 */
 function languageLabel(code: 'zh-CN' | 'en-US'): string {
   return code === 'zh-CN' ? t('locale.zhCN') : t('locale.enUS')
@@ -144,7 +138,7 @@ const relatedContests = ref<ContestRules[]>([])
  */
 const translateTargets = computed<('zh-CN' | 'en-US')[]>(() => {
   const source = content.value
-  if (inContest.value) return []
+  if (inContest.value || !canManage.value) return []
   return source && source.title.trim() ? ['zh-CN', 'en-US'] : []
 })
 const isTranslating = ref(false)
@@ -318,12 +312,6 @@ onMounted(loadProblem)
             />
             <span class="problem-title-text"
               >{{ content?.title ?? problem.slug }}
-              <span
-                v-if="problem.isGloballyExposed"
-                class="problem-domain-badge"
-                :title="$t('problem.isGloballyExposed')"
-                >🌐</span
-              >
             </span>
           </h1>
         </div>
@@ -375,9 +363,7 @@ onMounted(loadProblem)
               <div>
                 <dt>{{ $t('problem.memoryLimit') }}</dt>
                 <dd>
-                  {{
-                    Math.round(problem.currentRevision.memoryLimitKb / 1024)
-                  }}
+                  {{ Math.round(problem.currentRevision.memoryLimitKb / 1024) }}
                   MiB
                 </dd>
               </div>
@@ -524,10 +510,7 @@ onMounted(loadProblem)
                   <span v-else class="muted">—</span>
                 </dd>
               </div>
-              <div>
-                <dt>{{ $t('problem.visibility') }}</dt>
-                <dd>{{ $t(visibilityLabelKey) }}</dd>
-              </div>
+              <div></div>
               <div>
                 <dt>{{ $t('problem.updatedAt') }}</dt>
                 <dd>{{ formatDateTime(problem.updatedAt) }}</dd>

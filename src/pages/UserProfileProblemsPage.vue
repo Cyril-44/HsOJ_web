@@ -31,8 +31,12 @@ const {
   kind: 'problems',
   fetchPage: (page, pageSize) =>
     problemApi
-      .list({ domainId: userId.value, page, pageSize })
-      .then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+      .list({ ownerId: userId.value, scope: 'all', page, pageSize })
+      .then((result) => {
+        errorMessage.value = ''
+        return result
+      })
+      .catch((cause) => {
         errorMessage.value = getApiErrorMessage(cause)
         throw cause
       }),
@@ -69,22 +73,13 @@ onMounted(load)
       </RouterLink>
     </div>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
-    <div
-      v-else-if="problems.length === 0"
-      class="card status-card"
-    >
+    <div v-else-if="problems.length === 0" class="card status-card">
       {{ $t('common.empty') }}
     </div>
-    <div
-      v-else
-      class="card"
-    >
+    <div v-else class="card">
       <RouterLink
         v-for="problem in problems"
         :key="problem.id"
@@ -95,10 +90,6 @@ onMounted(load)
         <span>{{
           localized(problem.currentRevision)?.title ?? problem.slug
         }}</span>
-        <span
-          v-if="problem.isGloballyExposed"
-          :title="$t('problem.isGloballyExposed')"
-        >🌐</span>
       </RouterLink>
     </div>
     <PaginationBar

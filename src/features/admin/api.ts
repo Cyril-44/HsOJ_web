@@ -97,17 +97,30 @@ export const llmAdminApi = {
 export const loginSettingsApi = {
   get: () =>
     unwrapResponse<LoginSettingsRevision>(http.get('/admin/auth/settings')),
-  update: (persistenceDays: number, reason: string) =>
+  update: (
+    persistenceDays: number,
+    registrationEnabled: boolean,
+    expectedRevision: number,
+    reason: string,
+  ) =>
     unwrapResponse<LoginSettingsRevision>(
-      http.patch('/admin/auth/settings', { persistenceDays, reason }),
+      http.patch('/admin/auth/settings', {
+        persistenceDays,
+        registrationEnabled,
+        expectedRevision,
+        reason,
+      }),
     ),
   history: () =>
     unwrapResponse<{ items: LoginSettingsRevision[] }>(
       http.get('/admin/auth/settings/revisions'),
     ),
-  restore: (id: string, reason: string) =>
+  restore: (id: string, expectedRevision: number, reason: string) =>
     unwrapResponse<LoginSettingsRevision>(
-      http.post(`/admin/auth/settings/revisions/${id}/restore`, { reason }),
+      http.post(`/admin/auth/settings/revisions/${id}/restore`, {
+        expectedRevision,
+        reason,
+      }),
     ),
 }
 

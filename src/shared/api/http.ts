@@ -72,7 +72,11 @@ http.interceptors.request.use(async (config) => {
   // 懒刷新：access 过期（或临期）时先换新再发请求，省掉一次必败的 401
   // 往返；登录/注册/刷新本身不参与。失败不阻断——交由 401 兜底路径处理。
   const requestPath = config.url ?? ''
-  if (!/\/auth\/(login|register|refresh|logout)(?:[?]|$)/.test(requestPath)) {
+  if (
+    !/\/auth\/(login|register|refresh|logout|capabilities)(?:[?]|$)/.test(
+      requestPath,
+    )
+  ) {
     const token = await getValidAccessToken()
     if (token) config.headers.Authorization = `Bearer ${token}`
   }

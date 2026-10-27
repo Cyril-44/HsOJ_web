@@ -32,13 +32,15 @@ try {
       data = { items: [{ code: 'traditional', displayName: 'Traditional', isEnabled: true }] }
     } else if (path === '/languages') { await gate; data = { items: [{ language: 'cpp', version: '17' }] } }
     else if (path === '/problems') data = { items: [{ ...snapshot, currentRevision: { ...revision, branches: [{ branch: 'Default', title: 'Directory title' }] } }], total: 1, page: 1, pageSize: 50 }
-    else if (path === '/problems/read-fixture/editor') {
+    else if (path === '/problems/read-fixture/editor' && request.method() === 'GET') {
       if (failSnapshot) return fail('Fixture snapshot unavailable')
       data = snapshot
-    } else if (path === '/problems/read-fixture/revisions') {
+    } else if (path === '/problems/read-fixture') data = { ...snapshot, revisions: [], grants: [] }
+    else if (path === '/problems/read-fixture/history') {
       if (failHistory) return fail('Fixture history unavailable')
-      data = { items: [revision, { ...revision, id: id(8), revisionNo: 1, branches: [{ branch: 'Default', title: 'Earlier title', statementMode: 'markdown', statement: 'Earlier content' }] }] }
-    }
+      data = { items: [revision, { ...revision, id: id(8), revisionNo: 1, branches: [{ branch: 'Default', title: 'Earlier title', statementMode: 'markdown', statement: 'Earlier content' }] }], total: 2, page: 1, pageSize: 20 }
+    } else if (path.startsWith('/problems/read-fixture/history/')) data = { revision: path.endsWith(id(8)) ? { ...revision, id: id(8), branches: [{ branch: 'Default', title: 'Earlier title', statementMode: 'markdown', statement: 'Earlier content' }] } : revision, tags: [], languages: [] }
+    else if (path.endsWith('/editor') && request.method() === 'PATCH') data = { version: 3, revisionId: id(10), publishedRevisionId: id(3), updatedAt: new Date().toISOString() }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
   })
   const page = await context.newPage()
@@ -61,7 +63,7 @@ try {
   await title.waitFor()
   assert.equal(catalogDone, false)
   assert.equal(reads.some(item => item.path === '/problems/read-fixture'), false, 'editor must use the bounded snapshot endpoint')
-  assert.equal(reads.some(item => item.path.endsWith('/revisions') || item.path.endsWith('/testdata/draft') || item.path.endsWith('/grants')), false)
+  assert.equal(reads.some(item => item.path.includes('/history') || item.path.endsWith('/editor/testdata') || item.path.endsWith('/acl')), false)
   await title.fill('Typed before catalogs finish')
   const tabs = page.locator('.editor-tabs [role=tab]')
   await tabs.nth(1).click()
@@ -77,12 +79,12 @@ try {
   console.log('Statement is editable before catalogs; failed catalog retries preserve typed content')
 
   await page.getByRole('button', { name: '历史记录', exact: true }).click()
-  await page.locator('.history-list').getByRole('button', { name: '重试', exact: true }).waitFor()
+  await page.locator('.revision-drawer').getByRole('button', { name: '重试', exact: true }).waitFor()
   failHistory = false
-  await page.locator('.history-list').getByRole('button', { name: '重试', exact: true }).click()
-  await page.locator('.history-item').nth(1).click()
-  await page.locator('.history-preview').getByText('Earlier title', { exact: true }).waitFor()
-  await page.locator('.history-drawer-head button').click()
+  await page.locator('.revision-drawer').getByRole('button', { name: '重试', exact: true }).click()
+  await page.locator('.history-list > button').nth(1).click()
+  await page.locator('.history-preview').getByText('Earlier content', { exact: true }).waitFor()
+  await page.locator('.history-header button').click()
   assert.equal(await title.inputValue(), 'Typed before catalogs finish')
   console.log('History loads only when opened, retries independently and preserves the editing form')
 
@@ -95,4 +97,19 @@ try {
   await title.waitFor()
   assert.deepEqual(errors, [])
   console.log('Snapshot failure shows a retry action and never exposes an uninitialized editor')
+  const measurements = []
+  for (let i = 0; i < 32; i++) {
+    await page.locator('.back-link').click()
+    const openEditor = page.locator('.side-action--edit')
+    await openEditor.waitFor()
+    const start = performance.now()
+    await openEditor.click()
+    await title.waitFor()
+    assert(await title.isEditable())
+    if (i >= 2) measurements.push(performance.now() - start)
+  }
+  measurements.sort((a,b) => a-b)
+  console.log(`Warm SPA editor usable time, 30 navigations: P95=${measurements[28].toFixed(1)} ms`)
+  assert(measurements[28] <= 300, 'warm editor usability P95 exceeds the 300 ms target')
+
 } finally { await browser.close() }

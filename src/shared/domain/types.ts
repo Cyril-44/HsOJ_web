@@ -1,22 +1,8 @@
-/**
- * 域（Domain）抽象的统一类型。
- *
- * 全域（global）与团队（team）在底层均为一个 Domain：题目、比赛、讨论、
- * 博客等列表组件只感知 `domainId`，不感知自己运行在全域还是团队页。
- * 全局根域沿用后端约定：以零 UUID（或字面量 `0`）寻址。
- */
-
-/** 全局根域的 domainId（openapi.yaml `DomainId` 参数：零 UUID 或字面量 `0`）。 */
+/** The root domain accepts literal 0 in domain API paths. */
 export const GLOBAL_DOMAIN_ID = '0'
 
-/**
- * 三种域作用域（产品规则）：
- * - global：根域。主题库中默认创建的对象归属根域（零 UUID / `0`）；
- * - team：团队域。团队页创建的对象归属对应团队；
- * - personal：个人域。个人创作（题目/比赛/博客）归属作者的个人域，
- *   讨论不允许在个人域创建。
- */
-export type DomainKind = 'global' | 'team' | 'personal'
+/** Real authorization domains: root or team. Individual workspaces filter owners. */
+export type DomainKind = 'global' | 'team'
 
 /**
  * 域内角色等级。团队侧：owner > super_admin > admin > member > guest。
@@ -27,12 +13,9 @@ export type DomainRole = 'owner' | 'super_admin' | 'admin' | 'member' | 'guest'
 
 /**
  * 权限目录，与 openapi.yaml `PermissionCode` 枚举一一对应。
- * 位图在后端 iam.permissions 中分配，前端只维护字符串码。
+ * 位图在后端 internal/domain 中分配，前端只维护字符串码。
  */
 export type PermissionCode =
-  | 'problem.view'
-  | 'problem.edit'
-  | 'problem.manage'
   | 'problem.create'
   | 'contest.view'
   | 'contest.create'
@@ -50,9 +33,6 @@ export type PermissionCode =
   | 'domain.manage'
 
 export const PERMISSION_CODES: readonly PermissionCode[] = [
-  'problem.view',
-  'problem.edit',
-  'problem.manage',
   'problem.create',
   'contest.view',
   'contest.create',

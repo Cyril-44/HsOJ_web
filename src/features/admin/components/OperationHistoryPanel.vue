@@ -66,37 +66,19 @@ onMounted(() => void load())
     <p class="muted log-hint">
       {{ t('operationHistory.hint') }}
     </p>
-    <div
-      v-if="isLoading"
-      class="log-state"
-      role="status"
-    >
+    <div v-if="isLoading" class="log-state" role="status">
       {{ t('common.loading') }}
     </div>
-    <div
-      v-else-if="hasError"
-      class="log-state"
-      role="alert"
-    >
+    <div v-else-if="hasError" class="log-state" role="alert">
       {{ t('errors.requestFailed') }}
-      <button
-        class="secondary small-button"
-        type="button"
-        @click="reload"
-      >
+      <button class="secondary small-button" type="button" @click="reload">
         {{ t('common.retry') }}
       </button>
     </div>
-    <div
-      v-else-if="!items.length"
-      class="log-state"
-    >
+    <div v-else-if="!items.length" class="log-state">
       {{ t('common.empty') }}
     </div>
-    <AdminLogTable
-      v-else
-      :label="t('operationHistory.title')"
-    >
+    <AdminLogTable v-else :label="t('operationHistory.title')">
       <template #head>
         <th scope="col">
           {{ t('adminLogs.col.time') }}
@@ -117,27 +99,19 @@ onMounted(() => void load())
           {{ t('common.actions') }}
         </th>
       </template>
-      <tr
-        v-for="operation in items"
-        :key="operation.id"
-      >
+      <tr v-for="operation in items" :key="operation.id">
         <td class="mono log-time">
           {{ new Date(operation.occurredAt).toLocaleString() }}
         </td>
         <td class="log-type">
-          <span
-            v-for="source in operation.sources"
-            :key="source"
-          >{{ t(`adminLogs.source.${source}`) }}
+          <span v-for="source in operation.sources" :key="source"
+            >{{ t(`adminLogs.source.${source}`) }}
           </span>
           <div class="mono">
             {{ operation.action }}
           </div>
         </td>
-        <td
-          class="log-actor"
-          :title="operation.actorId"
-        >
+        <td class="log-actor" :title="operation.actorId">
           {{
             resolveUserName(operation.actorId) ?? operation.actorId.slice(0, 8)
           }}
@@ -148,6 +122,7 @@ onMounted(() => void load())
         </td>
         <td class="log-actions">
           <ReasonAction
+            v-if="operation.restorable !== false"
             :action-label="t('operationHistory.restore')"
             :auto-reason="t('operationHistory.reason')"
             button-class="secondary small-button"

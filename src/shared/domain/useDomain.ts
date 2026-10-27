@@ -23,6 +23,7 @@ export type UseDomainReturn = {
   domainId: ComputedRef<string>
   kind: ComputedRef<DomainKind>
   isGlobal: ComputedRef<boolean>
+  isPersonalWorkspace: ComputedRef<boolean>
   teamUuid: ComputedRef<string | undefined>
   profile: ComputedRef<DomainProfile | undefined>
   membership: ComputedRef<DomainMembership | undefined>
@@ -66,58 +67,34 @@ export function useDomain(): UseDomainReturn {
     const value = route.params.teamUuid
     return typeof value === 'string' && value.length > 0 ? value : undefined
   })
-  const metaKind = computed<DomainKind>(
-    () => (route.meta.domainKind as DomainKind | undefined) ?? 'global',
-  )
-  const kind = computed<DomainKind>(() =>
-    teamUuid.value ? 'team' : metaKind.value === 'personal' ? 'personal' : 'global',
-  )
+  const kind = computed<DomainKind>(() => (teamUuid.value ? 'team' : 'global'))
   const isGlobal = computed(() => kind.value === 'global')
-
-  /**
-   * 个人域的 domainId。后端暂无「查询我的个人域」端点，按约定与用户
-   * UUID 一一对应；端点定稿后只需替换这一处实现。
-   */
-  const personalDomainId = computed(() => auth.user?.id ?? '')
-
-  const domainId = computed(() =>
-    teamUuid.value ?? (kind.value === 'personal' ? personalDomainId.value : GLOBAL_DOMAIN_ID),
+  const isPersonalWorkspace = computed(
+    () => route.meta.personalWorkspace === true,
   )
+  const domainId = computed(() => teamUuid.value ?? GLOBAL_DOMAIN_ID)
 
   const isAuthenticated = computed(() => auth.isAuthenticated)
 
-  // 域切换即拉取档案（个人域走 /domains/{uuid} 合成档案）；
-  // 个人域身份恒为 owner（作者本人），团队/根域走 /domains/{id}/me。
+  // Root and team contexts read real domain profiles and memberships.
   watch(
     [domainId, kind],
-    ([id, currentKind]) => {
+    ([id]) => {
       void store.ensureProfile(id)
-      if (currentKind === 'personal') return
       if (isAuthenticated.value) void store.ensureMembership(id)
     },
     { immediate: true },
   )
   watch(isAuthenticated, (authenticated) => {
-    if (authenticated && kind.value !== 'personal') {
+    if (authenticated) {
       void store.ensureMembership(domainId.value)
     }
   })
 
   const profile = computed(() => store.profileOf(domainId.value))
-  const membership = computed(() => {
-    if (kind.value === 'personal' && isAuthenticated.value) {
-      return {
-        domainId: domainId.value,
-        userId: auth.user?.id ?? '',
-        role: 'owner' as DomainRole,
-        allowPermissions: [],
-        denyPermissions: [],
-        loadedAt: '',
-        derived: true,
-      }
-    }
-    return store.membershipOf(domainId.value, auth.user?.id)
-  })
+  const membership = computed(() =>
+    store.membershipOf(domainId.value, auth.user?.id),
+  )
   const role = computed<DomainRole>(() => membership.value?.role ?? 'guest')
   const roleLevelValue = computed(() => roleLevel(role.value))
 
@@ -152,7 +129,7 @@ export function useDomain(): UseDomainReturn {
   const domainBase = computed(() =>
     teamUuid.value
       ? `/team/${teamUuid.value}`
-      : kind.value === 'personal'
+      : isPersonalWorkspace.value
         ? '/personal'
         : '',
   )
@@ -170,6 +147,7 @@ export function useDomain(): UseDomainReturn {
     domainId,
     kind,
     isGlobal,
+    isPersonalWorkspace,
     teamUuid,
     profile,
     membership,

@@ -58,6 +58,7 @@ export type LLMConfig = {
 }
 
 export type LoginSettingsRevision = {
+  registrationEnabled: boolean
   id: string
   revisionNo: number
   persistenceDays: number
@@ -96,4 +97,5 @@ export type AdminOperation = {
   reason: string
   occurredAt: string
   rows: number
+  restorable: boolean
 }

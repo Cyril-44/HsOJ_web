@@ -10,13 +10,32 @@ import type { AuthResponse, RegisterRequest, User } from '../types'
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
   const isLoading = ref(false)
+  const registrationEnabled = ref<boolean | null>(null)
+  const capabilitiesError = ref(false)
+  async function loadCapabilities() {
+    capabilitiesError.value = false
+    try {
+      registrationEnabled.value = (
+        await authApi.capabilities()
+      ).registrationEnabled
+    } catch {
+      registrationEnabled.value = null
+      capabilitiesError.value = true
+    }
+  }
   const isAuthenticated = computed(() => user.value !== null)
   let currentUserPromise: Promise<void> | null = null
   let sessionChecked = false
 
-  window.addEventListener('oj:session-expired', () => { user.value = null })
+  window.addEventListener('oj:session-expired', () => {
+    user.value = null
+  })
   window.addEventListener('storage', (event) => {
-    if (event.key === null || (event.key === 'oj.accessToken' && !sameAuthSession(event.oldValue, event.newValue))) {
+    if (
+      event.key === null ||
+      (event.key === 'oj.accessToken' &&
+        !sameAuthSession(event.oldValue, event.newValue))
+    ) {
       user.value = null
       if (event.newValue) void loadCurrentUser()
     }
@@ -55,7 +74,8 @@ export const useAuthStore = defineStore('auth', () => {
         if (!localStorage.getItem('oj.accessToken')) await refreshAccessToken()
         const token = localStorage.getItem('oj.accessToken')
         const currentUser = await authApi.me()
-        if (sameAuthSession(token, localStorage.getItem('oj.accessToken'))) user.value = currentUser
+        if (sameAuthSession(token, localStorage.getItem('oj.accessToken')))
+          user.value = currentUser
         sessionChecked = true
       } catch (cause) {
         // Network errors keep the persisted session; only a rejected refresh
@@ -66,7 +86,11 @@ export const useAuthStore = defineStore('auth', () => {
         isLoading.value = false
       }
     })()
-    try { await currentUserPromise } finally { currentUserPromise = null }
+    try {
+      await currentUserPromise
+    } finally {
+      currentUserPromise = null
+    }
   }
 
   async function logout() {
@@ -85,6 +109,9 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     isAuthenticated,
     isLoading,
+    registrationEnabled,
+    capabilitiesError,
+    loadCapabilities,
     login,
     register,
     loadCurrentUser,

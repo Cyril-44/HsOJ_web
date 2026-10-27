@@ -155,8 +155,6 @@ export default {
     saving: 'Saving…',
     unsaved: 'Unsaved changes',
     saved: 'Draft saved',
-    published: 'Draft saved and published',
-    restored: 'Historical draft restored',
     waitUpload: 'Wait for file uploads before leaving.',
     savePaused:
       'Autosave paused. Check your connection and save, or restore from history. Version conflicts never overwrite other edits.',
@@ -166,13 +164,8 @@ export default {
     recoveryStorageFailed:
       'Could not retain a recovery copy. Keep this page open and save your draft.',
     reasons: {
-      auto: 'Autosave: testdata edits changed',
       leave: 'Autosave: leaving testdata editor',
       recoverLocal: 'Recover unsaved testdata edits from the previous visit',
-      restore: 'Restore testdata draft version #{n}',
-      filesAdded: 'Files added: {files}',
-      filesAddedMore: '{n} more',
-      beforeRestore: 'Autosave current testdata before restoring history',
     },
   },
   statement: {
@@ -278,6 +271,8 @@ export default {
     switchToHiddenMode: 'Switch to hidden mode',
   },
   auth: {
+    registrationClosed:
+      'Registration is closed. Sign in with an existing account.',
     invalidCredentials: 'Incorrect email or password',
     currentPasswordIncorrect: 'Current password is incorrect',
     loginTitle: 'Log in to HsOJ',
@@ -295,6 +290,25 @@ export default {
     registerFailed: 'Registration failed',
     passwordHint: '12–72 characters',
   },
+  problemScope: {
+    recoveryConflict:
+      'This local draft is based on an earlier revision. Saving is paused. Discard it or explicitly use your local changes.',
+    useLocal: 'Use local changes',
+    aclHistory: 'Permission history',
+    restoreACL: 'Restore permission revision #{revision}',
+    saveFailed:
+      'Draft save failed. Local changes are preserved. For a version conflict, copy your changes before reloading.',
+    range: 'Show',
+    public: 'Site-wide',
+    owned: 'Created by me',
+    shared: 'Shared with me',
+    all: 'All accessible',
+    private: 'Owner only',
+    domain: 'Domains',
+    users: 'Users',
+    denials: 'Explicit denials apply',
+    domainRoles: 'Domain roles (empty means all members)',
+  },
   problem: {
     branch: 'Branch',
     title: 'Problem',
@@ -310,12 +324,10 @@ export default {
     testdata: 'Test data',
     grants: 'Permissions',
     noProblems: 'No problems',
-    noStatement: 'No statement available',
     notFoundOrForbidden: 'Problem not found or access denied',
     searchPlaceholder: 'slug / title / tags',
     bankFilter: 'Banks',
     primaryBank: 'Primary',
-    visibility: 'Visibility',
     all: 'All',
     slug: 'Slug',
     name: 'Name',
@@ -352,17 +364,8 @@ export default {
       '"{title}" will be moved to the problem recycle bin. The full revision history is preserved and admins can restore it at any time.',
     deleted: 'The problem was deleted; find it in the recycle bin',
     restored: 'The problem was restored with a new current revision',
-    isGloballyExposed:
-      'Promoted to site-wide visibility by a platform administrator',
-    revokeExpose: 'Restore domain boundary',
-    exposeUpdated: {
-      exposed: 'The problem is now exposed site-wide',
-      unexposed: 'Domain boundary restored',
-    },
-    reasons: {
-      expose: 'Promote a domain problem to site-wide visibility',
-      revokeExpose: 'Restore the problem domain boundary',
-    },
+    exposeUpdated: {},
+    reasons: {},
   },
   contest: {
     resultsHiddenShort: 'Results after contest',
@@ -914,14 +917,8 @@ export default {
       'Rejudge every personal, team and contest submission using the latest published configuration and test data. Drafts are excluded and previous results are retained. Continue?',
     rejudgeReason: 'Administrator rejudged all submissions for this problem',
     rejudgeQueued: 'Queued {count} submissions for rejudge',
-    publishedOnly: 'Published current problem and test data',
     draftSaved: 'Draft saved',
-    history: {
-      scores: 'Subtask scores',
-      testdataVersion: 'Test data version',
-      testdataNote:
-        'Test data has an independent version history. Select a data version to preview its subtask scores. Restore versions in the Test data tab.',
-    },
+    history: {},
     editorTabs: {
       label: 'Problem editor sections',
       statement: 'Statement',
@@ -934,15 +931,7 @@ export default {
         'Restored an autosaved draft from {time}. Use the button on the right to discard it.',
       discard: 'Discard draft',
     },
-    revisionHistory: 'Revision history',
-    state: 'State',
-    visibility: 'Visibility',
-    createdAt: 'Created at',
-    publishedAt: 'Published at',
-    changedBy: 'Created by',
     reason: 'Reason',
-    noChanges: 'No changes detected; no new problem revision was created',
-    metaSaved: 'Tags/difficulty saved',
     languagesHint:
       'Choose the language versions allowed for submissions and IDE runs, with optional compile options and templates. Leaving every language unchecked disables submission and online runs. New problems start with C++ 14 / 17 / 20.',
     languageOptions: 'Compile options (optional)',
@@ -955,8 +944,6 @@ export default {
     reasons: {
       draft: 'Save draft',
       publish: 'Save and publish',
-      autosave: 'Autosave (1 minute)',
-      autoActivate: 'Publish the current problem revision',
       restore: 'Restore to history #{revisionNo}',
       autoRetract:
         'Delete the problem and retain complete history (recycle bin)',
@@ -983,7 +970,6 @@ export default {
       loadFailed: 'Failed to load the problem',
       saveFailed: 'Failed to save the problem',
       restoreFailed: 'Failed to restore the revision',
-      metaSaveFailed: 'Failed to save tags/difficulty',
       forbidden:
         'You do not have permission to edit this problem; saving is disabled',
     },
@@ -991,7 +977,6 @@ export default {
       title: 'Problem management',
       delete: 'Delete problem',
       restore: 'Restore problem',
-      expose: 'Expose site-wide',
     },
   },
   users: {
@@ -1161,7 +1146,10 @@ export default {
       range: 'out of range',
       format: 'invalid format',
     },
-    draft_conflict: 'The draft was modified elsewhere; refresh and retry',
+    revision_conflict:
+      'The problem revision changed. Your local edits are preserved; copy them before reloading.',
+    history_evidence_only:
+      'This is immutable source evidence. Restore through the resource history.',
     invalid_idempotency_key: 'Invalid idempotency key',
     idempotency_key_reused:
       'The idempotency key was already used for another request',
@@ -1241,6 +1229,9 @@ export default {
     saved: 'Translation service configuration saved',
   },
   adminLogin: {
+    registrationEnabled: 'Allow new registrations',
+    registrationOpen: 'Registration open',
+    registrationClosed: 'Registration closed',
     title: 'Login persistence',
     hint: 'Stay signed in for 30 days by default, including after closing the browser. Each successful login or renewal restarts the lifetime. Changes apply on the next login or renewal.',
     days: 'Days to stay signed in',
@@ -1513,7 +1504,6 @@ export default {
     },
     profileTitle: 'Profile',
     displayName: 'Display name',
-    visibility: 'Visibility',
     avatarUrl: 'Avatar URL',
     bio: 'Bio',
     signature: 'Homepage signature',
@@ -1575,11 +1565,7 @@ export default {
       participating: 'Participating',
     },
   },
-  visibility: {
-    public: 'Public (site-wide)',
-    domainOwned: 'Visible inside the domain',
-    siteWideMirrored: 'Site-wide (admin mirrored)',
-  },
+  visibility: {},
   profileRevision: {
     manualSave: 'Manually save profile',
     restore: 'Restore profile to history #{revisionNo}',
@@ -1664,21 +1650,14 @@ export default {
     reason: 'Restore the state before this operation',
   },
   fileHistory: {
+    kinds: {
+      add: 'Added',
+      delete: 'Deleted',
+      move: 'Moved',
+      replace: 'Replaced',
+    },
     title: 'File history',
-    hint: 'History covers the entire problem file space. Batch uploads, deletions, extraction and directory moves appear as single operations.',
-    current: 'Current file revision #{revision}',
-    refresh: 'Refresh',
-    empty: 'No file operations yet',
-    more: 'Load earlier operations',
-    changeCount: '{count} file changes',
     fileCount: '{count} files after operation',
-    snapshot: 'View full file list ({count})',
-    restore: 'Restore problem files',
-    restoreReason: 'Restore reason',
-    reason: 'Restore problem files to revision #{revision}',
-    restored: 'Problem files restored; complete history retained',
-    confirm:
-      'Restore the entire file list to the {count} files after revision #{revision}. Files added later will leave the current list. File bytes and history remain; testcase configuration is not restored.',
     actions: {
       upload: 'Upload files',
       import: 'Import from URL',
@@ -1687,12 +1666,6 @@ export default {
       delete: 'Delete files',
       restore: 'Restore file list',
       baseline: 'Import file history',
-    },
-    kinds: {
-      add: 'Added',
-      delete: 'Removed',
-      replace: 'Replaced',
-      move: 'Moved',
     },
   },
   workspaceUpdates: {

@@ -1,12 +1,11 @@
 import type { JudgeConfig } from './judge-config'
 import type { Locale } from '../../shared/i18n/types'
 
-export type ProblemVisibility = 'public' | 'unlisted' | 'private' | 'archived'
 export type RevisionState = 'draft' | 'active' | 'retracted'
 export type ProblemBankKind = 'local' | 'remote'
 export type TestCaseType =
   'traditional' | 'interactive' | 'communication' | 'output_only'
-export type GrantSubjectKind = 'user' | 'team'
+export type GrantSubjectKind = 'user' | 'domain'
 export type ProblemGrantPermission = 'view' | 'edit'
 export type GrantEffect = 'allow' | 'deny'
 /** 出题人指定的难度：整数，越大越难；0/缺省 = 未评级（TopCoder 约定 1..5）。 */
@@ -78,10 +77,13 @@ export type LocalizedContent = {
 }
 
 export type ProblemRevision = {
+  action: string
+  operationId: string
+  testdataRevisionId?: string
+  fileManifestId?: string
   id: string
   problemId: string
   revisionNo: number
-  visibility: ProblemVisibility
   typeCode: string
   typeConfig: JudgeConfig
   timeLimitMs: number
@@ -95,12 +97,17 @@ export type ProblemRevision = {
 }
 
 export type ProblemBase = {
+  accessSummary?: {
+    sitewide: boolean
+    domains: string[]
+    userCount: number
+    hasDenials: boolean
+  }
+  publishedRevisionId?: string
   id: string
   bankId: string
   /** 归属域；零 UUID（`0`）为全局根域。 */
-  domainId?: string
   /** 平台管理员设置的「全站公开」标志：跨越域墙对全站可见。 */
-  isGloballyExposed?: boolean
   slug: string
   ownerId: string
   currentRevisionId: string
@@ -141,6 +148,7 @@ export type ProblemTag = {
 }
 
 export type ProblemGrant = {
+  domainRoles?: string[]
   id: string
   problemId: string
   subjectKind: GrantSubjectKind
@@ -160,25 +168,29 @@ export type ProblemDetail = ProblemSummary & {
 }
 
 /** Current editable state; histories and grants have separate read endpoints. */
-export type ProblemEditorSnapshot = Omit<ProblemDetail, 'revisions' | 'grants'>
+export type ProblemEditorSnapshot = Omit<
+  ProblemDetail,
+  'revisions' | 'grants'
+> & { version?: number }
 
 export type BatchProblemGrants = {
-  subjects?: { kind: 'user' | 'team'; id: string }[]
+  expectedRevision: number
+  domainRoles?: string[]
+  subjects?: { kind: 'user' | 'domain'; id: string }[]
   permissions?: ('view' | 'edit')[]
-  effect?: 'allow' | 'deny' | 'inherit'
+  effect?: 'allow' | 'deny'
   expiresAt?: string | null
   revokeIds?: string[]
   reason: string
 }
 
 export type ProblemCreateRequest = {
+  grants?: ProblemGrantInput[]
   slug: string
   bankId?: string
   /** 归属域：根域（主题库默认）/ 团队域 / 个人域；缺省为根域。 */
-  domainId?: string
   typeCode: string
   typeConfig?: JudgeConfig
-  visibility?: ProblemVisibility
   timeLimitMs?: number
   memoryLimitKb?: number
   tags?: string[]
@@ -188,7 +200,6 @@ export type ProblemCreateRequest = {
 } & { branches: LocalizedContent[] }
 
 export type ProblemUpdateRequest = {
-  visibility?: ProblemVisibility
   typeCode?: string
   typeConfig?: JudgeConfig
   timeLimitMs?: number
@@ -288,6 +299,7 @@ export type TestdataPatchRequest = {
 }
 
 export type ProblemGrantInput = {
+  domainRoles?: string[]
   subjectKind: GrantSubjectKind
   subjectId: string
   permission: ProblemGrantPermission
@@ -350,8 +362,30 @@ export type IdeRunResult = {
 export type DeletedProblemSummary = {
   slug: string
   title?: string
-  domainId?: string
   deletedAt?: string
   deletedBy?: string
   reason?: string
+}
+
+export type ProblemHistoryPage = {
+  items: (ProblemRevision & { firstRevision: number; fileCount: number })[]
+  total: number
+  page: number
+  pageSize: number
+}
+export type ProblemHistoryDetail = {
+  revision: ProblemRevision
+  tags: string[]
+  difficulty: number
+  languages: ProblemLanguage[]
+  testdata?: import('./testdata-workspace').TestdataSnapshot
+}
+
+export type ProblemACLRevision = {
+  id: string
+  revision: number
+  items?: ProblemGrant[]
+  changedBy: string
+  reason: string
+  createdAt: string
 }

@@ -9,7 +9,7 @@ const make = (id, group, action, methods, pattern, version = 3) => ({ id, group,
 const catalog = [
   make('login', 'account', 'auth', 'POST', '/auth/login', 2), make('register', 'account', 'auth', 'POST', '/auth/register', 2),
   make('problem_list', 'search', 'search', 'GET', '/problems'), make('problem_read', 'read', 'read', 'GET', '/problems/[^/]+'),
-  make('problem_edit', 'problems', 'problem_write', 'PATCH', '/problems/[^/]+'), make('submission_create', 'judge', 'submission', 'POST', '/submissions'),
+  make('problem_edit', 'problems', 'problem_write', 'PATCH', '/problems/[^/]+/editor'), make('submission_create', 'judge', 'submission', 'POST', '/submissions'),
   make('drive_write', 'files', 'file_write', 'POST', '/drives/me/nodes'), make('post_write', 'content', 'content_publish', 'POST', '/posts'),
   make('team_manage', 'teams', 'team_write', 'POST', '/teams'), make('recaptcha_settings', 'admin', 'admin', 'PUT,POST', '/admin/recaptcha(/.*)?'),
 ]
@@ -40,6 +40,7 @@ try {
     const current = revisions.at(-1)
     let data = { items: [] }
     if (path === '/auth/me') data = user
+    else if (path === '/auth/capabilities') data = { registrationEnabled: true }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, role: 'owner', allowPermissions: [], denyPermissions: [] }
     else if (path.startsWith('/security/recaptcha/')) data = { proof: `proof-${path.split('/').at(-1)}`, expiresIn: 60 }
@@ -57,7 +58,7 @@ try {
     } else if (path === '/admin/llm') {
       if (method === 'PUT') llm = request.postDataJSON()
       data = llm
-    } else if (path === '/admin/auth/settings') data = { persistenceDays: 30 }
+    } else if (path === '/admin/auth/settings') data = { revisionNo: 1, persistenceDays: 30, registrationEnabled: true }
     else if (path === '/problems') data = { items: [], total: 0 }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
   })

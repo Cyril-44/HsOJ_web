@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { useI18n } from 'vue-i18n'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
@@ -30,6 +30,7 @@ const { t } = useI18n()
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
+onMounted(() => auth.loadCapabilities())
 const email = ref('')
 const password = ref('')
 const errorMessage = useNotificationMessage('error')
@@ -65,21 +66,14 @@ async function login() {
 <template>
   <section class="login-card">
     <div>
-      <p class="eyebrow">
-        HsOJ
-      </p>
+      <p class="eyebrow">HsOJ</p>
       <h1>{{ $t('auth.loginTitle') }}</h1>
     </div>
 
     <form @submit.prevent="login">
       <label>
         {{ $t('auth.email') }}
-        <input
-          v-model="email"
-          type="email"
-          autocomplete="email"
-          required
-        >
+        <input v-model="email" type="email" autocomplete="email" required />
       </label>
       <label>
         {{ $t('auth.password') }}
@@ -89,17 +83,11 @@ async function login() {
           autocomplete="current-password"
           required
           minlength="12"
-        >
+        />
       </label>
-      <p
-        v-if="policyFailed"
-        role="alert"
-      >
+      <p v-if="policyFailed" role="alert">
         {{ $t('errors.requestFailed') }}
-        <button
-          type="button"
-          @click="reloadPolicy"
-        >
+        <button type="button" @click="reloadPolicy">
           {{ $t('common.retry') }}
         </button>
       </p>
@@ -118,6 +106,7 @@ async function login() {
       </button>
       <RouterLink
         class="secondary-action"
+        v-if="auth.registrationEnabled === true"
         to="/register"
       >
         {{ $t('auth.register') }}

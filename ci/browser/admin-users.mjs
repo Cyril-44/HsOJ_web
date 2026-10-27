@@ -7,7 +7,7 @@ assert(base)
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const account = (n, displayName, role = 'user') => ({ id: id(n), displayName, email: `user${n}@example.com`, role, isActive: true, createdAt: '2026-10-24T00:00:00Z', allowPermissions: [], denyPermissions: [] })
 const actor = { ...account(1, 'Current administrator', 'admin'), preferredLocale: 'zh-CN' }
-const reader = { ...account(2, 'Reader'), allowPermissions: ['problem.edit'], denyPermissions: ['blog.create'] }
+const reader = { ...account(2, 'Reader'), allowPermissions: ['contest.create'], denyPermissions: ['blog.create'] }
 const fresh = account(3, 'Fresh result')
 const users = [actor, reader, fresh, account(4, 'Peer administrator', 'admin'), ...Array.from({ length: 49 }, (_, i) => account(i + 5, `Directory user ${i + 5}`))]
 const token = `header.${Buffer.from(JSON.stringify({ sub: actor.id, exp: 1999999999 })).toString('base64url')}.signature`
@@ -113,7 +113,7 @@ try {
   await matrix.waitFor({ state: 'hidden' })
   const reset = writes.find(write => write.path.endsWith('/batch-permissions'))
   assert.deepEqual(reset.body.updates.map(update => update.userId), [reader.id])
-  assert.deepEqual(new Set(reset.body.updates[0].clear), new Set(['problem.edit', 'blog.create']))
+  assert.deepEqual(new Set(reset.body.updates[0].clear), new Set(['contest.create', 'blog.create']))
   assert(await panel.getByRole('button', { name: '批量调整权限', exact: true }).isDisabled())
 
   // Pagination and new results discard selections from rows no longer visible.
