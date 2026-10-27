@@ -29,6 +29,13 @@
 自动保存、通信题六类文件、记录前缀下载提示，以及 CE/UKE 和历史编译日志的独立展示。
 单独运行可使用 `bash ci/browser/run.sh ci/browser/editor-permissions.mjs`。
 
+`ci/browser/problem-grants.mjs` 验证不可变主体展示、个人和团队独立表格选择、
+按需加载的服务端分页搜索、过期响应隔离、跨类型保留选择及批量提交。
+同时验证全站开关一次撤销查看和编辑授权且保留其他拒绝规则、操作原因、
+冲突重试保留输入、普通作者使用公共用户目录，以及确认撤销和窄屏布局。
+使用独立 API fixture，不修改实际授权。运行
+`bash ci/browser/run.sh ci/browser/problem-grants.mjs`。
+
 `ci/browser/admin-users.mjs` 验证整合后的单一用户表格、邮箱与账号状态、
 用户组修改的取消与确认、封禁确认、自身及同级权限保护，以及批量重置的
 预设、原因与一次提交。另覆盖分页清理选择、搜索期间的新查询优先和窄屏布局。

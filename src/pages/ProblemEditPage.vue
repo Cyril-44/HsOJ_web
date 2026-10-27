@@ -1326,6 +1326,7 @@ onBeforeUnmount(() => {
           <ProblemGrantsPanel
             v-if="editorPanel === 'grants' && canAssignGrants"
             :slug="slug"
+            :owner-id="problem?.ownerId ?? ''"
           />
 
           <template v-if="editorPanel === 'statement'">
