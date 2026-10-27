@@ -13,7 +13,7 @@ export function useUserNames() {
   const names = cache
 
   function resolve(id: string | undefined | null): string | null {
-    if (!id) return null
+    if (!id || id === '00000000-0000-0000-0000-000000000000') return null
     if (cache.value.has(id)) return cache.value.get(id) ?? null
     if (inflight.has(id)) return null
     const pending = authApi

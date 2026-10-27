@@ -254,7 +254,7 @@ function formatContestTime(iso: string): string {
 /** 操作主体：解析为显示名（缓存），自己显示"我"，未解析显示截断 id。 */
 const { names: userNames, resolve: resolveUserName } = useUserNames()
 function actorLabel(actorId: string | undefined): string {
-  if (!actorId) return '—'
+  if (!actorId || actorId === '00000000-0000-0000-0000-000000000000') return '—'
   if (actorId === auth.user?.id) return t('common.currentUser')
   return userNames.value.get(actorId) ?? `${actorId.slice(0, 8)}…`
 }
