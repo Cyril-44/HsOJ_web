@@ -68,6 +68,14 @@
 同时检查明暗主题与窄屏下的操作栏、选中下划线，以及选项卡和内容区无间隙的衔接。
 运行 `bash ci/browser/run.sh ci/browser/problem-submission.mjs`。
 
+`ci/browser/ide-workspace.mjs` 验证 IDE 的直接提交、样例栏运行、嵌套语言选择与
+模板覆盖确认，拖动及键盘调整分隔条、收起和恢复题面，以及全屏动画切换时
+Monaco 实例和源码保持不变。普通、交互、三种通信及提交答案题共用两行
+工具栏并与编辑区直接相接；覆盖提交域、文件上传、失败保留输入、空语言与
+空答案文件配置、1 KiB 只读预览，以及连体源码工具栏的准确复制与手机布局。
+使用独立 API fixture，不创建真实提交。运行
+`bash ci/browser/run.sh ci/browser/ide-workspace.mjs`。
+
 验证码回归同时覆盖并发列表的单次验证、操作执行队列、提交与下载的一次性
 token，以及整个选中集合的一次请求打包。后端 `ci` 中验证真实权限与存储。
 

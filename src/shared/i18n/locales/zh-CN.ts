@@ -88,8 +88,8 @@ export default {
     wrapHint: '提交的代码会被包裹编译。',
   },
   sourceCopy: {
+    copiedShort: '已复制',
     copy: '复制代码',
-    copied: '代码已复制',
     failed: '复制失败，请检查浏览器剪贴板权限。',
   },
   testdataWorkspace: {
@@ -1190,6 +1190,12 @@ export default {
     metaUpdatedBy: '元数据最后修改',
   },
   ide: {
+    fullscreen: '网页全屏',
+    exitFullscreen: '退出全屏',
+    hideStatement: '收起题面',
+    showStatement: '展开题面',
+    sampleRunHint:
+      '样例运行需要单份非空源码和已启用的语言；其他题型可直接提交测试。',
     title: '在线 IDE',
     run: '运行',
     running: '运行中…',
@@ -1203,14 +1209,14 @@ export default {
     removeSample: '删除样例 {label}',
   },
   problemSubmit: {
+    submissionDomain: '提交域',
+    loadEditor: '加载编辑器',
     language: '语言',
-    version: '版本',
     pinnedOptions: '服务端钉死的编译选项（不可修改）',
     languageNotSupported:
       '该题不支持所选语言，请选择其他已启用语言；代码未被替换',
     switchTitle: '切换语言？',
     switchReplace: '切换语言将替换当前代码为对应模板，是否继续？',
-    team: '团队（可选）',
     personal: '个人提交',
     openSource: '开源本次提交',
     openSourceHint: '不选择时使用账户默认开源偏好。',
@@ -1282,14 +1288,12 @@ export default {
   grants: {
     batchDelete: '撤销所选（{count}）',
     selectedCount: '已选 {count} 条',
-    empty: '暂无授权记录。',
     permission: '权限',
     effect: '效果',
     expiresAt: '过期时间（可选）',
     reason: '操作原因',
     subject: '对象',
     expires: '过期',
-    deleted: '授权已删除',
   },
   temporarySubmission: {
     title: '新建临时提交',
@@ -1633,17 +1637,13 @@ export default {
     downloadRecorded: '下载已记录内容',
     captureTruncated: '记录达到上限，下载文件也仅包含已记录部分',
     selectedLanguages: '已选择 {count} 种语言',
-    batchGrant: '批量分配题目权限',
     people: '个人',
     teams: '团队',
-    selectTeams: '搜索并选择团队，可多选',
     view: '查看',
     edit: '编辑',
     inherit: '恢复继承',
     unchanged: '保持不变',
     mixed: '各不相同',
-    grantHint:
-      '仅出题人和管理员可分配权限。编辑权限包含查看权限，但不包含分配权限；明确禁止优先生效。',
     targetCount: '已选择 {count} 个对象（最多 100 个）',
     grantsSaved: '题目权限已统一保存',
     revokeConfirm: '确认撤销所选授权？操作将记录历史，可通过权限历史恢复。',

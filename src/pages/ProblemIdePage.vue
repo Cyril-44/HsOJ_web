@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import TerminalOutput from '../shared/components/TerminalOutput.vue'
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
@@ -9,19 +9,12 @@ import type { IdeRunResult, ProblemDetail } from '../features/problem/types'
 import { selectContent } from '../features/problem/statement'
 import type { StatementSample } from '../features/problem/types'
 import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
-import LanguagePicker from '../features/problem/components/LanguagePicker.vue'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
-import CodeEditor from '../shared/components/CodeEditor.vue'
-import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
-import { useLanguageTemplate } from '../features/problem/use-language-template'
-import {
-  firstLanguageRef,
-  isRefAllowed,
-  templateFor,
-} from '../features/problem/problem-languages'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
+import SplitPane from '../shared/components/SplitPane.vue'
+import ProblemSubmissionEditor from '../features/submission/components/ProblemSubmissionEditor.vue'
 
 /**
  * 在线 IDE：左侧题面（复用题面渲染），右侧语言选择 + 代码编辑器 +
@@ -37,24 +30,7 @@ const problem = ref<ProblemDetail | null>(null)
 const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
 
-const languageRef = ref('')
-const source = ref('')
-const { confirmVisible, lastTemplate, switchTo, confirm, cancel } =
-  useLanguageTemplate(() => problem.value, source, languageRef)
-
-const pickerRef = ref<InstanceType<typeof LanguagePicker> | null>(null)
-const confirmDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
-watch(confirmVisible, (visible) => {
-  if (visible) confirmDialog.value?.show()
-})
-function onLanguageRefChange(next: string) {
-  switchTo(next)
-}
-function onSwitchCancel() {
-  cancel()
-  pickerRef.value?.reset()
-}
-
+const editor = ref<InstanceType<typeof ProblemSubmissionEditor> | null>(null)
 const content = computed(() =>
   selectContent(problem.value?.currentRevision.branches ?? [], locale.value),
 )
@@ -99,20 +75,24 @@ function rebuildSampleTabs() {
     samples.push(...item.samples)
   }
   const builtin = samples.map((expected, index) => ({
-    label: sectionTitle(item, index),
+    label: sectionTitle(index),
     expected,
     input: expected.input ?? '',
     removable: false,
   }))
   const customs = sampleTabs.value.filter((tab) => tab.removable)
   sampleTabs.value = [...builtin, ...customs]
+  if (!sampleTabs.value.length)
+    sampleTabs.value.push({
+      label: t('ide.customTab', { n: 1 }),
+      expected: { input: '', output: '' },
+      input: '',
+      removable: false,
+    })
   activeTab.value = 0
 }
 
-function sectionTitle(
-  item: ReturnType<typeof selectContent>,
-  index: number,
-): string {
+function sectionTitle(index: number): string {
   return t('ide.sampleTab', { n: index + 1 })
 }
 
@@ -121,7 +101,7 @@ const runResult = ref<IdeRunResult | null>(null)
 let runSequence = 0
 
 async function run() {
-  if (isRunning.value || !isRefAllowed(problem.value, languageRef.value)) return
+  if (isRunning.value || !editor.value?.canRun) return
   const input = sampleTabs.value[activeTab.value]?.input ?? ''
   const sequence = ++runSequence
   isRunning.value = true
@@ -129,8 +109,7 @@ async function run() {
   errorMessage.value = ''
   try {
     const result = await problemApi.ideRun(slug.value, {
-      language: languageRef.value,
-      source: source.value,
+      ...editor.value.sampleSource,
       input,
     })
     if (runSequence === sequence) runResult.value = result
@@ -153,17 +132,16 @@ async function load() {
   const request = ++loadRequest
   isLoading.value = true
   problem.value = null
-  languageRef.value = ''
+  runSequence++
+  isRunning.value = false
+  runResult.value = null
+  sampleTabs.value = []
+  customSampleSeq = 0
   errorMessage.value = ''
   try {
     const detail = await problemApi.detail(slug.value)
     if (request !== loadRequest) return
     problem.value = detail
-    const first = firstLanguageRef(detail) ?? ''
-    languageRef.value = first
-    const template = templateFor(detail, first)
-    source.value = template ?? ''
-    lastTemplate.value = source.value
     rebuildSampleTabs()
   } catch (error: unknown) {
     if (request === loadRequest) errorMessage.value = getApiErrorMessage(error)
@@ -174,274 +152,455 @@ async function load() {
 
 watch(slug, load)
 watch(content, rebuildSampleTabs)
-onMounted(load)
+const root = ref<HTMLElement | null>(null)
+const fullscreen = ref(false)
+const initialSplitRatio = window.innerWidth < 700 ? 0 : 0.42
+let originalOverflow: string | undefined
+let animation: Animation | undefined
+async function toggleFullscreen() {
+  if (!root.value) return
+  animation?.cancel()
+  const previous = root.value.getBoundingClientRect()
+  fullscreen.value = !fullscreen.value
+  if (fullscreen.value) {
+    originalOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+  } else {
+    document.body.style.overflow = originalOverflow ?? ''
+    originalOverflow = undefined
+  }
+  await nextTick()
+  if (
+    !root.value ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+    return
+  const next = root.value.getBoundingClientRect()
+  animation = root.value.animate(
+    [
+      {
+        transform: `translate(${previous.left - next.left}px, ${previous.top - next.top}px) scale(${previous.width / next.width}, ${previous.height / next.height})`,
+        opacity: 0.8,
+      },
+      { transform: 'none', opacity: 1 },
+    ],
+    { duration: 240, easing: 'cubic-bezier(.2,.7,.2,1)' },
+  )
+}
+function escapeFullscreen(event: KeyboardEvent) {
+  if (
+    event.key === 'Escape' &&
+    fullscreen.value &&
+    !event.defaultPrevented &&
+    !document.querySelector('dialog[open]')
+  )
+    void toggleFullscreen()
+}
+onMounted(() => {
+  void load()
+  document.addEventListener('keydown', escapeFullscreen)
+})
+onBeforeUnmount(() => {
+  loadRequest++
+  runSequence++
+  animation?.cancel()
+  if (originalOverflow !== undefined)
+    document.body.style.overflow = originalOverflow
+  document.removeEventListener('keydown', escapeFullscreen)
+})
 </script>
 
 <template>
-  <section class="page ide-page">
-    <RouterLink
-      class="back-link"
-      :to="domainPath(`/problems/${slug}`)"
+  <Teleport
+    to="body"
+    :disabled="!fullscreen"
+  >
+    <section
+      ref="root"
+      class="page ide-page"
+      :class="{ 'ide-page--fullscreen': fullscreen }"
     >
-      ← {{ $t('problem.detail') }}
-    </RouterLink>
-    <div class="page-heading">
-      <div>
-        <p class="eyebrow">
-          {{ problem?.slug }}
-        </p>
-        <h1>{{ $t('ide.title') }}</h1>
-      </div>
-      <button
-        class="primary"
-        type="button"
-        :disabled="
-          isRunning || isLoading || !isRefAllowed(problem, languageRef)
-        "
-        @click="run"
-      >
-        {{ isRunning ? $t('ide.running') : $t('ide.run') }}
-      </button>
-    </div>
-
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
-      {{ $t('common.loading') }}
-    </div>
-    <template v-else-if="problem">
-      <p
-        v-if="errorMessage"
-        class="card status-card ide-error"
-      >
-        {{ errorMessage }}
-      </p>
-
-      <div class="ide-layout">
-        <section class="card ide-statement">
-          <h2>{{ content?.title ?? problem.slug }}</h2>
-          <StatementRenderer
-            v-if="content"
-            :content="content"
-          />
-        </section>
-
-        <section class="ide-panel">
-          <div class="card ide-toolbar">
-            <LanguagePicker
-              ref="pickerRef"
-              v-model="languageRef"
-              :problem="problem"
-              @change="onLanguageRefChange"
-            />
-          </div>
-          <div class="card ide-editor">
-            <CodeEditor
-              v-model="source"
-              :language="languageRef.split('/')[0] || 'plaintext'"
-            />
-          </div>
-
-          <div
-            v-if="sampleTabs.length"
-            class="card ide-io"
+      <div class="ide-heading">
+        <div class="ide-heading-title">
+          <RouterLink
+            class="back-link"
+            :to="domainPath(`/problems/${slug}`)"
           >
-            <div class="ide-tabs-row">
-              <div
-                class="tabs ide-tabs"
-                role="tablist"
-                :aria-label="$t('ide.samples')"
-              >
+            ← {{ $t('problem.detail') }}
+          </RouterLink>
+          <h1>
+            {{ $t('ide.title') }} <span>{{ problem?.slug }}</span>
+          </h1>
+        </div>
+        <div class="ide-heading-actions">
+          <button
+            class="secondary ide-fullscreen"
+            type="button"
+            :disabled="isLoading"
+            :aria-label="
+              $t(fullscreen ? 'ide.exitFullscreen' : 'ide.fullscreen')
+            "
+            @click="toggleFullscreen"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              aria-hidden="true"
+            >
+              <path
+                v-if="!fullscreen"
+                d="M7 3H3v4m10-4h4v4M3 13v4h4m6 0h4v-4"
+              />
+              <path
+                v-else
+                d="M3 7h4V3m6 0v4h4M7 17v-4H3m14 0h-4v4"
+              /></svg><span>{{
+              $t(fullscreen ? 'ide.exitFullscreen' : 'ide.fullscreen')
+            }}</span>
+          </button><button
+            class="primary ide-submit"
+            type="button"
+            :disabled="!editor?.canSubmit"
+            @click="editor?.submit()"
+          >
+            {{
+              editor?.isSubmitting ? $t('common.loading') : $t('common.submit')
+            }}
+          </button>
+        </div>
+      </div>
+      <div
+        v-if="isLoading"
+        class="card status-card"
+      >
+        {{ $t('common.loading') }}
+      </div>
+      <div
+        v-else-if="!problem"
+        class="card status-card"
+        role="alert"
+      >
+        <button
+          type="button"
+          class="secondary"
+          @click="load"
+        >
+          {{ $t('common.retry') }}
+        </button>
+      </div>
+      <SplitPane
+        v-else
+        class="ide-layout"
+        storage-key="oj.ide.split"
+        :min-left="160"
+        :min-right="180"
+        :min-viewport-width="0"
+        :default-ratio="initialSplitRatio"
+        collapsible
+      >
+        <template #left>
+          <section class="ide-statement">
+            <h2>{{ content?.title ?? problem.slug }}</h2>
+            <StatementRenderer
+              v-if="content"
+              :content="content"
+            />
+          </section>
+        </template>
+        <template #right>
+          <section class="ide-panel">
+            <ProblemSubmissionEditor
+              :key="slug"
+              ref="editor"
+              :problem="problem"
+              compact
+            />
+            <section class="ide-io">
+              <div class="ide-tabs-row">
                 <div
-                  v-for="(tab, index) in sampleTabs"
-                  :key="index"
-                  class="ide-tab-wrap"
+                  class="tabs ide-tabs"
+                  role="tablist"
+                  :aria-label="$t('ide.samples')"
                 >
-                  <button
-                    type="button"
-                    role="tab"
-                    :aria-selected="activeTab === index"
-                    :class="{ active: activeTab === index }"
-                    @click="activeTab = index"
+                  <div
+                    v-for="(tab, index) in sampleTabs"
+                    :key="index"
+                    class="ide-tab-wrap"
                   >
-                    {{ tab.label }}
-                  </button>
-                  <span
-                    v-if="tab.removable"
-                    class="ide-tab-remove"
-                    role="button"
-                    tabindex="0"
-                    :title="$t('ide.removeSample')"
-                    :aria-label="$t('ide.removeSample', { label: tab.label })"
-                    @click.stop="removeSample(index)"
-                    @keydown.enter.prevent="removeSample(index)"
-                  >×</span>
+                    <button
+                      type="button"
+                      role="tab"
+                      :aria-selected="activeTab === index"
+                      :class="{ active: activeTab === index }"
+                      @click="activeTab = index"
+                    >
+                      {{ tab.label }}
+                    </button><button
+                      v-if="tab.removable"
+                      type="button"
+                      class="ide-tab-remove"
+                      :aria-label="$t('ide.removeSample', { label: tab.label })"
+                      @click.stop="removeSample(index)"
+                    >
+                      ×
+                    </button>
+                  </div>
                 </div>
+                <button
+                  class="secondary small-button ide-add-sample"
+                  type="button"
+                  :title="$t('ide.addSample')"
+                  :aria-label="$t('ide.addSample')"
+                  @click="addSample"
+                >
+                  ＋
+                </button>
+                <button
+                  class="primary ide-run"
+                  type="button"
+                  :disabled="isRunning || !editor?.canRun"
+                  :title="
+                    editor?.canRun ? $t('ide.run') : $t('ide.sampleRunHint')
+                  "
+                  @click="run"
+                >
+                  {{ isRunning ? $t('ide.running') : $t('ide.run') }}
+                </button>
               </div>
-              <button
-                class="secondary small-button"
-                type="button"
-                @click="addSample"
-              >
-                + {{ $t('ide.addSample') }}
-              </button>
-            </div>
-            <label class="ide-input">
-              {{ $t('ide.input') }}
-              <textarea
+              <label
+                v-if="sampleTabs[activeTab]"
+                class="ide-input"
+              >{{ $t('ide.input')
+              }}<textarea
                 v-model="sampleTabs[activeTab].input"
                 rows="4"
                 class="mono"
                 spellcheck="false"
               />
-            </label>
-          </div>
-
-          <div
-            v-if="runResult"
-            class="card ide-result"
-          >
-            <div class="ide-verdict">
+              </label>
+            </section>
+            <section
+              v-if="runResult"
+              class="ide-result"
+            >
               <VerdictBadge
                 :verdict-code="runResult.verdict"
                 size="sm"
-              />
-            </div>
-            <template v-if="compileFailed">
-              <h3>{{ $t('submission.compileOutput') }}</h3>
-              <TerminalOutput :text="runResult.compileError || runResult.stderr || ''" />
-            </template>
-            <template v-else>
-              <h3>{{ $t('ide.stdout') }}</h3>
-              <pre class="mono ide-stdout">{{ runResult.stdout }}</pre>
-              <template v-if="runResult.stderr">
-                <h3>{{ $t('ide.stderr') }}</h3>
-                <pre class="ide-stderr mono">{{ runResult.stderr }}</pre>
+              /><template v-if="compileFailed">
+                <h3>{{ $t('submission.compileOutput') }}</h3>
+                <TerminalOutput
+                  :text="
+                    runResult.compileError || runResult.stderr || ''
+                  "
+                />
+              </template><template v-else>
+                <h3>{{ $t('ide.stdout') }}</h3>
+                <pre class="mono ide-stdout">{{ runResult.stdout }}</pre>
+                <template v-if="runResult.stderr">
+                  <h3>{{ $t('ide.stderr') }}</h3>
+                  <pre class="mono ide-stderr">{{ runResult.stderr }}</pre>
+                </template>
               </template>
-            </template>
-          </div>
-        </section>
-      </div>
-    </template>
-    <!-- 切换语言且已有修改：确认替换为对应模板 -->
-    <ConfirmDialog
-      ref="confirmDialog"
-      :title="$t('problemSubmit.switchTitle')"
-      :message="$t('problemSubmit.switchReplace')"
-      :confirm-label="$t('common.confirm')"
-      danger
-      @confirm="confirm"
-      @cancel="onSwitchCancel"
-    />
-  </section>
+            </section>
+          </section>
+        </template>
+      </SplitPane>
+    </section>
+  </Teleport>
 </template>
 
 <style scoped>
 .ide-page {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  transform-origin: top left;
+}
+.ide-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ide-heading-title {
+  min-width: 0;
+  display: flex;
+  align-items: center;
   gap: 12px;
 }
-.ide-error {
-  color: #e5484d;
+.ide-heading h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ide-heading h1 span {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.ide-heading .back-link {
+  font-size: 12px;
+  flex: none;
+  margin: 0;
+}
+.ide-heading-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+}
+.ide-fullscreen {
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.ide-fullscreen svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.5;
 }
 .ide-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-  gap: 16px;
-  align-items: start;
+  height: max(560px, calc(100dvh - 210px));
+  min-height: 0;
 }
 .ide-statement {
   min-width: 0;
-  max-height: calc(100dvh - 120px);
-  overflow-y: auto;
+  min-height: 100%;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.ide-statement h2 {
+  margin: 0 0 14px;
+  font-size: 1.25rem;
 }
 .ide-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: grid;
+  align-content: start;
+  gap: 10px;
   min-width: 0;
 }
-.ide-toolbar {
-  padding: 12px 16px;
-}
-.ide-editor {
-  padding: 8px;
+.ide-io,
+.ide-result {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
 }
 .ide-tabs-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 0 10px;
-  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
 }
 .ide-tabs {
+  display: flex;
+  flex: 1;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  min-width: 0;
   margin: 0;
+  padding: 0;
+  gap: 4px;
 }
 .ide-tab-wrap {
-  position: relative;
   display: inline-flex;
+  flex: none;
   align-items: center;
 }
-.ide-tab-remove {
-  margin-left: 4px;
-  padding: 0 4px;
-  color: var(--muted);
-  font-size: 0.9rem;
-  cursor: pointer;
-  line-height: 1;
+.ide-tabs [role='tab'] {
+  padding: 5px 8px;
+  border-radius: 3px;
+  font-size: 12px;
+  white-space: nowrap;
 }
-.ide-tab-remove:hover {
-  color: #e5484d;
+.ide-tab-remove {
+  margin-left: 2px;
+  padding: 2px 4px;
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.ide-add-sample {
+  flex: none;
+  width: 28px;
+  padding: 4px;
+}
+.ide-run {
+  flex: none;
+  min-width: 64px;
+  padding: 5px 10px;
+  font-size: 12px;
 }
 .ide-input {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  gap: 5px;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
 }
 .ide-input textarea {
   width: 100%;
-  box-sizing: border-box;
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-muted);
-  color: inherit;
+  border-radius: 4px;
   resize: vertical;
+  color: var(--text);
+  background: var(--surface-raised);
 }
 .ide-result h3 {
-  margin: 12px 0 6px;
-  font-size: 0.92rem;
-}
-.ide-verdict {
-  margin-bottom: 4px;
+  margin: 10px 0 5px;
+  font-size: 13px;
 }
 .ide-stdout,
 .ide-stderr {
   margin: 0;
-  padding: 10px;
-  border-radius: 8px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  overflow-x: auto;
-}
-.ide-stdout {
+  padding: 8px;
+  border-radius: 4px;
   background: var(--surface-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
 }
 .ide-stderr {
-  background: color-mix(in srgb, #e5484d 8%, transparent);
-  color: #b3261e;
+  color: light-dark(#be123c, #fda4af);
 }
-.ide-stdout.mono,
-.ide-stderr.mono {
-  font-family: monospace;
-  font-size: 0.86rem;
+.ide-page--fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  height: 100dvh;
+  padding: 10px;
+  background: var(--bg);
+  color: var(--text);
 }
-@media (max-width: 960px) {
-  .ide-layout {
-    grid-template-columns: 1fr;
+.ide-page--fullscreen .ide-layout {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+@media (max-width: 600px) {
+  .ide-fullscreen span {
+    display: none;
+  }
+  .ide-statement {
+    padding: 8px;
+    font-size: 12px;
+  }
+  .ide-statement h2 {
+    font-size: 15px;
+  }
+  .ide-heading h1 span {
+    display: none;
   }
 }
 </style>

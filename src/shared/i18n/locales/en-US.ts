@@ -96,8 +96,8 @@ export default {
     wrapHint: 'Your source will be wrapped before compilation.',
   },
   sourceCopy: {
+    copiedShort: 'Copied',
     copy: 'Copy code',
-    copied: 'Code copied',
     failed: 'Could not copy. Check browser clipboard permissions.',
   },
   testdataWorkspace: {
@@ -1252,6 +1252,12 @@ export default {
     metaUpdatedBy: 'Metadata last changed by',
   },
   ide: {
+    fullscreen: 'Page fullscreen',
+    exitFullscreen: 'Exit fullscreen',
+    hideStatement: 'Hide statement',
+    showStatement: 'Show statement',
+    sampleRunHint:
+      'Sample runs require a single non-empty source and an enabled language. Other problem types can be tested by submitting.',
     title: 'Online IDE',
     run: 'Run',
     running: 'Running…',
@@ -1265,15 +1271,15 @@ export default {
     removeSample: 'Remove sample {label}',
   },
   problemSubmit: {
+    submissionDomain: 'Submission domain',
+    loadEditor: 'Load editor',
     language: 'Language',
-    version: 'Version',
     pinnedOptions: 'Server-pinned compile options (not editable)',
     languageNotSupported:
       'This problem does not support the selected language. Choose an available language; your code has been kept.',
     switchTitle: 'Switch language?',
     switchReplace:
       'Switching will replace the current code with the template for that language. Continue?',
-    team: 'Team (optional)',
     personal: 'Personal submission',
     openSource: 'Open-source this submission',
     openSourceHint: 'If unchecked, your account default will be used.',
@@ -1350,14 +1356,12 @@ export default {
   grants: {
     batchDelete: 'Revoke selected ({count})',
     selectedCount: '{count} selected',
-    empty: 'No grants yet.',
     permission: 'Permission',
     effect: 'Effect',
     expiresAt: 'Expires at (optional)',
     reason: 'Reason',
     subject: 'Subject',
     expires: 'Expires',
-    deleted: 'Permission deleted',
   },
   temporarySubmission: {
     title: 'New temporary submission',
@@ -1714,17 +1718,13 @@ export default {
     captureTruncated:
       'Capture limit reached; the download contains only the recorded prefix',
     selectedLanguages: '{count} languages selected',
-    batchGrant: 'Assign problem permissions in bulk',
     people: 'People',
     teams: 'Teams',
-    selectTeams: 'Search and select teams',
     view: 'View',
     edit: 'Edit',
     inherit: 'Inherit defaults',
     unchanged: 'Keep unchanged',
     mixed: 'Mixed',
-    grantHint:
-      'Only the author and administrators can assign permissions. Edit includes view, but does not include permission assignment. Explicit denials take priority.',
     targetCount: '{count} targets selected (maximum 100)',
     grantsSaved: 'Problem permissions saved',
     revokeConfirm:

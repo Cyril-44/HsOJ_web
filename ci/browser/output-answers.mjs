@@ -20,6 +20,7 @@ try {
     localStorage.setItem('oj.accessToken', token)
     localStorage.setItem('oj.locale', 'zh-CN')
     localStorage.setItem('oj.theme', 'dark')
+    localStorage.setItem('oj.submission.disableAdvancedEditor', 'true')
   }, token)
   await context.route(/\/api\//, async route => {
     const request = route.request()

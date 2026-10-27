@@ -101,16 +101,19 @@ try {
   page.setDefaultTimeout(15000)
   page.on('pageerror', error => errors.push(error.message))
   const picker = page.locator('.language-picker')
-  const values = locator => locator.locator('option').evaluateAll(options => options.map(option => option.value))
+  const languageMenu = async () => {
+    await picker.locator('.language-trigger').click()
+    await page.locator('.n-dropdown-option-body__label').getByText('C++', { exact: true }).hover()
+    await page.locator('.n-dropdown-option-body__label').getByText('14', { exact: true }).waitFor()
+  }
+  const selectVersion = async version => { await languageMenu(); await page.locator('.n-dropdown-option-body__label').getByText(version, { exact: true }).click() }
 
   console.log('Empty and missing language lists disable submission and IDE')
   for (const slug of ['empty-language', 'missing-language']) {
     await page.goto(`${base}/problems/${slug}/submit`)
     try { await picker.waitFor() } catch (error) { console.error({ url: page.url(), errors, body: (await page.locator('body').innerText()).slice(0, 3500) }); throw error }
-    for (const select of await picker.locator('select').all()) {
-      assert.deepEqual(await values(select), [])
-      assert.equal(await select.isDisabled(), true)
-    }
+    assert.equal(await picker.locator('.language-trigger').isDisabled(), true)
+    assert.equal(await picker.locator('select').count(), 0)
     assert.equal(await page.getByRole('button', { name: '提交', exact: true }).isDisabled(), true)
     await page.locator('.plain-code-editor').fill('int main() {}')
     await page.locator('form.submit-options').dispatchEvent('submit')
@@ -123,9 +126,9 @@ try {
   console.log('Canonical C++ refs and preserved source after publication errors')
   await page.goto(`${base}/problems/configured-language/submit`)
   await picker.waitFor()
-  assert.deepEqual(await values(picker.locator('select').nth(0)), ['cpp'])
-  assert.deepEqual(await values(picker.locator('select').nth(1)), ['cpp/14', 'cpp/17', 'cpp/20'])
-  await picker.locator('select').nth(1).selectOption('cpp/20')
+  await languageMenu()
+  assert.deepEqual(await page.locator('.n-dropdown-option-body__label').allTextContents(), ['C++', '14', '17', '20'])
+  await page.locator('.n-dropdown-option-body__label').getByText('20', { exact: true }).click()
   const source = 'int main() { return 0; } // retained source'
   await page.locator('.plain-code-editor').fill(source)
   const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/submissions')
@@ -370,8 +373,7 @@ try {
   await page.goto(`${base}/contests/${contest.id}/problems/A/submit`)
   const contestSubmit = page.locator('section.page')
   await picker.waitFor()
-  assert.deepEqual(await values(picker.locator('select').nth(1)), ['cpp/14', 'cpp/17', 'cpp/20'])
-  await picker.locator('select').nth(1).selectOption('cpp/20')
+  await selectVersion('20')
   await contestSubmit.locator('.plain-code-editor').fill(source)
   const contestResponse = page.waitForResponse(response => new URL(response.url()).pathname === `/api/contests/${contest.id}/submit`)
   await contestSubmit.getByRole('button', { name: '提交', exact: true }).click()
@@ -380,8 +382,8 @@ try {
   assert.equal(writes.at(-1).body.problemLabel, 'A')
   assert.equal(await contestSubmit.locator('.plain-code-editor').inputValue(), source)
   await page.goto(`${base}/contests/${contest.id}/problems/B/submit`)
-  await page.waitForFunction(() => document.querySelector('.language-picker select')?.disabled)
-  assert.deepEqual(await values(picker.locator('select').nth(0)), [])
+  await page.waitForFunction(() => document.querySelector('.language-picker .language-trigger')?.disabled)
+  assert.equal(await picker.locator('select').count(), 0)
   assert.equal(await contestSubmit.getByRole('button', { name: '提交', exact: true }).isDisabled(), true)
   assert.deepEqual(errors, [])
   console.log('Problem language and publication browser regressions passed')

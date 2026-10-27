@@ -17,6 +17,7 @@ import { contestProblemPath } from '../features/contest/rules'
 import type { ProblemDetail } from '../features/problem/types'
 import {
   findEntryByRef,
+  languageDisplayName,
   LANGUAGE_CATALOG,
 } from '../features/problem/problem-languages'
 import type {
@@ -95,14 +96,22 @@ const sourceMeta = computed(() => {
   const ref = submission.value?.language ?? ''
   if (ref === 'output_only') return t('outputAnswers.title')
   const entry = findEntryByRef(problemDetail.value, ref)
-  if (!entry) return ref
+  if (!entry) {
+    const [language, version] = ref.split('/')
+    return `${languageDisplayName(language || '')} ${version || ''}`.trim()
+  }
   const display =
     LANGUAGE_CATALOG.find(
       (item) =>
         item.language === entry.language && item.version === entry.version,
     )?.displayName ?? `${entry.language} ${entry.version}`.trim()
-  return entry.options ? `${display} · ${entry.options}` : display
+  return display
 })
+const sourceOptions = computed(
+  () =>
+    findEntryByRef(problemDetail.value, submission.value?.language ?? '')
+      ?.options,
+)
 
 async function loadSubmission() {
   try {
@@ -499,6 +508,7 @@ async function downloadCompileOutput() {
           :source="submission.source ?? ''"
           :language="submission.language"
           :meta="sourceMeta"
+          :meta-hint="sourceOptions"
         />
       </div>
 

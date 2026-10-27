@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { NDropdown } from 'naive-ui'
 import type { ProblemDetail } from '../types'
 import {
   languageGroups,
@@ -7,129 +8,125 @@ import {
   languageRefOf,
 } from '../problem-languages'
 
-/**
- * 语言两级选择器（语言 → 版本），提交页与在线 IDE 共用。
- * 只展示题目启用的语言与版本；空列表不提供选项。
- * `options` 以只读徽标展示；v-model 是 'cpp/17' 或 'go' 等语言引用。
- *
- * 变更只上报（change 事件）、不直接写 v-model：父组件可能弹
- * "替换代码？"确认。取消时父组件调用 reset() 把本地显示拨回 v-model。
- */
 const props = defineProps<{
   problem: Pick<ProblemDetail, 'languages'> | null
   disabled?: boolean
 }>()
-const modelValue = defineModel<string>({ required: true })
+const model = defineModel<string>({ required: true })
 const emit = defineEmits<{ change: [ref: string] }>()
-
-const localRef = ref(modelValue.value)
-watch(modelValue, (value) => {
+const localRef = ref(model.value)
+const show = ref(false)
+watch(model, (value) => {
   localRef.value = value
 })
-
+const entries = computed(() => props.problem?.languages ?? [])
+const current = computed(() =>
+  entries.value.find((entry) => languageRefOf(entry) === localRef.value),
+)
+const display = computed(() =>
+  current.value
+    ? `${languageDisplayName(current.value.language)} ${current.value.version || ''}`.trim()
+    : '',
+)
+const options = computed(() =>
+  languageGroups(entries.value).map((group) => {
+    const label = languageDisplayName(group.language)
+    if (group.versions.length === 1 && !group.versions[0].version)
+      return { key: languageRefOf(group.versions[0].entry), label }
+    return {
+      key: `language:${group.language}`,
+      label,
+      children: group.versions.map((item) => ({ key: languageRefOf(item.entry), label: item.version || label })),
+    }
+  }),
+)
+function select(key: string | number) {
+  const next = String(key)
+  if (!entries.value.some((entry) => languageRefOf(entry) === next)) return
+  localRef.value = next
+  emit('change', next)
+}
 function reset() {
-  localRef.value = modelValue.value
+  localRef.value = model.value
 }
 defineExpose({ reset })
-
-const languages = computed(() => props.problem?.languages ?? [])
-const groups = computed(() => languageGroups(languages.value))
-const currentGroup = computed(
-  () =>
-    groups.value.find((group) =>
-      group.versions.some(
-        (item) => languageRefOf(item.entry) === localRef.value,
-      ),
-    ) ??
-    groups.value.find(
-      (group) => group.language === localRef.value.split('/')[0],
-    ),
-)
-const currentEntry = computed(() =>
-  languages.value.find((entry) => languageRefOf(entry) === localRef.value),
-)
-
-function firstRefOfLanguage(language: string): string {
-  const group = groups.value.find((item) => item.language === language)
-  return group ? languageRefOf(group.versions[0].entry) : localRef.value
-}
-
-function onLanguageChange(event: Event) {
-  localRef.value = firstRefOfLanguage((event.target as HTMLSelectElement).value)
-  emit('change', localRef.value)
-}
-
-function onVersionChange(event: Event) {
-  localRef.value = (event.target as HTMLSelectElement).value
-  emit('change', localRef.value)
-}
 </script>
 
 <template>
   <div class="language-picker">
-    <label>
-      {{ $t('problemSubmit.language') }}
-      <select
-        :value="currentGroup?.language ?? ''"
-        :disabled="disabled || !groups.length"
-        @change="onLanguageChange"
-      >
-        <option
-          v-for="group in groups"
-          :key="group.language"
-          :value="group.language"
-        >
-          {{ languageDisplayName(group.language) }}
-        </option>
-      </select>
-    </label>
-    <label>
-      {{ $t('problemSubmit.version') }}
-      <select
-        :value="localRef"
-        :disabled="disabled || !currentGroup?.versions.length"
-        @change="onVersionChange"
-      >
-        <option
-          v-for="item in currentGroup?.versions ?? []"
-          :key="item.version"
-          :value="languageRefOf(item.entry)"
-        >
-          {{ item.version }}
-        </option>
-      </select>
-    </label>
-    <span
-      v-if="currentEntry?.options"
-      class="options-badge"
-      :title="$t('problemSubmit.pinnedOptions')"
+    <NDropdown
+      v-model:show="show"
+      trigger="click"
+      placement="bottom-start"
+      :options="options"
+      :value="localRef"
+      :disabled="disabled || !options.length"
+      @select="select"
     >
-      {{ currentEntry.options }}
-    </span>
+      <button
+        type="button"
+        class="language-trigger"
+        :disabled="disabled || !options.length"
+        :aria-label="$t('problemSubmit.language')"
+        aria-haspopup="menu"
+        :aria-expanded="show"
+        :title="
+          current?.options
+            ? `${$t('problemSubmit.pinnedOptions')}: ${current.options}`
+            : display
+        "
+      >
+        <span>{{ display || $t('problemSubmit.language') }}</span><svg
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <path d="m4 6 4 4 4-4" />
+        </svg>
+      </button>
+    </NDropdown>
   </div>
 </template>
 
 <style scoped>
 .language-picker {
-  display: flex;
-  align-items: end;
-  gap: 12px;
-  flex-wrap: wrap;
+  min-width: 0;
 }
-.language-picker label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 140px;
-}
-.options-badge {
-  padding: 4px 10px;
-  border-radius: 999px;
+.language-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 120px;
+  max-width: 100%;
+  height: 32px;
+  padding: 5px 10px;
   border: 1px solid var(--border);
-  background: var(--surface-muted);
-  color: var(--muted);
-  font-family: monospace;
-  font-size: 0.78rem;
+  border-radius: 4px;
+  background: var(--surface-raised);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
   white-space: nowrap;
+}
+.language-trigger:hover:not(:disabled),
+.language-trigger[aria-expanded='true'] {
+  border-color: var(--primary);
+}
+.language-trigger:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.language-trigger:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.language-trigger svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
 }
 </style>

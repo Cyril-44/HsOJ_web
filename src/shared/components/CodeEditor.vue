@@ -2,20 +2,21 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { loadMonaco } from '../monaco/loadMonaco'
 import { useTheme } from '../theme/useTheme'
+import type { editor as MonacoEditor } from 'monaco-editor'
 
 const props = withDefaults(
-  defineProps<{ modelValue: string; language?: string }>(),
-  { language: 'go' },
+  defineProps<{
+    modelValue: string
+    language?: string
+    readOnly?: boolean
+    label?: string
+  }>(),
+  { language: 'go', readOnly: false, label: '' },
 )
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const container = ref<HTMLElement | null>(null)
 const { isDark } = useTheme()
-let editor: {
-  dispose: () => void
-  getValue: () => string
-  setValue: (value: string) => void
-  getModel?: () => unknown
-} | null = null
+let editor: MonacoEditor.IStandaloneCodeEditor | null = null
 let monacoApi: Awaited<ReturnType<typeof loadMonaco>> | null = null
 
 onMounted(async () => {
@@ -29,6 +30,11 @@ onMounted(async () => {
     theme: isDark.value ? 'vs-dark' : 'vs',
     automaticLayout: true,
     minimap: { enabled: false },
+    readOnly: props.readOnly,
+    // Monaco 0.52's caret-word highlighter leaves a rejected debounce promise
+    // when an editor closes during its 50 ms delay. Selection highlighting
+    // remains available without this background caret lookup.
+    occurrencesHighlight: 'off',
   })
   instance.onDidChangeModelContent(() =>
     emit('update:modelValue', instance.getValue()),
@@ -54,13 +60,23 @@ watch(
   },
 )
 watch(isDark, (dark) => monacoApi?.editor.setTheme(dark ? 'vs-dark' : 'vs'))
-onBeforeUnmount(() => editor?.dispose())
+watch(
+  () => props.readOnly,
+  (value) => editor?.updateOptions({ readOnly: value }),
+)
+onBeforeUnmount(() => {
+  const model = editor?.getModel()
+  editor?.dispose()
+  model?.dispose()
+  editor = null
+})
 </script>
 <template>
   <div
     ref="container"
     class="code-editor"
     role="textbox"
-    :aria-label="$t('problem.submitCode')"
+    :aria-readonly="readOnly"
+    :aria-label="label || $t('problem.submitCode')"
   />
 </template>

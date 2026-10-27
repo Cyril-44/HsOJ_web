@@ -2,9 +2,15 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { importAnswerFiles, type AnswerDraft } from '../answer-files'
+import CodeEditor from '../../../shared/components/CodeEditor.vue'
 
 const model = defineModel<AnswerDraft[]>({ required: true })
-const props = defineProps<{ names: string[]; disabled?: boolean }>()
+const props = defineProps<{
+  names: string[]
+  disabled?: boolean
+  advanced?: boolean
+  compactToolbar?: boolean
+}>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const { t } = useI18n()
 let generation = 0
@@ -64,6 +70,25 @@ function replace() {
   selected.value.text = ''
   selected.value.present = true
 }
+function writeAnswer(value: string) {
+  if (
+    !selected.value ||
+    selected.value.file ||
+    props.disabled ||
+    uploading.value
+  )
+    return
+  selected.value.text = value
+  selected.value.present = true
+}
+defineExpose({
+  chooseFiles: () => {
+    if (!props.disabled && !uploading.value) input.value?.click()
+  },
+  chooseZip: () => {
+    if (!props.disabled && !uploading.value) zipInput.value?.click()
+  },
+})
 </script>
 
 <template>
@@ -71,7 +96,10 @@ function replace() {
     class="answer-editor"
     :aria-label="t('outputAnswers.title')"
   >
-    <div class="answer-toolbar">
+    <div
+      v-show="!compactToolbar"
+      class="answer-toolbar"
+    >
       <h2>{{ t('outputAnswers.title') }}</h2>
       <button
         type="button"
@@ -166,8 +194,18 @@ function replace() {
       >
         {{ t('outputAnswers.previewHint') }}
       </p>
+      <CodeEditor
+        v-if="advanced"
+        :model-value="
+          selected.file ? (selected.preview ?? '') : (selected.text ?? '')
+        "
+        :label="selected.name"
+        language="plaintext"
+        :read-only="!!selected.file || disabled || uploading"
+        @update:model-value="writeAnswer"
+      />
       <textarea
-        v-if="selected.file"
+        v-else-if="selected.file"
         :value="selected.preview"
         :aria-label="selected.name"
         readonly

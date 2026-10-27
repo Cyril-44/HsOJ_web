@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onBeforeUnmount } from 'vue'
 import DOMPurify from 'dompurify'
 import 'highlight.js/styles/github.min.css'
 import { highlightCode } from '../markdown/createMarkdownRenderer'
@@ -8,12 +8,20 @@ import { copyText } from '../clipboard/clipboard'
 import { notify } from '../notifications/notifications'
 const { t } = useI18n()
 const copying = ref(false)
+const copied = ref(false)
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copiedTimer))
 async function copy() {
   copying.value = true
   try {
     const ok = await copyText(props.source)
-    if (ok) notify(t('sourceCopy.copied'), 'success')
-    else notify(t('sourceCopy.failed'), 'error')
+    if (ok) {
+      copied.value = true
+      clearTimeout(copiedTimer)
+      copiedTimer = setTimeout(() => {
+        copied.value = false
+      }, 1800)
+    } else notify(t('sourceCopy.failed'), 'error')
   } finally {
     copying.value = false
   }
@@ -23,6 +31,7 @@ const props = defineProps<{
   language: string
   /** 头部行文案（如「C++ 17 · -O2 -std=c++17」），空则只显示复制按钮。 */
   meta?: string
+  metaHint?: string
 }>()
 const highlighted = computed(() =>
   DOMPurify.sanitize(highlightCode(props.source, props.language), {
@@ -37,16 +46,38 @@ const highlighted = computed(() =>
       <span
         v-if="meta"
         class="source-meta mono"
-      >{{ meta }}</span>
+        :title="metaHint || meta"
+      >{{
+        meta
+      }}</span>
       <button
         type="button"
-        class="copy-source small-button"
+        class="copy-source"
         :disabled="copying"
         :title="$t('sourceCopy.copy')"
         :aria-label="$t('sourceCopy.copy')"
         @click="copy"
       >
-        ⧉
+        <svg
+          viewBox="0 0 20 20"
+          aria-hidden="true"
+        >
+          <path
+            v-if="copied"
+            d="m4 10 4 4 8-8"
+          />
+          <g v-else>
+            <rect
+              x="7"
+              y="7"
+              width="9"
+              height="10"
+              rx="1.5"
+            />
+            <path d="M12 7V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h3" />
+          </g>
+        </svg>
+        <span>{{ copied ? $t('sourceCopy.copiedShort') : 'Copy' }}</span>
       </button>
     </div>
     <!-- Only sanitized highlighter spans/classes are inserted; source is not Markdown. -->
@@ -56,24 +87,74 @@ const highlighted = computed(() =>
   </div>
 </template>
 <style scoped>
-.source-code { position: relative; }
+.source-code {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-raised);
+}
 .source-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-bottom: none;
-  border-radius: 8px 8px 0 0;
+  min-height: 36px;
+  padding: 0 0 0 12px;
+  border-bottom: 1px solid var(--border);
   background: var(--surface-muted, #8881);
 }
 .source-meta {
   min-width: 0;
   font-size: 12.5px;
-  opacity: 0.85;
-  overflow-wrap: anywhere;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.source-code pre { max-height: 480px; overflow: auto; border-top-left-radius: 0; border-top-right-radius: 0; }
-.source-code code { white-space: pre; tab-size: 4; }
+.copy-source {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  justify-content: center;
+  gap: 5px;
+  flex: none;
+  min-width: 76px;
+  margin-left: auto;
+  padding: 7px 12px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.copy-source:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.copy-source:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.copy-source svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.5;
+}
+.source-code pre {
+  margin: 0;
+  max-height: 480px;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+}
+.source-code code {
+  white-space: pre;
+  tab-size: 4;
+}
 </style>

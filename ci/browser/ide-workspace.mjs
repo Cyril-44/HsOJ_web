@@ -1,0 +1,225 @@
+// Isolated fixtures: direct IDE submissions, persistent editor instances and compact forms.
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { chromium } from 'playwright'
+const base = process.env.SMOKE_URL
+assert(base)
+const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const user = { id: id(1), displayName: 'IDE user', role: 'user', isActive: true }
+const token = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
+const languages = ['17', '14', '20'].map(version => ({ language: 'cpp', version, options: '-O2', template: `// C++ ${version}\nint main() {}` })).concat([{ language: 'python', version: '3', template: 'print(0)' }, { language: 'go', version: '', template: 'package main\nfunc main() {}' }])
+const make = (slug, typeCode, typeConfig = {}) => ({ id: id(3), slug, ownerId: user.id, languages, currentRevisionId: id(4), currentRevision: { id: id(4), revisionNo: 1, typeCode, typeConfig, timeLimitMs: 1000, memoryLimitKb: 262144, branches: [{ branch: 'Default', language: 'zh-CN', title: `题目 ${slug}`, statementMode: 'markdown', statement: '题目说明。\n\n' + '独立题面与编辑器。\n\n'.repeat(20), samples: [{ input: '1 2\n', output: '3\n' }] }] }, revisions: [], permissions: { edit: false, assignPermissions: false }, tags: [] })
+const problems = new Map([
+  ['standard', make('standard', 'traditional')], ['interactive', make('interactive', 'interactive', { interactor: { text: 'int main(){}' } })],
+  ...['dual_source', 'shared_source', 'single_source'].map(mode => [mode, make(mode, 'communication', { interactor: { text: 'int main(){}' }, communication: { mode } })]),
+  ['answers', { ...make('answers', 'output_only'), languages: [], submissionFiles: ['answer1.out', 'answer2.out'] }],
+  ['empty', { ...make('empty', 'traditional'), languages: [] }],
+  ['empty-answers', { ...make('empty-answers', 'output_only'), languages: [] }],
+])
+const submissions = new Map(), writes = [], runs = [], errors = []
+let failNext = false, serial = 100
+const browser = await chromium.launch({ headless: true })
+try {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, permissions: ['clipboard-read', 'clipboard-write'] })
+  await context.addInitScript(token => { localStorage.setItem('oj.accessToken', token); localStorage.setItem('oj.locale', 'zh-CN'); localStorage.setItem('oj.theme', 'dark'); localStorage.setItem('oj.submission.disableAdvancedEditor', 'true') }, token)
+  await context.route(/\/api\//, async route => {
+    const request = route.request(), url = new URL(request.url()), path = url.pathname.slice(4)
+    if (!url.pathname.startsWith('/api/')) return route.continue()
+    let data = { items: [] }
+    if (path === '/auth/me') data = user
+    else if (path === '/auth/refresh') data = { user, accessToken: token }
+    else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
+    else if (path === '/security/recaptcha-policy') data = { revision: { revisionNo: 1, enabled: { fixture: false } }, catalog: [{ id: 'fixture', group: 'read', action: 'read', version: 3, methods: ['GET', 'POST'], pattern: '^/.*$', defaultEnabled: false }], groups: ['read'], deploymentEnabled: false }
+    else if (path === '/teams') data = { items: [{ id: id(8), name: '训练团队', kind: 'team' }], total: 1 }
+    else if (path === '/languages') data = { items: languages.map(item => ({ ...item, displayName: item.language === 'cpp' ? `C++ ${item.version}` : 'Python 3' })) }
+    else if (path.startsWith('/problems/') && path.endsWith('/ide/run')) { const body = request.postDataJSON(); runs.push(body); data = { verdict: 'accepted', stdout: '3\n', stderr: '' } }
+    else if (path.startsWith('/problems/')) data = problems.get(path.split('/')[2])
+    else if (path === '/submissions' && request.method() === 'POST') {
+      let body, files
+      if (request.headers()['content-type'].includes('multipart/form-data')) {
+        const form = await new Response(request.postDataBuffer(), { headers: { 'Content-Type': request.headers()['content-type'] } }).formData()
+        body = JSON.parse(form.get('metadata'))
+        files = await Promise.all(form.getAll('answers').map(async file => ({ name: file.name, text: await file.text(), size: file.size })))
+      } else body = request.postDataJSON()
+      writes.push({ body, files })
+      if (failNext) { failNext = false; return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'judge_unavailable' } }) }) }
+      const rev = { id: id(serial++), revisionNo: 1, status: 'done', verdict: 'accepted', verdictCode: 'accepted', score: 100, cases: [], createdAt: new Date().toISOString(), finishedAt: new Date().toISOString() }
+      data = { id: id(serial++), userId: user.id, problemSlug: body.problemSlug, problemId: id(3), language: body.language || 'output_only', source: body.source || '', sourceAvailable: true, codePermission: 'owner', currentRevision: rev, revisions: [rev] }
+      submissions.set(data.id, data)
+    } else if (/^\/submissions\/[^/]+$/.test(path)) data = submissions.get(path.split('/')[2])
+    else if (path.endsWith('/events')) return route.fulfill({ contentType: 'text/event-stream', body: '' })
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(15000)
+  page.on('pageerror', error => { errors.push(error.message); console.error('Browser runtime error', error.stack) })
+  const chooseLanguage = async (language, version) => {
+    await page.locator('.language-trigger').click()
+    await page.locator('.n-dropdown-option-body__label').getByText(language, { exact: true }).hover()
+    await page.locator('.n-dropdown-option-body__label').getByText(version, { exact: true }).click()
+  }
+  const editor = page.locator('.plain-code-editor')
+  const capture = process.env.IDE_SCREENSHOT_DIR || '/tmp/hsoj-ide-captures'
+  await mkdir(capture, { recursive: true })
+  await page.goto(`${base}/problems/standard/ide`)
+  await editor.waitFor()
+  assert.equal(await page.locator('.ide-heading').getByRole('button', { name: '运行', exact: true }).count(), 0)
+  assert(await page.locator('.ide-heading').getByRole('button', { name: '提交', exact: true }).isEnabled())
+  assert.equal(await page.locator('.language-trigger').innerText(), 'C++ 17')
+  await editor.fill('int main() {} // edited')
+  await chooseLanguage('C++', '20')
+  let dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  assert.equal(await page.locator('.language-trigger').innerText(), 'C++ 17')
+  assert.equal(await editor.inputValue(), 'int main() {} // edited')
+  await chooseLanguage('C++', '20')
+  await dialog.getByRole('button', { name: '确定', exact: true }).click()
+  assert((await editor.inputValue()).startsWith('// C++ 20'))
+  await chooseLanguage('C++', '17')
+  await page.locator('.language-trigger').click()
+  await page.locator('.n-dropdown-option-body__label').getByText('Go', { exact: true }).click()
+  assert.equal(await page.locator('.language-trigger').innerText(), 'Go')
+  await chooseLanguage('C++', '17')
+  const source = 'int main() { return 0; } // workspace source'
+  await editor.fill(source)
+  const split = page.locator('.ide-layout'), divider = split.getByRole('separator'), left = split.locator('.split-pane__left')
+  const initial = await left.boundingBox(), handle = await divider.boundingBox()
+  await page.mouse.move(handle.x + 6, handle.y + 40); await page.mouse.down(); await page.mouse.move(handle.x + 86, handle.y + 40, { steps: 8 }); await page.mouse.up()
+  assert((await left.boundingBox()).width > initial.width + 60)
+  const moved = await divider.boundingBox(), area = await split.boundingBox()
+  await page.mouse.move(moved.x + 6, moved.y + 40); await page.mouse.down(); await page.mouse.move(area.x + 2, moved.y + 40, { steps: 10 }); await page.mouse.up()
+  assert.equal(await left.getAttribute('aria-hidden'), 'true')
+  assert.equal((await left.boundingBox()).width, 0)
+  await page.getByRole('button', { name: '展开题面', exact: true }).click()
+  assert((await left.boundingBox()).width > 100)
+  await divider.focus(); await divider.press('Home')
+  assert.equal(await page.evaluate(() => localStorage.getItem('oj.ide.split')), '0')
+  await divider.press('Enter')
+  assert((await left.boundingBox()).width > 100)
+  assert.equal(await editor.inputValue(), source)
+
+  await page.getByRole('checkbox', { name: '加载编辑器', exact: true }).check()
+  await page.locator('.monaco-editor').waitFor()
+  await page.locator('.monaco-editor textarea').focus()
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.insertText('\n// model survives fullscreen')
+  await page.evaluate(() => { window.__ideEditor = document.querySelector('.monaco-editor') })
+  await page.getByRole('button', { name: '网页全屏', exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('.ide-page--fullscreen')?.getBoundingClientRect().left === 0)
+  assert(await page.locator('.ide-page').evaluate(node => node.parentElement === document.body))
+  assert(await page.evaluate(() => window.__ideEditor === document.querySelector('.monaco-editor')))
+  assert.equal(await page.evaluate(() => document.body.style.overflow), 'hidden')
+  const run = page.locator('.ide-tabs-row').getByRole('button', { name: '运行', exact: true })
+  const runBounds = await run.boundingBox(), sampleRow = await page.locator('.ide-tabs-row').boundingBox()
+  assert(Math.abs(runBounds.x + runBounds.width - sampleRow.x - sampleRow.width) <= 2)
+  await page.locator('.ide-input textarea').fill('1 2\n')
+  await run.click()
+  await page.locator('.ide-stdout').waitFor()
+  assert.equal(runs.at(-1).language, 'cpp/17')
+  assert.equal(runs.at(-1).input, '1 2\n')
+  assert(runs.at(-1).source.endsWith('// model survives fullscreen'))
+  await page.screenshot({ path: `${capture}/ide-fullscreen-dark.png`, fullPage: true })
+  await page.keyboard.press('Escape')
+  await page.locator('.ide-page--fullscreen').waitFor({ state: 'hidden' })
+  assert.equal(await page.evaluate(() => document.body.style.overflow), '')
+  assert(await page.evaluate(() => window.__ideEditor === document.querySelector('.monaco-editor')))
+  await page.getByRole('checkbox', { name: '加载编辑器', exact: true }).uncheck()
+  assert((await editor.inputValue()).endsWith('// model survives fullscreen'))
+  failNext = true
+  const failedSubmit = page.waitForResponse(response => new URL(response.url()).pathname === '/api/submissions' && response.status() === 503)
+  await page.locator('.ide-heading .ide-submit').click()
+  await failedSubmit
+  assert((await editor.inputValue()).endsWith('// model survives fullscreen'))
+  await page.locator('.notification-error .notification-close').click()
+  await page.locator('.notification-error').waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: '网页全屏', exact: true }).click()
+  await page.locator('.ide-heading .ide-submit').click()
+  await page.waitForURL('**/submissions/*')
+  assert.equal(await page.evaluate(() => document.body.style.overflow), '', 'Submitting from fullscreen must restore document scrolling')
+  assert.equal(writes.at(-1).body.language, 'cpp/17')
+  assert(writes.at(-1).body.source.endsWith('// model survives fullscreen'))
+
+  for (const slug of ['standard', 'interactive', 'dual_source', 'shared_source', 'single_source']) {
+    await page.goto(`${base}/problems/${slug}/submit`)
+    await page.locator('.submit-options').waitFor()
+    await page.getByRole('checkbox', { name: '加载编辑器', exact: true }).uncheck()
+    assert.equal(await page.locator('.submit-toolbar-row').count(), 2)
+    const primary = await page.locator('.submit-toolbar-primary').boundingBox(), secondary = await page.locator('.submit-toolbar-secondary').boundingBox()
+    assert(Math.abs(primary.y + primary.height - secondary.y) <= 1, 'Toolbar rows must be stacked without a gap')
+    const toolbar = await page.locator('.submit-options').boundingBox(), code = await page.locator('.submission-editors').boundingBox()
+    assert(Math.abs(toolbar.y + toolbar.height - code.y) <= 1, 'The two toolbar rows must meet the editor without a gap')
+    assert(Math.abs((await page.locator('.editor-card').first().boundingBox()).y - code.y) <= 1, 'Code cards must not inherit external margins or padding')
+    await page.locator('.submission-domain .n-base-selection').click()
+    await page.locator('.n-base-select-option').filter({ hasText: '训练团队' }).click()
+    await page.getByRole('checkbox', { name: '开源本次提交', exact: true }).check()
+    await page.locator('input[type=file]').first().setInputFiles({ name: 'main.cpp', mimeType: 'text/plain', buffer: Buffer.from(`int main() {} // ${slug}`) })
+    if (slug === 'dual_source') await page.locator('input[type=file]').nth(1).setInputFiles({ name: 'partner.cpp', mimeType: 'text/plain', buffer: Buffer.from('int main() {} // B') })
+    assert.equal(await page.locator('.submit-upload-actions button').count(), slug === 'dual_source' ? 2 : 1)
+    await page.getByRole('button', { name: '提交', exact: true }).click()
+    await page.waitForURL('**/submissions/*')
+    assert.equal(writes.at(-1).body.teamId, id(8))
+    assert.equal(writes.at(-1).body.openSource, true)
+    assert.equal(writes.at(-1).body.source, `int main() {} // ${slug}`)
+    assert.equal(writes.at(-1).body.partnerSource, slug === 'dual_source' ? 'int main() {} // B' : undefined)
+  }
+
+  await page.getByRole('button', { name: '源代码', exact: true }).click()
+  await page.locator('.source-head .copy-source').waitFor()
+  assert.equal(await page.locator('.source-meta').innerText(), 'C++ 17')
+  const head = await page.locator('.source-head').boundingBox(), pre = await page.locator('.source-code pre').boundingBox()
+  assert(Math.abs(head.y + head.height - pre.y) <= 1)
+  await page.locator('.copy-source').click()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'int main() {} // single_source')
+  assert((await page.locator('.copy-source').innerText()).includes('已复制'))
+  await page.screenshot({ path: `${capture}/source-header-dark.png`, fullPage: true })
+  await page.getByRole('button', { name: '切换明暗主题', exact: true }).click()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${capture}/source-header-light.png`, fullPage: true })
+
+  await page.goto(`${base}/problems/answers/ide`)
+  await page.locator('.answer-editor').waitFor()
+  assert.equal(await page.locator('.submit-toolbar-row').count(), 2)
+  assert.equal(await page.locator('.language-picker').count(), 0)
+  const selected = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: '导入文件（可多选）', exact: true }).click()
+  const full = 'x'.repeat(2000) + '\nFULL_BYTES'
+  await (await selected).setFiles([{ name: 'answer1.out', mimeType: 'text/plain', buffer: Buffer.from(full) }, { name: 'answer2.out', mimeType: 'text/plain', buffer: Buffer.from('second') }])
+  const preview = page.locator('.answer-editor textarea')
+  await preview.waitFor()
+  await page.waitForFunction(() => document.querySelector('.answer-editor textarea')?.readOnly)
+  assert(Buffer.byteLength(await preview.inputValue()) <= 1024)
+  await page.getByRole('checkbox', { name: '加载编辑器', exact: true }).check()
+  await page.locator('.answer-editor .monaco-editor').waitFor()
+  assert.equal(await page.locator('.answer-editor .code-editor').getAttribute('aria-readonly'), 'true')
+  await page.locator('.answer-editor .monaco-editor textarea').focus()
+  await page.keyboard.insertText('SHOULD_NOT_EDIT')
+  assert(!(await page.locator('.answer-editor .view-lines').innerText()).includes('SHOULD_NOT_EDIT'))
+  await page.locator('.ide-heading .ide-submit').click()
+  await page.waitForURL('**/submissions/*')
+  assert.equal(writes.at(-1).files[0].text, full)
+  assert.equal(writes.at(-1).files.length, 2)
+  assert.equal(writes.at(-1).body.language, undefined)
+
+  await page.goto(`${base}/problems/empty-answers/submit`)
+  await page.locator('.answer-editor [role=status]').waitFor()
+  assert(await page.getByRole('button', { name: '提交', exact: true }).isDisabled())
+  await page.goto(`${base}/problems/empty/submit`)
+  await page.locator('.language-trigger').waitFor()
+  assert(await page.locator('.language-trigger').isDisabled())
+  assert(await page.getByRole('button', { name: '提交', exact: true }).isDisabled())
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`${base}/problems/dual_source/submit`)
+  await page.locator('.submission-editors').waitFor()
+  assert.equal(await page.locator('.submit-toolbar-row').count(), 2)
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.screenshot({ path: `${capture}/submit-mobile.png`, fullPage: true })
+  await page.goto(`${base}/problems/standard/ide`)
+  await page.locator('.ide-layout').waitFor()
+  await page.getByRole('button', { name: '网页全屏', exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('.ide-page--fullscreen')?.getBoundingClientRect().left === 0)
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.screenshot({ path: `${capture}/ide-mobile.png`, fullPage: true })
+  await page.keyboard.press('Escape')
+  assert.deepEqual(errors, [])
+  console.log('IDE workspace: direct submit and sample run; canonical nested language picker; confirm/cancel; pointer/keyboard divider collapse and restore; fullscreen retains Monaco model; all problem types share two connected toolbar rows; scoped uploads; output-only full bytes and 1 KiB readonly previews; flat source header copies exact source; mobile layout')
+} finally { await browser.close() }
