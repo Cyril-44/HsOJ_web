@@ -1215,7 +1215,7 @@ onBeforeUnmount(() => {
           </div>
           <form
             v-if="editorPanel === 'config'"
-            class="card form-grid"
+            class="card form-grid problem-config-form"
             @submit.prevent="save(draftReason(), false)"
           >
             <div class="span-2 problem-config-grid">
@@ -1510,7 +1510,7 @@ onBeforeUnmount(() => {
 .editor-heading {
   flex-wrap: wrap;
   gap: 12px 20px;
-  margin-bottom: 20px;
+  margin-bottom: 12px;
 }
 .editor-heading-title {
   flex: none;
@@ -1598,7 +1598,7 @@ onBeforeUnmount(() => {
 }
 .editor-tabs button {
   flex: none;
-  padding: 14px 24px;
+  padding: 10px 18px;
   border: 0;
   border-bottom: 3px solid transparent;
   border-radius: 0;
@@ -1628,13 +1628,47 @@ onBeforeUnmount(() => {
 }
 .editor-panel {
   min-width: 0;
-  padding: 20px;
+  padding: 16px;
 }
 .editor-panel > .card {
   padding: 0;
   border: 0;
   border-radius: 0;
   box-shadow: none;
+}
+.problem-config-form,
+.problem-config-fields {
+  gap: 12px;
+}
+.problem-config-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+}
+.problem-config-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.problem-config-form label {
+  gap: 4px;
+  font-size: 0.875rem;
+}
+.problem-config-form input:not([type='checkbox']),
+.problem-config-form select {
+  height: 32px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  line-height: 18px;
+}
+.problem-config-form .editor-field {
+  gap: 4px;
+}
+.problem-config-form .field-hint {
+  margin: 0;
+}
+.problem-config-form .language-settings summary {
+  padding: 4px 0;
+}
+.problem-config-form .language-settings[open] summary {
+  margin-bottom: 8px;
 }
 .editor-panel > .language-tabs {
   margin: 0 0 16px;
@@ -1660,7 +1694,7 @@ onBeforeUnmount(() => {
     font-size: 0.875rem;
   }
   .editor-panel {
-    padding: 14px;
+    padding: 12px;
   }
 }
 .domain-ownership-notice {

@@ -24,8 +24,6 @@ export default {
     noResults: '没有匹配的用户',
   },
   judgeConfig: {
-    title: '评测配置',
-    privateHint: '判题源码仅用于题目管理；题面页只显示编译和提交要求。',
     checker: '答案检查方式',
     default: '内置比对',
     token: '忽略空白',
@@ -52,7 +50,7 @@ export default {
     secPrepend: '前置',
     secAppend: '后置',
     secHarness: '可选链接程序（harness）',
-    navHint: '右键添加头文件（暴露给用户 #include）',
+    navHint: '右键添加头文件',
     pickSection: '选择左侧栏目编辑代码。',
     emptySection: '该板块尚未启用：点击「启用」开始填写。',
     enableAsset: '启用',
@@ -282,7 +280,7 @@ export default {
     restoreACL: '恢复授权修订 #{revision}',
     saveFailed:
       '草稿保存失败，本地内容已保留。若发生版本冲突，请先备份本地修改后重新加载。',
-    range: '显示范围',
+    range: '题目授权类型',
     public: '全站可见',
     owned: '我创建的',
     shared: '协作题目',

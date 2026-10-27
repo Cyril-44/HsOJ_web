@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { selectContent } from '../features/problem/statement'
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { problemApi } from '../features/problem/api'
 import type {
@@ -25,7 +25,7 @@ const { domainPath, profile, kind, domainId, isPersonalWorkspace } = useDomain()
 const route = useRoute()
 const router = useRouter()
 const errorMessage = useNotificationMessage('error')
-/** 筛选状态与 URL 双向同步（?search=&visibility=&banks=&tags=），
+/** 筛选状态与 URL 同步（?search=&scope=&banks=&tags=），
  * 从详情/编辑页返回时可完整追溯。 */
 const keyword = ref(
   typeof route.query.search === 'string' ? route.query.search : '',
@@ -51,10 +51,14 @@ function stringList(value: unknown): string[] {
 const selectedTags = ref<string[]>(stringList(route.query.tags))
 /** 高级搜索：难度整数精确过滤（空 = 不过滤；0 = 未评级；越大越难）。 */
 function nonNegativeInt(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') return null
   const n = Number(value)
   return Number.isInteger(n) && n >= 0 ? n : null
 }
 const difficulty = ref<number | null>(nonNegativeInt(route.query.difficulty))
+function setDifficulty(event: Event) {
+  difficulty.value = nonNegativeInt((event.target as HTMLInputElement).value)
+}
 
 /**
  * 题库多选筛选：默认只选主题库（isPrimary）；全部取消选择时视为
@@ -108,7 +112,7 @@ const {
 })
 const hasError = computed(() => pagerError.value)
 
-/* ------------------ 筛选状态 ↔ URL（search/visibility/banks/tags） ------------------ */
+/* ------------------ 筛选状态 → URL ------------------ */
 
 function syncQueryToUrl() {
   const query: Record<string, string> = {}
@@ -128,7 +132,9 @@ function syncQueryToUrl() {
     (current.search ?? '') === (query.search ?? '') &&
     (current.scope ?? '') === (query.scope ?? '') &&
     (current.banks ?? '') === (query.banks ?? '') &&
-    (current.tags ?? '') === (query.tags ?? '')
+    (current.tags ?? '') === (query.tags ?? '') &&
+    (current.difficulty ?? '') === (query.difficulty ?? '') &&
+    (current.page ?? '') === (query.page ?? '')
   if (same) return
   void router.replace({ query })
 }
@@ -156,6 +162,11 @@ watch(filterSignature, () => {
   window.clearTimeout(reloadTimer)
   reloadTimer = window.setTimeout(() => void load(1), 300)
 })
+function search() {
+  window.clearTimeout(reloadTimer)
+  void load(1)
+}
+onBeforeUnmount(() => window.clearTimeout(reloadTimer))
 /** 翻页同步 ?page=。 */
 watch(page, (value) => {
   const query = { ...route.query }
@@ -235,7 +246,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="page">
+  <section class="page problems-page">
     <div class="page-heading">
       <div>
         <p class="eyebrow">
@@ -254,66 +265,19 @@ onMounted(async () => {
       </RouterLink>
     </div>
 
-    <form class="filter-bar card" @submit.prevent>
-      <label>
-        {{ $t('common.search') }}
-        <input
-          v-model="keyword"
-          type="search"
-          :placeholder="$t('problem.searchPlaceholder')"
-        />
-      </label>
-      <label>
-        {{ $t('problemScope.range') }}
-        <select v-model="scope">
-          <option
-            v-for="value in ['public', 'owned', 'shared', 'all']"
-            :key="value"
-            :value="value"
-          >
-            {{ $t(`problemScope.${value}`) }}
-          </option>
-        </select>
-      </label>
-      <div class="bank-filter">
-        <span class="bank-filter-label">{{ $t('problem.tags') }}</span>
-        <div class="bank-chips">
-          <button
-            type="button"
-            class="bank-chip"
-            :class="{ active: selectedTags.length === 0 }"
-            @click="selectedTags = []"
-          >
-            {{ $t('problem.all') }}
-          </button>
-          <label
-            v-for="tag in selectedTags"
-            :key="tag"
-            class="bank-chip active"
-          >
-            {{ tag }}
-            <span
-              class="tag-chip-remove"
-              role="button"
-              tabindex="0"
-              :aria-label="$t('problem.removeTag', { name: tag })"
-              @click.prevent="removeTag(tag)"
-              @keydown.enter.prevent="removeTag(tag)"
-              >×</span
-            >
-          </label>
-          <button type="button" class="bank-chip" @click="openTagModal">
-            ＋ {{ $t('problem.selectTags') }}
-          </button>
-        </div>
-      </div>
-      <div class="bank-filter">
+    <form class="filter-bar card problem-filters" @submit.prevent="search">
+      <div
+        class="bank-filter"
+        role="group"
+        :aria-label="$t('problem.bankFilter')"
+      >
         <span class="bank-filter-label">{{ $t('problem.bankFilter') }}</span>
         <div class="bank-chips">
           <button
             type="button"
             class="bank-chip"
             :class="{ active: !bankFilterActive }"
+            :aria-pressed="!bankFilterActive"
             @click="clearBankFilter"
           >
             {{ $t('problem.all') }}
@@ -337,19 +301,73 @@ onMounted(async () => {
           </label>
         </div>
       </div>
-      <label class="difficulty-filter">
-        {{ $t('problem.difficulty') }}
+      <div class="search-row">
         <input
-          v-model.number="difficulty"
-          type="number"
-          min="0"
-          step="1"
-          :placeholder="$t('problem.difficultyUnrated')"
+          v-model="keyword"
+          type="search"
+          :aria-label="$t('common.search')"
+          :placeholder="$t('problem.searchPlaceholder')"
         />
-      </label>
-      <button class="secondary" type="button" @click="reload">
-        {{ $t('common.retry') }}
-      </button>
+        <button class="primary" type="submit">
+          {{ $t('common.search') }}
+        </button>
+      </div>
+      <div class="additional-filters">
+        <label class="scope-filter">
+          <span>{{ $t('problemScope.range') }}</span>
+          <select v-model="scope">
+            <option
+              v-for="value in ['public', 'owned', 'shared', 'all']"
+              :key="value"
+              :value="value"
+            >
+              {{ $t(`problemScope.${value}`) }}
+            </option>
+          </select>
+        </label>
+        <label class="difficulty-filter">
+          <span>{{ $t('problem.difficulty') }}</span>
+          <input
+            :value="difficulty ?? ''"
+            type="number"
+            min="0"
+            step="1"
+            :placeholder="$t('problem.all')"
+            @input="setDifficulty"
+          />
+        </label>
+        <div
+          class="bank-filter tag-filter"
+          role="group"
+          :aria-label="$t('problem.tags')"
+        >
+          <span class="bank-filter-label">{{ $t('problem.tags') }}</span>
+          <div class="bank-chips">
+            <button
+              type="button"
+              class="bank-chip"
+              :class="{ active: selectedTags.length === 0 }"
+              :aria-pressed="selectedTags.length === 0"
+              @click="selectedTags = []"
+            >
+              {{ $t('problem.all') }}
+            </button>
+            <button
+              v-for="tag in selectedTags"
+              :key="tag"
+              type="button"
+              class="bank-chip active"
+              :aria-label="$t('problem.removeTag', { name: tag })"
+              @click="removeTag(tag)"
+            >
+              {{ tag }} <span aria-hidden="true">×</span>
+            </button>
+            <button type="button" class="bank-chip" @click="openTagModal">
+              ＋ {{ $t('problem.selectTags') }}
+            </button>
+          </div>
+        </div>
+      </div>
     </form>
 
     <div v-if="isLoading" class="card status-card">
@@ -400,12 +418,14 @@ onMounted(async () => {
           </span>
           <span class="mono">{{ problem.slug }}</span>
           <span class="problem-name">
-            {{ localized(problem.currentRevision)?.title ?? problem.slug }}
+            <span class="problem-name-text">{{
+              localized(problem.currentRevision)?.title ?? problem.slug
+            }}</span>
+            <AccessSummaryBadge
+              v-if="auth.user?.role === 'admin'"
+              :summary="problem.accessSummary"
+            />
           </span>
-          <AccessSummaryBadge
-            v-if="auth.user?.role === 'admin'"
-            :summary="problem.accessSummary"
-          />
           <span class="problem-tags">
             <span
               v-for="tag in tags(problem)"
@@ -450,34 +470,142 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-/* 题库多选筛选：chips 横排，覆盖全局 label 的纵向网格样式 */
-.bank-filter {
+.problems-page {
   display: flex;
   flex-direction: column;
+  gap: 14px;
+}
+.page-heading {
+  margin-bottom: 0;
+}
+.page-heading h1 {
+  margin: 4px 0 0;
+  font-size: 1.6rem;
+}
+.problem-list-table {
+  margin-top: 0;
+  padding: 0;
+  border-radius: 6px;
+  box-shadow: none;
+}
+.problem-list-row {
+  padding: 10px 14px;
+}
+.problem-list-head {
+  border-radius: 0;
+}
+.problem-name {
+  display: flex;
+  align-items: center;
   gap: 6px;
+}
+.problem-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.problem-name :deep(.access-summary) {
+  flex: none;
+  font-weight: 400;
+}
+.problem-filters {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin-top: 0;
+  padding: 14px 16px;
+  border-radius: 6px;
+  box-shadow: none;
+}
+.search-row {
+  display: flex;
   min-width: 0;
 }
+.search-row input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 36px;
+  padding: 7px 12px;
+  border-radius: 4px 0 0 4px;
+  font: inherit;
+  font-size: 0.875rem;
+}
+.search-row input:focus-visible {
+  position: relative;
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.search-row button {
+  flex: none;
+  min-width: 80px;
+  height: 36px;
+  padding: 7px 18px;
+  border-radius: 0 4px 4px 0;
+}
+.additional-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+.additional-filters > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.additional-filters > label > span,
 .bank-filter-label {
+  flex: none;
   color: var(--muted);
-  font-size: 0.86rem;
-  font-weight: 650;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.additional-filters input,
+.additional-filters select {
+  height: 30px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.8125rem;
+}
+.scope-filter select {
+  width: auto;
+  min-width: 130px;
+}
+.difficulty-filter input {
+  width: 82px;
+}
+.bank-filter {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.tag-filter {
+  flex: 1 1 220px;
 }
 .bank-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-}
-.bank-chip {
-  display: inline-flex !important;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  min-width: 0;
+}
+.bank-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 3px 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--surface);
   color: inherit;
   font: inherit;
-  font-size: 0.84rem;
+  font-size: 0.8125rem;
+  line-height: 18px;
   cursor: pointer;
   user-select: none;
 }
@@ -496,28 +624,29 @@ onMounted(async () => {
   outline-offset: 1px;
 }
 .bank-chip input {
+  flex: none;
+  width: 13px;
+  height: 13px;
   margin: 0;
+  padding: 0;
   accent-color: var(--primary);
 }
-.tag-chip-remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 3px;
-  margin-left: 2px;
-  border-radius: 999px;
-  font-size: 0.9rem;
-  line-height: 1;
-  cursor: pointer;
-}
-.tag-chip-remove:hover {
-  background: color-mix(in srgb, currentColor 16%, transparent);
-}
 .bank-chip-primary {
-  padding: 0 6px;
-  border-radius: 999px;
+  padding: 0 4px;
+  border-radius: 3px;
   background: color-mix(in srgb, var(--primary) 16%, transparent);
   font-size: 0.72rem;
   font-weight: 700;
+}
+@media (max-width: 480px) {
+  .problem-filters {
+    padding: 12px;
+  }
+  .additional-filters {
+    gap: 8px 12px;
+  }
+  .tag-filter {
+    flex-basis: 100%;
+  }
 }
 </style>

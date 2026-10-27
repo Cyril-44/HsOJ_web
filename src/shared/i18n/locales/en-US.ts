@@ -28,9 +28,6 @@ export default {
     noResults: 'No matching users',
   },
   judgeConfig: {
-    title: 'Judge configuration',
-    privateHint:
-      'Judge source is for problem management. Readers see only compilation and submission requirements.',
     checker: 'Answer checker',
     default: 'Built-in comparison',
     token: 'Ignore whitespace',
@@ -58,7 +55,7 @@ export default {
     secPrepend: 'Prepend',
     secAppend: 'Append',
     secHarness: 'Optional linked harness',
-    navHint: 'Right-click to add a header (exposed via #include)',
+    navHint: 'Right-click to add a header',
     pickSection: 'Pick a section on the left to edit its code.',
     emptySection: 'This section is not enabled yet — click Enable to start.',
     enableAsset: 'Enable',
@@ -298,7 +295,7 @@ export default {
     restoreACL: 'Restore permission revision #{revision}',
     saveFailed:
       'Draft save failed. Local changes are preserved. For a version conflict, copy your changes before reloading.',
-    range: 'Show',
+    range: 'Problem access',
     public: 'Site-wide',
     owned: 'Created by me',
     shared: 'Shared with me',

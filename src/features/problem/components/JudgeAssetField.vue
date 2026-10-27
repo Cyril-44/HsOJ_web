@@ -222,7 +222,7 @@ function onUploaded(
 .judge-asset {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
   min-width: 0;
 }
 .inline-toolbar {

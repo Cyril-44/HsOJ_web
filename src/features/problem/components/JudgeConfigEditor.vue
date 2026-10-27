@@ -324,10 +324,6 @@ onBeforeUnmount(() =>
 </script>
 <template>
   <section class="judge-config">
-    <h2>{{ $t('judgeConfig.title') }}</h2>
-    <p class="muted">
-      {{ $t('judgeConfig.privateHint') }}
-    </p>
     <template v-if="type === 'traditional' || type === 'output_only'">
       <label>{{ $t('judgeConfig.checker')
       }}<select v-model="checker">
@@ -546,17 +542,33 @@ onBeforeUnmount(() =>
 .judge-config {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   min-width: 0;
+}
+.judge-config > label {
+  gap: 4px;
+}
+.judge-config > .muted {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.judge-config input:not([type='checkbox']),
+.judge-config select {
+  height: 32px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 0.875rem;
+  line-height: 18px;
 }
 .fileio-fields {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
   align-items: center;
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 12px;
+  padding: 8px 10px;
 }
 .fileio-fields label {
   flex: 1 1 180px;
@@ -572,8 +584,8 @@ onBeforeUnmount(() =>
 /* 双栏代码区 */
 .code-panes {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
   min-height: 320px;
@@ -622,14 +634,14 @@ onBeforeUnmount(() =>
   border-color: #2f9e44;
 }
 .code-nav .nav-hint {
-  margin: 8px 2px 0;
+  margin: 6px 2px 0;
   font-size: 12px;
 }
 .code-pane {
-  padding: 12px 14px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
 }
 .pane-head {
