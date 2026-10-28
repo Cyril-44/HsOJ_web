@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { NModal } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
@@ -7,53 +8,91 @@ import { submissionApi } from '../features/submission/api'
 import {
   pairTemporaryFiles,
   temporaryFilesReady,
-  type TemporaryCaseFiles,
+  isTemporaryData,
+  isTemporarySource,
+  mergeTemporaryFiles,
+  type TemporaryUploadedFile,
 } from '../features/submission/temporary-files'
 import type { LanguageCatalogEntry } from '../features/problem/types'
+import LanguagePicker from '../features/problem/components/LanguagePicker.vue'
 import CodeEditor from '../shared/components/CodeEditor.vue'
-import { getApiErrorMessage } from '../shared/api/http'
+import { createIdempotencyKey, getApiErrorMessage } from '../shared/api/http'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 const router = useRouter(),
   { t } = useI18n()
 const error = useNotificationMessage('error')
 const languages = ref<LanguageCatalogEntry[]>([]),
-  language = ref(''),
-  source = ref('')
-const cases = ref<TemporaryCaseFiles[]>([]),
-  busy = ref(false),
+  language = ref('')
+const typeCode = ref<'traditional' | 'interactive'>('traditional')
+const files = ref<TemporaryUploadedFile[]>([]),
+  sourceFileId = ref(''),
+  selectedId = ref('')
+const pendingFiles = ref<File[]>([])
+let previousPayload = '',
+  submitKey = ''
+const busy = ref(false),
+  uploading = ref(false),
   loading = ref(true)
 const timeLimitMs = ref(1000),
-  memoryMiB = ref(256),
-  checker = ref<'token' | 'default'>('token')
-const plain = ref(
-  localStorage.getItem('oj.submission.disableAdvancedEditor') === 'true',
+  memoryMiB = ref(256)
+const linkOpen = ref(false),
+  links = ref(''),
+  fileInput = ref<HTMLInputElement | null>(null)
+const advanced = ref(
+  localStorage.getItem('oj.submission.disableAdvancedEditor') !== 'true',
+)
+watch(advanced, (enabled) =>
+  localStorage.setItem('oj.submission.disableAdvancedEditor', String(!enabled)),
+)
+const sourceFiles = computed(() =>
+  files.value.filter((item) => isTemporarySource(item.name)),
+)
+const selected = computed(() =>
+  files.value.find((item) => item.fileId === selectedId.value),
+)
+const sourceFile = computed(() =>
+  sourceFiles.value.find((item) => item.fileId === sourceFileId.value),
+)
+const special = computed(() =>
+  files.value.some((item) => item.name === 'checker.cpp'),
+)
+const hasInteractor = computed(() =>
+  files.value.some((item) => item.name === 'interactor.cpp'),
+)
+const cases = computed(() =>
+  pairTemporaryFiles(files.value.filter((item) => isTemporaryData(item.name))),
 )
 const ready = computed(
   () =>
     !busy.value &&
+    !uploading.value &&
+    pendingFiles.value.length === 0 &&
     !loading.value &&
     Boolean(language.value) &&
-    source.value.trim().length > 0 &&
-    temporaryFilesReady(cases.value),
+    Boolean(sourceFile.value?.size) &&
+    sourceFile.value!.size <= 1048576 &&
+    temporaryFilesReady(cases.value, typeCode.value === 'interactive') &&
+    (typeCode.value === 'interactive'
+      ? hasInteractor.value
+      : !hasInteractor.value) &&
+    sourceFiles.value.length === 1,
 )
-const languageRef = (item: LanguageCatalogEntry) =>
-  item.version ? `${item.language}/${item.version}` : item.language
 const editorLanguage = computed(() =>
-  language.value.split('/')[0] === 'cpp' ? 'cpp' : language.value.split('/')[0],
+  selected.value?.name.endsWith('.cpp') ? 'cpp' : language.value.split('/')[0],
 )
 async function loadLanguages() {
   loading.value = true
   try {
-    languages.value = (await problemApi.languageCatalog()).items.filter(
-      (item) => ['cpp', 'c', 'python', 'go'].includes(item.language),
-    )
+    languages.value = (await problemApi.languageCatalog()).items
     if (!language.value)
       language.value = languages.value.some(
-        (item) => languageRef(item) === 'cpp/17',
+        (item) => item.language === 'cpp' && item.version === '17',
       )
         ? 'cpp/17'
         : languages.value[0]
-          ? languageRef(languages.value[0])
+          ? [languages.value[0].language, languages.value[0].version]
+              .filter(Boolean)
+              .join('/')
           : ''
   } catch (cause) {
     error.value = getApiErrorMessage(cause)
@@ -61,40 +100,66 @@ async function loadLanguages() {
     loading.value = false
   }
 }
-function chooseFiles(event: Event) {
-  const input = event.target as HTMLInputElement
+async function upload(localFiles: File[] = [], urls: { url: string }[] = []) {
+  if (uploading.value || busy.value) return
+  uploading.value = true
   try {
-    cases.value = pairTemporaryFiles(Array.from(input.files ?? []), cases.value)
+    const result = await submissionApi.uploadTemporaryFiles(localFiles, urls)
+    const next = mergeTemporaryFiles(files.value, result.items)
+    // A completed batch changes local state atomically; failures preserve it.
+    files.value = next
+    if (!next.some((item) => item.fileId === sourceFileId.value))
+      sourceFileId.value = sourceFiles.value[0]?.fileId ?? ''
+    selectedId.value =
+      result.items.find((item) => isTemporarySource(item.name))?.fileId ??
+      result.items[0]?.fileId ??
+      ''
+    if (localFiles.length) pendingFiles.value = []
+    linkOpen.value = false
+    links.value = ''
   } catch (cause) {
-    error.value = t(
-      cause instanceof Error
-        ? cause.message
-        : 'temporarySubmission.invalidFiles',
-    )
+    error.value =
+      cause instanceof Error && cause.message.startsWith('temporarySubmission.')
+        ? t(cause.message)
+        : getApiErrorMessage(cause)
+  } finally {
+    uploading.value = false
   }
+}
+async function chooseFiles(event: Event) {
+  const input = event.target as HTMLInputElement
+  const pending = Array.from(input.files ?? [])
   input.value = ''
+  if (pending.length) {
+    pendingFiles.value = pending
+    await upload(pending)
+  }
+}
+function removeFile(id: string) {
+  files.value = files.value.filter((item) => item.fileId !== id)
+  if (sourceFileId.value === id)
+    sourceFileId.value = sourceFiles.value[0]?.fileId ?? ''
+  if (selectedId.value === id)
+    selectedId.value = sourceFileId.value || files.value[0]?.fileId || ''
 }
 async function submit() {
   if (!ready.value) return
   busy.value = true
   try {
-    const files: File[] = []
     const metadata = {
+      typeCode: typeCode.value,
       language: language.value,
-      source: source.value,
+      sourceFileId: sourceFileId.value,
       timeLimitMs: timeLimitMs.value,
       memoryLimitKb: memoryMiB.value * 1024,
-      checker: checker.value,
-      cases: cases.value.map((item) => {
-        files.push(item.input!, item.answer!)
-        return {
-          name: item.name,
-          input: item.input!.name,
-          answer: item.answer!.name,
-        }
-      }),
+      files: files.value.map(({ name, fileId }) => ({ name, fileId })),
     }
-    const result = await submissionApi.createTemporary(metadata, files)
+    const payload = JSON.stringify(metadata)
+    if (payload !== previousPayload) {
+      previousPayload = payload
+      submitKey = createIdempotencyKey()
+    }
+    const result = await submissionApi.createTemporary(metadata, submitKey)
     await router.push(`/submissions/${result.id}`)
   } catch (cause) {
     error.value = getApiErrorMessage(cause)
@@ -106,202 +171,448 @@ onMounted(loadLanguages)
 </script>
 <template>
   <section class="page temporary-submission">
-    <RouterLink
-      class="back-link"
-      to="/submissions"
+    <RouterLink class="back-link" to="/submissions"
+      >← {{ $t('nav.submissions') }}</RouterLink
     >
-      ← {{ $t('nav.submissions') }}
-    </RouterLink>
-    <div class="page-heading">
-      <h1>{{ $t('temporarySubmission.title') }}</h1>
-    </div>
-    <p class="muted">
-      {{ $t('temporarySubmission.description') }}
-    </p>
-    <form
-      class="temporary-options card"
-      @submit.prevent="submit"
-    >
-      <label>{{ $t('problemSubmit.language')
-      }}<select
-        v-model="language"
-        :disabled="loading || busy"
-      >
-        <option
-          v-for="item in languages"
-          :key="languageRef(item)"
-          :value="languageRef(item)"
+    <h1>{{ $t('temporarySubmission.title') }}</h1>
+    <p class="muted">{{ $t('temporarySubmission.description') }}</p>
+    <form class="temporary-workspace card" @submit.prevent="submit">
+      <div class="execution-options">
+        <label
+          >{{ $t('temporarySubmission.format')
+          }}<select v-model="typeCode" :disabled="busy || uploading">
+            <option value="traditional">
+              {{ $t('temporarySubmission.traditional') }}
+            </option>
+            <option value="interactive">
+              {{ $t('temporarySubmission.interactive') }}
+            </option>
+          </select></label
         >
-          {{ item.displayName || languageRef(item) }}
-        </option>
-      </select></label>
-      <label>{{ $t('problem.timeLimit') }} (ms)<input
-        v-model.number="timeLimitMs"
-        type="number"
-        min="100"
-        required
-        :disabled="busy"
-      ></label>
-      <label>{{ $t('problem.memoryLimit') }} (MiB)<input
-        v-model.number="memoryMiB"
-        type="number"
-        min="1"
-        max="8192"
-        required
-        :disabled="busy"
-      ></label>
-      <label>{{ $t('temporarySubmission.checker')
-      }}<select
-        v-model="checker"
-        :disabled="busy"
-      >
-        <option value="token">{{ $t('temporarySubmission.tokens') }}</option>
-        <option value="default">
-          {{ $t('temporarySubmission.defaultChecker') }}
-        </option>
-      </select></label>
-      <button
-        type="submit"
-        class="primary"
-        :disabled="!ready"
-      >
-        {{ busy ? $t('common.loading') : $t('temporarySubmission.run') }}
-      </button>
-    </form>
-    <section class="card temporary-files">
-      <div class="page-heading">
-        <h2>{{ $t('temporarySubmission.testFiles') }}</h2>
-        <label class="secondary upload-label">{{ $t('temporarySubmission.chooseFiles')
-        }}<input
-          type="file"
-          multiple
-          accept=".in,.out,.ans"
-          :disabled="busy"
-          @change="chooseFiles"
-        ></label>
+        <label
+          >{{ $t('problem.timeLimit') }} (ms)<input
+            v-model.number="timeLimitMs"
+            type="number"
+            min="100"
+            required
+            :disabled="busy"
+        /></label>
+        <label
+          >{{ $t('problem.memoryLimit') }} (MiB)<input
+            v-model.number="memoryMiB"
+            type="number"
+            min="1"
+            max="8192"
+            required
+            :disabled="busy"
+        /></label>
+        <span class="comparison-label"
+          >{{ $t('temporarySubmission.checker') }}：{{
+            special
+              ? $t('judgeConfig.special')
+              : typeCode === 'interactive'
+                ? $t('temporarySubmission.interactorJudges')
+                : $t('judgeConfig.default')
+          }}</span
+        >
       </div>
-      <p class="muted">
-        {{ $t('temporarySubmission.fileHint') }}
-      </p>
-      <div class="temporary-file-list">
-        <div
-          v-for="(item, index) in cases"
-          :key="item.name"
-          class="temporary-file-row"
-        >
-          <strong>{{ item.name }}</strong><span>{{
-            item.input?.name || $t('temporarySubmission.missingInput')
-          }}</span><span>{{
-            item.answer?.name || $t('temporarySubmission.missingAnswer')
-          }}</span>
+      <div class="submission-toolbar">
+        <div class="toolbar-row">
+          <LanguagePicker
+            v-model="language"
+            :problem="{ languages }"
+            :disabled="busy || loading"
+            @change="language = $event"
+          />
+          <span class="submission-domain"
+            >{{ $t('problemSubmit.submissionDomain') }}：{{
+              $t('temporarySubmission.personal')
+            }}</span
+          >
           <button
             type="button"
             class="secondary"
-            :disabled="busy"
-            :aria-label="$t('temporarySubmission.removeCase')"
-            @click="cases.splice(index, 1)"
+            :disabled="busy || uploading"
+            @click="fileInput?.click()"
           >
-            ×
+            {{
+              uploading
+                ? $t('common.loading')
+                : $t('temporarySubmission.chooseFiles')
+            }}
+          </button>
+          <button
+            type="button"
+            class="secondary"
+            :disabled="busy || uploading"
+            @click="linkOpen = true"
+          >
+            {{ $t('temporarySubmission.fromLink') }}
+          </button>
+          <input
+            ref="fileInput"
+            type="file"
+            multiple
+            hidden
+            :disabled="busy || uploading"
+            @change="chooseFiles"
+          />
+        </div>
+        <div class="toolbar-row">
+          <span class="private-label">{{
+            $t('temporarySubmission.private')
+          }}</span>
+          <label class="checkbox-label"
+            ><input v-model="advanced" type="checkbox" />{{
+              $t('temporarySubmission.loadEditor')
+            }}</label
+          >
+          <button
+            type="submit"
+            class="primary submit-button"
+            :disabled="!ready"
+          >
+            {{ busy ? $t('common.loading') : $t('temporarySubmission.run') }}
           </button>
         </div>
       </div>
-    </section>
-    <section class="card temporary-code">
-      <div class="page-heading">
-        <h2>{{ $t('problem.submitCode') }}</h2>
-        <label class="checkbox-label"><input
-          v-model="plain"
-          type="checkbox"
-        >{{
-          $t('problemSubmit.disableAdvancedEditor')
-        }}</label>
+      <div class="file-workspace">
+        <aside class="uploaded-files">
+          <h2>
+            {{ $t('temporarySubmission.testFiles') }}
+            <span>{{ cases.length }}</span>
+          </h2>
+          <p v-if="!files.length" class="muted">
+            {{ $t('temporarySubmission.fileHint') }}
+          </p>
+          <div
+            v-if="pendingFiles.length"
+            class="pending-files"
+            aria-live="polite"
+          >
+            <small>{{
+              uploading
+                ? $t('common.loading')
+                : $t('temporarySubmission.pendingFiles')
+            }}</small>
+            <span v-for="file in pendingFiles" :key="file.name">{{
+              file.name
+            }}</span>
+            <button
+              v-if="!uploading"
+              type="button"
+              class="secondary"
+              :disabled="busy"
+              @click="upload(pendingFiles)"
+            >
+              {{ $t('common.retry') }}
+            </button>
+          </div>
+          <div
+            v-for="item in files"
+            :key="item.fileId"
+            class="uploaded-file"
+            :class="{ active: selectedId === item.fileId }"
+          >
+            <button
+              type="button"
+              class="file-name"
+              @click="selectedId = item.fileId"
+            >
+              <span>{{ item.name }}</span
+              ><small>{{ item.size.toLocaleString() }} B</small>
+            </button>
+            <button
+              type="button"
+              class="remove-file"
+              :disabled="busy || uploading"
+              :aria-label="$t('temporarySubmission.removeCase')"
+              @click="removeFile(item.fileId)"
+            >
+              ×
+            </button>
+          </div>
+        </aside>
+        <section class="file-preview">
+          <div class="preview-heading">
+            <label
+              >{{ $t('temporarySubmission.sourceFile')
+              }}<select
+                v-model="sourceFileId"
+                :disabled="busy"
+                @change="selectedId = sourceFileId"
+              >
+                <option
+                  v-for="item in sourceFiles"
+                  :key="item.fileId"
+                  :value="item.fileId"
+                >
+                  {{ item.name }}
+                </option>
+              </select></label
+            >
+            <span>{{ selected?.name || $t('problem.submitCode') }}</span>
+            <span v-if="selected?.truncated" class="muted">{{
+              $t('temporarySubmission.truncated')
+            }}</span>
+          </div>
+          <CodeEditor
+            v-if="advanced && selected"
+            :key="selected.fileId"
+            :model-value="selected.preview"
+            :language="editorLanguage"
+            read-only
+            :label="$t('temporarySubmission.preview')"
+          />
+          <pre v-else class="plain-preview" tabindex="0">{{
+            selected?.preview
+          }}</pre>
+        </section>
       </div>
-      <textarea
-        v-if="plain"
-        v-model="source"
-        class="plain-code-editor"
-        :disabled="busy"
-        :aria-label="$t('problem.submitCode')"
-        spellcheck="false"
-      />
-      <CodeEditor
-        v-else
-        v-model="source"
-        :language="editorLanguage"
-      />
-    </section>
+      <div class="file-requirements muted">
+        {{ $t('temporarySubmission.fileHint') }}
+        <p v-if="typeCode === 'interactive'">
+          {{ $t('temporarySubmission.interactiveHint') }}
+        </p>
+        <p v-if="sourceFiles.length > 1">
+          {{ $t('temporarySubmission.oneSource') }}
+        </p>
+        <div v-for="item in cases" :key="item.name" class="case-summary">
+          <strong>{{ item.name }}</strong
+          ><span>{{
+            item.input?.name || $t('temporarySubmission.missingInput')
+          }}</span
+          ><span>{{
+            item.answer?.name ||
+            (typeCode === 'traditional'
+              ? $t('temporarySubmission.missingAnswer')
+              : '—')
+          }}</span>
+        </div>
+      </div>
+    </form>
+    <NModal
+      v-model:show="linkOpen"
+      preset="card"
+      :title="$t('temporarySubmission.fromLink')"
+      class="temporary-link-dialog"
+      :style="{ width: 'min(560px, calc(100vw - 32px))' }"
+      :mask-closable="!uploading"
+      :close-on-esc="!uploading"
+      :closable="!uploading"
+    >
+      <form
+        @submit.prevent="
+          upload(
+            [],
+            links
+              .split(/\r?\n/)
+              .map((url) => url.trim())
+              .filter(Boolean)
+              .map((url) => ({ url })),
+          )
+        "
+      >
+        <label
+          >{{ $t('temporarySubmission.linkHint')
+          }}<textarea v-model="links" rows="5" required :disabled="uploading" />
+        </label>
+        <button
+          type="submit"
+          class="primary"
+          :disabled="uploading || !links.trim()"
+        >
+          {{
+            uploading
+              ? $t('common.loading')
+              : $t('temporarySubmission.importFiles')
+          }}
+        </button>
+      </form>
+    </NModal>
   </section>
 </template>
 <style scoped>
-.temporary-options {
+.temporary-submission h1 {
+  margin: 8px 0;
+}
+.temporary-workspace {
+  padding: 0;
+  overflow: hidden;
+}
+.execution-options,
+.toolbar-row {
   display: flex;
-  align-items: end;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 5px 12px;
+}
+.execution-options {
   flex-wrap: wrap;
-  gap: 16px;
-  padding: 20px;
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--border);
 }
-.temporary-options label {
-  display: grid;
+.execution-options label,
+.preview-heading label {
+  display: flex;
+  align-items: center;
   gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.execution-options input {
+  width: 88px;
+}
+.execution-options input,
+select {
+  min-height: 30px;
+  padding: 3px 8px;
+}
+.comparison-label {
+  margin-left: auto;
+  font-size: 13px;
+}
+.submission-toolbar {
+  border-bottom: 1px solid var(--border);
+}
+.toolbar-row + .toolbar-row {
+  border-top: 1px solid var(--border);
+}
+.toolbar-row button {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.submission-domain,
+.private-label,
+.checkbox-label {
+  font-size: 13px;
+}
+.submission-domain {
+  margin-right: auto;
+}
+.submit-button {
+  margin-left: auto;
+}
+.file-workspace {
+  display: grid;
+  grid-template-columns: minmax(160px, 25%) minmax(0, 1fr);
+  min-height: 320px;
+}
+.uploaded-files {
+  border-right: 1px solid var(--border);
+  overflow: auto;
+  max-height: 510px;
+  padding: 6px;
+}
+.pending-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  color: var(--primary);
+  font-size: 12px;
+}
+.uploaded-files h2 {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  padding: 4px 6px;
+  margin: 0 0 6px;
+}
+.uploaded-file {
+  display: flex;
+  min-width: 0;
+  border-radius: 3px;
+}
+.uploaded-file.active {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.file-name {
+  min-width: 0;
   flex: 1;
-  min-width: 130px;
-}
-.temporary-options input,
-.temporary-options select {
-  width: 100%;
-}
-.temporary-files,
-.temporary-code {
-  padding: 20px;
-}
-.temporary-files h2,
-.temporary-code h2 {
-  font-size: 1.1rem;
-  margin: 0;
-}
-.upload-label {
-  position: relative;
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 6px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
   cursor: pointer;
 }
-.upload-label input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
+.file-name span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.temporary-file-list {
-  max-height: 360px;
-  overflow: auto;
+.file-name small {
+  opacity: 0.6;
+  font-size: 11px;
 }
-.temporary-file-row {
-  display: grid;
-  grid-template-columns: minmax(60px, 1fr) minmax(100px, 2fr) minmax(
-      100px,
-      2fr
-    ) 32px;
-  gap: 12px;
+.remove-file {
+  background: none;
+  border: 0;
+  color: var(--text);
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.remove-file:hover {
+  color: var(--danger, #ef4444);
+}
+.file-preview {
+  min-width: 0;
+}
+.preview-heading {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 10px 0;
+  gap: 10px;
+  min-height: 38px;
+  padding: 4px 10px;
   border-bottom: 1px solid var(--border);
-  overflow-wrap: anywhere;
+  font-size: 12px;
 }
-.plain-code-editor {
+.plain-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 12px;
+  min-height: 280px;
+}
+.file-requirements {
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+.case-summary {
+  display: flex;
+  gap: 16px;
+  padding-top: 4px;
+}
+.temporary-link-dialog textarea {
+  display: block;
   width: 100%;
-  min-height: 350px;
-  box-sizing: border-box;
-  font-family: monospace;
+  margin: 8px 0 12px;
 }
 @media (max-width: 600px) {
-  .temporary-file-row {
-    grid-template-columns: minmax(0, 1fr) 32px;
+  .file-workspace {
+    grid-template-columns: 130px minmax(0, 1fr);
   }
-  .temporary-file-row span {
-    grid-column: 1;
+  .toolbar-row {
+    gap: 6px;
+    padding: 6px;
   }
-  .temporary-file-row button {
-    grid-column: 2;
-    grid-row: 1;
+  .submission-domain {
+    font-size: 11px;
+  }
+  .toolbar-row button {
+    padding: 4px 6px;
+  }
+  .comparison-label {
+    margin-left: 0;
   }
 }
 </style>

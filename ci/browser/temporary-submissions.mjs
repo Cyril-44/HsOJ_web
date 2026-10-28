@@ -10,8 +10,8 @@ const now = new Date().toISOString()
 const revision = {id:id(10),jobId:id(11),runId:id(12),revisionNo:1,status:'done',verdict:'accepted',verdictCode:'accepted',score:100,totalTimeMs:20,maxTimeMs:10,peakMemoryKb:1024,cases:[],createdAt:now,finishedAt:now}
 const view = n => ({id:id(n),userId:user.id,problemId:id(4),problemSlug:'sorting',language:'cpp/17',createdAt:now,updatedAt:now,currentRevisionId:revision.id,currentRevision:revision,revisions:[revision],sourceAvailable:true,codePermission:'owner'})
 const temporary = {...view(20),temporary:true,problemId:id(0),problemSlug:'',source:'int main(){}',canRejudge:true}
-const requests = [], posts = [], errors = []
-let failTemporary = true
+const requests = [], posts = [], uploads = [], errors = []
+let failTemporary = true, failUpload = true
 const browser = await chromium.launch({headless:true})
 try {
  const context = await browser.newContext({viewport:{width:1280,height:1000}})
@@ -27,14 +27,20 @@ try {
   requests.push({path,method:request.method(),params:Object.fromEntries(url.searchParams)})
   let data = {items:[],total:0,page:1,pageSize:50}
   if(path==='/auth/me') data=user
-  else if(path==='/security/recaptcha-policy') data={deploymentEnabled:true,groups:['submissions'],revision:{revisionNo:1,enabled:{submission_create:true,read:false}},catalog:[{id:'read',group:'read',action:'read',version:3,methods:['GET'],pattern:'.*',defaultEnabled:false},{id:'submission_create',group:'submissions',action:'submission',version:3,methods:['POST'],pattern:'^/submissions(/temporary)?$',defaultEnabled:true}]}
+  else if(path==='/security/recaptcha-policy') data={deploymentEnabled:true,groups:['submissions'],revision:{revisionNo:1,enabled:{submission_create:true,temporary_files:true,read:false}},catalog:[{id:'temporary_files',group:'submissions',action:'submission',version:3,methods:['POST'],pattern:'^/submissions/temporary/files$',defaultEnabled:true},{id:'read',group:'read',action:'read',version:3,methods:['GET'],pattern:'.*',defaultEnabled:false},{id:'submission_create',group:'submissions',action:'submission',version:3,methods:['POST'],pattern:'^/submissions(/temporary)?$',defaultEnabled:true}]}
   else if(path==='/domains/0') data={id:'0',name:'HsOJ',kind:'root'}
   else if(path==='/domains/0/me') data={domainId:'0',userId:user.id,isMember:true,role:'owner',allowPermissions:[],denyPermissions:[],globalAllowPermissions:[],globalDenyPermissions:[]}
   else if(path==='/languages') data={items:[{language:'cpp',version:'17',displayName:'C++17'}]}
-  else if(path==='/submissions/temporary') {
+  else if(path==='/submissions/temporary/files') {
     const form=await new Response(request.postDataBuffer(),{headers:{'Content-Type':request.headers()['content-type']}}).formData()
-    const metadata=JSON.parse(form.get('metadata')),files=form.getAll('files')
-    posts.push({metadata,files:await Promise.all(files.map(async file=>({name:file.name,bytes:Buffer.from(await file.arrayBuffer())}))),headers:request.headers()})
+    const files=form.getAll('files')
+    const imported = form.has('urls') ? [{name:'checker.cpp',bytes:Buffer.from('int main(){}')}] : await Promise.all(files.map(async file=>({name:file.name,bytes:Buffer.from(await file.arrayBuffer())})))
+    if(failUpload) {failUpload=false;await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'unavailable',message:'Fixture upload retry'}})});return}
+    uploads.push({files:imported,headers:request.headers(),urls:form.has('urls')?JSON.parse(form.get('urls')):[]})
+    data={items:imported.map((file,index)=>({name:file.name,fileId:id(100+uploads.length*10+index),size:file.bytes.length,preview:file.bytes.subarray(0,1024).toString(),truncated:file.bytes.length>1024}))}
+  }
+  else if(path==='/submissions/temporary') {
+    posts.push({metadata:request.postDataJSON(),headers:request.headers()})
     if(failTemporary) {failTemporary=false;await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'unavailable',message:'Fixture retry'}})});return}
     data=temporary
   }
@@ -59,30 +65,63 @@ try {
  await page.waitForResponse(response=>new URL(response.url()).searchParams.get('sort')==='maxTimeMs:desc,peakMemoryKb:asc')
  assert.equal(requests.filter(r=>r.path==='/submissions').at(-1).params.page,'1')
  await page.getByRole('link',{name:'新建临时提交',exact:true}).click()
- await page.locator('.plain-code-editor').fill('int main(){}')
  const upload=page.locator('input[type=file]'),run=page.getByRole('button',{name:'开始测试',exact:true})
- await upload.setInputFiles([{name:'1.in',mimeType:'application/octet-stream',buffer:Buffer.alloc(2048,49)}])
+ await upload.setInputFiles([{name:'main.cpp',mimeType:'text/plain',buffer:Buffer.from('int main(){}')},{name:'1.in',mimeType:'application/octet-stream',buffer:Buffer.alloc(2048,49)}])
+ await page.getByText('待上传文件',{exact:true}).waitFor()
+ assert.equal(await page.locator('.pending-files > span').count(),2)
+ assert.equal(requests.filter(r=>r.path==='/submissions/temporary/files').length,1,'failed uploads do not retry in a loop')
+ await page.locator('.notification-error .notification-close').click()
+ await page.getByRole('button',{name:'重试',exact:true}).click()
+ await page.locator('.uploaded-file .file-name').filter({hasText:'1.in'}).waitFor()
  assert.equal(await run.isDisabled(),true)
  await upload.setInputFiles([{name:'1.out',mimeType:'application/octet-stream',buffer:Buffer.from('2\n')},{name:'empty.in',mimeType:'application/octet-stream',buffer:Buffer.alloc(0)},{name:'empty.ans',mimeType:'application/octet-stream',buffer:Buffer.alloc(0)}])
- await page.waitForFunction(()=>!document.querySelector('.temporary-options button[type=submit]').disabled)
+ await page.waitForFunction(()=>!document.querySelector('.temporary-workspace button[type=submit]').disabled)
+ await page.getByRole('button',{name:'从链接上传',exact:true}).click()
+ await page.locator('.temporary-link-dialog textarea').fill('https://zip4.tempfilestorage.link/public/fixture/checker.cpp')
+ await page.getByRole('button',{name:'导入文件',exact:true}).click()
+ await page.getByText('checker.cpp',{exact:true}).first().waitFor()
+ await page.locator('.temporary-link-dialog').waitFor({state:'hidden'})
+ assert.match(await page.locator('.comparison-label').innerText(),/特殊/)
+ await page.locator('.file-name').filter({hasText:'1.in'}).click()
+ assert.equal((await page.locator('.plain-preview').innerText()).length,1024)
+ await page.getByText('仅预览前 1 KiB',{exact:true}).waitFor()
+ const uploadCount=uploads.length
  await run.click()
- await page.waitForFunction(()=>!document.querySelector('.temporary-options button[type=submit]').disabled)
- assert.equal(posts.length,1,'first upload reached the single multipart endpoint')
- assert.equal(await page.locator('.plain-code-editor').inputValue(),'int main(){}')
- assert.equal(await page.locator('.temporary-file-row').count(),2)
+ await page.waitForFunction(()=>!document.querySelector('.temporary-workspace button[type=submit]').disabled)
+ assert.equal(posts.length,1)
+ await page.locator('.file-name').filter({hasText:'main.cpp'}).click()
+ assert.equal(await page.locator('.plain-preview').innerText(),'int main(){}')
+ assert.equal(await page.locator('.uploaded-file').count(),6)
  await run.click()
  await page.waitForURL(`**/submissions/${temporary.id}`)
  await page.getByRole('heading',{name:/临时提交/}).waitFor()
  assert.equal(posts.length,2)
- assert.equal(posts[1].metadata.cases.length,2)
- assert.equal(posts[1].files.find(f=>f.name==='1.in').bytes.length,2048)
- assert.equal(posts[1].files.find(f=>f.name==='empty.in').bytes.length,0)
+ assert.equal(uploads.length,uploadCount,'submission retry reuses uploaded UUIDs')
+ assert.equal(posts[1].metadata.files.length,6)
+ assert.equal(posts[1].metadata.typeCode,'traditional')
+ assert.equal(posts[1].metadata.source,undefined)
+ assert(posts[1].metadata.sourceFileId)
+ assert.equal(uploads[0].files.find(f=>f.name==='1.in').bytes.length,2048)
+ assert.equal(uploads[1].files.find(f=>f.name==='empty.in').bytes.length,0)
  assert(posts[1].headers['idempotency-key'])
+ assert.equal(posts[1].headers['idempotency-key'],posts[0].headers['idempotency-key'],'same payload retry keeps its idempotency key')
  if(process.env.BROWSER_RECAPTCHA_SITE_KEY) {
   assert.equal(posts[1].headers['x-recaptcha-token'],'fixture-token')
-  assert.deepEqual(await page.evaluate(()=>window.__tokens),['submission','submission'])
+  assert.deepEqual(await page.evaluate(()=>window.__tokens),Array(6).fill('submission'))
  }
  assert.equal(requests.filter(r=>r.path.startsWith('/files')||r.path.startsWith('/problems/')).length,0,'no per-file uploads or fake problem reads')
+ // Interactive format infers its interactor and accepts an input without an answer.
+ await page.goto(`${base}/submissions/temporary/new`)
+ await page.locator('.execution-options select').selectOption('interactive')
+ await upload.setInputFiles([{name:'main.cpp',mimeType:'text/plain',buffer:Buffer.from('int main(){}')},{name:'interactor.cpp',mimeType:'text/plain',buffer:Buffer.from('int main(){}')},{name:'1.in',mimeType:'text/plain',buffer:Buffer.alloc(0)}])
+ await page.waitForFunction(()=>!document.querySelector('.temporary-workspace button[type=submit]').disabled)
+ assert.match(await page.locator('.comparison-label').innerText(),/交互器判定/)
+ await page.setViewportSize({width:390,height:844})
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+ await page.setViewportSize({width:1280,height:1000})
+ await run.click()
+ await page.waitForURL(`**/submissions/${temporary.id}`)
+ assert.equal(posts.at(-1).metadata.typeCode,'interactive')
  // The directories fetch only a page, never drain nextCursor or filter a local catalog.
  for(const [path,endpoint,label] of [['/users','/users','Server page user'],['/blogs','/posts','Server page blog']]) {
   const before=requests.filter(r=>r.path===endpoint).length
@@ -96,5 +135,5 @@ try {
   assert.equal(query.page,'1');assert.equal(query.q,'server-query');assert(query.pageSize)
  }
  assert.deepEqual(errors,[])
- console.log('PASS ordered metrics, server pages/search, private multipart testcase retry and exact bytes')
+ console.log('PASS ordered metrics, server pages/search, private file/link uploads, interactive format, UUID retry and exact bytes')
 } finally {await browser.close()}

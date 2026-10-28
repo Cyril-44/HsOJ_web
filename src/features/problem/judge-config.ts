@@ -57,7 +57,7 @@ export function assignJudgeAsset(
 
 export type JudgeConfig = {
   checker?:
-    | { kind: 'default' | 'token'; source?: never }
+    | { kind: 'default'; source?: never }
     | { kind: 'testlib'; source: JudgeAsset }
   interactor?: JudgeAsset
   communication?: {
@@ -135,11 +135,11 @@ export function serializeJudgeConfig(
 ): JudgeConfig {
   const result: JudgeConfig = {}
   if (type === 'traditional' || type === 'output_only') {
-    if (config.checker)
-      result.checker =
-        config.checker.kind === 'testlib'
-          ? { kind: 'testlib', source: asset(config.checker.source) }
-          : { kind: config.checker.kind }
+    if (config.checker?.kind === 'testlib') {
+      const source = asset(config.checker.source)
+      if (source && (source.fileId || source.text?.trim()))
+        result.checker = { kind: 'testlib', source }
+    }
   } else if (type === 'interactive' || type === 'communication')
     result.interactor = asset(config.interactor)
   if (type === 'communication') {

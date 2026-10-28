@@ -145,3 +145,11 @@ Monaco 使用同源 ES 模块和按需 Worker，不向页面安装全局 AMD `de
 
 `ci/browser/registration.mjs` 覆盖匿名注册开关读取、失败重试、关闭时隐藏入口及表单，
 以及已打开的注册页在提交时遇到关闭的提示；不创建真实账号。
+
+临时提交页采用紧凑的两行提交栏和只读文件预览：支持传统/交互格式、
+本地文件和链接批量上传、待传列表、失败重试与原幂等键复用；提供
+`checker.cpp` 自动使用特殊比较，交互题识别 `interactor.cpp`。
+`temporary-submissions.mjs` 同时验证 1 KiB 预览、完整上传字节、窄屏布局，
+以及每批一次验证。可用
+`BROWSER_RECAPTCHA_SITE_KEY=fixture bash ci/browser/run.sh ci/browser/temporary-submissions.mjs`
+验证启用验证码的流程。

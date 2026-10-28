@@ -1,5 +1,6 @@
 import { SubmissionEventDecoder } from './live'
 import { answerForm } from './answer-files'
+import type { TemporaryUploadedFile } from './temporary-files'
 import {
   apiBaseUrl,
   getValidAccessToken,
@@ -84,27 +85,37 @@ export const submissionApi = {
   /** 单页拉取（服务端分页 + 搜索）。 */
   listPaged: (query: SubmissionListQuery = {}) =>
     unwrapResponse<SubmissionPage>(http.get('/submissions', { params: query })),
-  createTemporary: (
-    metadata: {
-      language: string
-      source: string
-      timeLimitMs: number
-      memoryLimitKb: number
-      checker: string
-      cases: { name: string; input: string; answer: string }[]
-    },
+  uploadTemporaryFiles: (
     files: File[],
+    urls: { url: string; name?: string }[] = [],
   ) => {
     const form = new FormData()
-    form.append('metadata', JSON.stringify(metadata))
     for (const file of files) form.append('files', file, file.name)
-    return unwrapResponse<SubmissionView>(
-      http.post('/submissions/temporary', form, {
+    if (urls.length) form.append('urls', JSON.stringify(urls))
+    return unwrapResponse<{ items: TemporaryUploadedFile[] }>(
+      http.post('/submissions/temporary/files', form, {
         headers: { 'Content-Type': undefined },
         timeout: 0,
       }),
     )
   },
+  createTemporary: (
+    metadata: {
+      typeCode: 'traditional' | 'interactive'
+      language: string
+      sourceFileId: string
+      timeLimitMs: number
+      memoryLimitKb: number
+      files: { name: string; fileId: string }[]
+    },
+    idempotencyKey: string,
+  ) =>
+    unwrapResponse<SubmissionView>(
+      http.post('/submissions/temporary', metadata, {
+        timeout: 0,
+        headers: { 'Idempotency-Key': idempotencyKey },
+      }),
+    ),
   create: (payload: SubmissionCreateRequest) =>
     unwrapResponse<SubmissionView>(http.post('/submissions', payload)),
   detail: (id: string) =>

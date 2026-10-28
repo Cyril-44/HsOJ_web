@@ -15,13 +15,6 @@ const props = defineProps<{ type: string; slug?: string }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const { t } = useI18n()
 
-const checker = computed({
-  get: () => model.value.checker?.kind ?? 'default',
-  set: (kind: 'default' | 'token' | 'testlib') => {
-    model.value.checker =
-      kind === 'testlib' ? { kind, source: { text: '' } } : { kind }
-  },
-})
 const mode = computed({
   get: () => model.value.communication?.mode ?? 'dual_source',
   set: (value: CommunicationMode) => {
@@ -115,7 +108,8 @@ const wrapSections = computed<CodeSection[]>(() => {
         () => {
           delete model.value.interactor
           const communication = model.value.communication
-          if (communication?.interactors) delete communication.interactors[communication.mode]
+          if (communication?.interactors)
+            delete communication.interactors[communication.mode]
         },
         () => model.value.interactor,
         (value) => (model.value.interactor = value),
@@ -125,13 +119,12 @@ const wrapSections = computed<CodeSection[]>(() => {
     out.push(
       mkWrap(
         'checker',
-        t('judgeConfig.secChecker'),
+        'checker.cpp',
         () => model.value.checker?.kind === 'testlib',
         () => (model.value.checker = { kind: 'testlib', source: { text: '' } }),
-        () =>
-          (model.value.checker = {
-            kind: checker.value === 'testlib' ? 'default' : checker.value,
-          }),
+        () => {
+          delete model.value.checker
+        },
         () =>
           model.value.checker?.kind === 'testlib'
             ? model.value.checker.source
@@ -324,77 +317,82 @@ onBeforeUnmount(() =>
 </script>
 <template>
   <section class="judge-config">
-    <template v-if="type === 'traditional' || type === 'output_only'">
-      <label>{{ $t('judgeConfig.checker')
-      }}<select v-model="checker">
-        <option value="default">{{ $t('judgeConfig.default') }}</option>
-        <option value="token">{{ $t('judgeConfig.token') }}</option>
-        <option value="testlib">testlib</option>
-      </select></label>
-    </template>
-    <template v-if="type === 'communication'">
-      <label>{{ $t('judgeConfig.communication')
-      }}<select v-model="mode">
-        <option value="dual_source">{{ $t('judgeConfig.dual') }}</option>
-        <option value="shared_source">
-          {{ $t('workspaceUpdates.sharedSource') }}
-        </option>
-        <option value="single_source">{{ $t('judgeConfig.single') }}</option>
-      </select></label>
-    </template>
     <p
-      v-if="type === 'communication'"
-      class="muted"
+      v-if="type === 'traditional' || type === 'output_only'"
+      class="comparison-status"
     >
-      {{ $t(mode === 'single_source' ? 'judgeConfig.singleRunHint' : mode === 'shared_source' ? 'workspaceUpdates.sharedSourceHint' : 'judgeConfig.sequentialHint') }}
+      {{ $t('judgeConfig.checker') }}：{{
+        model.checker?.source?.fileId || model.checker?.source?.text?.trim()
+          ? $t('judgeConfig.special')
+          : $t('judgeConfig.default')
+      }}
+      <span class="muted">{{ $t('judgeConfig.comparisonHint') }}</span>
+    </p>
+    <template v-if="type === 'communication'">
+      <label
+        >{{ $t('judgeConfig.communication')
+        }}<select v-model="mode">
+          <option value="dual_source">{{ $t('judgeConfig.dual') }}</option>
+          <option value="shared_source">
+            {{ $t('workspaceUpdates.sharedSource') }}
+          </option>
+          <option value="single_source">{{ $t('judgeConfig.single') }}</option>
+        </select></label
+      >
+    </template>
+    <p v-if="type === 'communication'" class="muted">
+      {{
+        $t(
+          mode === 'single_source'
+            ? 'judgeConfig.singleRunHint'
+            : mode === 'shared_source'
+              ? 'workspaceUpdates.sharedSourceHint'
+              : 'judgeConfig.sequentialHint',
+        )
+      }}
     </p>
     <!-- 交互/通信：interactor 判题模式 -->
     <template v-if="type === 'interactive' || type === 'communication'">
-      <label class="checkbox-label"><input
-        v-model="judgeInInteractor"
-        type="checkbox"
-      >{{
-        $t('judgeConfig.judgeInInteractor')
-      }}</label>
-      <label v-if="model.judgeInInteractor">{{ $t('judgeConfig.scoreMax')
-      }}<input
-        v-model.number="scoreMaxDraft"
-        type="number"
-        min="0"
-        step="any"
-        placeholder="1"
-      ></label>
-      <p
-        v-if="model.judgeInInteractor"
-        class="muted"
+      <label class="checkbox-label"
+        ><input v-model="judgeInInteractor" type="checkbox" />{{
+          $t('judgeConfig.judgeInInteractor')
+        }}</label
       >
+      <label v-if="model.judgeInInteractor"
+        >{{ $t('judgeConfig.scoreMax')
+        }}<input
+          v-model.number="scoreMaxDraft"
+          type="number"
+          min="0"
+          step="any"
+          placeholder="1"
+      /></label>
+      <p v-if="model.judgeInInteractor" class="muted">
         {{ $t('judgeConfig.judgeInInteractorHint') }}
       </p>
     </template>
     <!-- 传统题：文件 IO 重定向 -->
     <template v-if="type === 'traditional'">
-      <label class="checkbox-label"><input
-        v-model="fileIOEnabled"
-        type="checkbox"
-      >{{
-        $t('judgeConfig.fileIO')
-      }}</label>
-      <div
-        v-if="model.fileIO"
-        class="fileio-fields"
+      <label class="checkbox-label"
+        ><input v-model="fileIOEnabled" type="checkbox" />{{
+          $t('judgeConfig.fileIO')
+        }}</label
       >
-        <label>{{ $t('judgeConfig.fileIOInput')
-        }}<input
-          v-model="model.fileIO.input"
-          placeholder="xxx.in"
-          maxlength="128"
-        ></label>
-        <label>{{ $t('judgeConfig.fileIOOutput')
-        }}<input
-          v-model="model.fileIO.output"
-          placeholder="xxx.out"
-          maxlength="128"
-        ></label>
+      <div v-if="model.fileIO" class="fileio-fields">
+        <label
+          >{{ $t('judgeConfig.fileIOInput')
+          }}<input
+            v-model="model.fileIO.input"
+            placeholder="xxx.in"
+            maxlength="128"
+        /></label>
+        <label
+          >{{ $t('judgeConfig.fileIOOutput')
+          }}<input
+            v-model="model.fileIO.output"
+            placeholder="xxx.out"
+            maxlength="128"
+        /></label>
         <p class="muted">
           {{ $t('judgeConfig.fileIOHint') }}
         </p>
@@ -402,10 +400,7 @@ onBeforeUnmount(() =>
     </template>
 
     <!-- 双栏代码区：左栏目 / 右代码板块 -->
-    <div
-      v-if="wrapSections.length || headersAllowed"
-      class="code-panes"
-    >
+    <div v-if="wrapSections.length || headersAllowed" class="code-panes">
       <nav
         class="code-nav"
         @contextmenu.prevent="openMenu($event, activeHeaderIndex >= 0)"
@@ -439,29 +434,18 @@ onBeforeUnmount(() =>
             <h3>{{ activeSection.label }}</h3>
             <span class="pane-actions">
               <template v-if="!activeSection.enabled()">
-                <button
-                  type="button"
-                  class="secondary"
-                  @click="enableActive"
-                >
+                <button type="button" class="secondary" @click="enableActive">
                   {{ $t('judgeConfig.enableAsset') }}
                 </button>
               </template>
               <template v-else>
-                <button
-                  type="button"
-                  class="secondary"
-                  @click="clearActive"
-                >
+                <button type="button" class="secondary" @click="clearActive">
                   {{ $t('judgeConfig.clearAsset') }}
                 </button>
               </template>
             </span>
           </div>
-          <p
-            v-if="!activeSection.enabled()"
-            class="muted"
-          >
+          <p v-if="!activeSection.enabled()" class="muted">
             {{ $t('judgeConfig.emptySection') }}
           </p>
           <JudgeAssetField
@@ -487,12 +471,13 @@ onBeforeUnmount(() =>
               </button>
             </span>
           </div>
-          <label>{{ $t('judgeConfig.headerName')
-          }}<input
-            v-model="activeHeader.name"
-            maxlength="128"
-            placeholder="lib.h"
-          ></label>
+          <label
+            >{{ $t('judgeConfig.headerName')
+            }}<input
+              v-model="activeHeader.name"
+              maxlength="128"
+              placeholder="lib.h"
+          /></label>
           <JudgeAssetField
             :key="`header-${activeHeaderIndex}`"
             v-model="activeHeader.source"
@@ -501,10 +486,7 @@ onBeforeUnmount(() =>
             @busy="emit('busy', $event)"
           />
         </template>
-        <p
-          v-else
-          class="muted"
-        >
+        <p v-else class="muted">
           {{ $t('judgeConfig.pickSection') }}
         </p>
       </div>
@@ -519,11 +501,7 @@ onBeforeUnmount(() =>
         @click.stop
         @contextmenu.prevent.stop
       >
-        <button
-          type="button"
-          :disabled="!headersAllowed"
-          @click="addHeader"
-        >
+        <button type="button" :disabled="!headersAllowed" @click="addHeader">
           {{ $t('judgeConfig.addHeader') }}
         </button>
         <button

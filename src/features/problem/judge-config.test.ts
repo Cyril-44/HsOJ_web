@@ -12,14 +12,14 @@ import {
 const source = { text: 'int main() {}\n' },
   id = { fileId: '00000000-0000-4000-8000-000000000001' }
 describe('typed judge config', () => {
-  it('serializes checker modes without leaking old source or unknown fields', () => {
+  it('uses ordinary comparison unless a checker asset is provided', () => {
     expect(serializeJudgeConfig('traditional', {})).toEqual({})
     expect(
       serializeJudgeConfig('output_only', {
-        checker: { kind: 'token', source },
+        checker: { kind: 'default' },
         participants: 2,
       } as unknown as JudgeConfig),
-    ).toEqual({ checker: { kind: 'token' } })
+    ).toEqual({})
     expect(
       serializeJudgeConfig('traditional', {
         checker: { kind: 'testlib', source },
