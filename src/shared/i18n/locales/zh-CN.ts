@@ -40,6 +40,8 @@ export default {
     addHeader: '添加头文件',
     file: '文件引用',
     fileIO: '文件 IO（重定向 stdin/stdout）',
+    fileIOInfoTitle: '本题使用文件 IO',
+    fileIOReadWriteHint: '程序必须从指定文件读取输入，并将答案写入指定文件。',
     fileIOInput: '输入文件名',
     fileIOOutput: '输出文件名',
     fileIOHint:

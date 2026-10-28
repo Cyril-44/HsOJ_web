@@ -9,6 +9,7 @@ import type { IdeRunResult, ProblemDetail } from '../features/problem/types'
 import { selectContent } from '../features/problem/statement'
 import type { StatementSample } from '../features/problem/types'
 import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
+import JudgeConfigInfo from '../features/problem/components/JudgeConfigInfo.vue'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
@@ -211,10 +212,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport
-    to="body"
-    :disabled="!fullscreen"
-  >
+  <Teleport to="body" :disabled="!fullscreen">
     <section
       ref="root"
       class="page ide-page"
@@ -222,10 +220,7 @@ onBeforeUnmount(() => {
     >
       <div class="ide-heading">
         <div class="ide-heading-title">
-          <RouterLink
-            class="back-link"
-            :to="domainPath(`/problems/${slug}`)"
-          >
+          <RouterLink class="back-link" :to="domainPath(`/problems/${slug}`)">
             ← {{ $t('problem.detail') }}
           </RouterLink>
           <h1>
@@ -242,21 +237,16 @@ onBeforeUnmount(() => {
             "
             @click="toggleFullscreen"
           >
-            <svg
-              viewBox="0 0 20 20"
-              aria-hidden="true"
-            >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
               <path
                 v-if="!fullscreen"
                 d="M7 3H3v4m10-4h4v4M3 13v4h4m6 0h4v-4"
               />
-              <path
-                v-else
-                d="M3 7h4V3m6 0v4h4M7 17v-4H3m14 0h-4v4"
-              /></svg><span>{{
+              <path v-else d="M3 7h4V3m6 0v4h4M7 17v-4H3m14 0h-4v4" /></svg
+            ><span>{{
               $t(fullscreen ? 'ide.exitFullscreen' : 'ide.fullscreen')
-            }}</span>
-          </button><button
+            }}</span></button
+          ><button
             class="primary ide-submit"
             type="button"
             :disabled="!editor?.canSubmit"
@@ -268,22 +258,11 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <div
-        v-if="isLoading"
-        class="card status-card"
-      >
+      <div v-if="isLoading" class="card status-card">
         {{ $t('common.loading') }}
       </div>
-      <div
-        v-else-if="!problem"
-        class="card status-card"
-        role="alert"
-      >
-        <button
-          type="button"
-          class="secondary"
-          @click="load"
-        >
+      <div v-else-if="!problem" class="card status-card" role="alert">
+        <button type="button" class="secondary" @click="load">
           {{ $t('common.retry') }}
         </button>
       </div>
@@ -299,11 +278,15 @@ onBeforeUnmount(() => {
       >
         <template #left>
           <section class="ide-statement">
-            <h2>{{ content?.title ?? problem.slug }}</h2>
-            <StatementRenderer
-              v-if="content"
-              :content="content"
-            />
+            <h2>
+              <JudgeConfigInfo
+                variant="fileIO"
+                :type="problem.currentRevision.typeCode"
+                :config="problem.currentRevision.typeConfig ?? {}"
+              />
+              <span>{{ content?.title ?? problem.slug }}</span>
+            </h2>
+            <StatementRenderer v-if="content" :content="content" />
           </section>
         </template>
         <template #right>
@@ -333,8 +316,8 @@ onBeforeUnmount(() => {
                       :class="{ active: activeTab === index }"
                       @click="activeTab = index"
                     >
-                      {{ tab.label }}
-                    </button><button
+                      {{ tab.label }}</button
+                    ><button
                       v-if="tab.removable"
                       type="button"
                       class="ide-tab-remove"
@@ -366,33 +349,26 @@ onBeforeUnmount(() => {
                   {{ isRunning ? $t('ide.running') : $t('ide.run') }}
                 </button>
               </div>
-              <label
-                v-if="sampleTabs[activeTab]"
-                class="ide-input"
-              >{{ $t('ide.input')
-              }}<textarea
-                v-model="sampleTabs[activeTab].input"
-                rows="4"
-                class="mono"
-                spellcheck="false"
-              />
+              <label v-if="sampleTabs[activeTab]" class="ide-input"
+                >{{ $t('ide.input')
+                }}<textarea
+                  v-model="sampleTabs[activeTab].input"
+                  rows="4"
+                  class="mono"
+                  spellcheck="false"
+                />
               </label>
             </section>
-            <section
-              v-if="runResult"
-              class="ide-result"
-            >
+            <section v-if="runResult" class="ide-result">
               <VerdictBadge
                 :verdict-code="runResult.verdict"
                 size="sm"
               /><template v-if="compileFailed">
                 <h3>{{ $t('submission.compileOutput') }}</h3>
                 <TerminalOutput
-                  :text="
-                    runResult.compileError || runResult.stderr || ''
-                  "
-                />
-              </template><template v-else>
+                  :text="runResult.compileError || runResult.stderr || ''"
+                /> </template
+              ><template v-else>
                 <h3>{{ $t('ide.stdout') }}</h3>
                 <pre class="mono ide-stdout">{{ runResult.stdout }}</pre>
                 <template v-if="runResult.stderr">
@@ -476,8 +452,15 @@ onBeforeUnmount(() => {
   background: var(--surface);
 }
 .ide-statement h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   margin: 0 0 14px;
   font-size: 1.25rem;
+}
+.ide-statement h2 span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .ide-panel {
   display: grid;

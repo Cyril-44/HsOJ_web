@@ -18,6 +18,7 @@ try {
     const path = url.pathname.slice(4)
     let data = { items: [] }
     if (path === '/auth/me') data = actor
+    else if (path === '/security/recaptcha-policy') data = { revision: { revisionNo: 1, enabled: { fixture: false } }, catalog: [{ id: 'fixture', group: 'read', action: 'read', version: 3, methods: ['GET', 'POST'], pattern: '^/.*$', defaultEnabled: false }], groups: ['read'], deploymentEnabled: false }
     else if (path === '/auth/refresh') data = { user: actor, accessToken: token }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: actor.id, role: 'member', allowPermissions: [], denyPermissions: [] }
@@ -62,6 +63,45 @@ try {
   const popup = await page.locator('.judge-info-content').boundingBox()
   assert(popup.x >= 0 && popup.x + popup.width <= 390)
   await page.screenshot({ path: '/tmp/hsoj-problem-info-mobile.png', fullPage: true })
+  type = 'traditional'
+  config = { fileIO: { input: 'task.in', output: 'task.out' } }
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(theme => localStorage.setItem('oj.theme', theme), theme)
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await openPage()
+    const trigger = page.getByRole('button', { name: '本题使用文件 IO', exact: true })
+    assert(await trigger.isVisible())
+    assert.equal(await page.locator('.judge-info-trigger:not(.fileio-info-trigger)').count(), 0)
+    const icon = await trigger.boundingBox(), title = await page.locator('.problem-title-text').boundingBox()
+    assert(icon.x + icon.width <= title.x, 'file IO badge must precede the title')
+    await trigger.hover()
+    const tooltip = page.locator('.fileio-info-content')
+    await tooltip.waitFor()
+    assert.deepEqual(await tooltip.locator('code').allTextContents(), ['task.in', 'task.out'])
+    assert.match(await tooltip.innerText(), /程序必须从指定文件读取输入/)
+    await page.mouse.move(0, 0)
+    await trigger.focus()
+    await tooltip.waitFor()
+    await page.keyboard.press('Escape')
+    await tooltip.waitFor({ state: 'hidden' })
+    await page.screenshot({ path: `/tmp/hsoj-fileio-${theme}.png`, fullPage: true })
+  }
+  config = { ...config, wrap: { prepend: true } }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openPage()
+  assert.equal(await page.locator('.problem-title .judge-info-trigger').count(), 2, 'file IO and compile hints coexist')
+  await page.locator('.fileio-info-trigger').click()
+  await page.locator('.fileio-info-content').waitFor()
+  assert.deepEqual(await page.locator('.fileio-info-content code').allTextContents(), ['task.in', 'task.out'])
+  const fileIOPopup = await page.locator('.fileio-info-content').boundingBox()
+  assert(fileIOPopup.x >= 0 && fileIOPopup.x + fileIOPopup.width <= 390)
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.locator('.problem-title-text').click()
+  await page.locator('.fileio-info-content').waitFor({ state: 'hidden' })
+  await page.screenshot({ path: '/tmp/hsoj-fileio-mobile.png', fullPage: true })
+  config = {}
+  await openPage()
+  assert.equal(await page.locator('.fileio-info-trigger').count(), 0, 'ordinary stdin/stdout problems have no file IO badge')
   assert.deepEqual(errors, [])
-  console.log('Judge info: title-leading icon for interactive/communication guidance; no plain traditional icon; hover, keyboard, Escape, touch, themes and narrow screens')
+  console.log('Judge info: title-leading icon for interactive/communication guidance; file IO filenames and independent amber badge; no plain traditional icon; hover, keyboard, Escape, touch, themes and narrow screens')
 } finally { await browser.close() }

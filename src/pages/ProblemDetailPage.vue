@@ -307,6 +307,11 @@ onMounted(loadProblem)
         <div>
           <h1 class="problem-title">
             <JudgeConfigInfo
+              variant="fileIO"
+              :type="problem.currentRevision.typeCode"
+              :config="problem.currentRevision.typeConfig ?? {}"
+            />
+            <JudgeConfigInfo
               :type="problem.currentRevision.typeCode"
               :config="problem.currentRevision.typeConfig ?? {}"
             />

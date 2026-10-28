@@ -44,6 +44,9 @@ export default {
     addHeader: 'Add header',
     file: 'File reference',
     fileIO: 'File IO (redirect stdin/stdout)',
+    fileIOInfoTitle: 'File input/output required',
+    fileIOReadWriteHint:
+      'Read input from the specified file and write your answer to the specified output file.',
     fileIOInput: 'Input file name',
     fileIOOutput: 'Output file name',
     fileIOHint:
