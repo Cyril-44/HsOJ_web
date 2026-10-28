@@ -989,7 +989,8 @@ onBeforeRouteUpdate(
 
 watch(
   () => JSON.stringify(serializeDraftState()),
-  () => {
+  (snapshot) => {
+    if (isLoading.value || snapshot === draftBaseline) return
     coordinator.schedule()
   },
   { flush: 'post' },

@@ -98,11 +98,10 @@ function persistRecovery() {
 function accept(snapshot: TestdataSnapshot) {
   version.value = snapshot.version
   document.value = workspaceFromSnapshot(snapshot)
-  saved.value = workspaceSignature(document.value)
-  // 草稿里存的旧题型让位于题目当前类型（题型唯一来源：题目配置）。
-  // 先记 saved 再同步：题型差异计入 dirty，离开守卫才会把新题型落盘。
+  // 初始化时跟随当前题型，不因页面加载时的同步触发自动保存。
   if (props.problemType && document.value.typeCode !== props.problemType)
     document.value.typeCode = props.problemType as TestCaseType
+  saved.value = workspaceSignature(document.value)
 }
 
 async function load() {

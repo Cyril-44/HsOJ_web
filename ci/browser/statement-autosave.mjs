@@ -7,7 +7,7 @@ const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const user = { id: id(1), email: 'author@example.test', displayName: 'Author', role: 'admin', isActive: true, preferredLocale: 'zh-CN' }
 const token = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
 const bank = { id: id(2), slug: 'main', displayName: 'Main', kind: 'local', isEnabled: true, isPrimary: true }
-let snapshot = { id: id(3), slug: 'autosave-fixture', ownerId: user.id, bankId: bank.id, bank, version: 1, currentRevisionId: id(4), publishedRevisionId: id(4), permissions: { edit: true, assignPermissions: true }, tags: [], difficulty: 0, languages: ['14', '17', '20'].map(version => ({ language: 'cpp', version })), currentRevision: { id: id(4), revisionNo: 1, typeCode: 'traditional', typeConfig: {}, timeLimitMs: 1000, memoryLimitKb: 262144, state: 'active', publishedAt: new Date().toISOString(), branches: ['Default', 'English'].map(branch => ({ branch, language: 'en-US', title: `${branch} title`, statementMode: 'markdown', statement: `${branch} text` })) } }
+let snapshot = { id: id(3), slug: 'autosave-fixture', ownerId: user.id, bankId: bank.id, bank, version: 1, currentRevisionId: id(4), publishedRevisionId: id(4), permissions: { edit: true, assignPermissions: true }, tags: [], difficulty: 0, languages: ['14', '17', '20'].map(version => ({ language: 'cpp', version })), currentRevision: { id: id(4), revisionNo: 1, typeCode: 'traditional', typeConfig: { checker: { kind: 'default' } }, timeLimitMs: 1000, memoryLimitKb: 262144, state: 'active', publishedAt: new Date().toISOString(), branches: ['Default', 'English'].map(branch => ({ branch, language: 'en-US', title: `${branch} title`, statementMode: 'markdown', statement: `${branch} text` })) } }
 const writes = [], reads = [], errors = []
 let pending, failure = false
 const hold = () => { let started, release; const gate = { ready: new Promise(resolve => { started = resolve }), wait: new Promise(resolve => { release = resolve }), started: () => started(), release: () => release() }; pending = gate; return gate }
@@ -21,7 +21,8 @@ try {
   const path = pathname.slice(4)
   let data = { items: [] }
   if (method === 'GET') reads.push(path)
-  if (path === '/auth/me') data = user
+  if (path === '/security/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: { fixture: false } }, groups: ['read'], catalog: [{ id: 'fixture', group: 'read', action: 'read', version: 3, methods: ['GET', 'POST', 'PATCH'], pattern: '^/.*$', defaultEnabled: false }] }
+  else if (path === '/auth/me') data = user
   else if (path === '/auth/refresh') data = { user, accessToken: token }
   else if (path === '/auth/capabilities') data = { registrationEnabled: true }
   else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'global' }
@@ -29,6 +30,7 @@ try {
   else if (path === '/problem-banks') data = { items: [bank] }
   else if (path === '/problem-types') data = { items: [{ code: 'traditional', displayName: 'Traditional', isEnabled: true }] }
   else if (path === '/languages') data = { items: ['14', '17', '20'].map(version => ({ language: 'cpp', version })) }
+  else if (path === '/problems/autosave-fixture/editor/testdata') data = { version: snapshot.version, typeCode: 'interactive', subtaskMode: false, groups: [{ name: 'Default', scoringType: 'sum', score: 100, cases: [] }] }
   else if (path === '/problems/autosave-fixture/editor' && method === 'GET') data = structuredClone(snapshot)
   else if (path === '/problems/autosave-fixture/editor' && method === 'PATCH') {
    const body = request.postDataJSON(); writes.push({ path, body })
@@ -48,6 +50,16 @@ try {
  await page.goto(`${base}/problems/autosave-fixture/edit`)
  const title = page.locator('.statement-title-input'), tabs = page.locator('.editor-tabs [role=tab]')
  try { await title.waitFor() } catch (error) { console.error({ errors, reads, body: (await page.locator('body').innerText()).slice(0,4000) }); throw error }; assert(!reads.some(path => /\/(history|testdata|acl)(\/|$)/.test(path)))
+ await page.clock.fastForward(5000)
+ assert.equal(writes.length, 0, 'Opening an untouched editor must not autosave')
+ await tabs.nth(1).click()
+ await page.clock.fastForward(5000)
+ assert.equal(writes.length, 0, 'Viewing configuration must not autosave')
+ await tabs.nth(2).click()
+ await page.locator('.workspace-editor').waitFor()
+ await page.clock.fastForward(5000)
+ assert.equal(writes.length, 0, 'Initializing testdata must not autosave')
+ await tabs.nth(0).click()
  await title.fill('Captured title'); const gate = hold(); await page.clock.fastForward(2100); await gate.ready
  await title.fill('New text during save'); await title.evaluate(node => { node.focus(); node.setSelectionRange(4, 11) })
  const before = await title.evaluate(node => ({ start: node.selectionStart, end: node.selectionEnd }))
@@ -63,5 +75,5 @@ try {
  try { await (await publishedResponse).finished() } catch (error) { console.error({ writes, errors, body: (await page.locator('body').innerText()).slice(-3000) }); throw error }
  const publishedIndex = writes.findIndex(write => write.path.endsWith('/publish')); assert(publishedIndex > 0); assert.equal(writes[publishedIndex - 1].body.branches[0].title, 'Latest publication input')
  assert.equal(await title.inputValue(), 'Latest publication input'); assert.deepEqual(errors, [])
- console.log('Unified two-second queue preserves input/selection, retries failures, and publishes the newest saved revision')
+ console.log('Untouched editor/tab visits send no writes; unified two-second queue preserves input/selection, retries failures, and publishes the newest saved revision')
 } finally { await browser.close() }
