@@ -249,12 +249,19 @@ function turn(delta: number) {
   width: min(1100px, 96vw);
   height: 100dvh;
   max-height: 100dvh;
+  max-width: 100vw;
   margin: 0;
   padding: 20px;
   border: 0;
   background: var(--surface);
   color: var(--text);
   box-shadow: -8px 0 30px #0004;
+  overflow: hidden;
+}
+.revision-drawer[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 .revision-drawer::backdrop {
   background: #0009;
@@ -270,7 +277,22 @@ function turn(delta: number) {
 .history-columns {
   display: grid;
   grid-template-columns: minmax(200px, 27%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
   gap: 20px;
+}
+.history-header,
+.revision-drawer > p {
+  flex-shrink: 0;
+}
+.history-list,
+.history-preview {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 .history-list {
   display: flex;
@@ -279,6 +301,8 @@ function turn(delta: number) {
 }
 .history-list > button {
   display: grid;
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
   text-align: left;
   gap: 4px;
   padding: 10px;
@@ -292,8 +316,13 @@ function turn(delta: number) {
 .history-list small {
   opacity: 0.65;
 }
-.history-preview {
-  min-width: 0;
+.history-pages {
+  position: sticky;
+  bottom: 0;
+  flex-shrink: 0;
+  margin-top: auto;
+  padding: 8px 0;
+  background: var(--surface);
 }
 .history-tabs {
   justify-content: start;
@@ -314,10 +343,7 @@ footer {
 @media (max-width: 700px) {
   .history-columns {
     grid-template-columns: 1fr;
-  }
-  .history-list {
-    max-height: 30vh;
-    overflow: auto;
+    grid-template-rows: minmax(0, 30%) minmax(0, 1fr);
   }
 }
 </style>
