@@ -43,6 +43,20 @@ export type SubmissionPage = {
 }
 
 export const submissionApi = {
+  forkTemporary: (id: string, idempotencyKey: string) =>
+    unwrapResponse<{
+      typeCode: 'traditional' | 'interactive'
+      language: string
+      timeLimitMs: number
+      memoryLimitKb: number
+      files: TemporaryUploadedFile[]
+    }>(
+      http.post(
+        `/submissions/${encodeURIComponent(id)}/fork`,
+        {},
+        { timeout: 0, headers: { 'Idempotency-Key': idempotencyKey } },
+      ),
+    ),
   casePreviews: (
     id: string,
     revisionId: string,

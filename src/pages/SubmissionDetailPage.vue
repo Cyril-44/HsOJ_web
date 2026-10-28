@@ -314,6 +314,12 @@ async function downloadCompileOutput() {
           >
             {{ $t('problem.detail') }}
           </RouterLink>
+          <RouterLink
+            v-if="submission.temporary"
+            class="secondary"
+            :to="`/submissions/temporary/new?fork=${submission.id}`"
+            >{{ $t('fork.temporary') }}</RouterLink
+          >
           <ReasonAction
             v-if="submission.canRejudge !== false"
             :action-label="$t('submission.rejudge')"

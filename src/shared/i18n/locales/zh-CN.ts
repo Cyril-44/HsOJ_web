@@ -807,6 +807,7 @@ export default {
       submission_read: '提交与评测结果读取',
       translation_read: '翻译任务状态读取',
       submission_create: '提交程序',
+      temporary_fork: '复制临时提交',
       temporary_files: '临时提交批量上传',
       submission_rejudge: '重新评测',
       contest_submit: '比赛提交',
@@ -1299,6 +1300,17 @@ export default {
     subject: '对象',
     expires: '过期',
   },
+  fork: {
+    problem: '复制题目',
+    temporary: '复制临时提交',
+    copying: '正在复制…',
+    temporaryHint:
+      '已载入临时提交的数据和配置。请上传自己的代码；可以编辑或替换文件后重新测试。',
+    editFile: '编辑文件',
+    saveFile: '保存文件',
+    largeFile: '在线编辑最多支持 1 MiB；大文件请重新上传替换。',
+    textOnly: '只能在线编辑 UTF-8 文本文件。',
+  },
   temporarySubmission: {
     title: '新建临时提交',
     label: '临时提交',
@@ -1643,6 +1655,7 @@ export default {
     title: '文件历史',
     fileCount: '操作后共 {count} 个文件',
     actions: {
+      fork: '复制题目文件',
       upload: '上传文件',
       import: '从链接导入',
       extract: '解压文件',

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { NModal } from 'naive-ui'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { fileApi } from '../features/file/api'
 import { problemApi } from '../features/problem/api'
 import { submissionApi } from '../features/submission/api'
 import {
@@ -18,6 +19,7 @@ import LanguagePicker from '../features/problem/components/LanguagePicker.vue'
 import CodeEditor from '../shared/components/CodeEditor.vue'
 import { createIdempotencyKey, getApiErrorMessage } from '../shared/api/http'
 import { useNotificationMessage } from '../shared/notifications/notifications'
+const route = useRoute()
 const router = useRouter(),
   { t } = useI18n()
 const error = useNotificationMessage('error')
@@ -28,6 +30,18 @@ const files = ref<TemporaryUploadedFile[]>([]),
   sourceFileId = ref(''),
   selectedId = ref('')
 const pendingFiles = ref<File[]>([])
+const initializing = ref(false),
+  forkFailed = ref(false),
+  editOpen = ref(false),
+  editBusy = ref(false),
+  editText = ref(''),
+  editFile = ref<TemporaryUploadedFile | null>(null)
+let forkGeneration = 0
+const forkKeys = new Map<string, string>()
+const forkId = computed(() =>
+  typeof route.query.fork === 'string' ? route.query.fork : '',
+)
+
 let previousPayload = '',
   submitKey = ''
 const busy = ref(false),
@@ -65,6 +79,7 @@ const cases = computed(() =>
 const ready = computed(
   () =>
     !busy.value &&
+    !initializing.value &&
     !uploading.value &&
     pendingFiles.value.length === 0 &&
     !loading.value &&
@@ -101,10 +116,12 @@ async function loadLanguages() {
   }
 }
 async function upload(localFiles: File[] = [], urls: { url: string }[] = []) {
-  if (uploading.value || busy.value) return
+  if (uploading.value || busy.value || initializing.value) return false
+  const generation = forkGeneration
   uploading.value = true
   try {
     const result = await submissionApi.uploadTemporaryFiles(localFiles, urls)
+    if (generation !== forkGeneration) return false
     const next = mergeTemporaryFiles(files.value, result.items)
     // A completed batch changes local state atomically; failures preserve it.
     files.value = next
@@ -117,13 +134,16 @@ async function upload(localFiles: File[] = [], urls: { url: string }[] = []) {
     if (localFiles.length) pendingFiles.value = []
     linkOpen.value = false
     links.value = ''
+    return true
   } catch (cause) {
+    if (generation !== forkGeneration) return false
     error.value =
       cause instanceof Error && cause.message.startsWith('temporarySubmission.')
         ? t(cause.message)
         : getApiErrorMessage(cause)
+    return false
   } finally {
-    uploading.value = false
+    if (generation === forkGeneration) uploading.value = false
   }
 }
 async function chooseFiles(event: Event) {
@@ -167,7 +187,91 @@ async function submit() {
     busy.value = false
   }
 }
-onMounted(loadLanguages)
+async function loadFork() {
+  const id = forkId.value,
+    generation = ++forkGeneration
+  if (!id) {
+    initializing.value = false
+    return
+  }
+  initializing.value = true
+  forkFailed.value = false
+  try {
+    if (!forkKeys.has(id)) forkKeys.set(id, createIdempotencyKey())
+    const result = await submissionApi.forkTemporary(id, forkKeys.get(id)!)
+    if (generation !== forkGeneration) return
+    typeCode.value = result.typeCode
+    language.value = result.language
+    timeLimitMs.value = result.timeLimitMs
+    memoryMiB.value = result.memoryLimitKb / 1024
+    files.value = result.files
+    sourceFileId.value = ''
+    selectedId.value = result.files[0]?.fileId ?? ''
+  } catch (cause) {
+    if (generation === forkGeneration) {
+      forkFailed.value = true
+      error.value = getApiErrorMessage(cause)
+    }
+  } finally {
+    if (generation === forkGeneration) initializing.value = false
+  }
+}
+async function editSelected() {
+  const file = selected.value
+  const generation = forkGeneration
+  if (!file || file.size > 1048576 || editBusy.value || uploading.value) return
+  editBusy.value = true
+  try {
+    const blob = await fileApi.blob(file.fileId)
+    if (blob.size > 1048576) throw new Error(t('fork.largeFile'))
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(
+      await blob.arrayBuffer(),
+    )
+    if (generation !== forkGeneration || selected.value?.fileId !== file.fileId)
+      return
+    editFile.value = file
+    editText.value = text
+    editOpen.value = true
+  } catch (cause) {
+    if (generation !== forkGeneration) return
+    error.value =
+      cause instanceof TypeError
+        ? t('fork.textOnly')
+        : getApiErrorMessage(cause)
+  } finally {
+    if (generation === forkGeneration) editBusy.value = false
+  }
+}
+async function saveEditedFile() {
+  if (
+    !editFile.value ||
+    new TextEncoder().encode(editText.value).length > 1048576
+  ) {
+    error.value = t('fork.largeFile')
+    return
+  }
+  const file = new File([editText.value], editFile.value.name, {
+    type: 'text/plain',
+  })
+  if (await upload([file])) editOpen.value = false
+}
+watch(forkId, () => {
+  editOpen.value = false
+  editBusy.value = false
+  uploading.value = false
+  pendingFiles.value = []
+  files.value = []
+  sourceFileId.value = ''
+  selectedId.value = ''
+  void loadFork()
+})
+onBeforeUnmount(() => {
+  forkGeneration++
+})
+onMounted(() => {
+  void loadLanguages()
+  void loadFork()
+})
 </script>
 <template>
   <section class="page temporary-submission">
@@ -176,11 +280,25 @@ onMounted(loadLanguages)
     >
     <h1>{{ $t('temporarySubmission.title') }}</h1>
     <p class="muted">{{ $t('temporarySubmission.description') }}</p>
+    <p v-if="forkId" class="muted" role="status">
+      {{ initializing ? $t('fork.copying') : $t('fork.temporaryHint') }}
+      <button
+        v-if="forkFailed"
+        class="secondary"
+        type="button"
+        @click="loadFork"
+      >
+        {{ $t('common.retry') }}
+      </button>
+    </p>
     <form class="temporary-workspace card" @submit.prevent="submit">
       <div class="execution-options">
         <label
           >{{ $t('temporarySubmission.format')
-          }}<select v-model="typeCode" :disabled="busy || uploading">
+          }}<select
+            v-model="typeCode"
+            :disabled="busy || uploading || initializing"
+          >
             <option value="traditional">
               {{ $t('temporarySubmission.traditional') }}
             </option>
@@ -195,7 +313,7 @@ onMounted(loadLanguages)
             type="number"
             min="100"
             required
-            :disabled="busy"
+            :disabled="busy || initializing"
         /></label>
         <label
           >{{ $t('problem.memoryLimit') }} (MiB)<input
@@ -204,7 +322,7 @@ onMounted(loadLanguages)
             min="1"
             max="8192"
             required
-            :disabled="busy"
+            :disabled="busy || initializing"
         /></label>
         <span class="comparison-label"
           >{{ $t('temporarySubmission.checker') }}：{{
@@ -221,7 +339,7 @@ onMounted(loadLanguages)
           <LanguagePicker
             v-model="language"
             :problem="{ languages }"
-            :disabled="busy || loading"
+            :disabled="busy || loading || initializing"
             @change="language = $event"
           />
           <span class="submission-domain"
@@ -232,7 +350,7 @@ onMounted(loadLanguages)
           <button
             type="button"
             class="secondary"
-            :disabled="busy || uploading"
+            :disabled="busy || uploading || initializing"
             @click="fileInput?.click()"
           >
             {{
@@ -244,7 +362,7 @@ onMounted(loadLanguages)
           <button
             type="button"
             class="secondary"
-            :disabled="busy || uploading"
+            :disabled="busy || uploading || initializing"
             @click="linkOpen = true"
           >
             {{ $t('temporarySubmission.fromLink') }}
@@ -254,7 +372,7 @@ onMounted(loadLanguages)
             type="file"
             multiple
             hidden
-            :disabled="busy || uploading"
+            :disabled="busy || uploading || initializing"
             @change="chooseFiles"
           />
         </div>
@@ -302,7 +420,7 @@ onMounted(loadLanguages)
               v-if="!uploading"
               type="button"
               class="secondary"
-              :disabled="busy"
+              :disabled="busy || initializing"
               @click="upload(pendingFiles)"
             >
               {{ $t('common.retry') }}
@@ -325,7 +443,7 @@ onMounted(loadLanguages)
             <button
               type="button"
               class="remove-file"
-              :disabled="busy || uploading"
+              :disabled="busy || uploading || initializing"
               :aria-label="$t('temporarySubmission.removeCase')"
               @click="removeFile(item.fileId)"
             >
@@ -339,7 +457,7 @@ onMounted(loadLanguages)
               >{{ $t('temporarySubmission.sourceFile')
               }}<select
                 v-model="sourceFileId"
-                :disabled="busy"
+                :disabled="busy || initializing"
                 @change="selectedId = sourceFileId"
               >
                 <option
@@ -355,6 +473,26 @@ onMounted(loadLanguages)
             <span v-if="selected?.truncated" class="muted">{{
               $t('temporarySubmission.truncated')
             }}</span>
+          </div>
+          <div v-if="forkId && selected" class="file-edit-action">
+            <button
+              type="button"
+              class="secondary"
+              :disabled="
+                busy ||
+                uploading ||
+                initializing ||
+                editBusy ||
+                pendingFiles.length > 0 ||
+                selected.size > 1048576
+              "
+              :title="
+                selected.size > 1048576 ? $t('fork.largeFile') : undefined
+              "
+              @click="editSelected"
+            >
+              {{ editBusy ? $t('common.loading') : $t('fork.editFile') }}
+            </button>
           </div>
           <CodeEditor
             v-if="advanced && selected"
@@ -391,6 +529,52 @@ onMounted(loadLanguages)
         </div>
       </div>
     </form>
+    <NModal
+      v-model:show="editOpen"
+      preset="card"
+      :title="$t('fork.editFile') + ' · ' + (editFile?.name || '')"
+      class="temporary-file-editor"
+      :style="{ width: 'min(960px, calc(100vw - 32px))' }"
+      :closable="!uploading"
+      :mask-closable="!uploading"
+      :close-on-esc="!uploading"
+    >
+      <CodeEditor
+        v-if="advanced"
+        v-model="editText"
+        :read-only="uploading"
+        :language="
+          editFile && isTemporaryData(editFile.name)
+            ? 'plaintext'
+            : editorLanguage
+        "
+      />
+      <textarea
+        v-else
+        v-model="editText"
+        class="file-edit-text"
+        rows="16"
+        :aria-label="$t('fork.editFile')"
+        :disabled="uploading"
+      />
+      <div class="file-edit-buttons">
+        <button
+          type="button"
+          class="secondary"
+          :disabled="uploading"
+          @click="editOpen = false"
+        >
+          {{ $t('common.cancel') }}</button
+        ><button
+          type="button"
+          class="primary"
+          :disabled="uploading"
+          @click="saveEditedFile"
+        >
+          {{ uploading ? $t('common.loading') : $t('fork.saveFile') }}
+        </button>
+      </div>
+    </NModal>
     <NModal
       v-model:show="linkOpen"
       preset="card"
@@ -614,5 +798,27 @@ select {
   .comparison-label {
     margin-left: 0;
   }
+}
+
+.file-edit-action {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.file-edit-action button {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.file-edit-text {
+  width: 100%;
+  font-family: monospace;
+  resize: vertical;
+}
+.file-edit-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
 }
 </style>

@@ -15,7 +15,7 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
 import { availableContents, selectContent } from '../features/problem/statement'
 import { useUserNames } from '../shared/user-names/useUserNames'
-import { getApiErrorMessage } from '../shared/api/http'
+import { createIdempotencyKey, getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
@@ -80,6 +80,33 @@ const isRetracted = computed(
 )
 
 /** 出题人/管理员/被授权者才显示编辑入口（后端仍是真裁决方）。 */
+const forking = ref(false)
+let forkSource = '',
+  forkKey = ''
+async function forkProblem() {
+  if (!problem.value || forking.value) return
+  const location = route.fullPath
+  const source = `${problem.value.slug}:${problem.value.currentRevision.id}`
+  if (source !== forkSource) {
+    forkSource = source
+    forkKey = createIdempotencyKey()
+  }
+  forking.value = true
+  try {
+    const copy = await problemApi.fork(
+      problem.value.slug,
+      problem.value.currentRevision.id,
+      forkKey,
+    )
+    if (route.fullPath !== location) return
+    await router.push(domainPath(`/problems/${copy.slug}/edit`))
+  } catch (cause) {
+    if (route.fullPath !== location) return
+    errorMessage.value = getApiErrorMessage(cause)
+  } finally {
+    forking.value = false
+  }
+}
 const canManage = computed(
   () => !inContest.value && canManageProblem(problem.value, auth.user),
 )
@@ -410,6 +437,15 @@ onMounted(loadProblem)
             >
               {{ $t('common.edit') }}
             </RouterLink>
+            <button
+              v-if="canManage && !isRetracted"
+              type="button"
+              class="side-action side-action--fork"
+              :disabled="forking"
+              @click="forkProblem"
+            >
+              {{ forking ? $t('fork.copying') : $t('fork.problem') }}
+            </button>
             <!-- 翻译并入操作板块：方向由题目现状决定（补缺语言），双语言齐全时隐藏。 -->
             <button
               v-for="target in translateTargets"

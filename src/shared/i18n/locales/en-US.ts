@@ -845,6 +845,7 @@ export default {
       submission_read: 'Submission and result reads',
       translation_read: 'Translation status reads',
       submission_create: 'Program submissions',
+      temporary_fork: 'Fork temporary submissions',
       temporary_files: 'Temporary submission batch uploads',
       submission_rejudge: 'Rejudges',
       contest_submit: 'Contest submissions',
@@ -1368,6 +1369,18 @@ export default {
     subject: 'Subject',
     expires: 'Expires',
   },
+  fork: {
+    problem: 'Fork problem',
+    temporary: 'Fork temporary submission',
+    copying: 'Copying…',
+    temporaryHint:
+      'Test data and configuration loaded. Upload your own code; edit or replace files before testing.',
+    editFile: 'Edit file',
+    saveFile: 'Save file',
+    largeFile:
+      'Online editing supports up to 1 MiB; upload a replacement for larger files.',
+    textOnly: 'Only UTF-8 text files can be edited online.',
+  },
   temporarySubmission: {
     title: 'New temporary submission',
     label: 'Temporary submission',
@@ -1725,6 +1738,7 @@ export default {
     title: 'File history',
     fileCount: '{count} files after operation',
     actions: {
+      fork: 'Copy problem files',
       upload: 'Upload files',
       import: 'Import from URL',
       extract: 'Extract archive',

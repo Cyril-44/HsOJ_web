@@ -154,3 +154,7 @@ Monaco 使用同源 ES 模块和按需 Worker，不向页面安装全局 AMD `de
 以及每批一次验证。可用
 `BROWSER_RECAPTCHA_SITE_KEY=fixture bash ci/browser/run.sh ci/browser/temporary-submissions.mjs`
 验证启用验证码的流程。
+
+`ci/browser/forks.mjs` 使用本地接口 fixture 验证整题版本复制、失败重试保持幂等、
+仅临时提交可复制、数据与配置填充、完整文本编辑、取消/失败保留本地内容及独立文件引用。
+不会创建真实题目、提交或文件。

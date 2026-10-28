@@ -22,6 +22,14 @@ type List<T> = { items: T[] }
 type Paged<T> = { items: T[]; total: number; page: number; pageSize: number }
 
 export const problemApi = {
+  fork: (slug: string, revisionId: string, idempotencyKey: string) =>
+    unwrapResponse<ProblemDetail>(
+      http.post(
+        `/problems/${encodeURIComponent(slug)}/fork`,
+        { revisionId },
+        { timeout: 0, headers: { 'Idempotency-Key': idempotencyKey } },
+      ),
+    ),
   history: (
     slug: string,
     query: { page?: number; pageSize?: number; kind?: string } = {},
