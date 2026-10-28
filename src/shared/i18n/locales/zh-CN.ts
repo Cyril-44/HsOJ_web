@@ -1302,6 +1302,7 @@ export default {
     expires: '过期',
   },
   fork: {
+    slug: '新题号（slug）',
     problem: '复制题目',
     temporary: '复制临时提交',
     copying: '正在复制…',

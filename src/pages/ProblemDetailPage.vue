@@ -16,6 +16,7 @@ import StatementRenderer from '../features/problem/components/StatementRenderer.
 import { availableContents, selectContent } from '../features/problem/statement'
 import { useUserNames } from '../shared/user-names/useUserNames'
 import { createIdempotencyKey, getApiErrorMessage } from '../shared/api/http'
+import { validateSlug } from '../shared/forms/validation'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
@@ -81,12 +82,23 @@ const isRetracted = computed(
 
 /** 出题人/管理员/被授权者才显示编辑入口（后端仍是真裁决方）。 */
 const forking = ref(false)
+const forkDialog = ref<HTMLDialogElement | null>(null)
+const forkSlug = ref('')
+const forkError = ref('')
 let forkSource = '',
   forkKey = ''
+function openFork() {
+  forkSlug.value = ''
+  forkError.value = ''
+  forkDialog.value?.showModal()
+}
 async function forkProblem() {
   if (!problem.value || forking.value) return
+  const target = forkSlug.value.trim()
+  forkError.value = validateSlug(target) ?? ''
+  if (forkError.value) return
   const location = route.fullPath
-  const source = `${problem.value.slug}:${problem.value.currentRevision.id}`
+  const source = `${problem.value.slug}:${problem.value.currentRevision.id}:${target}`
   if (source !== forkSource) {
     forkSource = source
     forkKey = createIdempotencyKey()
@@ -96,13 +108,15 @@ async function forkProblem() {
     const copy = await problemApi.fork(
       problem.value.slug,
       problem.value.currentRevision.id,
+      target,
       forkKey,
     )
     if (route.fullPath !== location) return
+    forkDialog.value?.close()
     await router.push(domainPath(`/problems/${copy.slug}/edit`))
   } catch (cause) {
     if (route.fullPath !== location) return
-    errorMessage.value = getApiErrorMessage(cause)
+    forkError.value = getApiErrorMessage(cause)
   } finally {
     forking.value = false
   }
@@ -442,7 +456,7 @@ onMounted(loadProblem)
               type="button"
               class="side-action side-action--fork"
               :disabled="forking"
-              @click="forkProblem"
+              @click="openFork"
             >
               {{ forking ? $t('fork.copying') : $t('fork.problem') }}
             </button>
@@ -593,10 +607,84 @@ onMounted(loadProblem)
         </aside>
       </div>
     </template>
+    <dialog
+      ref="forkDialog"
+      class="problem-fork-dialog"
+      :aria-label="$t('fork.problem')"
+      @cancel="forking && $event.preventDefault()"
+    >
+      <form novalidate @submit.prevent="forkProblem">
+        <h2>{{ $t('fork.problem') }}</h2>
+        <label for="fork-target-slug">{{ $t('fork.slug') }}</label>
+        <input
+          id="fork-target-slug"
+          v-model="forkSlug"
+          autofocus
+          maxlength="128"
+          autocapitalize="off"
+          spellcheck="false"
+          :placeholder="`${slug.slice(0, 110)}_copy`"
+          :disabled="forking"
+          :aria-invalid="Boolean(forkError)"
+          :aria-describedby="forkError ? 'fork-slug-error' : undefined"
+          @input="forkError = ''"
+        />
+        <p
+          v-if="forkError"
+          id="fork-slug-error"
+          class="error-text"
+          role="alert"
+        >
+          {{ forkError }}
+        </p>
+        <div class="fork-dialog-actions">
+          <button
+            type="button"
+            class="secondary"
+            :disabled="forking"
+            @click="forkDialog?.close()"
+          >
+            {{ $t('common.cancel') }}
+          </button>
+          <button type="submit" class="primary" :disabled="forking">
+            {{ forking ? $t('fork.copying') : $t('fork.problem') }}
+          </button>
+        </div>
+      </form>
+    </dialog>
   </section>
 </template>
 
 <style scoped>
+.problem-fork-dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 18px 44px #0005;
+}
+.problem-fork-dialog::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+.problem-fork-dialog form {
+  display: grid;
+  gap: 12px;
+}
+.problem-fork-dialog h2,
+.problem-fork-dialog p {
+  margin: 0;
+}
+.problem-fork-dialog input[aria-invalid='true'] {
+  border-color: var(--danger, #ef4444);
+}
+.fork-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
 .problem-title {
   display: flex;
   align-items: baseline;

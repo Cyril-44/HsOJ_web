@@ -1371,6 +1371,7 @@ export default {
     expires: 'Expires',
   },
   fork: {
+    slug: 'New problem ID (slug)',
     problem: 'Fork problem',
     temporary: 'Fork temporary submission',
     copying: 'Copying…',

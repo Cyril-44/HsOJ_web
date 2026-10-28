@@ -22,11 +22,16 @@ type List<T> = { items: T[] }
 type Paged<T> = { items: T[]; total: number; page: number; pageSize: number }
 
 export const problemApi = {
-  fork: (slug: string, revisionId: string, idempotencyKey: string) =>
+  fork: (
+    slug: string,
+    revisionId: string,
+    targetSlug: string,
+    idempotencyKey: string,
+  ) =>
     unwrapResponse<ProblemDetail>(
       http.post(
         `/problems/${encodeURIComponent(slug)}/fork`,
-        { revisionId },
+        { revisionId, slug: targetSlug },
         { timeout: 0, headers: { 'Idempotency-Key': idempotencyKey } },
       ),
     ),
