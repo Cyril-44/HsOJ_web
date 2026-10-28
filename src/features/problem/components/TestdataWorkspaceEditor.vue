@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { TestdataDocument } from '../testdata-workspace'
+import { switchSubtaskMode, type TestdataDocument } from '../testdata-workspace'
 import type { DraftGroup, DraftCase } from '../testdata-draft'
 import {
   createDraftCase,
@@ -65,7 +65,6 @@ const recordInteraction = computed({
 })
 const total = computed(() => countCases(model.value.groups))
 let pendingGroup: DraftGroup | undefined
-let activeGroupName = ''
 /** 文件树拖入：分组卡片与小方格都是放置目标（pointer-drag 由树发起）。 */
 const dropHint = ref<number | null>(null)
 const dropCaseHint = ref<string | null>(null)
@@ -167,6 +166,7 @@ onBeforeUnmount(() => {
 /** Escape 先收浮层（右键菜单/确认气泡），再放弃当前编辑（焦点需在本编辑器内）。 */
 const rootEl = ref<HTMLElement | null>(null)
 function onKeydown(event: KeyboardEvent) {
+  if (selected.value && saving.value.has(selected.value.key)) return
   if (event.key !== 'Escape') return
   if (caseMenu.value || pendingDelete.value) {
     caseMenu.value = null
@@ -180,14 +180,8 @@ function onKeydown(event: KeyboardEvent) {
   discard()
 }
 
-function toggleSubtasks() {
-  if (!model.value.subtaskMode)
-    model.value.groups = [
-      createDraftGroup({
-        name: 'default',
-        cases: model.value.groups.flatMap((g) => g.cases),
-      }),
-    ]
+function toggleSubtasks(event: Event) {
+  switchSubtaskMode(model.value, (event.target as HTMLInputElement).checked)
 }
 function otherGroupNames(group: DraftGroup): string[] {
   return model.value.groups
@@ -251,7 +245,10 @@ function addCase(group: DraftGroup) {
     expectedOutput: { text: '' },
   })
   pendingGroup = group
-  caseNo.value = group.cases.length + 1
+  caseNo.value =
+    group.cases.length +
+    1 +
+    [...saving.value.values()].filter((pending) => pending === group).length
   void open(item)
 }
 /**
@@ -260,7 +257,8 @@ function addCase(group: DraftGroup) {
  * 原本引用文件的编辑沿用原路径（同名覆盖语义：新记录入树、面板侧由
  * 宿主刷新；旧记录仍可被后端删除清理，此处只写新）。
  */
-const saving = ref(false)
+const saving = ref(new Map<string, DraftGroup | undefined>())
+type CaseSaveContext = { slug: string; groupName: string; caseNo: number }
 
 const selectedCaseKeys = ref<Set<string>>(new Set())
 const groupSelection = computed(() => {
@@ -435,53 +433,50 @@ function countReferences(fileId: string): number {
   return count
 }
 async function close() {
-  if (uploading.value || saving.value) return
   const item = selected.value
-  if (!pendingGroup && item && snapshot) {
-    // 编辑既有测试点：内联文本同样回存（沿用原路径或按所在分组自动命名）。
-    const group = model.value.groups.find((g) =>
-      g.cases.some((c) => c.key === item.key),
-    )
-    activeGroupName = group?.name ?? ''
-    saving.value = true
-    try {
-      await persistAssetText(item.input, 'input')
-      await persistAssetText(item.expectedOutput, 'answer')
-    } finally {
-      saving.value = false
-    }
+  if (!item || uploading.value || saving.value.has(item.key)) return
+  const group = pendingGroup
+  const context: CaseSaveContext = {
+    slug: props.slug,
+    groupName:
+      group?.name ??
+      model.value.groups.find((group) =>
+        group.cases.some((other) => other.key === item.key),
+      )?.name ??
+      '',
+    caseNo: caseNo.value,
   }
-  if (pendingGroup && item) {
+  saving.value = new Map(saving.value).set(item.key, group)
+  try {
     if (
-      ![item.input, item.expectedOutput].some(
+      !group ||
+      [item.input, item.expectedOutput].some(
         (asset) => asset?.fileId || (asset?.text?.length ?? 0) > 0,
       )
     ) {
+      await persistAssetText(item.input, 'input', context)
+      await persistAssetText(item.expectedOutput, 'answer', context)
+      if (group && model.value.groups.includes(group)) group.cases.push(item)
+    }
+    // Another testcase can be edited while this one waits for its file writes.
+    if (selected.value?.key === item.key) {
       snapshot = undefined
       pendingGroup = undefined
       selected.value = undefined
-      selected.value = undefined
-      return
     }
-    saving.value = true
-    try {
-      await persistAssetText(item.input, 'input')
-      await persistAssetText(item.expectedOutput, 'answer')
-    } finally {
-      saving.value = false
-    }
-    pendingGroup.cases.push(item)
+  } finally {
+    const next = new Map(saving.value)
+    next.delete(item.key)
+    saving.value = next
   }
-  snapshot = undefined
-  pendingGroup = undefined
-  selected.value = undefined
 }
 async function persistAssetText(
   asset: TestAsset | undefined,
   role: 'input' | 'answer',
+  context: CaseSaveContext,
 ) {
   if (!asset || asset.fileId !== undefined || !asset.text) return
-  if (!props.slug) return
+  if (!context.slug) return
   const prior = originalPaths.get(asset)
   const priorPath = role === 'input' ? prior?.input : prior?.answer
   const priorId = role === 'input' ? prior?.inputId : prior?.answerId
@@ -489,14 +484,13 @@ async function persistAssetText(
   // 其他用例仍指旧 id。改为唯一自动命名；旧文件保留给其余引用。
   const shared = priorId !== undefined && countReferences(priorId) > 1
   const name = !shared
-    ? (priorPath ??
-      autoAssetName(pendingGroup?.name ?? activeGroupName, caseNo.value, role))
-    : uniqueAutoName(role)
+    ? (priorPath ?? autoAssetName(context.groupName, context.caseNo, role))
+    : uniqueAutoName(role, context)
   const slash = name.lastIndexOf('/')
   const dir = slash >= 0 ? name.slice(0, slash) : ''
   const base = slash >= 0 ? name.slice(slash + 1) : name
   try {
-    const [entry] = await problemFilesApi.upload(props.slug, [
+    const [entry] = await problemFilesApi.upload(context.slug, [
       { file: new File([asset.text], base), dir },
     ])
     ;(asset as { fileId?: string; text?: string }).fileId = entry.id
@@ -505,7 +499,7 @@ async function persistAssetText(
     if (priorId && priorId !== entry.id && countReferences(priorId) === 0) {
       try {
         await problemFilesApi.removeMany(
-          props.slug,
+          context.slug,
           [priorId],
           '清理已替换的测试文件',
         )
@@ -519,12 +513,8 @@ async function persistAssetText(
   }
 }
 /** 分叉场景的唯一命名：组名-序号-短随机.in/.ans，避免与现有路径撞车。 */
-function uniqueAutoName(role: 'input' | 'answer') {
-  const base = autoAssetName(
-    pendingGroup?.name ?? activeGroupName,
-    caseNo.value,
-    role,
-  )
+function uniqueAutoName(role: 'input' | 'answer', context: CaseSaveContext) {
+  const base = autoAssetName(context.groupName, context.caseNo, role)
   const slash = base.lastIndexOf('/')
   const dir = slash >= 0 ? base.slice(0, slash + 1) : ''
   const stem = slash >= 0 ? base.slice(slash + 1) : base
@@ -738,7 +728,7 @@ watch(
       }}</span>
       <label class="toolbar-field toolbar-field--check subtask-toggle"
         ><input
-          v-model="model.subtaskMode"
+          :checked="model.subtaskMode"
           type="checkbox"
           @change="toggleSubtasks"
         />{{ $t('testdataWorkspace.subtasks') }}</label
@@ -1101,6 +1091,99 @@ watch(
               class="case-expand"
               @click.stop
             >
+              <div
+                class="case-expand-content"
+                :inert="saving.has(selected!.key)"
+                :aria-busy="saving.has(selected!.key)"
+              >
+                <div class="case-expand-head">
+                  <strong class="mono">{{
+                    $t('testdataWorkspace.caseExpanded', { n: caseNo })
+                  }}</strong>
+                  <span class="case-expand-actions">
+                    <button
+                      type="button"
+                      class="case-head-btn case-head-btn--discard"
+                      :disabled="uploading"
+                      @click="discard"
+                    >
+                      {{ $t('testdata.discard') }}
+                    </button>
+                    <button
+                      type="button"
+                      class="case-head-btn case-head-btn--done"
+                      :disabled="uploading"
+                      @click="close"
+                    >
+                      {{ $t('testdata.done') }}
+                    </button>
+                  </span>
+                </div>
+                <label
+                  v-if="model.typeCode === 'interactive'"
+                  class="record-interaction"
+                  :title="t('workspaceUpdates.recordHint')"
+                >
+                  <input v-model="recordInteraction" type="checkbox" />{{
+                    t('workspaceUpdates.recordInteraction')
+                  }}
+                </label>
+                <label v-if="model.typeCode === 'output_only' && selected">
+                  {{ t('outputAnswers.submissionFile') }}
+                  <input
+                    :value="selected.config?.submissionFile ?? ''"
+                    :placeholder="t('outputAnswers.defaultName')"
+                    @input="
+                      setSubmissionFile(
+                        ($event.target as HTMLInputElement).value,
+                      )
+                    "
+                  />
+                </label>
+                <div class="asset-grid">
+                  <TestdataAssetEditor
+                    :key="selected!.key + 'input'"
+                    v-model="selected!.input"
+                    :slug="slug"
+                    :label="$t('testdata.caseInput')"
+                    @busy="busy"
+                  />
+                  <TestdataAssetEditor
+                    :key="selected!.key + 'output'"
+                    v-model="selected!.expectedOutput"
+                    :slug="slug"
+                    :label="$t('testdata.caseOutput')"
+                    @busy="busy"
+                  />
+                </div>
+              </div>
+              <div
+                v-if="saving.has(selected!.key)"
+                class="testdata-saving-overlay"
+                role="status"
+                :aria-label="$t('testdataWorkspace.savingCase')"
+                @click.stop
+                @wheel.prevent
+                @touchmove.prevent
+              >
+                <span class="testdata-saving-spinner" aria-hidden="true" />
+                <span>{{ $t('testdataWorkspace.savingCase') }}</span>
+              </div>
+            </div>
+          </Transition>
+        </template>
+        <!-- 新增中的测试点（pendingGroup 尚未 push）：展开区在列表尾部 -->
+        <Transition name="case-expand">
+          <div
+            v-if="selected && pendingGroup === group"
+            class="case-expand"
+            @click.stop
+          >
+            <div
+              class="case-expand-content"
+              :inert="saving.has(selected!.key)"
+              :aria-busy="saving.has(selected!.key)"
+            >
               <div class="case-expand-head">
                 <strong class="mono">{{
                   $t('testdataWorkspace.caseExpanded', { n: caseNo })
@@ -1160,72 +1243,17 @@ watch(
                 />
               </div>
             </div>
-          </Transition>
-        </template>
-        <!-- 新增中的测试点（pendingGroup 尚未 push）：展开区在列表尾部 -->
-        <Transition name="case-expand">
-          <div
-            v-if="selected && pendingGroup === group"
-            class="case-expand"
-            @click.stop
-          >
-            <div class="case-expand-head">
-              <strong class="mono">{{
-                $t('testdataWorkspace.caseExpanded', { n: caseNo })
-              }}</strong>
-              <span class="case-expand-actions">
-                <button
-                  type="button"
-                  class="case-head-btn case-head-btn--discard"
-                  :disabled="uploading"
-                  @click="discard"
-                >
-                  {{ $t('testdata.discard') }}
-                </button>
-                <button
-                  type="button"
-                  class="case-head-btn case-head-btn--done"
-                  :disabled="uploading"
-                  @click="close"
-                >
-                  {{ $t('testdata.done') }}
-                </button>
-              </span>
-            </div>
-            <label
-              v-if="model.typeCode === 'interactive'"
-              class="record-interaction"
-              :title="t('workspaceUpdates.recordHint')"
+            <div
+              v-if="saving.has(selected!.key)"
+              class="testdata-saving-overlay"
+              role="status"
+              :aria-label="$t('testdataWorkspace.savingCase')"
+              @click.stop
+              @wheel.prevent
+              @touchmove.prevent
             >
-              <input v-model="recordInteraction" type="checkbox" />{{
-                t('workspaceUpdates.recordInteraction')
-              }}
-            </label>
-            <label v-if="model.typeCode === 'output_only' && selected">
-              {{ t('outputAnswers.submissionFile') }}
-              <input
-                :value="selected.config?.submissionFile ?? ''"
-                :placeholder="t('outputAnswers.defaultName')"
-                @input="
-                  setSubmissionFile(($event.target as HTMLInputElement).value)
-                "
-              />
-            </label>
-            <div class="asset-grid">
-              <TestdataAssetEditor
-                :key="selected!.key + 'input'"
-                v-model="selected!.input"
-                :slug="slug"
-                :label="$t('testdata.caseInput')"
-                @busy="busy"
-              />
-              <TestdataAssetEditor
-                :key="selected!.key + 'output'"
-                v-model="selected!.expectedOutput"
-                :slug="slug"
-                :label="$t('testdata.caseOutput')"
-                @busy="busy"
-              />
+              <span class="testdata-saving-spinner" aria-hidden="true" />
+              <span>{{ $t('testdataWorkspace.savingCase') }}</span>
             </div>
           </div>
         </Transition>
@@ -1312,6 +1340,42 @@ watch(
   </div>
 </template>
 <style scoped>
+.testdata-saving-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: rgb(0 0 0 / 60%);
+  color: #fff;
+  text-shadow: 0 1px 4px #0009;
+}
+.case-expand-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.testdata-saving-spinner {
+  width: 42px;
+  height: 42px;
+  border: 4px solid #fff4;
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: testdata-saving-spin 0.8s linear infinite;
+}
+@keyframes testdata-saving-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .testdata-saving-spinner {
+    animation: none;
+  }
+}
 .workspace-editor,
 .group-card,
 .case-window {
@@ -1533,6 +1597,7 @@ watch(
   margin-bottom: 6px;
 }
 .case-expand {
+  position: relative;
   margin: 4px 0;
   padding: 10px 12px;
   border: 1px solid var(--border);

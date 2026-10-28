@@ -10,10 +10,76 @@ import {
   workspacePayload,
   workspaceFromSnapshot,
   workspaceSignature,
+  switchSubtaskMode,
   type TestdataSnapshot,
 } from './testdata-workspace'
-import { createDraftCase } from './testdata-draft'
+import { createDraftCase, createDraftGroup } from './testdata-draft'
 describe('testdata workspace', () => {
+  it('converts only the empty default placeholder in both directions', () => {
+    for (const name of ['default', 'Default']) {
+      const draft = emptyWorkspace()
+      const group = draft.groups[0]
+      group.name = name
+      switchSubtaskMode(draft, true)
+      expect(draft.subtaskMode).toBe(true)
+      expect(group.name).toBe('Subtask 1')
+      expect(group.scoringType).toBe('group_min')
+      switchSubtaskMode(draft, false)
+      expect(draft.subtaskMode).toBe(false)
+      expect(group.name).toBe('Default')
+      expect(group.scoringType).toBe('sum')
+      expect(draft.groups[0]).toBe(group)
+    }
+  })
+  it('keeps named groups, populated groups and their settings when switching', () => {
+    const draft = emptyWorkspace()
+    draft.groups[0].name = 'Custom'
+    draft.groups[0].score = 17
+    draft.groups[0].timeLimitMs = 2345
+    switchSubtaskMode(draft, true)
+    expect(draft.groups[0]).toMatchObject({
+      name: 'Custom',
+      scoringType: 'sum',
+      score: 17,
+      timeLimitMs: 2345,
+    })
+    switchSubtaskMode(draft, false)
+    expect(draft.groups[0].name).toBe('Custom')
+    draft.groups[0].name = 'Default'
+    draft.groups[0].cases.push(createDraftCase({ input: { text: 'data' } }))
+    switchSubtaskMode(draft, true)
+    expect(draft.groups[0].name).toBe('Default')
+    expect(draft.groups[0].scoringType).toBe('sum')
+    draft.groups[0].name = 'Subtask 1'
+    draft.groups[0].scoringType = 'group_min'
+    switchSubtaskMode(draft, false)
+    expect(draft.groups[0]).toMatchObject({
+      name: 'Subtask 1',
+      scoringType: 'group_min',
+      score: 17,
+    })
+  })
+  it('merges multiple subtasks into a default Sum group without losing cases', () => {
+    const draft = emptyWorkspace()
+    const cases = [
+      createDraftCase({ input: { fileId: 'input-1' } }),
+      createDraftCase({ expectedOutput: { text: 'answer' } }),
+    ]
+    draft.groups = cases.map((item, index) =>
+      createDraftGroup({
+        name: `Subtask ${index + 1}`,
+        scoringType: 'group_min',
+        cases: [item],
+      }),
+    )
+    switchSubtaskMode(draft, false)
+    expect(draft.groups).toHaveLength(1)
+    expect(draft.groups[0]).toMatchObject({
+      name: 'Default',
+      scoringType: 'sum',
+      cases,
+    })
+  })
   it('uses byte length and excludes exactly 1 KiB', () => {
     expect(previewable('')).toBe(true)
     expect(previewable('a'.repeat(1023))).toBe(true)

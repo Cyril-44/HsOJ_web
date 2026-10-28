@@ -96,6 +96,7 @@ export default {
     failed: '复制失败，请检查浏览器剪贴板权限。',
   },
   testdataWorkspace: {
+    savingCase: '正在保存测试点…',
     groupOverride: '该 Subtask 显式设置了此值（实心显示）',
     groupInherited: '继承：实际生效 {value}',
     caseExpanded: '测试点 #{n}',

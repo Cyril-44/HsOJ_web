@@ -539,9 +539,16 @@ defineExpose({ leave, dirty, paused, draggedFiles, applyDroppedFiles })
   border-bottom: 1px solid var(--border);
 }
 .testdata-split :deep(.split-pane__divider) {
-  flex-basis: 3px;
+  flex-basis: 12px;
   margin: 0 4px;
-  border-radius: 0;
+}
+.testdata-split :deep(.split-pane__divider::after) {
+  content: '';
+  position: relative;
+  width: 4px;
+  height: 36px;
+  border-radius: 2px;
+  background: var(--primary);
 }
 @media (max-width: 899px) {
   .testdata-editor-col {

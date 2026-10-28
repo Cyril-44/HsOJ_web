@@ -105,6 +105,7 @@ export default {
     failed: 'Could not copy. Check browser clipboard permissions.',
   },
   testdataWorkspace: {
+    savingCase: 'Saving testcase…',
     groupOverride: 'Explicitly set on this subtask (solid display)',
     groupInherited: 'Inherited: effective value {value}',
     caseExpanded: 'Case #{n}',

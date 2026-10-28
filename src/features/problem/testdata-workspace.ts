@@ -74,6 +74,29 @@ export function emptyWorkspace(): TestdataDocument {
     groups: [createDraftGroup({ name: 'default' })],
   }
 }
+export function switchSubtaskMode(
+  document: TestdataDocument,
+  enabled: boolean,
+) {
+  document.subtaskMode = enabled
+  const group = document.groups[0]
+  if (document.groups.length === 1 && group.cases.length === 0) {
+    const defaultName = enabled
+      ? group.name.toLowerCase() === 'default'
+      : group.name === 'Subtask 1'
+    if (defaultName) {
+      group.name = enabled ? 'Subtask 1' : 'Default'
+      group.scoringType = enabled ? 'group_min' : 'sum'
+    }
+  }
+  if (!enabled && document.groups.length > 1)
+    document.groups = [
+      createDraftGroup({
+        name: 'Default',
+        cases: document.groups.flatMap((group) => group.cases),
+      }),
+    ]
+}
 export function workspacePayload(document: TestdataDocument) {
   const groups = serializeDraft(document.groups)
   for (const [index, group] of groups.entries()) {
