@@ -332,7 +332,10 @@ async function downloadCompileOutput() {
       </div>
 
       <p v-if="resultsHidden" class="card contest-result-notice" role="status">
-        {{ $t('contest.resultsHidden') }}
+        <strong>{{
+          $t(`contest.compilation.${revision?.compilationStatus || 'pending'}`)
+        }}</strong
+        ><span>{{ $t('contest.resultsHidden') }}</span>
       </p>
       <p v-else-if="submission.caseFilesAvailable === false" class="muted">
         {{ $t('contest.caseFilesHidden') }}

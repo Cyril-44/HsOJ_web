@@ -102,8 +102,6 @@ export type ContestSubmitRequest = {
   language: string
   source: string
   partnerSource?: string
-  openSource?: boolean
-  teamId?: string
   reason?: string
 }
 
@@ -116,6 +114,8 @@ export type ScoreboardFreeze = {
 }
 
 export type ScoreboardProblemEntry = {
+  submissionId?: string
+  runtimeMs: number
   label: string
   score: number
   isSolved?: boolean
@@ -127,6 +127,7 @@ export type ScoreboardProblemEntry = {
 }
 
 export type ScoreboardEntry = {
+  runtimeMs: number
   rank: number
   userId: string
   displayName?: string

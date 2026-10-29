@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { contestApi } from '../features/contest/api'
 import { contestProblemPath } from '../features/contest/rules'
 import type { ContestRules } from '../features/contest/types'
+import ContestSubmissions from '../features/contest/components/ContestSubmissions.vue'
 import ContestScoreboard from '../features/contest/components/ContestScoreboard.vue'
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
@@ -38,6 +39,7 @@ const state = computed(() =>
 const tabs = computed(() => [
   'intro',
   'problems',
+  'submissions',
   ...(contest.value?.permissions?.scoreboard ? ['scoreboard'] : []),
 ])
 const activeTab = computed(() =>
@@ -289,6 +291,10 @@ watch(id, () => {
               >
             </div>
           </template>
+          <ContestSubmissions
+            v-else-if="activeTab === 'submissions'"
+            :contest-id="contest.id"
+          />
           <ContestScoreboard
             v-else-if="activeTab === 'scoreboard'"
             :domain-id="contest.domainId"
@@ -335,6 +341,8 @@ watch(id, () => {
 }
 .contest-tabs {
   display: flex;
+  overflow-x: auto;
+  white-space: nowrap;
   border-bottom: 1px solid var(--border);
   padding: 0 20px;
 }

@@ -116,6 +116,8 @@ export type SubmissionRevision = {
   isOpenSource: boolean
   requestedBy: string
   reason?: string
+  compilationStatus?: 'pending' | 'compiling' | 'succeeded' | 'failed'
+  compilationFinishedAt?: string
   status: SubmissionStatus
   verdict: string
   verdictCode?: SubmissionVerdict

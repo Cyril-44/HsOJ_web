@@ -22,7 +22,7 @@ describe('scoreboardPolicy', () => {
     expect(after.refreshIntervalMs).toBeNull()
   })
 
-  it('csp：进行中隐藏榜单，管理员除外；赛后放榜', () => {
+  it('csp：赛前及赛中对所有身份隐藏榜单，赛后放榜', () => {
     const during = scoreboardPolicy('csp', timing, {
       now: new Date('2026-01-01T10:00:00Z'),
     })
@@ -31,7 +31,7 @@ describe('scoreboardPolicy', () => {
       now: new Date('2026-01-01T10:00:00Z'),
       isManager: true,
     })
-    expect(asManager.visibility).toBe('live')
+    expect(asManager.visibility).toBe('hidden-until-end')
     const after = scoreboardPolicy('csp', timing, {
       now: new Date('2026-01-01T14:00:00Z'),
     })

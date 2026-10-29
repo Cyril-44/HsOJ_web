@@ -1,3 +1,4 @@
+import type { SubmissionListQuery, SubmissionPage } from '../submission/api'
 import type { ProblemDetail } from '../problem/types'
 import { answerForm } from '../submission/answer-files'
 import { http, unwrapResponse } from '../../shared/api/http'
@@ -12,6 +13,18 @@ import type {
 } from './types'
 
 export const contestApi = {
+  submissions: (
+    id: string,
+    query: Pick<
+      SubmissionListQuery,
+      'page' | 'pageSize' | 'q' | 'user' | 'problemSlug'
+    > = {},
+  ) =>
+    unwrapResponse<SubmissionPage>(
+      http.get(`/contests/${encodeURIComponent(id)}/submissions`, {
+        params: query,
+      }),
+    ),
   submitAnswers: (
     contestId: string,
     metadata: { problemLabel: string },

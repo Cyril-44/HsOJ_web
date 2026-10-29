@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ContestProblemSearch from '../features/contest/components/ContestProblemSearch.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { contestApi } from '../features/contest/api'
@@ -44,6 +45,13 @@ const form = ref({
   ] as ContestProblem[],
   reason: '',
 })
+const formatDialog = ref<HTMLDialogElement | null>(null)
+const helpFormat = ref<ContestFormat>('fully_open')
+function showFormat(format: ContestFormat) {
+  helpFormat.value = format
+  formatDialog.value?.showModal()
+}
+onBeforeUnmount(() => formatDialog.value?.close())
 let hydrating = false
 watch(
   () => form.value.format,
@@ -168,10 +176,31 @@ async function save() {
             :placeholder="$t('contest.descriptionPlaceholder')"
           />
         </label>
+        <div class="format-options" :aria-label="$t('contest.formatHelp')">
+          <button
+            v-for="format in contestFormats"
+            :key="format"
+            :class="{ active: form.format === format }"
+            type="button"
+            @click="showFormat(format)"
+          >
+            {{ $t(`contest.format.${format}`) }}
+            <span aria-hidden="true">ⓘ</span>
+          </button>
+        </div>
         <div class="contest-form-grid">
           <label
-            >{{ $t('contest.formatLabel')
-            }}<select v-model="form.format">
+            ><span class="field-heading"
+              >{{ $t('contest.formatLabel')
+              }}<button
+                type="button"
+                class="format-info"
+                :aria-label="$t('contest.formatHelp')"
+                @click="showFormat(form.format)"
+              >
+                i
+              </button></span
+            ><select v-model="form.format">
               <option
                 v-for="format in contestFormats"
                 :key="format"
@@ -267,7 +296,7 @@ async function save() {
             /></label>
             <label
               >{{ $t('contest.problemSlug')
-              }}<input v-model="item.problemSlug" required
+              }}<ContestProblemSearch v-model="item.problemSlug"
             /></label>
             <label
               >{{ $t('contest.points')
@@ -307,16 +336,104 @@ async function save() {
       </fieldset>
     </form>
     <div v-else class="card status-card">{{ $t('contest.editForbidden') }}</div>
+    <dialog
+      ref="formatDialog"
+      class="format-dialog"
+      :aria-label="$t('contest.formatHelp')"
+      @click="
+        (event) => {
+          if (event.target === formatDialog) formatDialog?.close()
+        }
+      "
+    >
+      <p class="eyebrow">{{ $t('contest.formatLabel') }}</p>
+      <h2>{{ $t(`contest.format.${helpFormat}`) }}</h2>
+      <p>{{ $t(`contest.formatDescription.${helpFormat}`) }}</p>
+      <p class="muted">{{ $t('contest.privateSubmissionHint') }}</p>
+      <button
+        class="primary"
+        type="button"
+        autofocus
+        @click="formatDialog?.close()"
+      >
+        {{ $t('common.confirm') }}
+      </button>
+    </dialog>
   </section>
 </template>
 
 <style scoped>
+.contest-editor {
+  max-width: 1120px;
+  margin-inline: auto;
+}
+.field-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.format-info {
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border: 1px solid var(--primary);
+  border-radius: 50%;
+  color: var(--primary);
+  background: transparent;
+  font-size: 12px;
+}
+.format-options {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.format-options button {
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--primary) 5%, var(--surface));
+  color: var(--text);
+  font-size: 12px;
+  padding: 7px 11px;
+  border-radius: 7px;
+}
+.format-options button.active,
+.format-options button:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.format-dialog {
+  width: min(490px, calc(100vw - 48px));
+  box-sizing: border-box;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 24px 80px #0008;
+}
+.format-dialog::backdrop {
+  background: #0009;
+  backdrop-filter: blur(3px);
+}
+.format-dialog h2 {
+  margin: 8px 0 18px;
+}
+.format-dialog p {
+  line-height: 1.8;
+}
+.format-dialog > button {
+  display: block;
+  margin: 24px 0 0 auto;
+}
+
 .contest-form {
   padding: 24px;
+  border-top: 3px solid var(--primary);
 }
 .contest-form fieldset {
   display: grid;
-  gap: 20px;
+  gap: 16px;
   border: 0;
   padding: 0;
   min-width: 0;

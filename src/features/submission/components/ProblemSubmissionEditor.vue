@@ -311,8 +311,7 @@ defineExpose({ submit, canSubmit, isSubmitting, canRun, sampleSource })
           >{{
             $t('outputAnswers.title')
           }}</span>
-          <label class="submission-domain"><span>{{ $t('problemSubmit.submissionDomain') }}</span><NSelect
-            v-if="!inContest"
+          <label v-if="!inContest" class="submission-domain"><span>{{ $t('problemSubmit.submissionDomain') }}</span><NSelect
             v-model:value="teamId"
             filterable
             remote
@@ -324,13 +323,7 @@ defineExpose({ submit, canSubmit, isSubmitting, canRun, sampleSource })
             ]"
             :aria-label="$t('problemSubmit.submissionDomain')"
             @search="teamQuery = $event"
-          /><span
-            v-else
-            class="contest-domain"
-            :title="contest?.name"
-          >{{
-            contest?.name
-          }}</span></label>
+          /></label>
           <div class="submit-upload-actions">
             <template v-if="outputOnly">
               <button
@@ -388,17 +381,15 @@ defineExpose({ submit, canSubmit, isSubmitting, canRun, sampleSource })
           </div>
         </div>
         <div class="submit-toolbar-row submit-toolbar-secondary">
+          <span v-if="inContest" class="muted">{{ $t('contest.privateSubmission') }}</span>
           <label
+            v-else
             class="toolbar-check"
-            :title="
-              inContest
-                ? $t('contest.caseFilesHidden')
-                : $t('problemSubmit.openSourceHint')
-            "
+            :title="$t('problemSubmit.openSourceHint')"
           ><input
             type="checkbox"
             :checked="openSource === true"
-            :disabled="inContest || isSubmitting"
+            :disabled="isSubmitting"
             @change="
               openSource = ($event.target as HTMLInputElement).checked
                 ? true

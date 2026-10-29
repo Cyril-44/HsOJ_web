@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RouterLink } from 'vue-router'
 import { useNotificationMessage } from '../../../shared/notifications/notifications'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useLocale } from '../../../shared/i18n/useLocale'
@@ -36,7 +37,7 @@ const props = withDefaults(
     contestId: string
     format: ContestFormat
     timing: ScoreboardTiming
-    /** 赛事管理员/域管理员：csp/noi 进行中与封榜期均看实时榜。 */
+    /** 赛事管理员/域管理员：NOI 进行中与封榜期可看实时榜；CSP 赛后放榜。 */
     isManager?: boolean
     myUserId?: string
     /** NOI 参赛者视角：单题提交次数配额（label → 已用/上限）。 */
@@ -105,15 +106,6 @@ const firstSolveOwners = computed<Map<string, string>>(() => {
   return new Map(Array.from(earliest, ([label, info]) => [label, info.userId]))
 })
 
-/** fully_open 总分最高分（榜单第一名），用于突出显示。 */
-const topTotalScore = computed(() => {
-  if (props.format !== 'fully_open') return null
-  const scores = (board.value?.entries ?? []).map(
-    (entry) => entry.totalScore ?? 0,
-  )
-  return scores.length > 0 ? Math.max(...scores) : null
-})
-
 function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString(
     locale.value === 'zh-CN' ? 'zh-CN' : 'en-US',
@@ -180,21 +172,23 @@ function cellClass(
   return classes
 }
 
-function acmCellText(cell: ScoreboardProblemEntry): string {
-  if (cell.frozen) return '❄?'
-  if (cell.isSolved) {
-    const penalty = formatPenaltyMinutes(cell.penaltyMinutes ?? 0)
-    return cell.attempts && cell.attempts > 1
-      ? `+${cell.attempts - 1} ${penalty}`
-      : penalty
-  }
-  if (cell.attempts) return `−${cell.attempts}`
-  return ''
+const usesRuntime = computed(
+  () => props.format === 'csp' || props.format === 'noi',
+)
+function cellScore(cell: ScoreboardProblemEntry): string {
+  if (cell.frozen) return '❄'
+  if (!cell.submissionId && !cell.attempts) return '—'
+  return props.format === 'acm'
+    ? cell.isSolved
+      ? '+'
+      : `−${cell.attempts}`
+    : String(Math.round(cell.score))
 }
-
-function openCellText(cell: ScoreboardProblemEntry): string {
-  if (cell.frozen) return '❄?'
-  return cell.score !== undefined ? String(Math.round(cell.score)) : ''
+function cellTime(cell: ScoreboardProblemEntry): string {
+  if (cell.frozen || (!cell.submissionId && !cell.attempts)) return ''
+  return usesRuntime.value
+    ? `${cell.runtimeMs ?? 0} ms`
+    : formatPenaltyMinutes(cell.penaltyMinutes ?? 0)
 }
 
 onMounted(() => {
@@ -315,23 +309,15 @@ onBeforeUnmount(() => {
             <th class="col-user">
               {{ $t('scoreboard.participant') }}
             </th>
-            <!-- ACM：AC 数 + 罚时；fully_open：总分 -->
-            <template v-if="format === 'acm'">
-              <th class="col-total">
-                {{ $t('scoreboard.solved') }}
-              </th>
-              <th class="col-total">
-                {{ $t('scoreboard.penalty') }}
-              </th>
-            </template>
-            <template v-else>
-              <th class="col-total">
-                {{ $t('scoreboard.totalScore') }}
-              </th>
-              <th v-if="format === 'cf'" class="col-total">
-                {{ $t('contest.totalDuration') }}
-              </th>
-            </template>
+            <th class="col-total">
+              {{
+                $t(
+                  format === 'acm'
+                    ? 'scoreboard.solved'
+                    : 'scoreboard.totalScore',
+                )
+              }}
+            </th>
             <th v-for="label in problemLabels" :key="label" class="col-problem">
               {{ label }}
             </th>
@@ -351,42 +337,44 @@ onBeforeUnmount(() => {
                 {{ entry.displayName ?? entry.userId }}
               </RouterLink>
             </td>
-            <template v-if="format === 'acm'">
-              <td class="col-total">
-                <span class="acm-solved">{{ entry.solvedCount ?? 0 }}</span>
-              </td>
-              <td class="col-total">
-                {{ formatPenaltyMinutes(entry.penaltyMinutes ?? 0) }}
-              </td>
-            </template>
-            <template v-else>
-              <td
-                class="col-total"
-                :class="{
-                  'top-score':
-                    topTotalScore !== null &&
-                    (entry.totalScore ?? 0) === topTotalScore &&
-                    topTotalScore > 0,
-                }"
+            <td class="col-total">
+              <strong class="total-score">{{
+                format === 'acm'
+                  ? (entry.solvedCount ?? 0)
+                  : Math.round(entry.totalScore ?? 0)
+              }}</strong>
+              <small class="score-detail"
+                >{{
+                  $t(usesRuntime ? 'contest.runtime' : 'scoreboard.penalty')
+                }}
+                ·
+                {{
+                  usesRuntime
+                    ? `${entry.runtimeMs ?? 0} ms`
+                    : formatPenaltyMinutes(entry.penaltyMinutes ?? 0)
+                }}</small
               >
-                {{ Math.round(entry.totalScore ?? 0) }}
-              </td>
-              <td v-if="format === 'cf'" class="col-total">
-                {{ formatPenaltyMinutes(entry.penaltyMinutes ?? 0) }}
-              </td>
-            </template>
+            </td>
             <td
               v-for="cell in entry.problems"
               :key="cell.label"
               class="col-problem"
               :class="cellClass(cell, entry)"
             >
-              <template v-if="format === 'acm'">
-                {{ acmCellText(cell) }}
-              </template>
-              <template v-else>
-                <span class="open-score">{{ openCellText(cell) }}</span>
-              </template>
+              <component
+                :is="cell.submissionId ? RouterLink : 'span'"
+                :to="
+                  cell.submissionId
+                    ? `/submissions/${cell.submissionId}`
+                    : undefined
+                "
+                class="cell-result"
+              >
+                <strong>{{ cellScore(cell) }}</strong>
+                <small v-if="cellTime(cell)" class="score-detail">{{
+                  cellTime(cell)
+                }}</small>
+              </component>
             </td>
           </tr>
         </tbody>
@@ -396,6 +384,36 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.scoreboard-table {
+  overflow-x: auto;
+}
+.cell-result,
+.total-score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-decoration: none;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+}
+a.cell-result:hover {
+  color: var(--primary);
+}
+.cell-result strong,
+.total-score {
+  font-size: 16px;
+  font-weight: 650;
+}
+.score-detail {
+  display: block;
+  margin-top: 4px;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
 .scoreboard-header {
   display: flex;
   align-items: baseline;

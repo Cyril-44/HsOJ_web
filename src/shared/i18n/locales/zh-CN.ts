@@ -354,6 +354,28 @@ export default {
     reasons: {},
   },
   contest: {
+    formatHelp: '赛制介绍',
+    problemSearch: '搜索题号或题目名称',
+    noSearchResults: '未找到可访问的题目，可直接填写题号。',
+    privateSubmission: '个人私有提交',
+    privateSubmissionHint:
+      '比赛提交固定为个人私有提交，不提供提交域或开源选项；测试点文件始终隐藏。',
+    recordsHint: '显示你在本场比赛中的提交；赛事管理员可以查看全部比赛提交。',
+    runtime: '运行时间',
+    compilation: {
+      pending: '等待编译',
+      compiling: '正在编译',
+      succeeded: '编译完成',
+      failed: '编译失败',
+    },
+    formatDescription: {
+      fully_open:
+        '实时公布评测结果和排行榜，每题取最高得分。同分时优先比较排名用时。默认不封榜、不追加错误罚时。',
+      csp: '每题取最后一次提交的成绩。编译完成后立即固定显示编译状态，评测进度、耗时及成绩在赛后公布；赛中不提供排行榜。默认不封榜、不追加错误罚时。',
+      noi: '每题取最高得分，选手可以查看自己的评测结果，赛中总榜隐藏。可以设置提交次数上限；默认不封榜、不追加错误罚时。',
+      acm: '按通过题数排名，同通过题数时比较罚时。每题首次通过的提交时间与此前错误提交共同计入罚时。默认封榜 60 分钟，每次错误罚时 20 分钟。',
+      cf: '每题取最高得分，按总分及排名用时排序。默认封榜 60 分钟，每次错误罚时 20 分钟。',
+    },
     resultsHiddenShort: '成绩赛后公布',
     edit: '编辑比赛',
     editReason: '编辑比赛规则',
@@ -381,8 +403,12 @@ export default {
     problemsUnavailable:
       '比赛进行期间，有权参赛的选手可以在此打开赛题；邀请制需先完成报名。',
     withdraw: '退出报名',
-    totalDuration: '排名用时',
-    tabs: { intro: '比赛简介', problems: '题目列表', scoreboard: '排行榜' },
+    tabs: {
+      intro: '比赛简介',
+      problems: '题目列表',
+      submissions: '提交记录',
+      scoreboard: '排行榜',
+    },
     title: '比赛',
     list: '比赛列表',
     rank: '榜单',

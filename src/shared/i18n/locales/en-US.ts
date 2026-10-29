@@ -370,6 +370,30 @@ export default {
     reasons: {},
   },
   contest: {
+    formatHelp: 'Contest format guide',
+    problemSearch: 'Search problem ID or title',
+    noSearchResults:
+      'No accessible problems found. You can enter a problem ID directly.',
+    privateSubmission: 'Private personal submission',
+    privateSubmissionHint:
+      'Contest submissions are private and personal, with no domain or source-sharing option. Test files remain hidden.',
+    recordsHint:
+      'Your submissions in this contest. Contest managers may view all contest submissions.',
+    runtime: 'Runtime',
+    compilation: {
+      pending: 'Waiting for compilation',
+      compiling: 'Compiling',
+      succeeded: 'Compilation complete',
+      failed: 'Compilation failed',
+    },
+    formatDescription: {
+      fully_open:
+        'Live results and standings. The best score per problem counts, with ranking time breaking ties. No freeze or wrong-submission penalty by default.',
+      csp: 'The last submission per problem counts. Compilation status is fixed immediately after compilation; judging progress, runtime and results stay hidden until the contest ends. No live scoreboard, freeze or wrong-submission penalty by default.',
+      noi: 'The best score per problem counts. Participants see their own results while the overall board stays hidden during the contest. Submission quotas are configurable; no freeze or wrong-submission penalty by default.',
+      acm: 'Rank by solved problems, then penalty. The first accepted submission time plus preceding wrong-submission penalties counts. Defaults: 60-minute freeze, 20-minute penalty.',
+      cf: 'The best score per problem counts. Rank by total score, then ranking time. Defaults: 60-minute freeze, 20-minute penalty.',
+    },
     resultsHiddenShort: 'Results after contest',
     edit: 'Edit contest',
     editReason: 'Edit contest rules',
@@ -399,10 +423,10 @@ export default {
     problemsUnavailable:
       'Eligible contestants can open the problems while the contest is running. Invitation-only contests require registration.',
     withdraw: 'Withdraw',
-    totalDuration: 'Ranking time',
     tabs: {
       intro: 'Introduction',
       problems: 'Problems',
+      submissions: 'Submissions',
       scoreboard: 'Scoreboard',
     },
     title: 'Contests',

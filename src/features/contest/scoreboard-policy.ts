@@ -74,8 +74,8 @@ export function scoreboardPolicy(
         isEnded,
       }
     case 'csp':
-      // 进行中彻底隐藏榜单与分数：成绩赛后公布，仅保留最后一次提交。
-      if (isStarted && !isEnded && !isManager) {
+      // CSP 对所有身份隐藏赛中榜单，避免从管理视图推断自己的评测状态。
+      if (!isEnded) {
         return {
           visibility: 'hidden-until-end',
           refreshIntervalMs: null,
