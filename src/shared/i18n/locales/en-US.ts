@@ -1317,6 +1317,7 @@ export default {
     },
   },
   problemAccess: {
+    sitewide: 'Sitewide access',
     owner: 'Problem owner',
     immutable: 'Cannot be changed',
     scope: 'Current scope',

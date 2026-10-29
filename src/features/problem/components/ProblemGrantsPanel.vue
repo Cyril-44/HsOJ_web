@@ -257,11 +257,12 @@ async function requestAction(action: PendingAction) {
   await nextTick()
   actionDialog.value?.showModal()
 }
-function requestScope(event: Event) {
-  const input = event.target as HTMLInputElement
-  const enabled = input.checked
-  input.checked = sitewide.value
-  void requestAction({ kind: 'scope', enabled, version: revision.value })
+function requestScope() {
+  void requestAction({
+    kind: 'scope',
+    enabled: !sitewide.value,
+    version: revision.value,
+  })
 }
 function requestRevoke(ids: string[]) {
   if (ids.length > 0 && ids.length <= 200)
@@ -383,12 +384,16 @@ defineExpose({ reload: load })
       <div class="scope-summary">
         <span class="summary-label">{{ t('problemAccess.scope') }}</span><strong>{{ loaded ? scopeLabel : '—' }}</strong>
       </div>
-      <label class="sitewide-toggle"><input
-        type="checkbox"
-        :checked="sitewide"
+      <button
+        type="button"
+        class="sitewide-button"
+        :aria-pressed="sitewide"
         :disabled="disabled"
-        @change="requestScope"
-      >{{ t('problemScope.public') }}</label>
+        @click="requestScope"
+      >
+        <span aria-hidden="true">{{ sitewide ? '✓' : '＋' }}</span>
+        {{ t('problemAccess.sitewide') }}
+      </button>
       <div
         v-if="loaded"
         class="collaboration-summary"
@@ -762,13 +767,26 @@ defineExpose({ reload: load })
   font-size: 14px;
   font-weight: 600;
 }
-.sitewide-toggle {
-  display: flex;
+.sitewide-button {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  justify-content: center;
+  flex: none;
+  gap: 10px;
+  min-width: 160px;
+  min-height: 48px;
+  padding: 12px 24px;
+  border: 1px solid var(--primary);
+  border-radius: 8px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 15px;
+  font-weight: 600;
   cursor: pointer;
 }
+.sitewide-button[aria-pressed='true'] { background: var(--primary); color: #fff; }
+.sitewide-button:not(:disabled):hover { filter: brightness(1.12); }
+.sitewide-button:disabled { opacity: 0.5; cursor: not-allowed; }
 input[type='checkbox'] {
   accent-color: var(--primary);
   margin: 0;

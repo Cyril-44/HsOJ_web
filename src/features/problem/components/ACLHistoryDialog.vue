@@ -20,6 +20,7 @@ let generation = 0,
   inspection = 0
 async function inspect(id: string) {
   const run = ++inspection
+  error.value = ''
   if (selected.value?.id !== id) selected.value = undefined
   try {
     const result = await problemApi.aclHistoryDetail(props.slug, id)

@@ -1251,6 +1251,7 @@ export default {
     },
   },
   problemAccess: {
+    sitewide: '全站公开',
     owner: '题目主体',
     immutable: '不可更改',
     scope: '当前作用域',
