@@ -18,6 +18,7 @@ import { useUserNames } from '../shared/user-names/useUserNames'
 import { createIdempotencyKey, getApiErrorMessage } from '../shared/api/http'
 import { validateSlug } from '../shared/forms/validation'
 import { useLocale } from '../shared/i18n/useLocale'
+import { formatScore } from '../shared/format/score'
 import { useDomain } from '../shared/domain/useDomain'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { canManageProblem } from '../features/problem/can-manage'
@@ -234,27 +235,35 @@ async function pollTask(taskId: string) {
   }
 }
 
-/** 分数展示：去掉多余尾零（点数制可能出现 33.33）。 */
-function formatScore(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(2)
+/** Sealed contest results omit scores; an absent score is not a zero. */
+function visibleScore(submission: SubmissionView | undefined) {
+  const revision = submission?.currentRevision
+  if (
+    !revision ||
+    submission?.resultVisibility === 'compile_only' ||
+    revision.resultVisibility === 'compile_only' ||
+    typeof revision.score !== 'number' ||
+    !Number.isFinite(revision.score)
+  )
+    return null
+  return {
+    score: revision.score,
+    maxScore:
+      typeof revision.maxScore === 'number' && Number.isFinite(revision.maxScore)
+        ? revision.maxScore
+        : undefined,
+  }
 }
-
 const myBest = computed(() => {
-  let best: { score: number; maxScore?: number } | null = null
+  let best: ReturnType<typeof visibleScore> = null
   for (const item of mySubmissions.value) {
-    const revision = item.currentRevision
-    if (!revision || revision.verdictCode === 'compile_error') continue
-    if (!best || revision.score > best.score)
-      best = { score: revision.score, maxScore: revision.maxScore }
+    if (item.currentRevision?.verdictCode === 'compile_error') continue
+    const score = visibleScore(item)
+    if (score && (!best || score.score > best.score)) best = score
   }
   return best
 })
-const myLatest = computed(() => {
-  const revision = mySubmissions.value[0]?.currentRevision
-  return revision
-    ? { score: revision.score, maxScore: revision.maxScore }
-    : null
-})
+const myLatest = computed(() => visibleScore(mySubmissions.value[0]))
 
 async function loadSidebarData() {
   if (inContest.value) {

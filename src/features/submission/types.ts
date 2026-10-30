@@ -121,7 +121,8 @@ export type SubmissionRevision = {
   status: SubmissionStatus
   verdict: string
   verdictCode?: SubmissionVerdict
-  score: number
+  /** Sealed contest results deliberately omit the score. */
+  score?: number
   /** 本次提交满分（题目测试数据权重决定）。 */
   maxScore?: number
   subtaskResults?: SubmissionSubtaskResult[]

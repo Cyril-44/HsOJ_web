@@ -7,7 +7,7 @@ const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const actor = { id: id(1), email: 'reader@example.com', displayName: 'Reader', role: 'user', isActive: true, preferredLocale: 'zh-CN' }
 const token = `header.${Buffer.from(JSON.stringify({ sub: actor.id, exp: 1999999999 })).toString('base64url')}.signature`
 const bank = { id: id(2), displayName: 'Main', kind: 'local' }
-let type = 'traditional', config = {}
+let type = 'traditional', config = {}, sidebarSubmissions = [], heldScores
 const browser = await chromium.launch({ headless: true })
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
@@ -22,6 +22,12 @@ try {
     else if (path === '/auth/refresh') data = { user: actor, accessToken: token }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: actor.id, role: 'member', allowPermissions: [], denyPermissions: [] }
+    else if (path === '/submissions') {
+      assert.equal(url.searchParams.get('problemSlug'),'info-fixture')
+      assert.equal(url.searchParams.get('scope'),'mine')
+      if (heldScores) { const gate=heldScores;heldScores=undefined;gate.started();await gate.wait }
+      data={items:sidebarSubmissions}
+    }
     else if (path === '/problems/info-fixture') data = {
       id: id(3), slug: 'info-fixture', bankId: bank.id, bank, ownerId: id(4), currentRevisionId: id(5), permissions: { edit: false, assignPermissions: false }, tags: [], grants: [],
       currentRevision: { id: id(5), revisionNo: 1, typeCode: type, typeConfig: config, state: 'active', visibility: 'public', timeLimitMs: 1000, memoryLimitKb: 262144, branches: [{ branch: 'Default', language: 'zh-CN', title: 'Judge guidance fixture', statementMode: 'markdown', statement: 'Statement body remains readable' }] },
@@ -31,6 +37,7 @@ try {
   const page = await context.newPage(), errors = []
   page.setDefaultTimeout(10000)
   page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => { if (message.type()==='error') errors.push(message.text()) })
   const openPage = async () => { await page.goto(`${base}/problems/info-fixture`); await page.locator('.problem-title').waitFor() }
   await openPage()
   assert.equal(await page.locator('.judge-info-trigger').count(), 0)
@@ -102,6 +109,42 @@ try {
   config = {}
   await openPage()
   assert.equal(await page.locator('.fileio-info-trigger').count(), 0, 'ordinary stdin/stdout problems have no file IO badge')
+  console.log('Problem sidebar: delayed sealed scores preserve the statement and remain undisclosed')
+  const item=(number,revision,extra={})=>({id:id(100+number),userId:actor.id,problemSlug:'info-fixture',currentRevision:revision,...extra})
+  const full=(score,maxScore=100)=>({status:'done',verdictCode:'accepted',score,maxScore})
+  const sealed=item(1,{status:'running',resultVisibility:'compile_only',compilationStatus:'succeeded'},{resultVisibility:'compile_only'})
+  sidebarSubmissions=[sealed,item(2,full(100))]
+  let releaseScores
+  const started=new Promise(resolve=>{heldScores={started:resolve,wait:new Promise(release=>{releaseScores=release})}})
+  await openPage();await started
+  const statement=page.getByText('Statement body remains readable',{exact:true})
+  assert(await statement.isVisible(),'statement loads before sidebar results')
+  const scoresReady=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/submissions')
+  releaseScores();await (await scoresReady).finished()
+  const field=label=>page.locator('.side-info-list > div').filter({has:page.getByText(label,{exact:true})}).locator('dd')
+  const best=field('我的最高分'),latest=field('最近得分')
+  await page.waitForFunction(()=>[...document.querySelectorAll('.side-info-list > div')].find(row=>row.querySelector('dt')?.textContent==='我的最高分')?.querySelector('dd')?.textContent.includes('100'))
+  assert.match(await best.innerText(),/^100\s*\/ 100$/)
+  assert.equal(await latest.innerText(),'—')
+  assert(await statement.isVisible(),'sealed sidebar responses must not remove the page')
+  const cases=[
+    {items:[sealed],best:'—',latest:'—'},
+    {items:[item(3,full(999),{resultVisibility:'compile_only'}),item(4,full(33.335))],best:'33.34 / 100',latest:'—'},
+    {items:[item(5,{...full(999),resultVisibility:'compile_only'}),item(6,full(0,0))],best:'0 / 0',latest:'—'},
+    {items:[item(7,{status:'running'}),item(8,full(20))],best:'20 / 100',latest:'—'},
+    {items:[item(9,{...full(0),verdictCode:'compile_error'}),item(10,full(80))],best:'80 / 100',latest:'0 / 100'},
+    {items:[item(11,full(33.5))],best:'33.5 / 100',latest:'33.5 / 100'},
+  ]
+  const scoreText=async node=>(await node.innerText()).replace(/\s+/g,' ').trim()
+  for (const test of cases) {
+    sidebarSubmissions=test.items
+    const ready=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/submissions')
+    await openPage();await (await ready).finished()
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+    assert(await page.getByText('Statement body remains readable',{exact:true}).isVisible())
+    assert.equal(await scoreText(best),test.best)
+    assert.equal(await scoreText(latest),test.latest)
+  }
   assert.deepEqual(errors, [])
   console.log('Judge info: title-leading icon for interactive/communication guidance; file IO filenames and independent amber badge; no plain traditional icon; hover, keyboard, Escape, touch, themes and narrow screens')
 } finally { await browser.close() }
