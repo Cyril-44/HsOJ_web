@@ -17,9 +17,7 @@ export type DomainRole = 'owner' | 'super_admin' | 'admin' | 'member' | 'guest'
  */
 export type PermissionCode =
   | 'problem.create'
-  | 'contest.view'
   | 'contest.create'
-  | 'contest.participate'
   | 'discussion.view'
   | 'discussion.create'
   | 'discussion.reply'
@@ -34,9 +32,7 @@ export type PermissionCode =
 
 export const PERMISSION_CODES: readonly PermissionCode[] = [
   'problem.create',
-  'contest.view',
   'contest.create',
-  'contest.participate',
   'discussion.view',
   'discussion.create',
   'discussion.reply',

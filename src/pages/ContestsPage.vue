@@ -107,10 +107,17 @@ onMounted(load)
     <!-- 创建比赛 -->
 
     <!-- 筛选 -->
-    <form class="filter-bar card" @submit.prevent="load">
+    <form
+      class="filter-bar card"
+      @submit.prevent="load"
+    >
       <label>
         {{ $t('common.search') }}
-        <input v-model="keyword" type="search" maxlength="256" />
+        <input
+          v-model="keyword"
+          type="search"
+          maxlength="256"
+        >
       </label>
       <label>
         {{ $t('common.sort') }}
@@ -128,12 +135,18 @@ onMounted(load)
           <option value="desc">{{ $t('common.orderDesc') }}</option>
         </select>
       </label>
-      <button class="secondary" type="submit">
+      <button
+        class="secondary"
+        type="submit"
+      >
         {{ $t('common.search') }}
       </button>
     </form>
 
-    <div v-if="isLoading" class="card status-card">
+    <div
+      v-if="isLoading"
+      class="card status-card"
+    >
       {{ $t('common.loading') }}
     </div>
     <div
@@ -143,7 +156,10 @@ onMounted(load)
       {{ $t('common.empty') }}
     </div>
 
-    <div v-else class="contest-card-list">
+    <div
+      v-else
+      class="contest-card-list"
+    >
       <RouterLink
         v-for="item in items"
         :key="item.id"
@@ -154,11 +170,10 @@ onMounted(load)
           <span class="contest-card-name">
             {{ item.name }}
             <span
-              v-if="item.visibility === 'global'"
+              v-if="item.sitewide"
               class="contest-badge contest-badge--global"
               :title="$t('contest.globalVisibility')"
-              >🌐</span
-            >
+            >🌐</span>
           </span>
           <span class="muted contest-card-meta">
             {{ formatTime(item.startsAt) }} ~ {{ formatTime(item.endsAt) }} ·

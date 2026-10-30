@@ -5,7 +5,7 @@ import type { ProblemGrant } from '../types'
 
 const props = defineProps<{
   title: string
-  grants: ProblemGrant[]
+  grants: Omit<ProblemGrant, 'problemId'>[]
   selected: string[]
   labels: Map<string, string>
   disabled: boolean
@@ -44,7 +44,9 @@ function select(ids: string[], checked: boolean) {
   <section class="grant-group">
     <header>
       <h3>{{ title }}</h3>
-      <span class="rule-count">{{ t('problemAccess.ruleCount', { count: grants.length }) }}</span>
+      <span class="rule-count">{{
+        t('problemAccess.ruleCount', { count: grants.length })
+      }}</span>
     </header>
     <div class="grant-scroll">
       <table class="grant-table">

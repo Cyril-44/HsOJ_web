@@ -8,14 +8,107 @@ const props = defineProps<{ format: ContestFormat }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const isACM = computed(() => props.format === 'acm')
-const best = computed(() =>
-  isACM.value ? [0, 0, 50, 50, 100] : [20, 70, 70, 90, 90],
+const runtime = computed(() => props.format === 'csp' || props.format === 'noi')
+const examples = computed(() =>
+  isACM.value
+    ? [
+        {
+          name: 'Alice',
+          value: '3',
+          extra: '125 min',
+          cells: [
+            ['+1', '25 min'],
+            ['+', '40 min'],
+            ['+', '40 min'],
+          ],
+        },
+        {
+          name: 'Bob',
+          value: '2',
+          extra: '95 min',
+          cells: [
+            ['+', '30 min'],
+            ['+2', '25 min'],
+            ['−2', ''],
+          ],
+        },
+        {
+          name: 'Carol',
+          value: '1',
+          extra: '45 min',
+          cells: [
+            ['+1', '25 min'],
+            ['−1', ''],
+            ['—', ''],
+          ],
+        },
+      ]
+    : runtime.value
+      ? [
+          {
+            name: 'Alice',
+            value: '270',
+            extra: '836 ms',
+            cells: [
+              ['100', '224 ms'],
+              ['100', '412 ms'],
+              ['70', '200 ms'],
+            ],
+          },
+          {
+            name: 'Bob',
+            value: '240',
+            extra: '910 ms',
+            cells: [
+              ['100', '210 ms'],
+              ['80', '350 ms'],
+              ['60', '350 ms'],
+            ],
+          },
+          {
+            name: 'Carol',
+            value: '240',
+            extra: '1,040 ms',
+            cells: [
+              ['100', '300 ms'],
+              ['100', '620 ms'],
+              ['40', '120 ms'],
+            ],
+          },
+        ]
+      : [
+          {
+            name: 'Alice',
+            value: '270',
+            extra: '75 min',
+            cells: [
+              ['100', '20 min'],
+              ['100', '25 min'],
+              ['70', '30 min'],
+            ],
+          },
+          {
+            name: 'Bob',
+            value: '240',
+            extra: '95 min',
+            cells: [
+              ['100', '25 min'],
+              ['80', '30 min'],
+              ['60', '40 min'],
+            ],
+          },
+          {
+            name: 'Carol',
+            value: '240',
+            extra: '110 min',
+            cells: [
+              ['100', '30 min'],
+              ['100', '45 min'],
+              ['40', '35 min'],
+            ],
+          },
+        ],
 )
-const actual = computed(() =>
-  props.format === 'csp' ? [20, 70, 40, 90, 60] : best.value,
-)
-const points = (values: number[]) =>
-  values.map((score, i) => `${64 + i * 126},${142 - score}`).join(' ')
 const defaults = computed(() => contestDefaults(props.format))
 </script>
 
@@ -35,75 +128,64 @@ const defaults = computed(() => contestDefaults(props.format))
     </p>
     <div class="guide-layout">
       <figure>
-        <svg
-          class="guide-chart"
-          viewBox="0 0 620 180"
-          role="img"
-          :aria-label="
-            t(
-              isACM
-                ? 'contest.guide.acceptedChart'
-                : 'contest.guide.scoreChart',
-            )
-          "
-        >
-          <title>
+        <div class="example-heading">
+          <strong>{{ t('contest.guide.exampleBoard.title') }}</strong><span>{{
+            t(`contest.guide.exampleBoard.${isACM ? 'solved' : 'score'}`)
+          }}
+            +
             {{
-              t(
-                isACM
-                  ? 'contest.guide.acceptedChart'
-                  : 'contest.guide.scoreChart',
-              )
-            }}
-          </title>
-          <path
-            d="M54 30v118h526M54 92h526M54 42h526"
-            class="chart-grid"
-          />
-          <text
-            x="18"
-            y="146"
-          >0</text>
-          <text
-            x="12"
-            y="96"
-          >{{ isACM ? '1' : '50' }}</text>
-          <text
-            x="6"
-            y="46"
-          >{{ isACM ? '2' : '100' }}</text>
-          <polyline
-            v-if="format === 'csp'"
-            :points="points(best)"
-            class="chart-best"
-          />
-          <polyline
-            :points="points(actual)"
-            class="chart-line"
-          />
-          <circle
-            v-for="(score, index) in actual"
-            :key="index"
-            :cx="64 + index * 126"
-            :cy="142 - score"
-            r="4"
-            class="chart-dot"
-          />
-          <text
-            x="54"
-            y="171"
-          >{{ t('contest.guide.firstSubmit') }}</text>
-          <text
-            x="482"
-            y="171"
-          >{{ t('contest.guide.lastSubmit') }}</text>
-        </svg>
-        <figcaption>
-          {{ t(`contest.guide.${format}.example`)
-          }}<span v-if="format === 'csp'">{{
-            t('contest.guide.dashedLine')
-          }}</span>
-        </figcaption>
+              t(`contest.guide.exampleBoard.${runtime ? 'runtime' : 'penalty'}`)
+            }}</span>
+        </div>
+        <div class="example-scroll">
+          <table
+            class="example-scoreboard"
+            :aria-label="t('contest.guide.exampleBoard.title')"
+          >
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>{{ t('contest.guide.exampleBoard.player') }}</th>
+                <th>
+                  {{
+                    t(
+                      `contest.guide.exampleBoard.${isACM ? 'solved' : 'score'}`,
+                    )
+                  }}
+                </th>
+                <th
+                  v-for="label in ['A', 'B', 'C']"
+                  :key="label"
+                >
+                  {{ label }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(entry, index) in examples"
+                :key="entry.name"
+              >
+                <td>{{ index + 1 }}</td>
+                <th>{{ entry.name }}</th>
+                <td class="example-total">
+                  <strong>{{ entry.value }}</strong><small>{{ entry.extra }}</small>
+                </td>
+                <td
+                  v-for="(cell, i) in entry.cells"
+                  :key="i"
+                  :class="{
+                    accepted: cell[0] === '100' || cell[0]?.startsWith('+'),
+                    wrong: cell[0]?.startsWith('−'),
+                  }"
+                >
+                  <strong>{{ cell[0] }}</strong><small>{{ cell[1] || ' ' }}</small>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <figcaption>{{ t('contest.guide.exampleBoard.hint') }}</figcaption>
       </figure>
       <dl class="guide-facts">
         <div
@@ -158,45 +240,65 @@ const defaults = computed(() => contestDefaults(props.format))
   border-radius: 6px;
   background: var(--surface);
 }
-.guide-chart {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.guide-chart text {
-  fill: var(--muted);
-  font-size: 13px;
-}
-.chart-grid {
-  fill: none;
-  stroke: var(--border);
-  stroke-width: 1;
-}
-.chart-line {
-  fill: none;
-  stroke: var(--primary);
-  stroke-width: 3;
-  stroke-linejoin: round;
-}
-.chart-best {
-  fill: none;
-  stroke: var(--muted);
-  stroke-width: 2;
-  stroke-dasharray: 5 5;
-}
-.chart-dot {
-  fill: var(--surface);
-  stroke: var(--primary);
-  stroke-width: 2;
-}
-figcaption {
-  padding: 4px 6px;
-  color: var(--muted);
+.example-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0 12px;
   font-size: 12px;
-  line-height: 1.6;
 }
-figcaption span {
+.example-heading span {
+  color: var(--primary);
+  font-weight: 500;
+}
+.example-scroll {
+  overflow-x: auto;
+}
+.example-scoreboard {
+  width: 100%;
+  min-width: 350px;
+  border-collapse: collapse;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.example-scoreboard th,
+.example-scoreboard td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.example-scoreboard thead th {
+  color: var(--muted);
+  font-weight: 500;
+  background: var(--surface-muted);
+}
+.example-scoreboard tbody th {
+  font-weight: 500;
+  text-align: left;
+}
+.example-scoreboard strong,
+.example-scoreboard small {
   display: block;
+}
+.example-scoreboard strong {
+  font-size: 15px;
+}
+.example-scoreboard small {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  min-height: 12px;
+}
+.example-scoreboard .accepted {
+  background: light-dark(#f0fdf4, #132e25);
+  color: light-dark(#15803d, #86efac);
+}
+.example-scoreboard .wrong {
+  color: light-dark(#be123c, #fda4af);
+}
+.example-scoreboard .example-total {
+  color: var(--primary);
 }
 .guide-facts {
   display: grid;

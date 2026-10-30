@@ -31,6 +31,7 @@ export function recaptchaPolicy(path: string, method: string): string | null {
     testcases: 'problem_write',
     submissions: 'submission',
     contests: 'contest_submission',
+    'contest-invitations': 'contest_submission',
     teams: 'team_write',
     posts: 'content_publish',
     comments: 'comment_publish',

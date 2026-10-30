@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { contestApi } from '../features/contest/api'
 import { contestProblemPath } from '../features/contest/rules'
 import type { ContestRules } from '../features/contest/types'
+import ContestAccessDialog from '../features/contest/components/ContestAccessDialog.vue'
 import ContestSchedule from '../features/contest/components/ContestSchedule.vue'
 import ContestSubmissions from '../features/contest/components/ContestSubmissions.vue'
 import ContestScoreboard from '../features/contest/components/ContestScoreboard.vue'
@@ -29,6 +30,12 @@ const loading = ref(true),
 const error = useNotificationMessage('error')
 const success = useNotificationMessage('success')
 usePageTitle(() => contest.value?.name)
+const accessOpen = ref(false),
+  scopeAction = ref(false)
+function openAccess(scope = false) {
+  scopeAction.value = scope
+  accessOpen.value = true
+}
 const manager = computed(() => contest.value?.permissions?.manage === true)
 const state = computed(() =>
   !contest.value || now.value < Date.parse(contest.value.startsAt)
@@ -41,7 +48,9 @@ const tabs = computed(() => [
   'intro',
   'problems',
   'submissions',
-  ...(manager.value || contest.value?.permissions?.scoreboard ? ['scoreboard'] : []),
+  ...(manager.value || contest.value?.permissions?.scoreboard
+    ? ['scoreboard']
+    : []),
 ])
 const activeTab = computed(() =>
   tabs.value.includes(String(route.query.tab))
@@ -104,15 +113,6 @@ async function retract(reason: string) {
     error.value = getApiErrorMessage(cause)
   }
 }
-async function expose(reason: string) {
-  try {
-    await contestApi.expose(id.value, { exposed: true, reason })
-    success.value = t('contest.exposeUpdated')
-    await load()
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause)
-  }
-}
 let clock = 0
 onMounted(() => {
   void load()
@@ -135,10 +135,16 @@ watch(id, () => {
 
 <template>
   <section class="page contest-detail">
-    <RouterLink class="back-link" :to="domainPath('/contests')"
-      >← {{ $t('contest.list') }}</RouterLink
+    <RouterLink
+      class="back-link"
+      :to="domainPath('/contests')"
     >
-    <div v-if="loading" class="card status-card">
+      ← {{ $t('contest.list') }}
+    </RouterLink>
+    <div
+      v-if="loading"
+      class="card status-card"
+    >
       {{ $t('common.loading') }}
     </div>
     <template v-else-if="contest">
@@ -149,7 +155,11 @@ watch(id, () => {
             {{ $t(`contest.state.${state}`) }}
           </p>
           <h1>{{ contest.name }}</h1>
-          <ContestSchedule :starts-at="contest.startsAt" :ends-at="contest.endsAt" :now="now" />
+          <ContestSchedule
+            :starts-at="contest.startsAt"
+            :ends-at="contest.endsAt"
+            :now="now"
+          />
         </div>
         <div class="contest-actions">
           <button
@@ -172,26 +182,54 @@ watch(id, () => {
           </button>
           <RouterLink
             v-if="manager"
-            class="secondary"
+            class="management-button"
             :to="domainPath(`/contests/${contest.id}/edit`)"
-            >{{ $t('contest.edit') }}</RouterLink
           >
+            {{ $t('contest.edit') }}
+          </RouterLink>
           <ReasonAction
             v-if="manager"
             :action-label="$t('contest.retract')"
             :auto-reason="$t('contest.reasons.retract')"
-            button-class="secondary"
+            button-class="management-button danger-action"
             @run="retract"
           />
-          <ReasonAction
-            v-if="
-              auth.user?.role === 'admin' && contest.visibility !== 'global'
-            "
-            :action-label="$t('contest.expose')"
-            :auto-reason="$t('contest.reasons.expose')"
-            button-class="secondary"
-            @run="expose"
-          />
+          <template v-if="contest.permissions?.assignPermissions">
+            <button
+              type="button"
+              class="management-button"
+              @click="openAccess()"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>{{ $t('contest.access.title') }}
+            </button>
+            <button
+              type="button"
+              class="management-button scope-button"
+              :aria-pressed="contest.permissions.sitewide"
+              @click="openAccess(true)"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9"
+                />
+                <path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18" /></svg>{{
+                $t(
+                  contest.permissions.sitewide
+                    ? 'contest.access.withdrawPublic'
+                    : 'problemAccess.enablePublic',
+                )
+              }}
+            </button>
+          </template>
         </div>
       </header>
       <div class="card contest-workspace">
@@ -227,18 +265,18 @@ watch(id, () => {
               v-if="contest.description"
               :source="contest.description"
             />
-            <p v-else class="muted">{{ $t('contest.noDescription') }}</p>
+            <p
+              v-else
+              class="muted"
+            >
+              {{ $t('contest.noDescription') }}
+            </p>
             <dl class="contest-rules">
               <div>
                 <dt>{{ $t('contest.scoreBasisLabel') }}</dt>
                 <dd>{{ $t(`contest.scoreBasis.${contest.scoreBasis}`) }}</dd>
               </div>
-              <div>
-                <dt>{{ $t('contest.participationLabel') }}</dt>
-                <dd>
-                  {{ $t(`contest.participation.${contest.participation}`) }}
-                </dd>
-              </div>
+
               <div>
                 <dt>{{ $t('contest.freezeMinutes') }}</dt>
                 <dd>{{ contest.freezeMinutes ?? 0 }}</dd>
@@ -266,24 +304,32 @@ watch(id, () => {
                 )
               }}
             </p>
-            <p v-if="contest.format === 'csp'" class="contest-notice">
+            <p
+              v-if="contest.format === 'csp'"
+              class="contest-notice"
+            >
               {{ $t('contest.resultsHidden') }}
             </p>
           </template>
           <template v-else-if="activeTab === 'problems'">
-            <p v-if="!contest.permissions?.readProblems" class="status-card">
+            <p
+              v-if="!contest.permissions?.readProblems"
+              class="status-card"
+            >
               {{ $t('contest.problemsUnavailable') }}
             </p>
-            <div v-else class="contest-problem-list">
+            <div
+              v-else
+              class="contest-problem-list"
+            >
               <RouterLink
                 v-for="item in contest.problems"
                 :key="item.label"
                 class="contest-problem-row"
                 :to="domainPath(contestProblemPath(contest.id, item.label))"
-                ><strong class="mono">{{ item.label }}</strong
-                ><span>{{ item.problemSlug }}</span
-                ><small>{{ item.points ?? 100 }} pts</small></RouterLink
               >
+                <strong class="mono">{{ item.label }}</strong><span>{{ item.problemSlug }}</span><small>{{ item.points ?? 100 }} pts</small>
+              </RouterLink>
             </div>
           </template>
           <ContestSubmissions
@@ -306,8 +352,20 @@ watch(id, () => {
           />
         </div>
       </div>
+      <ContestAccessDialog
+        :open="accessOpen"
+        :contest-id="contest.id"
+        :owner-id="contest.createdBy"
+        :scope-action="scopeAction"
+        @close="accessOpen = false"
+        @updated="load"
+      />
     </template>
-    <button v-else class="secondary" @click="load">
+    <button
+      v-else
+      class="secondary"
+      @click="load"
+    >
       {{ $t('common.retry') }}
     </button>
   </section>
@@ -329,6 +387,48 @@ watch(id, () => {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+.contest-actions :deep(.management-button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--border));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--primary) 7%, var(--surface));
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.contest-actions :deep(.management-button:hover) {
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface));
+  border-color: var(--primary);
+}
+.contest-actions svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.contest-actions .scope-button[aria-pressed='true'] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+}
+.contest-actions :deep(.danger-action) {
+  color: light-dark(#be123c, #fda4af);
+  background: color-mix(in srgb, #e11d48 6%, var(--surface));
+  border-color: color-mix(in srgb, #e11d48 16%, var(--border));
 }
 .contest-workspace.card {
   padding: 0;

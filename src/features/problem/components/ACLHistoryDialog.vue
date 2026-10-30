@@ -2,15 +2,26 @@
 import { nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../api'
-import type { ProblemACLRevision } from '../types'
+import type { ProblemACLRevision, ProblemGrant } from '../types'
+type ACLRevision = Omit<ProblemACLRevision, 'items'> & {
+  items?: Omit<ProblemGrant, 'problemId'>[]
+}
 import IconButton from '../../../shared/components/IconButton.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
-const props = defineProps<{ open: boolean; slug: string }>()
+const props = defineProps<{
+  open: boolean
+  slug: string
+  history?: (
+    id: string,
+    page: number,
+  ) => Promise<{ items: ACLRevision[]; total: number }>
+  detail?: (id: string, revision: string) => Promise<ACLRevision>
+}>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const dialog = ref<HTMLDialogElement>()
-const entries = ref<ProblemACLRevision[]>([]),
-  selected = ref<ProblemACLRevision>()
+const entries = ref<ACLRevision[]>([]),
+  selected = ref<ACLRevision>()
 const page = ref(1),
   total = ref(0),
   busy = ref(false),
@@ -22,7 +33,10 @@ async function inspect(id: string) {
   error.value = ''
   if (selected.value?.id !== id) selected.value = undefined
   try {
-    const result = await problemApi.aclHistoryDetail(props.slug, id)
+    const result = await (props.detail ?? problemApi.aclHistoryDetail)(
+      props.slug,
+      id,
+    )
     if (run === inspection && props.open) selected.value = result
   } catch (cause) {
     if (run === inspection) error.value = getApiErrorMessage(cause)
@@ -34,7 +48,10 @@ async function load() {
   error.value = ''
   try {
     const selectedId = selected.value?.id
-    const result = await problemApi.aclHistory(props.slug, page.value)
+    const result = await (props.history ?? problemApi.aclHistory)(
+      props.slug,
+      page.value,
+    )
     if (run !== generation || !props.open) return
     entries.value = result.items
     total.value = result.total

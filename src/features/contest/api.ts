@@ -3,6 +3,12 @@ import type { ProblemDetail } from '../problem/types'
 import { answerForm } from '../submission/answer-files'
 import { http, unwrapResponse } from '../../shared/api/http'
 import type {
+  ContestACLChange,
+  ContestACLRevision,
+  ContestInvitation,
+  ContestInvitationRevision,
+  ContestInvitationChange,
+  ContestInvitationPreview,
   ContestCreateRequest,
   ContestListQuery,
   ContestListResult,
@@ -58,13 +64,62 @@ export const contestApi = {
       http.delete(`/contests/${contestId}`, { data: { reason } }),
     ).then(() => undefined),
 
-  /** 平台管理员：域内比赛与全站可见之间切换。 */
-  expose: (contestId: string, payload: { exposed: boolean; reason: string }) =>
-    unwrapResponse<ContestRules>(
-      http.post(`/contests/${contestId}/expose`, payload),
+  acl: (id: string) =>
+    unwrapResponse<ContestACLRevision>(http.get(`/contests/${id}/acl`)),
+  batchACL: (id: string, payload: ContestACLChange) =>
+    unwrapResponse<ContestACLRevision>(
+      http.post(`/contests/${id}/acl`, payload),
+    ),
+  aclHistory: (id: string, page = 1) =>
+    unwrapResponse<{ items: ContestACLRevision[]; total: number }>(
+      http.get(`/contests/${id}/acl/history`, { params: { page } }),
+    ),
+  aclHistoryDetail: (id: string, revision: string) =>
+    unwrapResponse<ContestACLRevision>(
+      http.get(`/contests/${id}/acl/history/${revision}`),
+    ),
+  invitations: (id: string, page = 1) =>
+    unwrapResponse<{ items: ContestInvitation[]; total: number }>(
+      http.get(`/contests/${id}/invitations`, { params: { page } }),
+    ),
+  invitationHistory: (id: string, invitation: string, page = 1) =>
+    unwrapResponse<{ items: ContestInvitationRevision[]; total: number }>(
+      http.get(`/contests/${id}/invitations/${invitation}/history`, {
+        params: { page },
+      }),
+    ),
+  restoreInvitation: (
+    id: string,
+    invitation: string,
+    payload: { revisionId: string; expectedRevision: number; reason: string },
+  ) =>
+    unwrapResponse<ContestInvitation>(
+      http.post(`/contests/${id}/invitations/${invitation}/restore`, payload),
+    ),
+  createInvitation: (id: string, payload: ContestInvitationChange) =>
+    unwrapResponse<ContestInvitation>(
+      http.post(`/contests/${id}/invitations`, payload),
+    ),
+  updateInvitation: (
+    id: string,
+    invitation: string,
+    payload: ContestInvitationChange,
+  ) =>
+    unwrapResponse<ContestInvitation>(
+      http.patch(`/contests/${id}/invitations/${invitation}`, payload),
+    ),
+  invitation: (id: string) =>
+    unwrapResponse<ContestInvitationPreview>(
+      http.get(`/contest-invitations/${encodeURIComponent(id)}`),
+    ),
+  acceptInvitation: (id: string, password: string) =>
+    unwrapResponse<{ contestId: string }>(
+      http.post(`/contest-invitations/${encodeURIComponent(id)}/accept`, {
+        password,
+      }),
     ),
 
-  /** 报名 / 退出报名（participation != open 时提交前需要报名）。 */
+  /** 报名只记录参赛状态；提交时按当前 ACL 授权并自动报名。 */
   register: (
     contestId: string,
     payload: { withdrawn?: boolean; reason: string },
@@ -84,7 +139,7 @@ export const contestApi = {
 
   /**
    * 比赛提交（openapi：`POST /contests/{contestId}/submit`）。
-   * 已报名用户对私有题获得比赛内临时查看+提交权限；
+   * 已授权用户对关联私有题获得比赛内临时查看+提交权限；
    * 写请求由 http 层自动附带 X-Recaptcha-Token（v3）与 Idempotency-Key。
    */
   submit: (contestId: string, payload: ContestSubmitRequest) =>

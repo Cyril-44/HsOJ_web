@@ -12,12 +12,17 @@ let manager = true
 let contest = {
   id: id(2), domainId: '0', name: 'Contest fixture', description: '**Contest introduction**',
   startsAt: new Date(Date.now() - 3600000).toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(),
-  format: 'fully_open', participation: 'open', visibility: 'global', scoreBasis: 'best', scoreboardVisibility: 'live',
+  format: 'fully_open', aclRevisionId: id(30), scoreBasis: 'best', scoreboardVisibility: 'live',
   ownScoreVisible: true, freezeMinutes: 0, penaltyMinutes: 0, penaltyMode: 'score',
   maxSubmissionsPerProblem: 0, createdBy: user.id, createdAt: now,
   problems: [{ label: 'A', problemSlug: 'private-a', points: 100 }, { label: 'B', problemSlug: 'private-b', points: 100 }],
 }
-const withPermissions = () => ({ ...contest, permissions: { manage: manager, registered: true, readProblems: true, submit: true, scoreboard: manager || !['csp','noi'].includes(contest.format) } })
+let acl = { id: id(30), contestId: id(2), revision: 1, changedBy: user.id, reason: 'initial', createdAt: now, items: [
+ {id:id(31),contestId:id(2),subjectKind:'domain',subjectId:id(33),permission:'view',effect:'allow',expiresAt:null,createdBy:user.id,createdAt:now},
+ {id:id(32),contestId:id(2),subjectKind:'domain',subjectId:'00000000-0000-0000-0000-000000000000',permission:'view',effect:'allow',expiresAt:null,createdBy:user.id,createdAt:now},
+] }
+let invitations = [], invitationHistory = []
+const withPermissions = () => ({ ...contest, permissions: { manage: manager, assignPermissions: manager, sitewide: acl.items.some(item => item.subjectId === '00000000-0000-0000-0000-000000000000'), registered: true, readProblems: true, submit: true, scoreboard: manager || !['csp','noi'].includes(contest.format) } })
 const problem = label => ({
   id: id(3), slug: `private-${label.toLowerCase()}`, ownerId: id(4), bankId: id(5),
   languages: [{ language: 'cpp', version: '17' }], revisions: [], grants: [], tags: [], permissions: { edit: false, assignPermissions: false },
@@ -52,7 +57,24 @@ try {
     else if (path === '/auth/refresh') data = { user, accessToken: token }
     else if (path === '/domains/0') data = { id: '0', kind: 'root', name: 'HsOJ' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, isMember: true, role: 'owner', allowPermissions: [], denyPermissions: [], globalAllowPermissions: [], globalDenyPermissions: [] }
-    else if (path === `/contests/${contest.id}`) {
+    else if (path === `/contests/${contest.id}/acl`) {
+      if(method==='POST') {
+        assert.equal(body.expectedRevision,acl.revision)
+        if(body.revokeIds) acl.items=acl.items.filter(item=>!body.revokeIds.includes(item.id))
+        else for(const subject of body.subjects) for(const permission of body.permissions) acl.items.push({id:id(40+acl.revision),contestId:contest.id,subjectKind:subject.kind,subjectId:subject.id,permission,effect:body.effect,expiresAt:null,createdBy:user.id,createdAt:now})
+        acl={...acl,revision:acl.revision+1}
+      }
+      data=acl
+    } else if(path===`/contests/${contest.id}/invitations`) {
+      if(method==='POST') { assert.equal(body.password,'fixture-password');invitations=[{id:id(50),contestId:contest.id,revision:1,disabled:false,createdBy:user.id,createdAt:now}];invitationHistory=[{...invitations[0],id:id(51),reason:body.reason,changedBy:user.id}]; data=invitations[0] }
+      else data={items:invitations,total:invitations.length}
+    } else if(path===`/contests/${contest.id}/invitations/${id(50)}/history`) data={items:invitationHistory,total:invitationHistory.length}
+    else if(path===`/contests/${contest.id}/invitations/${id(50)}`) {const item={...invitations[0],...body,revision:invitations[0].revision+1};delete item.password;invitations=[item];data=item}
+    else if(path===`/contest-invitations/${id(50)}`) data={id:id(50),contestId:contest.id,name:contest.name,format:contest.format,startsAt:contest.startsAt,endsAt:contest.endsAt}
+    else if(path===`/contest-invitations/${id(50)}/accept`) {
+      if(body.password!=='fixture-password') { await route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({error:{code:'invitation_password_invalid',message:'Wrong invitation password'}})});return }
+      data={contestId:contest.id}
+    } else if (path === `/contests/${contest.id}`) {
       if (method === 'PATCH') contest = { ...contest, ...body }
       data = withPermissions()
     } else if (path === '/contests' && method === 'POST') {
@@ -87,13 +109,14 @@ try {
     assert.equal(await numbers.nth(0).inputValue(), ['acm', 'cf'].includes(value) ? '60' : '0')
     assert.equal(await numbers.nth(1).inputValue(), ['acm', 'cf'].includes(value) ? '20' : '0')
   }
+  assert.equal(await form.getByText('参与方式',{exact:true}).count(),0,'participation modes removed')
   assert.equal(await form.locator('.format-section select').count(),0,'format selection has no redundant dropdown')
   for (const value of ['acm', 'cf', 'csp', 'noi', 'fully_open']) {
     await form.locator('.format-info').nth(['fully_open','csp','noi','acm','cf'].indexOf(value)).click()
     const guide=form.locator('.format-guide')
     await guide.waitFor()
     assert((await guide.innerText()).length>200)
-    assert.equal(await guide.getByRole('img').count(),1,'each guide includes a score diagram')
+    assert.equal(await guide.getByRole('table', {name:'示例排行榜'}).count(),1,'each guide includes an illustrative scoreboard'); assert.match(await guide.locator('.example-heading').innerText(), value === 'acm' ? /过题数.*罚时/ : ['csp','noi'].includes(value) ? /分数.*运行时间/ : /分数.*罚时/)
     if(value==='csp' && process.env.CONTEST_SCREENSHOTS) await page.screenshot({path:'/tmp/hsoj-contest-format-guide.png',fullPage:true})
     assert.equal(await format('fully_open').getAttribute('aria-checked'),'true','opening Info does not change the chosen format')
     await guide.getByRole('button',{name:'关闭',exact:true}).click()
@@ -242,6 +265,57 @@ try {
   await page.locator('.contest-tabs').waitFor()
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true)
   if (process.env.CONTEST_SCREENSHOTS) await page.screenshot({ path: '/tmp/hsoj-contest-mobile.png', fullPage: true })
+  console.log('Contest ACL public withdrawal preserves team rules and requires confirmation')
+  manager=true
+  await page.setViewportSize({width:1440,height:1050})
+  await page.goto(`${base}/contests/${contest.id}`)
+  const aclWrites=()=>writes.filter(item=>item.path.endsWith('/acl'))
+  await page.getByRole('button',{name:'撤回全站公开',exact:true}).click()
+  const confirmation=page.getByRole('dialog',{name:'关闭全站可见',exact:true})
+  await confirmation.waitFor()
+  const before=aclWrites().length
+  await confirmation.getByRole('button',{name:'取消',exact:true}).click()
+  assert.equal(aclWrites().length,before,'cancel keeps all rules')
+  await page.getByRole('dialog',{name:'权限与邀请',exact:true}).getByRole('button',{name:'关闭',exact:true}).click()
+  await page.getByRole('button',{name:'撤回全站公开',exact:true}).click()
+  await confirmation.getByRole('textbox',{name:'操作原因',exact:true}).fill('withdraw sitewide fixture')
+  await confirmation.getByRole('button',{name:'确定',exact:true}).click()
+  await confirmation.waitFor({state:'hidden'})
+  assert.equal(aclWrites().length,before+1)
+  assert.deepEqual(aclWrites().at(-1).body.revokeIds,[id(32)])
+  assert(acl.items.some(item=>item.id===id(31)),'team collaboration retained')
+  const accessDialog=page.getByRole('dialog',{name:'权限与邀请',exact:true})
+  await accessDialog.getByRole('button',{name:'关闭',exact:true}).click()
+  await page.getByRole('button',{name:'开启全站可见',exact:true}).waitFor()
+  await page.getByRole('button',{name:'权限与邀请',exact:true}).click()
+  await accessDialog.getByText('比赛主体',{exact:false}).first().waitFor()
+  await accessDialog.getByRole('tab',{name:'邀请参赛',exact:true}).click()
+  await accessDialog.getByLabel('邀请密码',{exact:true}).fill('fixture-password')
+  await accessDialog.getByLabel('操作原因',{exact:true}).fill('share invitation')
+  await accessDialog.getByRole('button',{name:'保存',exact:true}).click()
+  const share=accessDialog.getByRole('link',{name:/邀请链接/})
+  await share.waitFor()
+  assert.equal(await share.getAttribute('href'),`${base}/contest-invitations/${id(50)}`)
+  assert.equal(await accessDialog.getByLabel('邀请密码',{exact:true}).inputValue(),'','password cleared after creation')
+  assert(!await share.getAttribute('href').then(value=>value.includes('password')))
+  await accessDialog.getByRole('button',{name:'授权历史',exact:true}).click()
+  await accessDialog.getByText('#1 · share invitation',{exact:false}).waitFor()
+  await accessDialog.getByRole('button',{name:'禁用',exact:true}).click()
+  await accessDialog.locator('.toggle-confirm').getByRole('textbox').fill('disable fixture')
+  await accessDialog.locator('.toggle-confirm').getByRole('button',{name:'确定',exact:true}).click()
+  await accessDialog.getByRole('button',{name:'重新启用',exact:true}).waitFor()
+  await accessDialog.getByRole('button',{name:'关闭',exact:true}).click()
+  manager=false
+  await page.goto(`${base}/contest-invitations/${id(50)}`)
+  await page.getByRole('heading',{name:contest.name,exact:true}).waitFor()
+  await page.getByLabel('邀请密码',{exact:true}).fill('wrong-password')
+  await page.getByRole('button',{name:'加入比赛',exact:true}).click()
+  await page.getByRole('alert').filter({hasText:'邀请密码不正确'}).waitFor()
+  await page.getByLabel('邀请密码',{exact:true}).fill('fixture-password')
+  await page.getByRole('button',{name:'加入比赛',exact:true}).click()
+  await page.waitForURL(`${base}/contests/${contest.id}`)
+  assert.equal(await page.getByRole('button',{name:'权限与邀请',exact:true}).count(),0,'ordinary entrants cannot manage ACL')
+  assert(!writes.some(item=>item.path==='/teams/join-by-uuid'),'joining a contest never joins its team')
   assert.deepEqual(errors, [])
   console.log('Contest workflow passed')
 } finally { await browser.close() }

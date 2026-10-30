@@ -353,20 +353,54 @@ export default {
     reasons: {},
   },
   contest: {
+    access: {
+      restoreHint:
+        '将恢复邀请 #{revision} 的密码、启用状态和到期时间，并追加新修订。确认恢复？',
+      owner: '比赛主体',
+      title: '权限与邀请',
+      rules: '权限规则',
+      invitations: '邀请参赛',
+      withdrawPublic: '撤回全站公开',
+      saved: '邀请已保存',
+      inviteHint:
+        '通过链接和密码参加比赛，无需加入团队。禁用或到期后，此邀请提供的访问权限立即失效；已有的个人、团队授权不受影响。',
+      newInvitation: '创建邀请',
+      resetInvitation: '修改邀请',
+      password: '邀请密码',
+      passwordHint: '8–72 字节',
+      keepPassword: '留空则保留原密码',
+      noInvitations: '尚未创建邀请',
+      invitationLink: '邀请链接',
+      enabled: '有效',
+      disabled: '已禁用',
+      enable: '重新启用',
+      disable: '禁用',
+      enableHint: '重新启用后，已接受此邀请的用户将重新获得访问权限。',
+      disableHint: '禁用后，通过此邀请获得的比赛访问权限立即失效。',
+      copyLink: '复制链接',
+      copyFailed: '无法自动复制，请手动复制邀请链接。',
+      accept: '加入比赛',
+      acceptHint:
+        '请输入组织者提供的密码。加入后可在比赛期间访问赛题并提交，不会加入比赛所属团队。',
+    },
     formatGuideLabel: '查看 {format} 赛制说明',
     schedule: '比赛时间',
     durationHours: '共 {hours} 小时',
     inheritCap: '继承比赛设置',
     scoreboardAutomatic: '排行榜按赛制开放，比赛管理者始终可以查看。',
     guide: {
+      exampleBoard: {
+        title: '示例排行榜',
+        score: '分数',
+        solved: '过题数',
+        penalty: '罚时',
+        runtime: '运行时间',
+        player: '选手',
+        hint: '示例数据；单题和总分下方显示运行时间或罚时，分数可跳转到对应提交。',
+      },
       scoring: '如何计分',
       feedback: '选手反馈',
       board: '排行榜',
-      scoreChart: '提交得分与有效成绩变化示意图',
-      acceptedChart: '通过题数变化示意图',
-      firstSubmit: '第一次提交',
-      lastSubmit: '最后一次提交',
-      dashedLine: '虚线为历史最高分，实线为实际计入的最近成绩。',
       defaults:
         '默认封榜 {freezeMinutes} 分钟，错误罚时 {penaltyMinutes} 分钟；数值和罚时方式可在下方调整。',
       fully_open: {
@@ -498,15 +532,7 @@ export default {
     maxSubmissions: '提交上限',
     retracted: '比赛已撤回',
     retract: '撤回比赛',
-    participationLabel: '参与方式',
     scoreBasisLabel: '计分方式',
-    expose: '公开为全站可见',
-    exposeUpdated: '可见性已更新',
-    participation: {
-      open: '公开报名',
-      domain_members: '域内成员',
-      invite: '邀请制',
-    },
     scoreBasis: {
       best: '取最优',
       last: '取最后一次',
@@ -515,7 +541,6 @@ export default {
       register: '报名比赛',
       withdraw: '退出报名',
       retract: '撤回比赛',
-      expose: '将比赛公开为全站可见',
     },
     format: {
       fully_open: 'Fully Open · 实时榜',
@@ -1153,6 +1178,8 @@ export default {
     providerDirect: '直接上传到服务器',
   },
   apiError: {
+    invitation_unavailable: '邀请已失效、被禁用或不存在',
+    invitation_password_invalid: '邀请密码不正确',
     contest_submission_required: '本题正在参赛，请从比赛页面提交。',
     contest_submission_locked: '本题仍在真罚时等待期内，请稍后再次提交。',
     file_history_conflict:

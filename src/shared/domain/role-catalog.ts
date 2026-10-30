@@ -73,9 +73,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<
 > = {
   owner: [
     'problem.create',
-    'contest.view',
     'contest.create',
-    'contest.participate',
     'discussion.view',
     'discussion.create',
     'discussion.reply',
@@ -90,9 +88,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<
   ],
   super_admin: [
     'problem.create',
-    'contest.view',
     'contest.create',
-    'contest.participate',
     'discussion.view',
     'discussion.create',
     'discussion.reply',
@@ -107,9 +103,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<
   ],
   admin: [
     'problem.create',
-    'contest.view',
     'contest.create',
-    'contest.participate',
     'discussion.view',
     'discussion.create',
     'discussion.reply',
@@ -122,8 +116,6 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<
     'team.join',
   ],
   member: [
-    'contest.view',
-    'contest.participate',
     'discussion.view',
     'discussion.create',
     'discussion.reply',
@@ -162,7 +154,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   {
     key: 'contest',
     labelKey: 'permissions.group.contest',
-    codes: ['contest.view', 'contest.create', 'contest.participate'],
+    codes: ['contest.create'],
   },
   {
     key: 'discussion',

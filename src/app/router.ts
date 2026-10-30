@@ -1,3 +1,4 @@
+import ContestInvitationPage from '../pages/ContestInvitationPage.vue'
 import TemporarySubmissionPage from '../pages/TemporarySubmissionPage.vue'
 import TeamCreatePage from '../pages/TeamCreatePage.vue'
 import type { RouteRecordRaw } from 'vue-router'
@@ -48,6 +49,7 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     component: AppLayout,
     children: [
+      { path: 'contest-invitations/:invitationId', component: ContestInvitationPage, meta: { title: 'contest.access.invitations', authRequired: true } },
       { path: 'home', component: HomePage, meta: { title: 'nav.home' } },
       // 全局域题目区（/problems…）：与团队域共享同一套页面组件。
       ...createDomainRoutes('global'),
@@ -176,7 +178,8 @@ const routes: RouteRecordRaw[] = [
         component: TeamLayout,
         children: [
           { path: '', redirect: (to) => `/team/${String(to.params.teamUuid)}/home` },
-          { path: 'home', component: TeamHomePage, meta: { title: 'team.overview', authRequired: true, domainKind: 'team' } },
+          { path: 'contest-invitations/:invitationId', component: ContestInvitationPage, meta: { title: 'contest.access.invitations', authRequired: true } },
+      { path: 'home', component: TeamHomePage, meta: { title: 'team.overview', authRequired: true, domainKind: 'team' } },
           ...createDomainRoutes('team'),
           { path: 'members', component: TeamMembersPage, meta: { title: 'team.members', authRequired: true, domainKind: 'team' } },
           { path: 'submissions', component: TeamSubmissionsPage, meta: { title: 'team.tabs.submissions', authRequired: true, domainKind: 'team' } },

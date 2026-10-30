@@ -1,10 +1,6 @@
 /** 与 openapi.yaml ContestFormat 枚举一致。 */
 export type ContestFormat = 'fully_open' | 'csp' | 'noi' | 'acm' | 'cf'
 
-export type ContestVisibility = 'domain' | 'global'
-
-export type ContestParticipation = 'open' | 'domain_members' | 'invite'
-
 export type ContestScoreBasis = 'best' | 'last'
 
 export type ContestScoreboardVisibility = 'live' | 'hidden' | 'frozen'
@@ -20,6 +16,8 @@ export type ContestProblem = {
 /** 与 openapi ContestRules 对齐。 */
 export type ContestRules = {
   permissions?: {
+    assignPermissions?: boolean
+    sitewide?: boolean
     manage: boolean
     readProblems: boolean
     submit: boolean
@@ -35,8 +33,8 @@ export type ContestRules = {
   startsAt: string
   endsAt: string
   format: ContestFormat
-  visibility: ContestVisibility
-  participation: ContestParticipation
+  sitewide?: boolean
+  aclRevisionId?: string
   scoreBasis: ContestScoreBasis
   scoreboardVisibility: ContestScoreboardVisibility
   ownScoreVisible: boolean
@@ -83,8 +81,6 @@ export type ContestCreateRequest = {
   startsAt: string
   endsAt: string
   format: ContestFormat
-  visibility?: ContestVisibility
-  participation?: ContestParticipation
   freezeMinutes?: number
   penaltyMinutes?: number
   maxSubmissionsPerProblem?: number
@@ -142,3 +138,38 @@ export type Scoreboard = {
   freeze: ScoreboardFreeze
   entries: ScoreboardEntry[]
 }
+
+export type ContestGrant = Omit<
+  import('../problem/types').ProblemGrant,
+  'problemId'
+> & { contestId: string }
+export type ContestACLRevision = Omit<
+  import('../problem/types').ProblemACLRevision,
+  'items'
+> & { items: ContestGrant[] }
+export type ContestACLChange = import('../problem/types').BatchProblemGrants
+export type ContestInvitation = {
+  id: string
+  contestId: string
+  revision: number
+  disabled: boolean
+  expiresAt?: string | null
+  createdBy: string
+  createdAt: string
+}
+export type ContestInvitationChange = {
+  expectedRevision?: number
+  password?: string
+  disabled?: boolean
+  expiresAt?: string | null
+  reason: string
+}
+export type ContestInvitationPreview = Pick<
+  ContestRules,
+  'name' | 'format' | 'startsAt' | 'endsAt'
+> & { id: string; contestId: string }
+
+export type ContestInvitationRevision = Pick<
+  ContestInvitation,
+  'revision' | 'disabled' | 'expiresAt'
+> & { id: string; changedBy: string; createdAt: string; reason: string }

@@ -4,6 +4,8 @@ import { NSelect } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../api'
 import type { BatchProblemGrants, ProblemGrant } from '../types'
+import { contestApi } from '../../contest/api'
+type ResourceGrant = Omit<ProblemGrant, 'problemId'>
 import { domainApi } from '../../../shared/domain/api'
 import { useAuthStore } from '../../auth/stores/auth'
 import { getApiErrorMessage } from '../../../shared/api/http'
@@ -15,12 +17,22 @@ import GrantSubjectPicker, {
 import ProblemGrantTable from './ProblemGrantTable.vue'
 import ACLHistoryDialog from './ACLHistoryDialog.vue'
 
-const props = defineProps<{ slug: string; ownerId: string }>()
+const props = defineProps<{
+  slug: string
+  ownerId: string
+  resource?: 'problem' | 'contest'
+}>()
+const emit = defineEmits<{ updated: [] }>()
+const client = computed(() =>
+  props.resource === 'contest'
+    ? { grants: contestApi.acl, batchGrants: contestApi.batchACL }
+    : problemApi,
+)
 const rootDomain = '00000000-0000-0000-0000-000000000000'
 const { t } = useI18n()
 const auth = useAuthStore()
 const { names, resolve } = useUserNames()
-const grants = ref<ProblemGrant[]>([])
+const grants = ref<ResourceGrant[]>([])
 const revision = ref(0)
 const loading = ref(false)
 const loaded = ref(false)
@@ -57,7 +69,7 @@ const globalRules = computed(() =>
     (item) => item.subjectKind === 'domain' && item.subjectId === rootDomain,
   ),
 )
-const active = (item: ProblemGrant) =>
+const active = (item: ResourceGrant) =>
   !item.expiresAt || Date.parse(item.expiresAt) > now.value
 const globalViewDenied = computed(() =>
   globalRules.value.some(
@@ -172,7 +184,7 @@ async function resolveTeam(id: string) {
     resolvingTeams.delete(id)
   }
 }
-function apply(result: { revision: number; items: ProblemGrant[] }) {
+function apply(result: { revision: number; items: ResourceGrant[] }) {
   grants.value = result.items
   revision.value = result.revision
   now.value = Date.now()
@@ -192,7 +204,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const result = await problemApi.grants(slug)
+    const result = await client.value.grants(slug)
     if (run !== loadGeneration || !mounted) return
     apply(result)
     loaded.value = true
@@ -208,7 +220,7 @@ async function save() {
   error.value = ''
   const slug = props.slug
   try {
-    const result = await problemApi.batchGrants(slug, {
+    const result = await client.value.batchGrants(slug, {
       expectedRevision: revision.value,
       subjects: subjects.value,
       permissions: [...permissions.value],
@@ -221,6 +233,7 @@ async function save() {
     })
     if (!mounted || slug !== props.slug) return
     apply(result)
+    emit('updated')
     people.value = []
     teams.value = []
     reason.value = ''
@@ -311,9 +324,10 @@ async function confirmAction() {
         return
       }
     }
-    const result = await problemApi.batchGrants(slug, payload)
+    const result = await client.value.batchGrants(slug, payload)
     if (!mounted || slug !== props.slug) return
     apply(result)
+    emit('updated')
     saving.value = false
     closeAction()
     notify(t('workspaceUpdates.grantsSaved'), 'success')
@@ -358,7 +372,11 @@ onBeforeUnmount(() => {
   clearInterval(timer)
   actionDialog.value?.close()
 })
-defineExpose({ reload: load })
+async function changeScope() {
+  if (!loaded.value) await load()
+  requestScope()
+}
+defineExpose({ reload: load, changeScope })
 </script>
 
 <template>
@@ -375,7 +393,13 @@ defineExpose({ reload: load })
           ownerName.slice(0, 1)
         }}</span>
         <div>
-          <span class="summary-label">{{ t('problemAccess.owner') }}
+          <span class="summary-label">{{
+                                        t(
+                                          resource === 'contest'
+                                            ? 'contest.access.owner'
+                                            : 'problemAccess.owner',
+                                        )
+                                      }}
             <span class="immutable-label">{{
               t('problemAccess.immutable')
             }}</span></span><strong :title="ownerId">{{ ownerName }}</strong>
@@ -419,7 +443,11 @@ defineExpose({ reload: load })
         v-for="item in globalRules"
         :key="item.id"
         class="global-rule"
-        :title="item.expiresAt ? new Date(item.expiresAt).toLocaleString() : t('problemAccess.permanent')"
+        :title="
+          item.expiresAt
+            ? new Date(item.expiresAt).toLocaleString()
+            : t('problemAccess.permanent')
+        "
         :class="{ 'expired-rule': !active(item) }"
       >{{
         t(
@@ -634,6 +662,8 @@ defineExpose({ reload: load })
     <ACLHistoryDialog
       :open="historyOpen"
       :slug="slug"
+      :history="resource === 'contest' ? contestApi.aclHistory : undefined"
+      :detail="resource === 'contest' ? contestApi.aclHistoryDetail : undefined"
       @close="historyOpen = false"
     />
     <dialog
@@ -730,8 +760,15 @@ defineExpose({ reload: load })
   min-width: 0;
   max-width: 100%;
 }
-.owner-summary > div { min-width: 0; }
-.owner-summary strong { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.owner-summary > div {
+  min-width: 0;
+}
+.owner-summary strong {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .owner-summary > div,
 .scope-summary {
   display: grid;
@@ -782,9 +819,17 @@ defineExpose({ reload: load })
   font-weight: 600;
   cursor: pointer;
 }
-.sitewide-button[aria-pressed='true'] { background: var(--primary); color: #fff; }
-.sitewide-button:not(:disabled):hover { filter: brightness(1.12); }
-.sitewide-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.sitewide-button[aria-pressed='true'] {
+  background: var(--primary);
+  color: #fff;
+}
+.sitewide-button:not(:disabled):hover {
+  filter: brightness(1.12);
+}
+.sitewide-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 input[type='checkbox'] {
   accent-color: var(--primary);
   margin: 0;
@@ -954,7 +999,10 @@ fieldset {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
-.form-actions > button { flex: none; white-space: nowrap; }
+.form-actions > button {
+  flex: none;
+  white-space: nowrap;
+}
 .form-actions > span {
   margin-right: auto;
   font-size: 12px;
@@ -1006,7 +1054,9 @@ fieldset {
   gap: 8px;
 }
 @media (max-width: 600px) {
-  .form-actions > span { flex-basis: 100%; }
+  .form-actions > span {
+    flex-basis: 100%;
+  }
   .access-overview {
     gap: 12px 18px;
   }

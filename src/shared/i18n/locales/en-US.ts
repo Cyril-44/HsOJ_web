@@ -369,6 +369,39 @@ export default {
     reasons: {},
   },
   contest: {
+    access: {
+      restoreHint:
+        'Restore password, availability and expiry from invitation revision #{revision} as a new revision?',
+      owner: 'Contest owner',
+      title: 'Access & invitations',
+      rules: 'Access rules',
+      invitations: 'Contest invitations',
+      withdrawPublic: 'Withdraw sitewide access',
+      saved: 'Invitation saved',
+      inviteHint:
+        'Join using a link and password without joining the team. Disabling or expiring an invitation immediately removes the access it provides; other user and team grants remain effective.',
+      newInvitation: 'Create invitation',
+      resetInvitation: 'Edit invitation',
+      password: 'Invitation password',
+      passwordHint: '8–72 bytes',
+      keepPassword: 'Leave blank to keep the password',
+      noInvitations: 'No invitations yet',
+      invitationLink: 'Invitation link',
+      enabled: 'Active',
+      disabled: 'Disabled',
+      enable: 'Enable',
+      disable: 'Disable',
+      enableHint:
+        'Enabling restores invitation access for users who already accepted it.',
+      disableHint:
+        'Disabling immediately removes contest access provided by this invitation.',
+      copyLink: 'Copy link',
+      copyFailed:
+        'Could not copy automatically. Please copy the invitation link manually.',
+      accept: 'Join contest',
+      acceptHint:
+        'Enter the password provided by the organizer. You can access contest problems and submit during the contest without joining its team.',
+    },
     formatGuideLabel: 'Read {format} rules',
     schedule: 'Contest schedule',
     durationHours: '{hours} hours',
@@ -376,15 +409,18 @@ export default {
     scoreboardAutomatic:
       'The format determines scoreboard availability. Contest managers can always view it.',
     guide: {
+      exampleBoard: {
+        title: 'Example scoreboard',
+        score: 'Score',
+        solved: 'Solved',
+        penalty: 'Penalty',
+        runtime: 'Runtime',
+        player: 'Contestant',
+        hint: 'Illustrative data. Runtime or penalty appears below each score; actual scoreboard scores link to submissions.',
+      },
       scoring: 'Scoring',
       feedback: 'Feedback',
       board: 'Standings',
-      scoreChart: 'Submission scores and effective-score illustration',
-      acceptedChart: 'Illustration of solved-problem count',
-      firstSubmit: 'First submission',
-      lastSubmit: 'Last submission',
-      dashedLine:
-        'Dashed: historical best. Solid: the latest score that counts.',
       defaults:
         'Default freeze: {freezeMinutes} minutes. Wrong-submission penalty: {penaltyMinutes} minutes. Adjust the values and penalty mode below.',
       fully_open: {
@@ -522,15 +558,7 @@ export default {
     maxSubmissions: 'Submission cap',
     retracted: 'Contest retracted',
     retract: 'Retract contest',
-    participationLabel: 'Participation',
     scoreBasisLabel: 'Score basis',
-    expose: 'Expose site-wide',
-    exposeUpdated: 'Visibility updated',
-    participation: {
-      open: 'Open registration',
-      domain_members: 'Domain members',
-      invite: 'Invite only',
-    },
     scoreBasis: {
       best: 'Best submission',
       last: 'Last submission',
@@ -539,7 +567,6 @@ export default {
       register: 'Register for the contest',
       withdraw: 'Withdraw registration',
       retract: 'Retract the contest',
-      expose: 'Expose the contest site-wide',
     },
     format: {
       fully_open: 'Fully Open · live board',
@@ -1205,6 +1232,8 @@ export default {
     providerDirect: 'Direct upload to server',
   },
   apiError: {
+    invitation_unavailable: 'This invitation has expired, is disabled or is unavailable',
+    invitation_password_invalid: 'Incorrect invitation password',
     contest_submission_required:
       'Submit this problem through its active contest.',
     contest_submission_locked:

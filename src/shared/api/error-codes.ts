@@ -6,6 +6,8 @@
  * 与 reference-audit 的 DYNAMIC_PREFIXES 保持同步。
  */
 export const API_ERROR_KEYS: Record<string, string> = {
+  invitation_unavailable: 'apiError.invitation_unavailable',
+  invitation_password_invalid: 'apiError.invitation_password_invalid',
   history_conflict: 'apiError.history_conflict',
   history_evidence_only: 'apiError.history_evidence_only',
   file_history_conflict: 'apiError.file_history_conflict',

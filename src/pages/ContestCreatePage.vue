@@ -22,7 +22,6 @@ import {
 import type {
   ContestCreateRequest,
   ContestFormat,
-  ContestParticipation,
   ContestProblem,
 } from '../features/contest/types'
 import { getApiErrorMessage } from '../shared/api/http'
@@ -43,7 +42,6 @@ const form = ref({
   name: '',
   description: '',
   format: 'fully_open' as ContestFormat,
-  participation: 'open' as ContestParticipation,
   startsAt: '',
   endsAt: '',
   ...contestDefaults('fully_open'),
@@ -162,7 +160,6 @@ async function save() {
       name: f.name.trim(),
       description: f.description,
       format: f.format,
-      participation: f.participation,
       startsAt: new Date(f.startsAt).toISOString(),
       endsAt: new Date(f.endsAt).toISOString(),
       freezeMinutes: f.freezeMinutes,
@@ -218,16 +215,6 @@ async function save() {
             maxlength="128"
             required
           ></label>
-          <label>{{ $t('contest.participationLabel')
-          }}<select v-model="form.participation">
-            <option
-              v-for="mode in ['open', 'domain_members', 'invite']"
-              :key="mode"
-              :value="mode"
-            >
-              {{ $t(`contest.participation.${mode}`) }}
-            </option>
-          </select></label>
         </div>
         <label>{{ $t('contest.description')
         }}<textarea
@@ -512,7 +499,7 @@ async function save() {
 }
 .contest-basics {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 230px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 .format-section h2,
