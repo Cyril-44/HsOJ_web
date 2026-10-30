@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 import { useAuthStore } from '../features/auth/stores/auth'
 import LanguageSwitcher from '../shared/components/LanguageSwitcher.vue'
+import IconButton from '../shared/components/IconButton.vue'
 import { useNavigation } from '../shared/navigation/useNavigation'
 import { useBreadcrumbs } from '../shared/navigation/useBreadcrumbs'
 import { useTheme } from '../shared/theme/useTheme'
@@ -268,14 +269,10 @@ async function logout() {
               >
                 <span aria-hidden="true">↖</span>
               </button>
-              <button
-                class="icon-button"
-                type="button"
-                :title="$t('nav.closeSidebar')"
+              <IconButton
+                :label="$t('nav.closeSidebar')"
                 @click="toggleDrawer"
-              >
-                <span aria-hidden="true">×</span>
-              </button>
+              />
             </div>
           </template>
 

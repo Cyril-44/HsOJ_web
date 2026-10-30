@@ -90,7 +90,10 @@ try {
       data={version,revisionId:next.currentRevisionId,publishedRevisionId:id(3),updatedAt:new Date().toISOString()}
     }
     else if (path.endsWith('/history')) data = { items: scoringHistory.map(item => ({ ...item.revision, action:'edit', reason:'Fixture', createdAt:new Date().toISOString() })), total:scoringHistory.length,page:1,pageSize:20 }
-    else if (/\/history\/[^/]+$/.test(path)) data = scoringHistory.find(item => item.id === path.split('/').at(-1))
+    else if (/\/history\/[^/]+$/.test(path)) {
+      data = structuredClone(scoringHistory.find(item => item.id === path.split('/').at(-1)))
+      data.revision.branches[0].statement = Array.from({length:80},(_,i)=>`History preview paragraph ${i+1}. Long statements scroll independently.`).join('\n\n')
+    }
     else if (path.endsWith('/editor/testdata')) data = { ...draft, version: problems.get(path.split('/')[2]).currentRevision.revisionNo }
     else if (path.endsWith('/acl')) data = { revision:0, items:[] }
     else if (path.endsWith('/rejudge')) data = { queued: 2 }
@@ -254,6 +257,25 @@ try {
   assert.equal(await scoreInput.inputValue(), '10')
   await page.getByRole('button', { name: '历史记录', exact: true }).click()
   const historyDialog = page.getByRole('dialog', { name:'历史记录',exact:true })
+  const previewBody = historyDialog.locator('.history-preview-body')
+  await previewBody.getByText('History preview paragraph 80.', {exact:false}).waitFor()
+  assert.equal(await historyDialog.getByRole('button',{name:'恢复',exact:true}).count(),1)
+  for (const viewport of [{width:1440,height:1100},{width:375,height:844}]) {
+    await page.setViewportSize(viewport)
+    await previewBody.evaluate(node=>{node.scrollTop=0})
+    const tabY=(await historyDialog.locator('.history-tabs').boundingBox()).y
+    const headerY=(await historyDialog.locator('.history-header').boundingBox()).y
+    const leftScroll=await historyDialog.locator('.history-list').evaluate(node=>node.scrollTop)
+    assert(await previewBody.evaluate(node=>node.scrollHeight>node.clientHeight))
+    await previewBody.evaluate(node=>{node.scrollTop=node.scrollHeight})
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)))
+    assert.equal((await historyDialog.locator('.history-tabs').boundingBox()).y,tabY,'preview tabs stay pinned')
+    assert.equal((await historyDialog.locator('.history-header').boundingBox()).y,headerY,'restore and close stay pinned')
+    assert.equal(await historyDialog.locator('.history-list').evaluate(node=>node.scrollTop),leftScroll,'preview does not scroll the history list')
+    assert(await historyDialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1))
+    await page.screenshot({path:`/tmp/hsoj-history-pinned-${viewport.width}.png`})
+  }
+  await page.setViewportSize({width:1440,height:1100})
   await historyDialog.locator('.history-tabs button').nth(2).click()
   await page.waitForFunction(() => document.querySelector('.testdata-score-summary')?.textContent.includes('10 pts'))
   const earlierIndex = scoringHistory.findIndex(item => item.testdata.groups[0].score === 100)
@@ -276,6 +298,9 @@ try {
   await restoreConfirm.waitFor({state:'hidden'})
   assert.equal(restores().length,beforeRestores)
   assert(await historyDialog.isVisible(), 'Escape closes only the confirmation')
+  await restoreButton.click()
+  await restoreConfirm.getByRole('button',{name:'关闭',exact:true}).click()
+  assert.equal(restores().length,beforeRestores)
   await restoreButton.click()
   await restoreConfirm.getByRole('button',{name:'恢复',exact:true}).click()
   await page.getByText('已恢复所选修订并生成新草稿，发布后生效。',{exact:true}).waitFor()

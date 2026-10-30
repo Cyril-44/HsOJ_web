@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { pageWindow } from '../pagination'
+import IconButton from './IconButton.vue'
 
 /**
  * 通用分页条：首页/上一页/页码窗口/下一页/末页 + 汇总信息。
@@ -27,26 +28,16 @@ function go(value: number) {
     class="pagination-bar"
     :aria-label="$t('pagination.label')"
   >
-    <button
-      type="button"
-      class="page-btn page-btn--edge"
+    <IconButton
+      icon="first"
       :disabled="page <= 1"
-      :aria-label="$t('pagination.first')"
-      :title="$t('pagination.first')"
       @click="go(1)"
-    >
-      «
-    </button>
-    <button
-      type="button"
-      class="page-btn page-btn--edge"
+    />
+    <IconButton
+      icon="previous"
       :disabled="page <= 1"
-      :aria-label="$t('pagination.prev')"
-      :title="$t('pagination.prev')"
       @click="go(page - 1)"
-    >
-      ‹
-    </button>
+    />
     <template
       v-for="(token, index) in tokens"
       :key="`${index}-${token}`"
@@ -68,26 +59,16 @@ function go(value: number) {
         {{ token }}
       </button>
     </template>
-    <button
-      type="button"
-      class="page-btn page-btn--edge"
+    <IconButton
+      icon="next"
       :disabled="page >= pages"
-      :aria-label="$t('pagination.next')"
-      :title="$t('pagination.next')"
       @click="go(page + 1)"
-    >
-      ›
-    </button>
-    <button
-      type="button"
-      class="page-btn page-btn--edge"
+    />
+    <IconButton
+      icon="last"
       :disabled="page >= pages"
-      :aria-label="$t('pagination.last')"
-      :title="$t('pagination.last')"
       @click="go(pages)"
-    >
-      »
-    </button>
+    />
     <span class="page-summary">
       {{
         total === undefined

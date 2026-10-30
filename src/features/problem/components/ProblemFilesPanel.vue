@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
+import IconButton from '../../../shared/components/IconButton.vue'
 import { useI18n } from 'vue-i18n'
 import { notify } from '../../../shared/notifications/notifications'
 import {
@@ -806,7 +807,6 @@ defineExpose({ isDragging, selectedFiles, files, reload })
       :open="historyOpen"
       :slug="slug"
       @close="historyOpen = false"
-      @restored="load"
     />
     <FileUploadField
       ref="uploadPicker"
@@ -1053,7 +1053,10 @@ defineExpose({ isDragging, selectedFiles, files, reload })
 
     <!-- 查看引用 -->
     <dialog v-if="refsOpen" open class="files-dialog" @close="refsOpen = false">
-      <h3>{{ $t('problemFiles.referencesTitle', { path: refsPath }) }}</h3>
+      <header class="files-dialog-heading">
+        <h3>{{ $t('problemFiles.referencesTitle', { path: refsPath }) }}</h3>
+        <IconButton @click="refsOpen = false" />
+      </header>
       <p v-if="refsList.length === 0" class="muted">
         {{ $t('problemFiles.referencesEmpty') }}
       </p>
@@ -1067,11 +1070,6 @@ defineExpose({ isDragging, selectedFiles, files, reload })
           {{ $t(`problemFiles.refRole.${item.role}`) }}
         </li>
       </ul>
-      <div class="files-dialog-actions">
-        <button type="button" class="secondary" @click="refsOpen = false">
-          {{ $t('common.close') }}
-        </button>
-      </div>
     </dialog>
 
     <Teleport to="body">
@@ -1087,6 +1085,15 @@ defineExpose({ isDragging, selectedFiles, files, reload })
 </template>
 
 <style scoped>
+.files-dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.files-dialog-heading h3 {
+  margin: 0;
+}
 .problem-files-panel {
   display: flex;
   flex-direction: column;

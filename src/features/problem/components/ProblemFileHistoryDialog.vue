@@ -8,10 +8,10 @@ import {
 } from '../problem-files-api'
 import { useProblemEditorSession } from '../editor-session'
 import type { ProblemRevision } from '../types'
-import HistoryRestoreAction from './HistoryRestoreAction.vue'
+import IconButton from '../../../shared/components/IconButton.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
 const props = defineProps<{ open: boolean; slug: string }>()
-const emit = defineEmits<{ close: []; restored: [] }>()
+const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const api = createProblemFilesApi(useProblemEditorSession())
 const dialog = ref<HTMLDialogElement>()
@@ -20,7 +20,6 @@ const files = ref<ProblemFileEntry[]>([]),
   changes = ref<ProblemFileChange[]>([])
 const selected = ref<ProblemRevision>()
 const loading = ref(false),
-  restoring = ref(false),
   error = ref('')
 const page = ref(1),
   total = ref(0)
@@ -59,19 +58,6 @@ async function load() {
     if (run === requestId) loading.value = false
   }
 }
-async function restore(reason: string) {
-  if (!selected.value) return
-  restoring.value = true
-  try {
-    await api.restore(props.slug, selected.value.id, reason)
-    emit('restored')
-    emit('close')
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause)
-  } finally {
-    restoring.value = false
-  }
-}
 function turn(delta: number) {
   page.value += delta
   void load()
@@ -107,15 +93,26 @@ watch(
   >
     <header>
       <h2>{{ t('fileHistory.title') }}</h2>
-      <button type="button" @click="emit('close')">
-        {{ t('common.close') }}
-      </button>
+      <IconButton @click="emit('close')" />
     </header>
-    <p v-if="error" role="alert">
+    <p
+      v-if="error"
+      role="alert"
+    >
       {{ error }}
-      <button type="button" @click="load">{{ t('common.retry') }}</button>
+      <button
+        type="button"
+        @click="load"
+      >
+        {{ t('common.retry') }}
+      </button>
     </p>
-    <p v-if="loading" role="status">{{ t('common.loading') }}</p>
+    <p
+      v-if="loading"
+      role="status"
+    >
+      {{ t('common.loading') }}
+    </p>
     <div class="history-layout">
       <nav aria-label="文件操作历史">
         <button
@@ -125,57 +122,44 @@ watch(
           :class="{ active: selected?.id === entry.id }"
           @click="inspect(entry)"
         >
-          <strong
-            >#{{ entry.revisionNo }} ·
+          <strong>#{{ entry.revisionNo }} ·
             {{
               t(`fileHistory.actions.${entry.action.replace('files_', '')}`)
-            }}</strong
-          ><span
-            >{{ t('fileHistory.fileCount', { count: entry.fileCount }) }} ·
-            {{ entry.reason }}</span
-          ><small>{{ new Date(entry.createdAt).toLocaleString() }}</small>
+            }}</strong><span>{{ t('fileHistory.fileCount', { count: entry.fileCount }) }} ·
+            {{ entry.reason }}</span><small>{{ new Date(entry.createdAt).toLocaleString() }}</small>
         </button>
         <div class="pages">
-          <button
-            type="button"
+          <IconButton
+            icon="previous"
             :disabled="page <= 1 || loading"
             @click="turn(-1)"
-          >
-            ←</button
-          ><span>{{ page }} / {{ Math.max(1, Math.ceil(total / 20)) }}</span
-          ><button
-            type="button"
+          /><span>{{ page }} / {{ Math.max(1, Math.ceil(total / 20)) }}</span><IconButton
+            icon="next"
             :disabled="page * 20 >= total || loading"
             @click="turn(1)"
-          >
-            →
-          </button>
+          />
         </div>
       </nav>
       <section v-if="selected">
         <h3>#{{ selected.revisionNo }}</h3>
         <ul class="file-changes">
-          <li v-for="(change, index) in changes" :key="index">
+          <li
+            v-for="(change, index) in changes"
+            :key="index"
+          >
             {{ t(`fileHistory.kinds.${change.kind}`) }} ·
             {{ change.before?.path
-            }}<span v-if="change.before && change.after"> → </span
-            >{{ change.after?.path }}
+            }}<span v-if="change.before && change.after"> → </span>{{ change.after?.path }}
           </li>
         </ul>
         <ul class="file-list">
-          <li v-for="file in files" :key="file.path">
-            <span>{{ file.path }}</span
-            ><small>{{ file.size }} B</small>
+          <li
+            v-for="file in files"
+            :key="file.path"
+          >
+            <span>{{ file.path }}</span><small>{{ file.size }} B</small>
           </li>
         </ul>
-        <HistoryRestoreAction
-          :key="`${slug}:${selected.id}`"
-          :revision="selected.revisionNo"
-          scope="files"
-          :disabled="restoring"
-          :auto-reason="`恢复修订 #${selected.revisionNo} 的文件清单`"
-          @run="restore"
-        />
       </section>
     </div>
   </dialog>

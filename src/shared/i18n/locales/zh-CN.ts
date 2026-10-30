@@ -281,7 +281,6 @@ export default {
       '本地手稿基于较早的修订，已暂停保存。可丢弃手稿，或明确使用本地内容。',
     useLocal: '使用本地内容',
     aclHistory: '授权历史',
-    restoreACL: '恢复授权修订 #{revision}',
     saveFailed:
       '草稿保存失败，本地内容已保留。若发生版本冲突，请先备份本地修改后重新加载。',
     range: '题目授权类型',
@@ -889,9 +888,6 @@ export default {
   historyRestore: {
     title: '恢复历史版本 #{revision}？',
     all: '将题面、评测配置、标签、难度、语言、测试点和文件清单整体恢复到所选版本，并生成新草稿；发布后生效。当前权限不会回退。',
-    files:
-      '仅恢复所选版本的文件清单，并生成新草稿；发布后生效。题面、题目配置、测试点分组与分数、权限不会一起回退。',
-    acl: '将权限列表恢复到所选版本并立即生效，同时新增权限修订。题目内容和发布版本不会回退。',
   },
   problemEditor: {
     newBranchName: '分支 {n}',
@@ -1716,7 +1712,7 @@ export default {
     mixed: '各不相同',
     targetCount: '已选择 {count} 个对象（最多 100 个）',
     grantsSaved: '题目权限已统一保存',
-    revokeConfirm: '确认撤销所选授权？操作将记录历史，可通过权限历史恢复。',
+    revokeConfirm: '确认撤销所选授权？操作将记录历史，之后可重新调整授权。',
     permissionHint:
       '仅修改选中的权限项，其余保持原样；恢复继承将移除个人覆盖。',
     searchPermissions: '搜索权限名称',

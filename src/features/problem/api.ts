@@ -133,18 +133,6 @@ export const problemApi = {
         `/problems/${encodeURIComponent(slug)}/acl/history/${encodeURIComponent(id)}`,
       ),
     ),
-  restoreACL: (
-    slug: string,
-    id: string,
-    expectedRevision: number,
-    reason: string,
-  ) =>
-    unwrapResponse<import('./types').ProblemACLRevision>(
-      http.post(
-        `/problems/${encodeURIComponent(slug)}/acl/history/${encodeURIComponent(id)}/restore`,
-        { expectedRevision, reason },
-      ),
-    ),
   grants: (slug: string) =>
     unwrapResponse<{ revision: number; items: ProblemGrant[] }>(
       http.get(`/problems/${slug}/acl`),

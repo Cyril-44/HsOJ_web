@@ -634,9 +634,7 @@ defineExpose({ reload: load })
     <ACLHistoryDialog
       :open="historyOpen"
       :slug="slug"
-      :revision="revision"
       @close="historyOpen = false"
-      @restored="load"
     />
     <dialog
       v-if="pending"

@@ -6,7 +6,6 @@ import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 
 const props = defineProps<{
   revision: number
-  scope: 'all' | 'files' | 'acl'
   autoReason: string
   disabled?: boolean
 }>()
@@ -15,7 +14,7 @@ const { t } = useI18n()
 const confirmation = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 const pendingReason = ref<string>()
 const confirmationKey = computed(
-  () => `${props.scope}:${props.revision}:${Boolean(props.disabled)}`,
+  () => `${props.revision}:${Boolean(props.disabled)}`,
 )
 watch(confirmationKey, () => {
   pendingReason.value = undefined
@@ -44,7 +43,7 @@ function confirm() {
     :key="confirmationKey"
     ref="confirmation"
     :title="t('historyRestore.title', { revision })"
-    :message="t(`historyRestore.${scope}`)"
+    :message="t('historyRestore.all')"
     :confirm-label="t('common.restore')"
     @confirm="confirm"
     @cancel="pendingReason = undefined"

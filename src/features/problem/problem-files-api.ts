@@ -83,8 +83,6 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
           `${base(slug)}/history/${encodeURIComponent(revisionId)}/files`,
         ),
       ),
-    restore: (_slug: string, revisionId: string, reason: string) =>
-      session.restore(revisionId, ['files'], reason),
     removeMany: (slug: string, fileIds: string[], reason: string) =>
       write<{ deleted: boolean; fileIds: string[]; count: number }>(
         'post',

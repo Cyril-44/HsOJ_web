@@ -58,6 +58,7 @@ import {
   type BranchDraft,
 } from '../features/problem/statement'
 import ReasonAction from '../shared/components/ReasonAction.vue'
+import IconButton from '../shared/components/IconButton.vue'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useDomain } from '../shared/domain/useDomain'
@@ -1445,27 +1446,21 @@ onBeforeUnmount(() => {
                 </template>
                 <template #branch-actions>
                   <span class="branch-tools">
-                    <button
-                      type="button"
-                      class="secondary"
+                    <IconButton
+                      icon="previous"
                       :disabled="branchForms.indexOf(selectedForm) === 0"
-                      :title="$t('problemEditor.moveBranchLeft')"
+                      :label="$t('problemEditor.moveBranchLeft')"
                       @click="moveBranch(selectedForm, -1)"
-                    >
-                      ←
-                    </button>
-                    <button
-                      type="button"
-                      class="secondary"
+                    />
+                    <IconButton
+                      icon="next"
                       :disabled="
                         branchForms.indexOf(selectedForm) ===
-                        branchForms.length - 1
+                          branchForms.length - 1
                       "
-                      :title="$t('problemEditor.moveBranchRight')"
+                      :label="$t('problemEditor.moveBranchRight')"
                       @click="moveBranch(selectedForm, 1)"
-                    >
-                      →
-                    </button>
+                    />
                   </span>
                 </template>
               </StatementEditor>

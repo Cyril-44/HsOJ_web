@@ -1377,3 +1377,28 @@ dialog::backdrop {
 .language-settings[open] summary {
   margin-bottom: 12px;
 }
+
+/* Overlay close controls share the compact icon-button treatment. */
+.n-modal .n-card-header__close,
+.n-drawer .n-drawer-header__close,
+.n-modal > .n-modal-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.n-modal .n-card-header__close:hover,
+.n-drawer .n-drawer-header__close:hover,
+.n-modal > .n-modal-close:hover {
+  color: var(--primary);
+}
+.n-modal .n-card-header__close::before,
+.n-drawer .n-drawer-header__close::before,
+.n-modal > .n-modal-close::before {
+  border-radius: 8px;
+}
+.n-modal .n-card-header__close:hover::before,
+.n-drawer .n-drawer-header__close:hover::before,
+.n-modal > .n-modal-close:hover::before {
+  background: color-mix(in srgb, var(--primary) 11%, transparent);
+}

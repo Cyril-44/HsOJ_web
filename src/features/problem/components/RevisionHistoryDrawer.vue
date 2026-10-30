@@ -10,6 +10,7 @@ import type {
 import StatementRenderer from './StatementRenderer.vue'
 import TestdataScoreSummary from './TestdataScoreSummary.vue'
 import HistoryRestoreAction from './HistoryRestoreAction.vue'
+import IconButton from '../../../shared/components/IconButton.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
 
 const props = defineProps<{
@@ -129,17 +130,42 @@ function turn(delta: number) {
   >
     <header class="history-header">
       <h2>{{ t('problemEditor.historyToggle') }}</h2>
-      <button type="button" @click="emit('close')">
-        {{ t('common.close') }}
-      </button>
+      <div class="history-actions">
+        <HistoryRestoreAction
+          v-if="detail"
+          :key="`${slug}:${detail.revision.id}`"
+          :revision="detail.revision.revisionNo"
+          :disabled="
+            loading || detail.revision.id !== selectedId || Boolean(restoringId)
+          "
+          :auto-reason="`恢复题目修订 #${detail.revision.revisionNo}`"
+          @run="emit('restore', detail!.revision, $event)"
+        /><IconButton @click="emit('close')" />
+      </div>
     </header>
-    <p v-if="error" role="alert">
+    <p
+      v-if="error"
+      role="alert"
+    >
       {{ error }}
-      <button type="button" @click="load">{{ t('common.retry') }}</button>
+      <button
+        type="button"
+        @click="load"
+      >
+        {{ t('common.retry') }}
+      </button>
     </p>
-    <p v-if="loading" role="status">{{ t('common.loading') }}</p>
+    <p
+      v-if="loading"
+      role="status"
+    >
+      {{ t('common.loading') }}
+    </p>
     <div class="history-columns">
-      <nav aria-label="修订列表" class="history-list">
+      <nav
+        aria-label="修订列表"
+        class="history-list"
+      >
         <button
           v-for="item in items"
           :key="item.id"
@@ -147,29 +173,28 @@ function turn(delta: number) {
           :class="{ active: item.id === selectedId }"
           @click="inspect(item.id)"
         >
-          <strong>#{{ item.revisionNo }} · {{ item.action }}</strong
-          ><span>{{ item.reason }}</span
-          ><small>{{ new Date(item.createdAt).toLocaleString() }}</small>
+          <strong>#{{ item.revisionNo }} · {{ item.action }}</strong><span>{{ item.reason }}</span><small>{{ new Date(item.createdAt).toLocaleString() }}</small>
         </button>
         <div class="history-pages">
-          <button
-            type="button"
+          <IconButton
+            icon="previous"
             :disabled="page <= 1 || loading"
             @click="turn(-1)"
-          >
-            ←</button
-          ><span>{{ page }} / {{ Math.max(1, Math.ceil(total / 20)) }}</span
-          ><button
-            type="button"
+          /><span>{{ page }} / {{ Math.max(1, Math.ceil(total / 20)) }}</span><IconButton
+            icon="next"
             :disabled="page * 20 >= total || loading"
             @click="turn(1)"
-          >
-            →
-          </button>
+          />
         </div>
       </nav>
-      <section v-if="detail" class="history-preview">
-        <div class="history-tabs" role="tablist">
+      <section
+        v-if="detail"
+        class="history-preview"
+      >
+        <div
+          class="history-tabs"
+          role="tablist"
+        >
           <button
             type="button"
             role="tab"
@@ -195,50 +220,48 @@ function turn(delta: number) {
             {{ t('problemEditor.editorTabs.testdata') }}
           </button>
         </div>
-        <template v-if="tab === 'statement'">
-          <select v-if="detail.revision.branches.length > 1" v-model="branch">
-            <option
-              v-for="item in detail.revision.branches"
-              :key="item.branch"
-              :value="item.branch"
+        <div class="history-preview-body">
+          <template v-if="tab === 'statement'">
+            <select
+              v-if="detail.revision.branches.length > 1"
+              v-model="branch"
             >
-              {{ item.branch }} · {{ item.title }}
-            </option>
-          </select>
-          <StatementRenderer
-            v-if="selectedContent"
-            :content="selectedContent"
+              <option
+                v-for="item in detail.revision.branches"
+                :key="item.branch"
+                :value="item.branch"
+              >
+                {{ item.branch }} · {{ item.title }}
+              </option>
+            </select>
+            <StatementRenderer
+              v-if="selectedContent"
+              :content="selectedContent"
+            />
+          </template>
+          <dl v-else-if="tab === 'config'">
+            <dt>{{ t('problemEditor.fields.type') }}</dt>
+            <dd>{{ detail.revision.typeCode }}</dd>
+            <dt>{{ t('problemEditor.fields.timeLimit') }}</dt>
+            <dd>{{ detail.revision.timeLimitMs }} ms</dd>
+            <dt>{{ t('problemEditor.fields.memoryLimit') }}</dt>
+            <dd>{{ detail.revision.memoryLimitKb }} KiB</dd>
+            <dt>{{ t('problemEditor.fields.tags') }}</dt>
+            <dd>{{ detail.tags.join(' · ') }}</dd>
+            <dt>{{ t('problemEditor.fields.languages') }}</dt>
+            <dd>
+              {{
+                detail.languages
+                  .map((item) => `${item.language} ${item.version}`)
+                  .join(' · ')
+              }}
+            </dd>
+          </dl>
+          <TestdataScoreSummary
+            v-else
+            :groups="scores"
           />
-        </template>
-        <dl v-else-if="tab === 'config'">
-          <dt>{{ t('problemEditor.fields.type') }}</dt>
-          <dd>{{ detail.revision.typeCode }}</dd>
-          <dt>{{ t('problemEditor.fields.timeLimit') }}</dt>
-          <dd>{{ detail.revision.timeLimitMs }} ms</dd>
-          <dt>{{ t('problemEditor.fields.memoryLimit') }}</dt>
-          <dd>{{ detail.revision.memoryLimitKb }} KiB</dd>
-          <dt>{{ t('problemEditor.fields.tags') }}</dt>
-          <dd>{{ detail.tags.join(' · ') }}</dd>
-          <dt>{{ t('problemEditor.fields.languages') }}</dt>
-          <dd>
-            {{
-              detail.languages
-                .map((item) => `${item.language} ${item.version}`)
-                .join(' · ')
-            }}
-          </dd>
-        </dl>
-        <TestdataScoreSummary v-else :groups="scores" />
-        <footer>
-          <HistoryRestoreAction
-            :key="`${slug}:${detail.revision.id}`"
-            :revision="detail.revision.revisionNo"
-            scope="all"
-            :disabled="Boolean(restoringId)"
-            :auto-reason="`恢复题目修订 #${detail.revision.revisionNo}`"
-            @run="emit('restore', detail!.revision, $event)"
-          />
-        </footer>
+        </div>
       </section>
     </div>
   </dialog>
@@ -289,12 +312,32 @@ function turn(delta: number) {
   flex-shrink: 0;
 }
 .history-list,
-.history-preview {
+.history-preview-body {
   min-width: 0;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+}
+.history-preview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.history-preview-body {
+  flex: 1;
+  padding-top: 14px;
+}
+.history-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.history-header h2 {
+  margin: 0;
+  font-size: 1.1rem;
 }
 .history-list {
   display: flex;
@@ -327,6 +370,7 @@ function turn(delta: number) {
   background: var(--surface);
 }
 .history-tabs {
+  flex: none;
   justify-content: start;
   border-bottom: 1px solid var(--border);
 }
@@ -334,13 +378,13 @@ function turn(delta: number) {
   border: 0;
   border-radius: 0;
   background: transparent;
+  padding: 10px 14px;
+  color: var(--muted);
+  border-bottom: 3px solid transparent;
 }
 .history-tabs button[aria-selected='true'] {
   color: var(--primary);
-  border-bottom: 2px solid var(--primary);
-}
-footer {
-  margin-top: 20px;
+  border-bottom-color: var(--primary);
 }
 @media (max-width: 700px) {
   .history-columns {

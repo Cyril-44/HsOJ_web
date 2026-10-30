@@ -19,7 +19,6 @@ const oldResult = { ...result, id: id(10), revisionNo: 1, status: 'failed', verd
 const writes = []
 const requests=[]
 let aclVersion = 25
-let aclConflict = true
 const aclEntry = number => ({ id: id(500 + number), revision: number, changedBy: user.id, createdAt: new Date().toISOString(), reason: `ACL snapshot ${number}`, items: [{ id: id(600 + number), subjectKind: 'domain', subjectId: team.id, domainRoles:['admin'], permission:'edit', effect:'allow' }] })
 let heldTagSearch
 let releaseTagSearch
@@ -55,11 +54,6 @@ try {
     else if (path === '/problems/editor-fixture/editor' && method === 'PATCH') { const body = request.postDataJSON(); if (body.testdata) draft = { ...draft, ...body.testdata }; revision.revisionNo++; draft.version = revision.revisionNo; data = { version: revision.revisionNo, revisionId: id(100 + revision.revisionNo), publishedRevisionId: id(4), updatedAt: new Date().toISOString() } }
     else if (path === '/problems/editor-fixture/acl') { if (method === 'POST') aclVersion++; data = { revision: aclVersion, items: [] } }
     else if (path === '/problems/editor-fixture/acl/history') { const page = Number(new URL(request.url()).searchParams.get('page') || 1); data = { items: Array.from({length:aclVersion}, (_,i)=>aclEntry(aclVersion-i)).slice((page-1)*20,page*20), page, pageSize:20, total:aclVersion } }
-    else if (path.startsWith('/problems/editor-fixture/acl/history/') && path.endsWith('/restore')) {
-      assert.equal(request.postDataJSON().expectedRevision,aclVersion)
-      if (aclConflict) { aclConflict=false; aclVersion++; return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:{code:'revision_conflict'}})}) }
-      data=aclEntry(++aclVersion)
-    }
     else if (path.startsWith('/problems/editor-fixture/acl/history/')) data=aclEntry(Number(path.split('/').at(-1).slice(-12))-500)
     else if (path === '/problems/editor-fixture/editor/testdata') data = draft
     else if (path === '/users') data = { items: [target] }
@@ -213,7 +207,7 @@ try {
   assert.deepEqual(assignments[0].body.subjects, [{ kind: 'user', id: target.id }, { kind: 'domain', id: team.id }])
   assert.deepEqual(assignments[0].body.permissions, ['view','edit'])
 
-  console.log('Versioned ACL history and conflict preservation')
+  console.log('Read-only versioned ACL history and server paging')
   await grants.getByRole('button',{name:'授权历史',exact:true}).click()
   const aclDialog=page.getByRole('dialog',{name:'授权历史',exact:true})
   await aclDialog.locator('nav button').first().waitFor()
@@ -223,32 +217,16 @@ try {
   await aclDialog.locator('footer button').nth(1).click()
   await aclDialog.locator('nav button').filter({hasText:'ACL snapshot 6'}).waitFor()
   assert.equal(await aclDialog.locator('nav button').count(),6)
-  await aclDialog.getByRole('button',{name:'配置操作原因',exact:true}).click()
-  const reasonPanel=aclDialog.getByRole('dialog',{name:'操作原因',exact:true})
-  await reasonPanel.getByRole('checkbox').check()
-  await reasonPanel.locator('textarea').fill('Restore ACL fixture')
-  await reasonPanel.getByRole('button',{name:'确定',exact:true}).click()
-  const restoreACL=aclDialog.getByRole('button',{name:'恢复',exact:true})
-  await restoreACL.click()
-  const aclConfirmation=page.locator('.confirm-dialog[open]')
-  await aclConfirmation.waitFor()
-  assert.match(await aclConfirmation.innerText(),/权限列表.*立即生效/)
-  assert.equal(writes.filter(write=>write.path.includes('/acl/history/') && write.path.endsWith('/restore')).length,0)
-  await aclConfirmation.getByRole('button',{name:'取消',exact:true}).click()
-  await restoreACL.click()
-  await aclConfirmation.getByRole('button',{name:'恢复',exact:true}).click()
-  await aclDialog.getByRole('alert').waitFor()
-  assert.equal(await aclDialog.locator('nav button.selected').innerText().then(text=>text.includes('ACL snapshot 6')),true)
-  await aclDialog.getByRole('alert').getByRole('button',{name:'重试',exact:true}).click()
-  await aclDialog.getByRole('alert').waitFor({state:'hidden'})
-  assert((await aclDialog.locator('nav button.selected').innerText()).includes('ACL snapshot 6'))
-  await restoreACL.click()
-  await aclConfirmation.getByRole('button',{name:'恢复',exact:true}).click()
+  assert.equal(await aclDialog.getByRole('button',{name:'恢复',exact:true}).count(),0)
+  await aclDialog.getByRole('button',{name:'上一页',exact:true}).click()
+  await aclDialog.locator('nav button').filter({hasText:'ACL snapshot 26'}).waitFor()
+  assert.equal(await aclDialog.locator('nav button').count(),20)
+  await aclDialog.locator('nav button').nth(1).click()
+  await aclDialog.locator('nav button.selected').filter({hasText:'ACL snapshot 25'}).waitFor()
+  await aclDialog.locator('section li').first().waitFor()
+  assert.equal(writes.filter(write=>write.path.includes('/acl/history/')).length,0)
+  await aclDialog.getByRole('button',{name:'关闭',exact:true}).click()
   await aclDialog.waitFor({state:'hidden'})
-  const restores=writes.filter(write=>write.path.includes('/acl/history/') && write.path.endsWith('/restore'))
-  assert.equal(restores.length,2)
-  assert.equal(restores[1].body.expectedRevision,27)
-  assert.equal(restores[1].body.reason,'Restore ACL fixture')
 
   console.log('Testdata manager')
   await tabs.nth(2).click()

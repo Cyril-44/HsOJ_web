@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconButton from '../components/IconButton.vue'
 import {
   notifications,
   dismissNotification,
@@ -6,7 +7,8 @@ import {
   resumeNotification,
 } from './notifications'
 function resumeAfterHover(event: MouseEvent, id: number) {
-  if (!(event.currentTarget as HTMLElement).contains(document.activeElement)) resumeNotification(id)
+  if (!(event.currentTarget as HTMLElement).contains(document.activeElement))
+    resumeNotification(id)
 }
 const icons = { success: '✓', error: '!', info: 'i', warning: '!' }
 function resumeIfOutside(event: FocusEvent, id: number) {
@@ -56,14 +58,11 @@ function resumeIfOutside(event: FocusEvent, id: number) {
             <strong>{{ $t(`toast.${notice.kind}`) }}</strong>
             <p>{{ notice.message }}</p>
           </div>
-          <button
-            type="button"
+          <IconButton
             class="notification-close"
-            :aria-label="$t('toast.close')"
+            :label="$t('toast.close')"
             @click="dismissNotification(notice.id)"
-          >
-            ×
-          </button>
+          />
         </article>
       </TransitionGroup>
     </div>
@@ -138,24 +137,6 @@ function resumeIfOutside(event: FocusEvent, id: number) {
   white-space: pre-wrap;
   max-height: 35vh;
   overflow-y: auto;
-}
-.notification-close {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 21px;
-}
-.notification-close:hover {
-  background: var(--surface-muted);
-  color: var(--text);
 }
 .notification-card:focus-visible,
 .notification-close:focus-visible {

@@ -297,7 +297,6 @@ export default {
       'This local draft is based on an earlier revision. Saving is paused. Discard it or explicitly use your local changes.',
     useLocal: 'Use local changes',
     aclHistory: 'Permission history',
-    restoreACL: 'Restore permission revision #{revision}',
     saveFailed:
       'Draft save failed. Local changes are preserved. For a version conflict, copy your changes before reloading.',
     range: 'Problem access',
@@ -925,9 +924,6 @@ export default {
   historyRestore: {
     title: 'Restore historical version #{revision}?',
     all: 'Restore the statement, judge configuration, tags, difficulty, languages, test cases and file manifest together as a new draft. Publish it to take effect. Current permissions remain in place.',
-    files:
-      'Restore only the selected file manifest as a new draft. Publish it to take effect. The statement, configuration, test groups and scores, and permissions remain in place.',
-    acl: 'Restore the selected permission list immediately and append a permission revision. Problem content and its published version remain in place.',
   },
   problemEditor: {
     newBranchName: 'Branch {n}',
@@ -1799,7 +1795,7 @@ export default {
     targetCount: '{count} targets selected (maximum 100)',
     grantsSaved: 'Problem permissions saved',
     revokeConfirm:
-      'Revoke the selected grants? The change is recorded and can be restored through permission history.',
+      'Revoke the selected grants? The change is recorded; permissions can be adjusted again.',
     permissionHint:
       'Only changed rows are applied. Inherit removes the personal override.',
     searchPermissions: 'Search permissions',

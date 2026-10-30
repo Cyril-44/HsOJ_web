@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
+import IconButton from './IconButton.vue'
 
 /**
  * 通用确认对话框（原生 <dialog>，模态）。
@@ -46,13 +47,24 @@ void props
 </script>
 
 <template>
-  <dialog ref="dialog" class="confirm-dialog" @cancel="onCancel">
-    <h2>{{ title }}</h2>
+  <dialog
+    ref="dialog"
+    class="confirm-dialog"
+    @cancel="onCancel"
+  >
+    <header class="confirm-header">
+      <h2>{{ title }}</h2>
+      <IconButton @click="close(false)" />
+    </header>
     <p class="confirm-message">
       {{ message }}
     </p>
     <div class="confirm-actions">
-      <button type="button" class="secondary" @click="close(false)">
+      <button
+        type="button"
+        class="secondary"
+        @click="close(false)"
+      >
         {{ cancelLabel || $t('common.cancel') }}
       </button>
       <button
@@ -80,8 +92,15 @@ void props
 .confirm-dialog::backdrop {
   background: rgb(0 0 0 / 60%);
 }
+.confirm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
 .confirm-dialog h2 {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: 1.05rem;
 }
 .confirm-message {
