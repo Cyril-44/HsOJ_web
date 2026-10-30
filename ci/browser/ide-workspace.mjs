@@ -17,15 +17,23 @@ const problems = new Map([
   ['empty-answers', { ...make('empty-answers', 'output_only'), languages: [] }],
 ])
 const submissions = new Map(), writes = [], runs = [], errors = []
-let failNext = false, serial = 100
+let failNext = false, serial = 100, authenticated = true
 const browser = await chromium.launch({ headless: true })
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, permissions: ['clipboard-read', 'clipboard-write'] })
-  await context.addInitScript(token => { localStorage.setItem('oj.accessToken', token); localStorage.setItem('oj.locale', 'zh-CN'); localStorage.setItem('oj.theme', 'dark'); localStorage.setItem('oj.submission.disableAdvancedEditor', 'true') }, token)
+  await context.addInitScript(token => {
+    window.__ideTransitions = []
+    document.addEventListener('transitionrun', event => {
+      if (event.target instanceof HTMLElement && event.target.classList.contains('ide-page') && event.propertyName === 'opacity') {
+        window.__ideTransitions.push(event.target.classList.contains('ide-workspace-leave-active') ? 'leave' : 'enter')
+      }
+    })
+    localStorage.setItem('oj.accessToken', token); localStorage.setItem('oj.locale', 'zh-CN'); localStorage.setItem('oj.theme', 'dark'); localStorage.setItem('oj.submission.disableAdvancedEditor', 'true') }, token)
   await context.route(/\/api\//, async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.slice(4)
     if (!url.pathname.startsWith('/api/')) return route.continue()
     let data = { items: [] }
+    if (path.startsWith('/auth/') && !authenticated) return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unauthorized' } }) })
     if (path === '/auth/me') data = user
     else if (path === '/auth/refresh') data = { user, accessToken: token }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
@@ -61,8 +69,19 @@ try {
   const editor = page.locator('.plain-code-editor')
   const capture = process.env.IDE_SCREENSHOT_DIR || '/tmp/hsoj-ide-captures'
   await mkdir(capture, { recursive: true })
+  const expectViewport = async () => {
+    await page.waitForFunction(() => {
+      const root = document.querySelector('.ide-page'), rect = root?.getBoundingClientRect()
+      return rect && Math.abs(rect.left) < 1 && Math.abs(rect.top) < 1 && Math.abs(rect.width - innerWidth) < 1 && Math.abs(rect.height - innerHeight) < 1
+    })
+    assert.equal(await page.locator('.app-shell').count(), 0, 'IDE uses the viewport without the site or team navigation shell')
+    assert.equal(await page.locator('.ide-fullscreen').count(), 0, 'there is no fullscreen toggle')
+    assert.equal(await page.evaluate(() => document.body.style.overflow), 'hidden')
+  }
   await page.goto(`${base}/problems/standard/ide`)
   await editor.waitFor()
+  await expectViewport()
+  assert((await page.evaluate(() => window.__ideTransitions)).includes('enter'), 'opening the IDE animates its entry')
   assert.equal(await page.locator('.ide-heading').getByRole('button', { name: '运行', exact: true }).count(), 0)
   assert(await page.locator('.ide-heading').getByRole('button', { name: '提交', exact: true }).isEnabled())
   assert.equal(await page.locator('.language-trigger').innerText(), 'C++ 17')
@@ -102,13 +121,13 @@ try {
   await page.locator('.monaco-editor').waitFor()
   await page.locator('.monaco-editor textarea').focus()
   await page.keyboard.press('ControlOrMeta+End')
-  await page.keyboard.insertText('\n// model survives fullscreen')
+  await page.keyboard.insertText('\n// model survives resize')
   await page.evaluate(() => { window.__ideEditor = document.querySelector('.monaco-editor') })
-  await page.getByRole('button', { name: '网页全屏', exact: true }).click()
-  await page.waitForFunction(() => document.querySelector('.ide-page--fullscreen')?.getBoundingClientRect().left === 0)
-  assert(await page.locator('.ide-page').evaluate(node => node.parentElement === document.body))
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expectViewport()
   assert(await page.evaluate(() => window.__ideEditor === document.querySelector('.monaco-editor')))
-  assert.equal(await page.evaluate(() => document.body.style.overflow), 'hidden')
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await expectViewport()
   const run = page.locator('.ide-tabs-row').getByRole('button', { name: '运行', exact: true })
   const runBounds = await run.boundingBox(), sampleRow = await page.locator('.ide-tabs-row').boundingBox()
   assert(Math.abs(runBounds.x + runBounds.width - sampleRow.x - sampleRow.width) <= 2)
@@ -117,27 +136,27 @@ try {
   await page.locator('.ide-stdout').waitFor()
   assert.equal(runs.at(-1).language, 'cpp/17')
   assert.equal(runs.at(-1).input, '1 2\n')
-  assert(runs.at(-1).source.endsWith('// model survives fullscreen'))
+  assert(runs.at(-1).source.endsWith('// model survives resize'))
   await page.screenshot({ path: `${capture}/ide-fullscreen-dark.png`, fullPage: true })
   await page.keyboard.press('Escape')
-  await page.locator('.ide-page--fullscreen').waitFor({ state: 'hidden' })
-  assert.equal(await page.evaluate(() => document.body.style.overflow), '')
+  await expectViewport()
   assert(await page.evaluate(() => window.__ideEditor === document.querySelector('.monaco-editor')))
   await page.getByRole('checkbox', { name: '加载编辑器', exact: true }).uncheck()
-  assert((await editor.inputValue()).endsWith('// model survives fullscreen'))
+  assert((await editor.inputValue()).endsWith('// model survives resize'))
   failNext = true
   const failedSubmit = page.waitForResponse(response => new URL(response.url()).pathname === '/api/submissions' && response.status() === 503)
   await page.locator('.ide-heading .ide-submit').click()
   await failedSubmit
-  assert((await editor.inputValue()).endsWith('// model survives fullscreen'))
+  assert((await editor.inputValue()).endsWith('// model survives resize'))
   await page.locator('.notification-error .notification-close').click()
   await page.locator('.notification-error').waitFor({ state: 'hidden' })
-  await page.getByRole('button', { name: '网页全屏', exact: true }).click()
   await page.locator('.ide-heading .ide-submit').click()
   await page.waitForURL('**/submissions/*')
-  assert.equal(await page.evaluate(() => document.body.style.overflow), '', 'Submitting from fullscreen must restore document scrolling')
+  await page.locator('.ide-page').waitFor({ state: 'hidden' })
+  assert((await page.evaluate(() => window.__ideTransitions)).includes('leave'), 'successful submission animates leaving the IDE')
+  assert.equal(await page.evaluate(() => document.body.style.overflow), '', 'Leaving the IDE must restore document scrolling')
   assert.equal(writes.at(-1).body.language, 'cpp/17')
-  assert(writes.at(-1).body.source.endsWith('// model survives fullscreen'))
+  assert(writes.at(-1).body.source.endsWith('// model survives resize'))
 
   for (const slug of ['standard', 'interactive', 'dual_source', 'shared_source', 'single_source']) {
     await page.goto(`${base}/problems/${slug}/submit`)
@@ -215,11 +234,52 @@ try {
   await page.screenshot({ path: `${capture}/submit-mobile.png`, fullPage: true })
   await page.goto(`${base}/problems/standard/ide`)
   await page.locator('.ide-layout').waitFor()
-  await page.getByRole('button', { name: '网页全屏', exact: true }).click()
-  await page.waitForFunction(() => document.querySelector('.ide-page--fullscreen')?.getBoundingClientRect().left === 0)
+  await expectViewport()
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await page.screenshot({ path: `${capture}/ide-mobile.png`, fullPage: true })
   await page.keyboard.press('Escape')
+  await expectViewport()
+  await page.reload()
+  await page.locator('.ide-layout').waitFor()
+  await expectViewport()
+
+  console.log('IDE entry/exit animation, browser history, scope and reduced-motion navigation')
+  await page.locator('.ide-heading .back-link').click()
+  await page.waitForURL('**/problems/standard')
+  await page.locator('.ide-page').waitFor({state:'hidden'})
+  assert.equal(await page.evaluate(()=>document.body.style.overflow),'')
+  assert((await page.evaluate(()=>window.__ideTransitions)).includes('leave'))
+  const beforeEntry=await page.evaluate(()=>window.__ideTransitions.length)
+  await page.getByRole('link',{name:'在线 IDE',exact:true}).click()
+  await expectViewport()
+  assert((await page.evaluate(start=>window.__ideTransitions.slice(start),beforeEntry)).includes('enter'))
+  await page.goBack()
+  await page.waitForURL('**/problems/standard')
+  await page.locator('.ide-page').waitFor({state:'hidden'})
+  assert.equal(await page.evaluate(()=>document.body.style.overflow),'')
+  await page.goForward()
+  await expectViewport()
+  for (const prefix of ['/personal', `/team/${id(8)}`]) {
+    await page.goto(`${base}${prefix}/problems/standard/ide`)
+    await page.locator('.ide-layout').waitFor()
+    await expectViewport()
+    assert.equal(await page.locator('.ide-heading .back-link').getAttribute('href'),`${prefix}/problems/standard`)
+  }
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.goto(`${base}/problems/standard/ide`)
+  await page.locator('.ide-layout').waitFor()
+  await expectViewport()
+  assert.deepEqual(await page.evaluate(()=>window.__ideTransitions),[],'reduced-motion disables entry animation')
+  await page.locator('.ide-heading .back-link').click()
+  await page.waitForURL('**/problems/standard')
+  await page.locator('.ide-page').waitFor({state:'hidden'})
+  assert.deepEqual(await page.evaluate(()=>window.__ideTransitions),[],'reduced-motion disables exit animation')
+  assert.equal(await page.evaluate(()=>document.body.style.overflow),'')
+  authenticated=false
+  await page.evaluate(()=>localStorage.removeItem('oj.accessToken'))
+  await page.goto(`${base}/problems/standard/ide`)
+  await page.waitForURL('**/login?redirect=**')
+  assert.equal(await page.locator('.ide-page').count(),0,'standalone IDE retains the login requirement')
   assert.deepEqual(errors, [])
-  console.log('IDE workspace: direct submit and sample run; canonical nested language picker; confirm/cancel; pointer/keyboard divider collapse and restore; fullscreen retains Monaco model; all problem types share two connected toolbar rows; scoped uploads; output-only full bytes and 1 KiB readonly previews; flat source header copies exact source; mobile layout')
+  console.log('IDE workspace: direct submit and sample run; canonical nested language picker; confirm/cancel; pointer/keyboard divider collapse and restore; default viewport workspace, entry/exit transitions, resize preserves Monaco model, scoped routes, browser history, reduced-motion and login protection; all problem types share two connected toolbar rows; scoped uploads; output-only full bytes and 1 KiB readonly previews; flat source header copies exact source; mobile layout')
 } finally { await browser.close() }

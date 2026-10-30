@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import TerminalOutput from '../shared/components/TerminalOutput.vue'
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
@@ -153,235 +153,189 @@ async function load() {
 
 watch(slug, load)
 watch(content, rebuildSampleTabs)
-const root = ref<HTMLElement | null>(null)
-const fullscreen = ref(false)
 const initialSplitRatio = window.innerWidth < 700 ? 0 : 0.42
-let originalOverflow: string | undefined
-let animation: Animation | undefined
-async function toggleFullscreen() {
-  if (!root.value) return
-  animation?.cancel()
-  const previous = root.value.getBoundingClientRect()
-  fullscreen.value = !fullscreen.value
-  if (fullscreen.value) {
-    originalOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-  } else {
-    document.body.style.overflow = originalOverflow ?? ''
-    originalOverflow = undefined
-  }
-  await nextTick()
-  if (
-    !root.value ||
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
-    return
-  const next = root.value.getBoundingClientRect()
-  animation = root.value.animate(
-    [
-      {
-        transform: `translate(${previous.left - next.left}px, ${previous.top - next.top}px) scale(${previous.width / next.width}, ${previous.height / next.height})`,
-        opacity: 0.8,
-      },
-      { transform: 'none', opacity: 1 },
-    ],
-    { duration: 240, easing: 'cubic-bezier(.2,.7,.2,1)' },
-  )
-}
-function escapeFullscreen(event: KeyboardEvent) {
-  if (
-    event.key === 'Escape' &&
-    fullscreen.value &&
-    !event.defaultPrevented &&
-    !document.querySelector('dialog[open]')
-  )
-    void toggleFullscreen()
-}
+let originalOverflow = ''
 onMounted(() => {
+  originalOverflow = document.body.style.overflow
+  document.body.style.overflow = 'hidden'
   void load()
-  document.addEventListener('keydown', escapeFullscreen)
 })
 onBeforeUnmount(() => {
   loadRequest++
   runSequence++
-  animation?.cancel()
-  if (originalOverflow !== undefined)
-    document.body.style.overflow = originalOverflow
-  document.removeEventListener('keydown', escapeFullscreen)
+  document.body.style.overflow = originalOverflow
 })
 </script>
 
 <template>
-  <Teleport to="body" :disabled="!fullscreen">
-    <section
-      ref="root"
-      class="page ide-page"
-      :class="{ 'ide-page--fullscreen': fullscreen }"
-    >
-      <div class="ide-heading">
-        <div class="ide-heading-title">
-          <RouterLink class="back-link" :to="domainPath(`/problems/${slug}`)">
-            ← {{ $t('problem.detail') }}
-          </RouterLink>
-          <h1>
-            {{ $t('ide.title') }} <span>{{ problem?.slug }}</span>
-          </h1>
-        </div>
-        <div class="ide-heading-actions">
-          <button
-            class="secondary ide-fullscreen"
-            type="button"
-            :disabled="isLoading"
-            :aria-label="
-              $t(fullscreen ? 'ide.exitFullscreen' : 'ide.fullscreen')
-            "
-            @click="toggleFullscreen"
-          >
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path
-                v-if="!fullscreen"
-                d="M7 3H3v4m10-4h4v4M3 13v4h4m6 0h4v-4"
-              />
-              <path v-else d="M3 7h4V3m6 0v4h4M7 17v-4H3m14 0h-4v4" /></svg
-            ><span>{{
-              $t(fullscreen ? 'ide.exitFullscreen' : 'ide.fullscreen')
-            }}</span></button
-          ><button
-            class="primary ide-submit"
-            type="button"
-            :disabled="!editor?.canSubmit"
-            @click="editor?.submit()"
-          >
-            {{
-              editor?.isSubmitting ? $t('common.loading') : $t('common.submit')
-            }}
-          </button>
-        </div>
+  <section class="page ide-page">
+    <div class="ide-heading">
+      <div class="ide-heading-title">
+        <RouterLink
+          class="back-link"
+          :to="domainPath(`/problems/${slug}`)"
+        >
+          ← {{ $t('problem.detail') }}
+        </RouterLink>
+        <h1>
+          {{ $t('ide.title') }} <span>{{ problem?.slug }}</span>
+        </h1>
       </div>
-      <div v-if="isLoading" class="card status-card">
-        {{ $t('common.loading') }}
-      </div>
-      <div v-else-if="!problem" class="card status-card" role="alert">
-        <button type="button" class="secondary" @click="load">
-          {{ $t('common.retry') }}
+      <div class="ide-heading-actions">
+        <button
+          class="primary ide-submit"
+          type="button"
+          :disabled="!editor?.canSubmit"
+          @click="editor?.submit()"
+        >
+          {{
+            editor?.isSubmitting ? $t('common.loading') : $t('common.submit')
+          }}
         </button>
       </div>
-      <SplitPane
-        v-else
-        class="ide-layout"
-        storage-key="oj.ide.split"
-        :min-left="160"
-        :min-right="180"
-        :min-viewport-width="0"
-        :default-ratio="initialSplitRatio"
-        collapsible
+    </div>
+    <div
+      v-if="isLoading"
+      class="card status-card"
+    >
+      {{ $t('common.loading') }}
+    </div>
+    <div
+      v-else-if="!problem"
+      class="card status-card"
+      role="alert"
+    >
+      <button
+        type="button"
+        class="secondary"
+        @click="load"
       >
-        <template #left>
-          <section class="ide-statement">
-            <h2>
-              <JudgeConfigInfo
-                variant="fileIO"
-                :type="problem.currentRevision.typeCode"
-                :config="problem.currentRevision.typeConfig ?? {}"
-              />
-              <span>{{ content?.title ?? problem.slug }}</span>
-            </h2>
-            <StatementRenderer v-if="content" :content="content" />
-          </section>
-        </template>
-        <template #right>
-          <section class="ide-panel">
-            <ProblemSubmissionEditor
-              :key="slug"
-              ref="editor"
-              :problem="problem"
-              compact
+        {{ $t('common.retry') }}
+      </button>
+    </div>
+    <SplitPane
+      v-else
+      class="ide-layout"
+      storage-key="oj.ide.split"
+      :min-left="160"
+      :min-right="180"
+      :min-viewport-width="0"
+      :default-ratio="initialSplitRatio"
+      collapsible
+    >
+      <template #left>
+        <section class="ide-statement">
+          <h2>
+            <JudgeConfigInfo
+              variant="fileIO"
+              :type="problem.currentRevision.typeCode"
+              :config="problem.currentRevision.typeConfig ?? {}"
             />
-            <section class="ide-io">
-              <div class="ide-tabs-row">
+            <span>{{ content?.title ?? problem.slug }}</span>
+          </h2>
+          <StatementRenderer
+            v-if="content"
+            :content="content"
+          />
+        </section>
+      </template>
+      <template #right>
+        <section class="ide-panel">
+          <ProblemSubmissionEditor
+            :key="slug"
+            ref="editor"
+            :problem="problem"
+            compact
+          />
+          <section class="ide-io">
+            <div class="ide-tabs-row">
+              <div
+                class="tabs ide-tabs"
+                role="tablist"
+                :aria-label="$t('ide.samples')"
+              >
                 <div
-                  class="tabs ide-tabs"
-                  role="tablist"
-                  :aria-label="$t('ide.samples')"
+                  v-for="(tab, index) in sampleTabs"
+                  :key="index"
+                  class="ide-tab-wrap"
                 >
-                  <div
-                    v-for="(tab, index) in sampleTabs"
-                    :key="index"
-                    class="ide-tab-wrap"
+                  <button
+                    type="button"
+                    role="tab"
+                    :aria-selected="activeTab === index"
+                    :class="{ active: activeTab === index }"
+                    @click="activeTab = index"
                   >
-                    <button
-                      type="button"
-                      role="tab"
-                      :aria-selected="activeTab === index"
-                      :class="{ active: activeTab === index }"
-                      @click="activeTab = index"
-                    >
-                      {{ tab.label }}</button
-                    ><button
-                      v-if="tab.removable"
-                      type="button"
-                      class="ide-tab-remove"
-                      :aria-label="$t('ide.removeSample', { label: tab.label })"
-                      @click.stop="removeSample(index)"
-                    >
-                      ×
-                    </button>
-                  </div>
+                    {{ tab.label }}
+                  </button><button
+                    v-if="tab.removable"
+                    type="button"
+                    class="ide-tab-remove"
+                    :aria-label="$t('ide.removeSample', { label: tab.label })"
+                    @click.stop="removeSample(index)"
+                  >
+                    ×
+                  </button>
                 </div>
-                <button
-                  class="secondary small-button ide-add-sample"
-                  type="button"
-                  :title="$t('ide.addSample')"
-                  :aria-label="$t('ide.addSample')"
-                  @click="addSample"
-                >
-                  ＋
-                </button>
-                <button
-                  class="primary ide-run"
-                  type="button"
-                  :disabled="isRunning || !editor?.canRun"
-                  :title="
-                    editor?.canRun ? $t('ide.run') : $t('ide.sampleRunHint')
-                  "
-                  @click="run"
-                >
-                  {{ isRunning ? $t('ide.running') : $t('ide.run') }}
-                </button>
               </div>
-              <label v-if="sampleTabs[activeTab]" class="ide-input"
-                >{{ $t('ide.input')
-                }}<textarea
-                  v-model="sampleTabs[activeTab].input"
-                  rows="4"
-                  class="mono"
-                  spellcheck="false"
-                />
-              </label>
-            </section>
-            <section v-if="runResult" class="ide-result">
-              <VerdictBadge
-                :verdict-code="runResult.verdict"
-                size="sm"
-              /><template v-if="compileFailed">
-                <h3>{{ $t('submission.compileOutput') }}</h3>
-                <TerminalOutput
-                  :text="runResult.compileError || runResult.stderr || ''"
-                /> </template
-              ><template v-else>
-                <h3>{{ $t('ide.stdout') }}</h3>
-                <pre class="mono ide-stdout">{{ runResult.stdout }}</pre>
-                <template v-if="runResult.stderr">
-                  <h3>{{ $t('ide.stderr') }}</h3>
-                  <pre class="mono ide-stderr">{{ runResult.stderr }}</pre>
-                </template>
-              </template>
-            </section>
+              <button
+                class="secondary small-button ide-add-sample"
+                type="button"
+                :title="$t('ide.addSample')"
+                :aria-label="$t('ide.addSample')"
+                @click="addSample"
+              >
+                ＋
+              </button>
+              <button
+                class="primary ide-run"
+                type="button"
+                :disabled="isRunning || !editor?.canRun"
+                :title="
+                  editor?.canRun ? $t('ide.run') : $t('ide.sampleRunHint')
+                "
+                @click="run"
+              >
+                {{ isRunning ? $t('ide.running') : $t('ide.run') }}
+              </button>
+            </div>
+            <label
+              v-if="sampleTabs[activeTab]"
+              class="ide-input"
+            >{{ $t('ide.input')
+            }}<textarea
+              v-model="sampleTabs[activeTab].input"
+              rows="4"
+              class="mono"
+              spellcheck="false"
+            />
+            </label>
           </section>
-        </template>
-      </SplitPane>
-    </section>
-  </Teleport>
+          <section
+            v-if="runResult"
+            class="ide-result"
+          >
+            <VerdictBadge
+              :verdict-code="runResult.verdict"
+              size="sm"
+            /><template v-if="compileFailed">
+              <h3>{{ $t('submission.compileOutput') }}</h3>
+              <TerminalOutput
+                :text="runResult.compileError || runResult.stderr || ''"
+              />
+            </template><template v-else>
+              <h3>{{ $t('ide.stdout') }}</h3>
+              <pre class="mono ide-stdout">{{ runResult.stdout }}</pre>
+              <template v-if="runResult.stderr">
+                <h3>{{ $t('ide.stderr') }}</h3>
+                <pre class="mono ide-stderr">{{ runResult.stderr }}</pre>
+              </template>
+            </template>
+          </section>
+        </section>
+      </template>
+    </SplitPane>
+  </section>
 </template>
 
 <style scoped>
@@ -390,7 +344,15 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  transform-origin: top left;
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  height: 100dvh;
+  padding: 10px;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  transform-origin: center;
 }
 .ide-heading {
   display: flex;
@@ -428,19 +390,9 @@ onBeforeUnmount(() => {
   flex: none;
   gap: 8px;
 }
-.ide-fullscreen {
-  padding: 5px 8px;
-  font-size: 12px;
-}
-.ide-fullscreen svg {
-  width: 15px;
-  height: 15px;
-  stroke: currentColor;
-  fill: none;
-  stroke-width: 1.5;
-}
 .ide-layout {
-  height: max(560px, calc(100dvh - 210px));
+  flex: 1;
+  height: auto;
   min-height: 0;
 }
 .ide-statement {
@@ -557,24 +509,29 @@ onBeforeUnmount(() => {
 .ide-stderr {
   color: light-dark(#be123c, #fda4af);
 }
-.ide-page--fullscreen {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  height: 100dvh;
-  padding: 10px;
-  background: var(--bg);
-  color: var(--text);
+.ide-workspace-enter-active {
+  transition:
+    opacity 220ms ease,
+    transform 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-.ide-page--fullscreen .ide-layout {
-  flex: 1;
-  height: auto;
-  min-height: 0;
+.ide-workspace-leave-active {
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+  pointer-events: none;
+}
+.ide-workspace-enter-from,
+.ide-workspace-leave-to {
+  opacity: 0;
+  transform: translateY(10px) scale(0.985);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ide-workspace-enter-active,
+  .ide-workspace-leave-active {
+    transition: none;
+  }
 }
 @media (max-width: 600px) {
-  .ide-fullscreen span {
-    display: none;
-  }
   .ide-statement {
     padding: 8px;
     font-size: 12px;

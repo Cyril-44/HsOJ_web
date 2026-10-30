@@ -26,6 +26,20 @@ onMounted(() => auth.loadCurrentUser())
     :theme-overrides="themeOverrides"
   >
     <NotificationCenter />
-    <RouterView />
+    <RouterView v-slot="{ Component, route }">
+      <Transition
+        name="ide-workspace"
+        appear
+      >
+        <component
+          :is="Component"
+          v-if="route.meta.ideWorkspace"
+        />
+      </Transition>
+      <component
+        :is="Component"
+        v-if="!route.meta.ideWorkspace"
+      />
+    </RouterView>
   </NConfigProvider>
 </template>

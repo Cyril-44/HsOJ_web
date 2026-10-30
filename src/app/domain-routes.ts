@@ -88,16 +88,6 @@ export function createDomainRoutes(
       },
     },
     {
-      path: 'problems/:slug/ide',
-      component: ProblemIdePage,
-      meta: {
-        title: 'ide.title',
-        authRequired: true,
-        domainKind,
-        personalWorkspace,
-      },
-    },
-    {
       path: 'problems/:slug/submissions',
       component: ProblemSubmissionsPage,
       meta: {
@@ -238,4 +228,23 @@ export function createDomainRoutes(
   }
 
   return sections
+}
+
+/** IDE has its own viewport workspace instead of the site/team navigation shell. */
+export function createIdeRoutes(): RouteRecordRaw[] {
+  return [
+    { prefix: '', domainKind: 'global', personalWorkspace: false },
+    { prefix: '/personal', domainKind: 'global', personalWorkspace: true },
+    { prefix: '/team/:teamUuid', domainKind: 'team', personalWorkspace: false },
+  ].map(({ prefix, domainKind, personalWorkspace }) => ({
+    path: `${prefix}/problems/:slug/ide`,
+    component: ProblemIdePage,
+    meta: {
+      title: 'ide.title',
+      authRequired: true,
+      ideWorkspace: true,
+      domainKind,
+      personalWorkspace,
+    },
+  }))
 }

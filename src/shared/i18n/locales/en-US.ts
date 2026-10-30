@@ -1287,8 +1287,6 @@ export default {
     metaUpdatedBy: 'Metadata last changed by',
   },
   ide: {
-    fullscreen: 'Page fullscreen',
-    exitFullscreen: 'Exit fullscreen',
     hideStatement: 'Hide statement',
     showStatement: 'Show statement',
     sampleRunHint:

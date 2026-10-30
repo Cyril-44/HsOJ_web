@@ -33,9 +33,10 @@ import UserProfileLayout from '../layouts/UserProfileLayout.vue'
 import WorkspacePage from '../pages/WorkspacePage.vue'
 import PublicProfilePage from '../pages/PublicProfilePage.vue'
 import TeamLayout from '../layouts/TeamLayout.vue'
-import { createDomainRoutes } from './domain-routes'
+import { createDomainRoutes, createIdeRoutes } from './domain-routes'
 
 const routes: RouteRecordRaw[] = [
+  ...createIdeRoutes(),
   { path: '/', redirect: '/home' },
   { path: '/login', component: LoginPage, meta: { title: 'auth.loginTitle' } },
   {

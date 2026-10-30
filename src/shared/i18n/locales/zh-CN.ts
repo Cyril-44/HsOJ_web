@@ -1225,8 +1225,6 @@ export default {
     metaUpdatedBy: '元数据最后修改',
   },
   ide: {
-    fullscreen: '网页全屏',
-    exitFullscreen: '退出全屏',
     hideStatement: '收起题面',
     showStatement: '展开题面',
     sampleRunHint:
