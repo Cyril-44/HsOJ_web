@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { contestApi } from '../features/contest/api'
 import { contestProblemPath } from '../features/contest/rules'
 import type { ContestRules } from '../features/contest/types'
+import ContestSchedule from '../features/contest/components/ContestSchedule.vue'
 import ContestSubmissions from '../features/contest/components/ContestSubmissions.vue'
 import ContestScoreboard from '../features/contest/components/ContestScoreboard.vue'
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
@@ -40,7 +41,7 @@ const tabs = computed(() => [
   'intro',
   'problems',
   'submissions',
-  ...(contest.value?.permissions?.scoreboard ? ['scoreboard'] : []),
+  ...(manager.value || contest.value?.permissions?.scoreboard ? ['scoreboard'] : []),
 ])
 const activeTab = computed(() =>
   tabs.value.includes(String(route.query.tab))
@@ -112,9 +113,6 @@ async function expose(reason: string) {
     error.value = getApiErrorMessage(cause)
   }
 }
-function formatTime(value: string) {
-  return new Date(value).toLocaleString()
-}
 let clock = 0
 onMounted(() => {
   void load()
@@ -151,10 +149,7 @@ watch(id, () => {
             {{ $t(`contest.state.${state}`) }}
           </p>
           <h1>{{ contest.name }}</h1>
-          <p class="muted">
-            {{ formatTime(contest.startsAt) }} —
-            {{ formatTime(contest.endsAt) }}
-          </p>
+          <ContestSchedule :starts-at="contest.startsAt" :ends-at="contest.endsAt" :now="now" />
         </div>
         <div class="contest-actions">
           <button

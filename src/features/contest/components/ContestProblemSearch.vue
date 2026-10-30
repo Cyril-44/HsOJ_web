@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { NPopover } from 'naive-ui'
 import { problemApi } from '../../problem/api'
 import type { ProblemSummary } from '../../problem/types'
 
@@ -86,55 +87,76 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="contest-problem-search" @focusout="blur">
-    <input
-      v-model="value"
-      required
-      role="combobox"
-      aria-autocomplete="list"
-      :aria-controls="listId"
-      :aria-activedescendant="active >= 0 ? `${listId}-${active}` : undefined"
-      :aria-expanded="open"
-      :aria-label="t('contest.problemSearch')"
-      :placeholder="t('contest.problemSearch')"
-      autocomplete="off"
-      @focus="focus"
-      @keydown="keydown"
-    />
-    <div
-      v-if="open"
-      :id="listId"
-      class="problem-search-results"
-      role="listbox"
-      :aria-label="t('contest.problemSearch')"
+  <div
+    class="contest-problem-search"
+    @focusout="blur"
+  >
+    <NPopover
+      :show="open"
+      trigger="manual"
+      placement="bottom-start"
+      :show-arrow="false"
+      width="trigger"
+      raw
+      @clickoutside="open = false"
     >
-      <p v-if="loading">{{ t('common.loading') }}</p>
-      <button
-        v-else-if="failed"
-        type="button"
-        class="search-retry"
-        @click="search"
-      >
-        {{ t('common.retry') }}
-      </button>
-      <template v-else>
-        <button
-          v-for="(item, index) in results"
-          :id="`${listId}-${index}`"
-          :key="item.id"
-          type="button"
-          role="option"
-          :aria-selected="active === index"
-          @click="select(item)"
+      <template #trigger>
+        <input
+          v-model="value"
+          required
+          role="combobox"
+          aria-autocomplete="list"
+          :aria-controls="listId"
+          :aria-activedescendant="
+            active >= 0 ? `${listId}-${active}` : undefined
+          "
+          :aria-expanded="open"
+          :aria-label="t('contest.problemSearch')"
+          :placeholder="t('contest.problemSearch')"
+          autocomplete="off"
+          @focus="focus"
+          @keydown="keydown"
         >
-          <strong>{{ item.slug }}</strong
-          ><span>{{
-            item.currentRevision.branches?.[0]?.title || item.slug
-          }}</span>
-        </button>
-        <p v-if="!results.length">{{ t('contest.noSearchResults') }}</p>
       </template>
-    </div>
+      <div
+        v-if="open"
+        :id="listId"
+        class="problem-search-results"
+        role="listbox"
+        :aria-label="t('contest.problemSearch')"
+        @mousedown.prevent
+      >
+        <p v-if="loading">
+          {{ t('common.loading') }}
+        </p>
+        <button
+          v-else-if="failed"
+          type="button"
+          class="search-retry"
+          @click="search"
+        >
+          {{ t('common.retry') }}
+        </button>
+        <template v-else>
+          <button
+            v-for="(item, index) in results"
+            :id="`${listId}-${index}`"
+            :key="item.id"
+            type="button"
+            role="option"
+            :aria-selected="active === index"
+            @click="select(item)"
+          >
+            <strong>{{ item.slug }}</strong><span>{{
+              item.currentRevision.branches?.[0]?.title || item.slug
+            }}</span>
+          </button>
+          <p v-if="!results.length">
+            {{ t('contest.noSearchResults') }}
+          </p>
+        </template>
+      </div>
+    </NPopover>
   </div>
 </template>
 
@@ -148,12 +170,7 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
 }
 .problem-search-results {
-  position: absolute;
-  z-index: 10;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  min-width: min(340px, 70vw);
+  width: 100%;
   max-height: 300px;
   overflow: auto;
   padding: 5px;

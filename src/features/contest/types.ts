@@ -28,7 +28,6 @@ export type ContestRules = {
   }
   description?: string
   penaltyMode?: 'score' | 'submission_lock'
-  hideScoreboard?: boolean
   id: string
   domainId: string
   name: string
@@ -78,7 +77,6 @@ export type ContestListResult = {
 export type ContestCreateRequest = {
   description?: string
   penaltyMode?: 'score' | 'submission_lock'
-  hideScoreboard?: boolean
   domainId?: string
   name: string
   slug?: string

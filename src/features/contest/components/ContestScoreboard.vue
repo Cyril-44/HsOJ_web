@@ -23,7 +23,7 @@ import type {
  *
  * 视图切换依据 `scoreboard-policy.ts` 的纯函数策略：
  * - fully_open：实时刷新（15s），突出最高分与最早通过；
- * - csp：进行中隐藏榜单入口，提示「成绩赛后公布，仅保留最后一次提交」；
+ * - csp：参赛者赛后放榜，管理者实时可见；按每题最后一次提交计分；
  * - noi：参赛者视角隐藏总榜，仅展示单题得分与提交次数配额（x/limit）；
  * - acm：AC 数 + 罚时 + 气泡格；进入封榜窗口自动切换「已封榜」样式并
  *   暂停轮询，管理员（isManager / freeze.bypassed）始终实时。
@@ -37,7 +37,7 @@ const props = withDefaults(
     contestId: string
     format: ContestFormat
     timing: ScoreboardTiming
-    /** 赛事管理员/域管理员：NOI 进行中与封榜期可看实时榜；CSP 赛后放榜。 */
+    /** 赛事管理员/域管理员：所有赛制与封榜期均可看实时榜。 */
     isManager?: boolean
     myUserId?: string
     /** NOI 参赛者视角：单题提交次数配额（label → 已用/上限）。 */

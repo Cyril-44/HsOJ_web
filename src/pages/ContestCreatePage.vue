@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import {
+  NConfigProvider,
+  NDatePicker,
+  zhCN,
+  dateZhCN,
+  enUS,
+  dateEnUS,
+} from 'naive-ui'
+import IconButton from '../shared/components/IconButton.vue'
+import ContestFormatGuide from '../features/contest/components/ContestFormatGuide.vue'
 import ContestProblemSearch from '../features/contest/components/ContestProblemSearch.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -21,7 +31,7 @@ import { useNotificationMessage } from '../shared/notifications/notifications'
 
 const route = useRoute(),
   router = useRouter()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { apiDomainId, domainPath, can } = useDomain()
 const id = computed(() => String(route.params.contestId ?? ''))
 const editing = computed(() => Boolean(id.value))
@@ -38,20 +48,56 @@ const form = ref({
   endsAt: '',
   ...contestDefaults('fully_open'),
   penaltyMode: 'score' as 'score' | 'submission_lock',
-  hideScoreboard: false,
   maxSubmissionsPerProblem: 0,
   problems: [
     { label: 'A', problemSlug: '', points: 100, maxSubmissions: 0 },
   ] as ContestProblem[],
   reason: '',
 })
-const formatDialog = ref<HTMLDialogElement | null>(null)
-const helpFormat = ref<ContestFormat>('fully_open')
-function showFormat(format: ContestFormat) {
-  helpFormat.value = format
-  formatDialog.value?.showModal()
+const helpFormat = ref<ContestFormat | null>(null)
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+const dateRange = computed<[number, number] | null>({
+  get: (): [number, number] | null =>
+    form.value.startsAt && form.value.endsAt
+      ? [Date.parse(form.value.startsAt), Date.parse(form.value.endsAt)]
+      : null,
+  set: (range: [number, number] | null) => {
+    form.value.startsAt = range
+      ? localDateTime(new Date(range[0]).toISOString())
+      : ''
+    form.value.endsAt = range
+      ? localDateTime(new Date(range[1]).toISOString())
+      : ''
+  },
+})
+const durationHours = computed(() =>
+  dateRange.value
+    ? Math.round((dateRange.value[1] - dateRange.value[0]) / 360_000) / 10
+    : 0,
+)
+function moveFormat(event: KeyboardEvent) {
+  if (
+    !(event.target instanceof HTMLElement) ||
+    event.target.getAttribute('role') !== 'radio' ||
+    !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
+  )
+    return
+  event.preventDefault()
+  const index = contestFormats.indexOf(form.value.format)
+  const next =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? contestFormats.length - 1
+        : (index +
+            (event.key === 'ArrowRight' ? 1 : -1) +
+            contestFormats.length) %
+          contestFormats.length
+  form.value.format = contestFormats[next]!
+  void nextTick(() =>
+    document.getElementById(`contest-format-${form.value.format}`)?.focus(),
+  )
 }
-onBeforeUnmount(() => formatDialog.value?.close())
 let hydrating = false
 watch(
   () => form.value.format,
@@ -90,7 +136,6 @@ onMounted(async () => {
       penaltyMinutes: contest.penaltyMinutes ?? 0,
       penaltyMode: contest.penaltyMode || 'score',
       description: contest.description ?? '',
-      hideScoreboard: Boolean(contest.hideScoreboard),
       maxSubmissionsPerProblem: contest.maxSubmissionsPerProblem ?? 0,
       reason: t('contest.editReason'),
     })
@@ -104,10 +149,9 @@ onMounted(async () => {
 })
 async function save() {
   if (saving.value) return
-  if (
-    new Date(form.value.endsAt).getTime() <=
-    new Date(form.value.startsAt).getTime()
-  ) {
+  const start = Date.parse(form.value.startsAt),
+    end = Date.parse(form.value.endsAt)
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
     error.value = t('contest.invalidDates')
     return
   }
@@ -124,7 +168,6 @@ async function save() {
       freezeMinutes: f.freezeMinutes,
       penaltyMinutes: f.penaltyMinutes,
       penaltyMode: f.penaltyMode,
-      hideScoreboard: f.hideScoreboard,
       maxSubmissionsPerProblem: f.maxSubmissionsPerProblem,
       problems: f.problems.map((item) => ({
         ...item,
@@ -152,10 +195,14 @@ async function save() {
     <RouterLink
       class="back-link"
       :to="domainPath(editing ? `/contests/${id}` : '/contests')"
-      >← {{ $t('contest.list') }}</RouterLink
     >
+      ← {{ $t('contest.list') }}
+    </RouterLink>
     <h1>{{ $t(editing ? 'contest.edit' : 'contest.create') }}</h1>
-    <div v-if="loading" class="card status-card">
+    <div
+      v-if="loading"
+      class="card status-card"
+    >
       {{ $t('common.loading') }}
     </div>
     <form
@@ -164,107 +211,154 @@ async function save() {
       @submit.prevent="save"
     >
       <fieldset :disabled="saving">
-        <label
-          >{{ $t('contest.name')
-          }}<input v-model="form.name" maxlength="128" required
-        /></label>
-        <label
-          >{{ $t('contest.description')
-          }}<textarea
-            v-model="form.description"
-            rows="6"
-            :placeholder="$t('contest.descriptionPlaceholder')"
-          />
-        </label>
-        <div class="format-options" :aria-label="$t('contest.formatHelp')">
-          <button
-            v-for="format in contestFormats"
-            :key="format"
-            :class="{ active: form.format === format }"
-            type="button"
-            @click="showFormat(format)"
-          >
-            {{ $t(`contest.format.${format}`) }}
-            <span aria-hidden="true">ⓘ</span>
-          </button>
+        <div class="contest-basics">
+          <label>{{ $t('contest.name')
+          }}<input
+            v-model="form.name"
+            maxlength="128"
+            required
+          ></label>
+          <label>{{ $t('contest.participationLabel')
+          }}<select v-model="form.participation">
+            <option
+              v-for="mode in ['open', 'domain_members', 'invite']"
+              :key="mode"
+              :value="mode"
+            >
+              {{ $t(`contest.participation.${mode}`) }}
+            </option>
+          </select></label>
         </div>
-        <div class="contest-form-grid">
-          <label
-            ><span class="field-heading"
-              >{{ $t('contest.formatLabel')
-              }}<button
+        <label>{{ $t('contest.description')
+        }}<textarea
+          v-model="form.description"
+          rows="4"
+          :placeholder="$t('contest.descriptionPlaceholder')"
+        />
+        </label>
+        <section
+          class="format-section"
+          :aria-label="$t('contest.formatLabel')"
+        >
+          <h2>{{ $t('contest.formatLabel') }}</h2>
+          <div
+            class="format-options"
+            role="radiogroup"
+            :aria-label="$t('contest.formatLabel')"
+            @keydown="moveFormat"
+          >
+            <div
+              v-for="format in contestFormats"
+              :key="format"
+              class="format-option"
+              :class="{ active: form.format === format }"
+            >
+              <button
+                :id="`contest-format-${format}`"
+                class="format-choice"
+                :tabindex="form.format === format ? 0 : -1"
                 type="button"
-                class="format-info"
-                :aria-label="$t('contest.formatHelp')"
-                @click="showFormat(form.format)"
-              >
-                i
-              </button></span
-            ><select v-model="form.format">
-              <option
-                v-for="format in contestFormats"
-                :key="format"
-                :value="format"
+                role="radio"
+                :aria-checked="form.format === format"
+                @click="form.format = format"
               >
                 {{ $t(`contest.format.${format}`) }}
-              </option>
-            </select></label
-          >
-          <label
-            >{{ $t('contest.participationLabel')
-            }}<select v-model="form.participation">
-              <option
-                v-for="mode in ['open', 'domain_members', 'invite']"
-                :key="mode"
-                :value="mode"
+              </button>
+              <button
+                class="format-info"
+                type="button"
+                :aria-label="
+                  $t('contest.formatGuideLabel', {
+                    format: $t(`contest.format.${format}`),
+                  })
+                "
+                :aria-expanded="helpFormat === format"
+                aria-controls="contest-format-guide"
+                @click="helpFormat = helpFormat === format ? null : format"
               >
-                {{ $t(`contest.participation.${mode}`) }}
-              </option>
-            </select></label
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9"
+                  />
+                  <path d="M12 10.5v6M12 7v.5" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <ContestFormatGuide
+            v-if="helpFormat"
+            id="contest-format-guide"
+            :format="helpFormat"
+            @close="helpFormat = null"
+          />
+        </section>
+        <div class="contest-schedule-field">
+          <div class="schedule-label">
+            <span>{{ $t('contest.schedule') }}</span><small>{{ timezone }}</small><span
+              v-if="durationHours > 0"
+              class="duration-badge"
+            >{{
+              $t('contest.durationHours', { hours: durationHours })
+            }}</span>
+          </div>
+          <NConfigProvider
+            :locale="locale === 'zh-CN' ? zhCN : enUS"
+            :date-locale="locale === 'zh-CN' ? dateZhCN : dateEnUS"
           >
-          <label
-            >{{ $t('contest.startsAt')
-            }}<input v-model="form.startsAt" type="datetime-local" required
-          /></label>
-          <label
-            >{{ $t('contest.endsAt')
-            }}<input v-model="form.endsAt" type="datetime-local" required
-          /></label>
-          <label
-            >{{ $t('contest.freezeMinutes')
-            }}<input
-              v-model.number="form.freezeMinutes"
-              type="number"
-              min="0"
-              required
-          /></label>
-          <label
-            >{{ $t('contest.penaltyMinutes')
-            }}<input
-              v-model.number="form.penaltyMinutes"
-              type="number"
-              min="0"
-              required
-          /></label>
-          <label
-            >{{ $t('contest.penaltyMode')
-            }}<select v-model="form.penaltyMode">
-              <option value="score">{{ $t('contest.fakePenalty') }}</option>
-              <option value="submission_lock">
-                {{ $t('contest.realPenalty') }}
-              </option>
-            </select></label
-          >
-          <label
-            >{{ $t('contest.maxSubmissions')
-            }}<input
-              v-model.number="form.maxSubmissionsPerProblem"
-              type="number"
-              :min="form.format === 'noi' ? 1 : 0"
-              required
-          /></label>
+            <NDatePicker
+              v-model:value="dateRange"
+              type="datetimerange"
+              :panel-props="{
+                style: { maxWidth: 'calc(100vw - 24px)', overflowX: 'auto' },
+              }"
+              format="yyyy-MM-dd HH:mm"
+              :time-picker-props="{ format: 'HH:mm' }"
+              :start-placeholder="$t('contest.startsAt')"
+              :end-placeholder="$t('contest.endsAt')"
+              :actions="['confirm']"
+              :disabled="saving"
+            />
+          </NConfigProvider>
         </div>
-        <p class="muted">
+        <div class="contest-numbers">
+          <label>{{ $t('contest.freezeMinutes')
+          }}<input
+            v-model.number="form.freezeMinutes"
+            type="number"
+            min="0"
+            required
+          ></label>
+          <label>{{ $t('contest.penaltyMinutes')
+          }}<input
+            v-model.number="form.penaltyMinutes"
+            type="number"
+            min="0"
+            required
+          ></label>
+          <label>{{ $t('contest.penaltyMode')
+          }}<select v-model="form.penaltyMode">
+            <option value="score">{{ $t('contest.fakePenalty') }}</option>
+            <option value="submission_lock">
+              {{ $t('contest.realPenalty') }}
+            </option>
+          </select></label>
+          <label>{{ $t('contest.maxSubmissions')
+          }}<input
+            v-model.number="form.maxSubmissionsPerProblem"
+            type="number"
+            :min="form.format === 'noi' ? 1 : 0"
+            required
+          ></label>
+        </div>
+        <p class="contest-field-hint">
           {{
             $t(
               form.penaltyMode === 'submission_lock'
@@ -272,195 +366,244 @@ async function save() {
                 : 'contest.fakePenaltyHint',
             )
           }}
+          {{ $t('contest.scoreboardAutomatic') }}
         </p>
-        <label class="checkbox-label"
-          ><input v-model="form.hideScoreboard" type="checkbox" />{{
-            $t('contest.hideScoreboard')
-          }}</label
-        >
         <div class="problem-heading">
           <h2>{{ $t('contest.problems') }}</h2>
-          <button type="button" class="secondary" @click="addProblem">
+          <button
+            type="button"
+            class="secondary"
+            @click="addProblem"
+          >
             {{ $t('contest.addProblem') }}
           </button>
         </div>
         <div class="contest-problem-fields">
-          <div
-            v-for="(item, index) in form.problems"
-            :key="index"
-            class="contest-problem-input"
-          >
-            <label
-              >{{ $t('contest.problemLabel')
-              }}<input v-model="item.label" required maxlength="16"
-            /></label>
-            <label
-              >{{ $t('contest.problemSlug')
-              }}<ContestProblemSearch v-model="item.problemSlug"
-            /></label>
-            <label
-              >{{ $t('contest.points')
-              }}<input
-                v-model.number="item.points"
-                type="number"
-                min="0"
-                required
-            /></label>
-            <label
-              >{{ $t('contest.maxSubmissions')
-              }}<input
-                v-model.number="item.maxSubmissions"
-                type="number"
-                min="0"
-            /></label>
-            <button
-              type="button"
-              class="secondary"
-              :disabled="form.problems.length < 2"
-              :aria-label="$t('contest.removeProblem', { label: item.label })"
-              @click="form.problems.splice(index, 1)"
-            >
-              ×
-            </button>
-          </div>
+          <table class="contest-problem-table">
+            <thead>
+              <tr>
+                <th scope="col">
+                  {{ $t('contest.problemLabel') }}
+                </th>
+                <th scope="col">
+                  {{ $t('contest.problemSlug') }}
+                </th>
+                <th scope="col">
+                  {{ $t('contest.points') }}
+                </th>
+                <th scope="col">
+                  {{ $t('contest.maxSubmissions') }}
+                </th>
+                <th scope="col">
+                  <span class="sr-only">{{ $t('common.actions') }}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(item, index) in form.problems"
+                :key="index"
+                class="contest-problem-input"
+              >
+                <td>
+                  <input
+                    v-model="item.label"
+                    :aria-label="$t('contest.problemLabel')"
+                    required
+                    maxlength="16"
+                  >
+                </td>
+                <td><ContestProblemSearch v-model="item.problemSlug" /></td>
+                <td>
+                  <input
+                    v-model.number="item.points"
+                    :aria-label="$t('contest.points')"
+                    type="number"
+                    min="0"
+                    required
+                  >
+                </td>
+                <td>
+                  <input
+                    v-model.number="item.maxSubmissions"
+                    :aria-label="$t('contest.maxSubmissions')"
+                    type="number"
+                    min="0"
+                    :placeholder="$t('contest.inheritCap')"
+                  >
+                </td>
+                <td>
+                  <IconButton
+                    :disabled="form.problems.length < 2"
+                    :label="$t('contest.removeProblem', { label: item.label })"
+                    @click="form.problems.splice(index, 1)"
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-        <label v-if="editing"
-          >{{ $t('problemEditor.reason')
-          }}<input v-model="form.reason" required maxlength="2048"
-        /></label>
+        <label v-if="editing">{{ $t('problemEditor.reason')
+        }}<input
+          v-model="form.reason"
+          required
+          maxlength="2048"
+        ></label>
         <div class="form-actions">
-          <button class="primary" type="submit" :disabled="saving">
+          <button
+            class="primary"
+            type="submit"
+            :disabled="saving"
+          >
             {{ $t(editing ? 'common.save' : 'common.create') }}
           </button>
         </div>
       </fieldset>
     </form>
-    <div v-else class="card status-card">{{ $t('contest.editForbidden') }}</div>
-    <dialog
-      ref="formatDialog"
-      class="format-dialog"
-      :aria-label="$t('contest.formatHelp')"
-      @click="
-        (event) => {
-          if (event.target === formatDialog) formatDialog?.close()
-        }
-      "
+    <div
+      v-else
+      class="card status-card"
     >
-      <p class="eyebrow">{{ $t('contest.formatLabel') }}</p>
-      <h2>{{ $t(`contest.format.${helpFormat}`) }}</h2>
-      <p>{{ $t(`contest.formatDescription.${helpFormat}`) }}</p>
-      <p class="muted">{{ $t('contest.privateSubmissionHint') }}</p>
-      <button
-        class="primary"
-        type="button"
-        autofocus
-        @click="formatDialog?.close()"
-      >
-        {{ $t('common.confirm') }}
-      </button>
-    </dialog>
+      {{ $t('contest.editForbidden') }}
+    </div>
   </section>
 </template>
 
 <style scoped>
 .contest-editor {
-  max-width: 1120px;
-  margin-inline: auto;
+  width: 100%;
+  min-width: 0;
 }
-.field-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.contest-editor h1 {
+  margin: 8px 0 16px;
+  font-size: 1.5rem;
 }
-.format-info {
-  display: inline-grid;
-  place-items: center;
-  width: 19px;
-  height: 19px;
-  padding: 0;
-  border: 1px solid var(--primary);
-  border-radius: 50%;
-  color: var(--primary);
-  background: transparent;
-  font-size: 12px;
-}
-.format-options {
-  display: flex;
-  gap: 7px;
-  flex-wrap: wrap;
-}
-.format-options button {
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--primary) 5%, var(--surface));
-  color: var(--text);
-  font-size: 12px;
-  padding: 7px 11px;
-  border-radius: 7px;
-}
-.format-options button.active,
-.format-options button:hover {
-  border-color: var(--primary);
-  color: var(--primary);
-}
-.format-dialog {
-  width: min(490px, calc(100vw - 48px));
-  box-sizing: border-box;
-  padding: 28px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 24px 80px #0008;
-}
-.format-dialog::backdrop {
-  background: #0009;
-  backdrop-filter: blur(3px);
-}
-.format-dialog h2 {
-  margin: 8px 0 18px;
-}
-.format-dialog p {
-  line-height: 1.8;
-}
-.format-dialog > button {
-  display: block;
-  margin: 24px 0 0 auto;
-}
-
 .contest-form {
-  padding: 24px;
-  border-top: 3px solid var(--primary);
+  width: 100%;
+  max-width: none;
+  padding: 18px 20px;
 }
 .contest-form fieldset {
   display: grid;
   gap: 16px;
+  min-width: 0;
   border: 0;
   padding: 0;
-  min-width: 0;
+  margin: 0;
 }
 .contest-form label {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
+  display: grid;
+  gap: 6px;
   min-width: 0;
+  font-size: 13px;
 }
 .contest-form input,
 .contest-form select,
 .contest-form textarea {
   width: 100%;
+  min-width: 0;
   box-sizing: border-box;
+  padding: 7px 9px;
+  font-size: 13px;
+  border-radius: 5px;
 }
-.contest-form .checkbox-label {
-  flex-direction: row;
-  align-items: center;
+.contest-form textarea {
+  resize: vertical;
 }
-.contest-form .checkbox-label input {
-  width: auto;
-}
-.contest-form-grid {
+.contest-basics {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) 230px;
+  gap: 16px;
+}
+.format-section h2,
+.problem-heading h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.format-options {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.format-option {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+}
+.format-option.active {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface));
+}
+.format-option button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.format-choice {
+  flex: 1;
+  align-self: stretch;
+  padding: 12px 10px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 650;
+}
+.format-option.active .format-choice {
+  color: var(--primary);
+}
+.format-info {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  margin-right: 4px;
+  border-radius: 5px;
+}
+.format-info svg {
+  width: 18px;
+  height: 18px;
+}
+.format-info:hover,
+.format-info[aria-expanded='true'] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.schedule-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 7px;
+  font-size: 13px;
+}
+.schedule-label small {
+  color: var(--muted);
+}
+.duration-badge {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+}
+.contest-numbers {
+  display: grid;
+  grid-template-columns:
+    minmax(130px, 1fr) minmax(175px, 1fr) minmax(190px, 1.3fr)
+    minmax(110px, 0.75fr);
+  gap: 12px;
+}
+.contest-field-hint {
+  margin: -8px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
 }
 .problem-heading,
 .form-actions {
@@ -469,44 +612,76 @@ async function save() {
   justify-content: space-between;
   gap: 12px;
 }
-.problem-heading h2 {
-  margin: 0;
-  font-size: 1.1rem;
+.problem-heading button {
+  padding: 5px 10px;
+  font-size: 12px;
 }
 .contest-problem-fields {
-  display: grid;
-  gap: 12px;
+  position: relative;
+  overflow-x: auto;
+  border-block: 1px solid var(--border);
 }
-.contest-problem-input {
-  display: grid;
-  grid-template-columns: 70px minmax(100px, 1fr) 90px 110px 36px;
-  gap: 10px;
-  align-items: end;
+.contest-problem-table {
+  width: 100%;
+  min-width: 570px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
 }
-.contest-problem-input button {
-  height: 40px;
-  padding: 4px;
+.contest-problem-table th {
+  padding: 8px;
+  color: var(--muted);
+  text-align: left;
+  font-weight: 500;
+  background: var(--surface-muted);
+}
+.contest-problem-table th:nth-child(1) {
+  width: 76px;
+}
+.contest-problem-table th:nth-child(3),
+.contest-problem-table th:nth-child(4) {
+  width: 110px;
+}
+.contest-problem-table th:last-child {
+  width: 48px;
+}
+.contest-problem-table td {
+  padding: 7px 8px;
+  border-top: 1px solid var(--border);
+  vertical-align: middle;
+}
+.contest-problem-table td:last-child {
+  text-align: center;
+}
+.contest-problem-table tbody tr:hover {
+  background: color-mix(in srgb, var(--primary) 3%, transparent);
 }
 .form-actions {
   justify-content: flex-end;
 }
-@media (max-width: 680px) {
-  .contest-form {
-    padding: 16px;
+@media (max-width: 850px) {
+  .contest-numbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .contest-form-grid {
+}
+@media (max-width: 600px) {
+  .contest-form {
+    padding: 14px;
+  }
+  .contest-basics {
     grid-template-columns: 1fr;
   }
-  .contest-problem-input {
-    grid-template-columns: 60px minmax(0, 1fr) 36px;
+  .format-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .contest-problem-input label:nth-child(3),
-  .contest-problem-input label:nth-child(4) {
-    grid-row: 2;
+  .format-choice {
+    padding: 10px;
   }
-  .contest-problem-input button {
-    grid-column: 3;
-    grid-row: 1;
+  .schedule-label {
+    flex-wrap: wrap;
+  }
+  .schedule-label small {
+    font-size: 10px;
   }
 }
 </style>

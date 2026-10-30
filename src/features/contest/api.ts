@@ -75,7 +75,7 @@ export const contestApi = {
 
   /**
    * 赛制感知榜单（openapi：`GET /domains/{domainId}/contests/{contestId}/scoreboard`）。
-   * csp/noi 进行中会返回 403 scoreboard_hidden，由调用方按赛制策略降级展示。
+   * csp/noi 对普通参赛者赛中返回 403；具有比赛管理权限的调用者始终可见。
    */
   scoreboard: (domainId: string, contestId: string) =>
     unwrapResponse<Scoreboard>(

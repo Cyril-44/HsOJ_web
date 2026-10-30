@@ -74,8 +74,8 @@ export function scoreboardPolicy(
         isEnded,
       }
     case 'csp':
-      // CSP 对所有身份隐藏赛中榜单，避免从管理视图推断自己的评测状态。
-      if (!isEnded) {
+      // Managers have a live board; participants wait until the end.
+      if (!isEnded && !isManager) {
         return {
           visibility: 'hidden-until-end',
           refreshIntervalMs: null,
@@ -85,7 +85,7 @@ export function scoreboardPolicy(
       }
       return {
         visibility: 'live',
-        refreshIntervalMs: null,
+        refreshIntervalMs: isEnded ? null : LIVE_REFRESH_MS.csp,
         isFrozen: false,
         isEnded,
       }

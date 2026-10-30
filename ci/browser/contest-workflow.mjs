@@ -13,11 +13,11 @@ let contest = {
   id: id(2), domainId: '0', name: 'Contest fixture', description: '**Contest introduction**',
   startsAt: new Date(Date.now() - 3600000).toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(),
   format: 'fully_open', participation: 'open', visibility: 'global', scoreBasis: 'best', scoreboardVisibility: 'live',
-  ownScoreVisible: true, freezeMinutes: 0, penaltyMinutes: 0, penaltyMode: 'score', hideScoreboard: false,
+  ownScoreVisible: true, freezeMinutes: 0, penaltyMinutes: 0, penaltyMode: 'score',
   maxSubmissionsPerProblem: 0, createdBy: user.id, createdAt: now,
   problems: [{ label: 'A', problemSlug: 'private-a', points: 100 }, { label: 'B', problemSlug: 'private-b', points: 100 }],
 }
-const withPermissions = () => ({ ...contest, permissions: { manage: manager, registered: true, readProblems: true, submit: true, scoreboard: !contest.hideScoreboard && contest.format !== 'csp' } })
+const withPermissions = () => ({ ...contest, permissions: { manage: manager, registered: true, readProblems: true, submit: true, scoreboard: manager || !['csp','noi'].includes(contest.format) } })
 const problem = label => ({
   id: id(3), slug: `private-${label.toLowerCase()}`, ownerId: id(4), bankId: id(5),
   languages: [{ language: 'cpp', version: '17' }], revisions: [], grants: [], tags: [], permissions: { edit: false, assignPermissions: false },
@@ -79,18 +79,34 @@ try {
   await page.goto(`${base}/contests/new`)
   const form = page.locator('.contest-form')
   await form.waitFor().catch(async error => { console.error({ url: page.url(), errors, reads, body: (await page.locator('body').innerText()).slice(0, 2500) }); throw error })
-  const format = form.locator('select').nth(0), numbers = form.locator('.contest-form-grid input[type=number]')
+  const formatName = value => value === 'fully_open' ? 'Fully Open' : value.toUpperCase()
+  const format = value => form.getByRole('radio',{name:new RegExp('^'+formatName(value))})
+  const numbers = form.locator('.contest-numbers input[type=number]')
   for (const value of ['acm', 'cf', 'csp', 'noi', 'fully_open']) {
-    await format.selectOption(value)
+    await format(value).click()
     assert.equal(await numbers.nth(0).inputValue(), ['acm', 'cf'].includes(value) ? '60' : '0')
     assert.equal(await numbers.nth(1).inputValue(), ['acm', 'cf'].includes(value) ? '20' : '0')
   }
+  assert.equal(await form.locator('.format-section select').count(),0,'format selection has no redundant dropdown')
   for (const value of ['acm', 'cf', 'csp', 'noi', 'fully_open']) {
-    await page.locator('.format-options button').filter({ hasText: value === 'fully_open' ? 'Fully Open' : value.toUpperCase() }).click()
-    await page.getByRole('dialog').waitFor()
-    assert((await page.getByRole('dialog').innerText()).length > 80)
-    await page.keyboard.press('Escape')
+    await form.locator('.format-info').nth(['fully_open','csp','noi','acm','cf'].indexOf(value)).click()
+    const guide=form.locator('.format-guide')
+    await guide.waitFor()
+    assert((await guide.innerText()).length>200)
+    assert.equal(await guide.getByRole('img').count(),1,'each guide includes a score diagram')
+    if(value==='csp' && process.env.CONTEST_SCREENSHOTS) await page.screenshot({path:'/tmp/hsoj-contest-format-guide.png',fullPage:true})
+    assert.equal(await format('fully_open').getAttribute('aria-checked'),'true','opening Info does not change the chosen format')
+    await guide.getByRole('button',{name:'关闭',exact:true}).click()
   }
+  await format('fully_open').focus();await format('fully_open').press('ArrowRight')
+  assert.equal(await format('csp').getAttribute('aria-checked'),'true')
+  await format('csp').press('Home')
+  assert.equal(await format('fully_open').getAttribute('aria-checked'),'true')
+  const content=await page.locator('main.content').boundingBox(), editor=await form.boundingBox()
+  assert(editor.width>=content.width-42,'desktop editor uses the normal page width')
+  const numericRows=await form.locator('.contest-numbers label').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().y))
+  assert(Math.max(...numericRows)-Math.min(...numericRows)<2,'desktop numeric fields share one row')
+  assert.equal(await form.locator('input[type=checkbox]').count(),0,'scoreboard availability follows the format')
   const problemSearch = form.getByRole('combobox', { name: '搜索题号或题目名称' })
   await problemSearch.fill('private')
   await page.locator('.problem-search-results [role=option]').first().waitFor()
@@ -99,12 +115,29 @@ try {
   assert(reads.includes('/problems'))
   await form.locator('input[maxlength="128"]').fill('Created contest')
   await form.locator('textarea').fill('**New introduction**')
-  await form.locator('input[type=datetime-local]').nth(0).fill('2026-01-01T00:00')
-  await form.locator('input[type=datetime-local]').nth(1).fill('2030-01-01T00:00')
-  await form.locator('.contest-problem-input').first().locator('input').nth(1).fill('private-a')
+  const dates=form.locator('.n-date-picker input')
+  await dates.nth(0).fill('2026-01-01 00:00')
+  await dates.nth(1).fill('2030-01-01 00:00')
+  await dates.nth(1).press('Enter')
+  await page.getByRole('heading',{name:'创建比赛',exact:true}).click()
+  await page.locator('.n-date-panel').waitFor({state:'hidden'})
+  assert.equal(await dates.nth(0).inputValue(),'2026-01-01 00:00')
+  assert.equal(await dates.nth(1).inputValue(),'2030-01-01 00:00')
+  await dates.nth(0).click()
+  const calendar=page.locator('.n-date-panel')
+  await calendar.waitFor()
+  assert.equal(await calendar.locator('.n-date-panel-calendar').count(),2)
+  await calendar.getByRole('button',{name:'确认',exact:true}).click()
+  await calendar.waitFor({state:'hidden'})
+  assert.equal(await form.locator('.contest-problem-table thead').count(),1)
+  await form.getByRole('button',{name:'添加题目',exact:true}).click()
+  assert.equal(await form.locator('.contest-problem-table tbody tr').count(),2)
+  await form.getByRole('button',{name:'移除题目 B',exact:true}).click()
+  assert.equal(await form.locator('.contest-problem-table tbody tr').count(),1)
   if (process.env.CONTEST_SCREENSHOTS) {
     await page.screenshot({ path: '/tmp/hsoj-contest-editor-desktop.png', fullPage: true })
     await page.setViewportSize({ width: 375, height: 900 })
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, 'editor fits a phone')
     await page.screenshot({ path: '/tmp/hsoj-contest-editor-mobile.png', fullPage: true })
     await page.setViewportSize({ width: 1440, height: 1050 })
@@ -113,23 +146,25 @@ try {
   await page.locator('.contest-tabs').waitFor()
   assert.equal(writes.at(-1).body.freezeMinutes, 0)
   assert.equal(writes.at(-1).body.penaltyMinutes, 0)
+  assert(!('hideScoreboard' in writes.at(-1).body))
+  assert.equal(writes.at(-1).body.startsAt,new Date('2026-01-01T00:00').toISOString())
+  assert.equal(writes.at(-1).body.endsAt,new Date('2030-01-01T00:00').toISOString())
   assert.equal(await page.getByRole('tab').count(), 4)
   assert.equal(reads.filter(path => path.endsWith('/scoreboard')).length, 0, 'board loads only when selected')
 
-  console.log('Manager editing persists rules, optional scoreboard and explicit zeros')
+  console.log('Manager editing persists rules, format-driven scoreboard and explicit zeros')
   await page.getByRole('link', { name: '编辑比赛', exact: true }).click()
   await form.waitFor()
   assert.equal(await numbers.nth(0).inputValue(), '0')
   await form.locator('textarea').fill('**Edited introduction**')
-  await form.locator('select').nth(2).selectOption('submission_lock')
+  await form.locator('.contest-numbers select').selectOption('submission_lock')
   await numbers.nth(1).fill('5')
-  await form.locator('input[type=checkbox]').check()
   await form.locator('button[type=submit]').click()
   await page.locator('.contest-tabs').waitFor()
   assert.equal(writes.at(-1).method, 'PATCH')
   assert.equal(writes.at(-1).body.penaltyMode, 'submission_lock')
   assert.equal(writes.at(-1).body.penaltyMinutes, 5)
-  assert.equal(await page.getByRole('tab').count(), 3)
+  assert.equal(await page.getByRole('tab').count(), 4)
   await page.getByText('Edited introduction', { exact: true }).waitFor()
   if (process.env.CONTEST_SCREENSHOTS) await page.screenshot({ path: '/tmp/hsoj-contest-desktop.png', fullPage: true })
 
@@ -139,7 +174,6 @@ try {
   assert.equal(await page.locator('.contest-submissions tbody').getByText('编译完成', { exact: true }).count(), 1)
   assert(reads.includes(`/contests/${contest.id}/submissions`))
   // All score links and small-print metrics refer to the selected submission.
-  contest.hideScoreboard = false
   await page.reload()
   await page.getByRole('tab', { name: '排行榜', exact: true }).click()
   await page.locator('.cell-result').waitFor()
@@ -151,6 +185,11 @@ try {
   await page.locator('.cell-result').waitFor()
   assert.match(await page.locator('.scoreboard-table .col-total .score-detail').innerText(), /42 ms/)
   assert.match(await page.locator('a.cell-result .score-detail').innerText(), /42 ms/)
+  contest.format = 'csp'
+  await page.reload()
+  await page.getByRole('tab',{name:'排行榜',exact:true}).click()
+  await page.locator('.cell-result').waitFor()
+  assert.match(await page.locator('.scoreboard-table .col-total .score-detail').innerText(), /42 ms/)
   contest.format = 'fully_open'
 
   console.log('Contest problem links stay scoped, omit global stats and navigate siblings')

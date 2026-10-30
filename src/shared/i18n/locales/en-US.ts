@@ -369,6 +369,75 @@ export default {
     reasons: {},
   },
   contest: {
+    formatGuideLabel: 'Read {format} rules',
+    schedule: 'Contest schedule',
+    durationHours: '{hours} hours',
+    inheritCap: 'Use contest cap',
+    scoreboardAutomatic:
+      'The format determines scoreboard availability. Contest managers can always view it.',
+    guide: {
+      scoring: 'Scoring',
+      feedback: 'Feedback',
+      board: 'Standings',
+      scoreChart: 'Submission scores and effective-score illustration',
+      acceptedChart: 'Illustration of solved-problem count',
+      firstSubmit: 'First submission',
+      lastSubmit: 'Last submission',
+      dashedLine:
+        'Dashed: historical best. Solid: the latest score that counts.',
+      defaults:
+        'Default freeze: {freezeMinutes} minutes. Wrong-submission penalty: {penaltyMinutes} minutes. Adjust the values and penalty mode below.',
+      fully_open: {
+        scoring:
+          'Keep the best score for each problem and sum the scores. Ranking time breaks score ties.',
+        feedback:
+          'See results and scores after each submission and improve during the contest. Testcase files remain private.',
+        board:
+          'Participants see live standings. Managers can always view them. Suitable for open practice.',
+        example:
+          'Example: scores of 20, 70, 40, 90 and 60 produce an effective score of 90.',
+      },
+      csp: {
+        scoring:
+          'Only the last submission per problem counts, even when its score is lower than an earlier result.',
+        feedback:
+          'Compilation status appears immediately after compilation and then stays fixed. Judging progress, scores and runtime remain hidden until the end. Compiler diagnostics are available.',
+        board:
+          'Participants see standings after the end. Managers see the live board throughout. Submission details still expose compilation information only during the contest.',
+        example:
+          'Example: scores of 20, 70, 40, 90 and 60 produce a final score of 60.',
+      },
+      noi: {
+        scoring:
+          'The best score per problem counts. A positive per-problem submission cap is required. A problem cap of zero inherits the contest cap; a positive cap can tighten it.',
+        feedback:
+          'Participants see their own results and can improve within the submission quota. CSP/NOI boards show program runtime beneath scores.',
+        board:
+          'Participants see the overall standings after the end. Managers always see the live board.',
+        example:
+          'Example: scores of 20, 70, 40, 90 and 60 keep the best score, 90, within the quota.',
+      },
+      acm: {
+        scoring:
+          'Rank by solved problems, then penalty. Only the first accepted submission per problem counts. Earlier penalized attempts add ranking time.',
+        feedback:
+          'Judgments are visible immediately. Compiler and system errors do not add a penalty. Real penalties temporarily lock further submissions to the failed problem.',
+        board:
+          'Participants see a live board until the configured freeze window. Managers always see live standings. The board opens after the end.',
+        example:
+          'Example: the first problem is accepted on attempt three; the second is accepted on attempt five. Solved count increases from zero to two.',
+      },
+      cf: {
+        scoring:
+          'This system uses the best score per problem, then ranking time to break total-score ties. Wrong attempts can add the configured penalty.',
+        feedback:
+          'Personal scores and results are visible. Score penalties add ranking time; real penalties temporarily lock only the failed problem.',
+        board:
+          'Live standings can freeze before the end. Managers see the live unmasked board.',
+        example:
+          'Example: scores of 20, 70, 40, 90 and 60 keep the best score, 90.',
+      },
+    },
     formatHelp: 'Contest format guide',
     problemSearch: 'Search problem ID or title',
     noSearchResults:
@@ -388,7 +457,7 @@ export default {
     formatDescription: {
       fully_open:
         'Live results and standings. The best score per problem counts, with ranking time breaking ties. No freeze or wrong-submission penalty by default.',
-      csp: 'The last submission per problem counts. Compilation status is fixed immediately after compilation; judging progress, runtime and results stay hidden until the contest ends. No live scoreboard, freeze or wrong-submission penalty by default.',
+      csp: 'The last submission per problem counts. Compilation status is fixed immediately after compilation; judging progress, runtime and results stay hidden until the contest ends. Participants see the board after the end; managers can always view it. No freeze or wrong-submission penalty by default.',
       noi: 'The best score per problem counts. Participants see their own results while the overall board stays hidden during the contest. Submission quotas are configurable; no freeze or wrong-submission penalty by default.',
       acm: 'Rank by solved problems, then penalty. The first accepted submission time plus preceding wrong-submission penalties counts. Defaults: 60-minute freeze, 20-minute penalty.',
       cf: 'The best score per problem counts. Rank by total score, then ranking time. Defaults: 60-minute freeze, 20-minute penalty.',
@@ -409,7 +478,6 @@ export default {
       'Unsuccessful judgments add ranking time. Compilation and system errors do not count.',
     realPenaltyHint:
       'An unsuccessful judgment locks this problem for the configured minutes after judging finishes. Other problems remain available. Compilation and system errors do not trigger a lock.',
-    hideScoreboard: 'Disable the scoreboard',
     addProblem: 'Add problem',
     problemSlug: 'Problem identifier',
     points: 'Points',
