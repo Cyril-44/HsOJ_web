@@ -49,6 +49,9 @@ async function loadPreviews(caseId: string) {
   const item = props.cases.find((item) => item.caseId === caseId)
   if (
     !item?.artifacts ||
+    !Object.values(item.artifacts).some(
+      (artifact) => artifact && artifact.preview === undefined,
+    ) ||
     isCompilationCase(item) ||
     ['queued', 'running', 'pending'].includes(item.status) ||
     loadingPreviews.value.has(caseId) ||

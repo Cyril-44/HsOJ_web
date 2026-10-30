@@ -120,6 +120,12 @@ try {
   await assertSingleChecker()
   await page.setViewportSize({ width: 390, height: 844 })
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'preview layout overflows mobile viewport')
+  const beforeComplete = previewRequests.length
+  current = { ...current, cases: [{ ...caseResult, artifacts: { output: { preview: 'Already available output', bytes: 24, truncated: false, fileId: id(7) } }, message: undefined, checkerMessage: undefined }] }
+  await page.reload()
+  await page.locator('.case-row').click()
+  await page.getByText('Already available output', { exact: true }).waitFor()
+  assert.equal(previewRequests.length, beforeComplete, 'complete inline previews must not request a file-read token or endpoint')
   assert.deepEqual(errors, [])
   console.log('Submission artifacts: independent 1 KiB previews, UTF-8 boundary, empty files, permission state, retry, pinned history, one checker panel, distinct runtime diagnostics, one compilation panel and safe ANSI colours passed')
 } finally { await browser.close() }

@@ -1341,6 +1341,8 @@ export default {
     textOnly: '只能在线编辑 UTF-8 文本文件。',
   },
   temporarySubmission: {
+    sourceEditable: '可直接输入或导入代码文件',
+    sourceTooLarge: '代码最多 1 MiB。',
     title: '新建临时提交',
     label: '临时提交',
     description:
@@ -1362,12 +1364,12 @@ export default {
     interactorJudges: '交互器判定',
     interactiveHint:
       '交互题需提供 interactor.cpp，答案文件可省略。可选 checker.cpp 检查交互器写入 argv[2] 的完整结果文件。',
-    oneSource: '只保留一份待评测代码；请移除多余的代码文件。',
+    oneSource: '每次只导入一份待评测代码。',
     run: '开始测试',
     testFiles: '测试点',
     chooseFiles: '上传文件',
     fileHint:
-      '上传一份代码及 .in / 同名 .out 或 .ans，可选 checker.cpp、头文件；支持 ZIP。代码最多 1 MiB，每份数据最多 64 MiB，合计 128 MiB、最多 500 个测试点。',
+      '代码可直接编辑或从文件导入。测试数据上传 .in / 同名 .out 或 .ans，可选 checker.cpp、头文件；支持 ZIP。代码最多 1 MiB，每份数据最多 64 MiB，合计 128 MiB、最多 500 个测试点。',
     missingInput: '缺少输入文件',
     missingAnswer: '缺少答案文件',
     removeCase: '移除文件',

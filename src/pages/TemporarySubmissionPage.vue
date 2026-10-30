@@ -12,6 +12,7 @@ import {
   isTemporaryData,
   isTemporarySource,
   mergeTemporaryFiles,
+  TEMPORARY_MAX_BYTES,
   type TemporaryUploadedFile,
 } from '../features/submission/temporary-files'
 import type { LanguageCatalogEntry } from '../features/problem/types'
@@ -27,7 +28,8 @@ const languages = ref<LanguageCatalogEntry[]>([]),
   language = ref('')
 const typeCode = ref<'traditional' | 'interactive'>('traditional')
 const files = ref<TemporaryUploadedFile[]>([]),
-  sourceFileId = ref(''),
+  source = ref(''),
+  sourceName = ref(''),
   selectedId = ref('')
 const pendingFiles = ref<File[]>([])
 const initializing = ref(false),
@@ -58,14 +60,20 @@ const advanced = ref(
 watch(advanced, (enabled) =>
   localStorage.setItem('oj.submission.disableAdvancedEditor', String(!enabled)),
 )
-const sourceFiles = computed(() =>
-  files.value.filter((item) => isTemporarySource(item.name)),
-)
 const selected = computed(() =>
   files.value.find((item) => item.fileId === selectedId.value),
 )
-const sourceFile = computed(() =>
-  sourceFiles.value.find((item) => item.fileId === sourceFileId.value),
+const editingSource = computed(() => !selected.value)
+const sourceBytes = computed(
+  () => new TextEncoder().encode(source.value).length,
+)
+let sourceVersion = 0
+watch(
+  source,
+  () => {
+    sourceVersion++
+  },
+  { flush: 'sync' },
 )
 const special = computed(() =>
   files.value.some((item) => item.name === 'checker.cpp'),
@@ -84,16 +92,21 @@ const ready = computed(
     pendingFiles.value.length === 0 &&
     !loading.value &&
     Boolean(language.value) &&
-    Boolean(sourceFile.value?.size) &&
-    sourceFile.value!.size <= 1048576 &&
+    Boolean(source.value.trim()) &&
+    sourceBytes.value <= 1048576 &&
+    sourceBytes.value + files.value.reduce((sum, file) => sum + file.size, 0) <=
+      TEMPORARY_MAX_BYTES &&
     temporaryFilesReady(cases.value, typeCode.value === 'interactive') &&
     (typeCode.value === 'interactive'
       ? hasInteractor.value
-      : !hasInteractor.value) &&
-    sourceFiles.value.length === 1,
+      : !hasInteractor.value),
 )
 const editorLanguage = computed(() =>
-  selected.value?.name.endsWith('.cpp') ? 'cpp' : language.value.split('/')[0],
+  editingSource.value
+    ? language.value.split('/')[0]
+    : selected.value?.name.endsWith('.cpp')
+      ? 'cpp'
+      : 'plaintext',
 )
 async function loadLanguages() {
   loading.value = true
@@ -117,20 +130,58 @@ async function loadLanguages() {
 }
 async function upload(localFiles: File[] = [], urls: { url: string }[] = []) {
   if (uploading.value || busy.value || initializing.value) return false
-  const generation = forkGeneration
+  const generation = forkGeneration,
+    version = sourceVersion
   uploading.value = true
   try {
-    const result = await submissionApi.uploadTemporaryFiles(localFiles, urls)
+    const codeFiles = localFiles.filter(
+      (item) => isTemporarySource(item.name) && !/\.zip$/i.test(item.name),
+    )
+    if (codeFiles.length > 1) throw new Error('temporarySubmission.oneSource')
+    const readSource = async (file: Blob) => {
+      if (file.size > 1048576)
+        throw new Error('temporarySubmission.sourceTooLarge')
+      return new TextDecoder('utf-8', { fatal: true }).decode(
+        await file.arrayBuffer(),
+      )
+    }
+    let imported = codeFiles[0]
+      ? { name: codeFiles[0].name, text: await readSource(codeFiles[0]) }
+      : undefined
+    const staged = localFiles.filter((item) => !codeFiles.includes(item))
+    const result =
+      staged.length || urls.length
+        ? await submissionApi.uploadTemporaryFiles(staged, urls)
+        : { items: [] as TemporaryUploadedFile[] }
     if (generation !== forkGeneration) return false
-    const next = mergeTemporaryFiles(files.value, result.items)
-    // A completed batch changes local state atomically; failures preserve it.
+    const remoteSources = result.items.filter((item) =>
+      isTemporarySource(item.name),
+    )
+    if (remoteSources.length + codeFiles.length > 1)
+      throw new Error('temporarySubmission.oneSource')
+    if (remoteSources[0]) {
+      const file = remoteSources[0]
+      if (file.size > 1048576)
+        throw new Error('temporarySubmission.sourceTooLarge')
+      imported = {
+        name: file.name,
+        text: file.truncated
+          ? await readSource(await fileApi.blob(file.fileId))
+          : file.preview,
+      }
+    }
+    if (generation !== forkGeneration) return false
+    const dataFiles = result.items.filter(
+      (item) => !isTemporarySource(item.name),
+    )
+    const next = mergeTemporaryFiles(files.value, dataFiles)
     files.value = next
-    if (!next.some((item) => item.fileId === sourceFileId.value))
-      sourceFileId.value = sourceFiles.value[0]?.fileId ?? ''
-    selectedId.value =
-      result.items.find((item) => isTemporarySource(item.name))?.fileId ??
-      result.items[0]?.fileId ??
-      ''
+    // An import must not overwrite code typed while its request was pending.
+    if (imported && version === sourceVersion) {
+      source.value = imported.text
+      sourceName.value = imported.name
+      selectedId.value = ''
+    } else if (dataFiles.length) selectedId.value = dataFiles[0]!.fileId
     if (localFiles.length) pendingFiles.value = []
     linkOpen.value = false
     links.value = ''
@@ -138,9 +189,12 @@ async function upload(localFiles: File[] = [], urls: { url: string }[] = []) {
   } catch (cause) {
     if (generation !== forkGeneration) return false
     error.value =
-      cause instanceof Error && cause.message.startsWith('temporarySubmission.')
-        ? t(cause.message)
-        : getApiErrorMessage(cause)
+      cause instanceof TypeError
+        ? t('fork.textOnly')
+        : cause instanceof Error &&
+            cause.message.startsWith('temporarySubmission.')
+          ? t(cause.message)
+          : getApiErrorMessage(cause)
     return false
   } finally {
     if (generation === forkGeneration) uploading.value = false
@@ -157,10 +211,7 @@ async function chooseFiles(event: Event) {
 }
 function removeFile(id: string) {
   files.value = files.value.filter((item) => item.fileId !== id)
-  if (sourceFileId.value === id)
-    sourceFileId.value = sourceFiles.value[0]?.fileId ?? ''
-  if (selectedId.value === id)
-    selectedId.value = sourceFileId.value || files.value[0]?.fileId || ''
+  if (selectedId.value === id) selectedId.value = ''
 }
 async function submit() {
   if (!ready.value) return
@@ -169,7 +220,7 @@ async function submit() {
     const metadata = {
       typeCode: typeCode.value,
       language: language.value,
-      sourceFileId: sourceFileId.value,
+      source: source.value,
       timeLimitMs: timeLimitMs.value,
       memoryLimitKb: memoryMiB.value * 1024,
       files: files.value.map(({ name, fileId }) => ({ name, fileId })),
@@ -205,7 +256,8 @@ async function loadFork() {
     timeLimitMs.value = result.timeLimitMs
     memoryMiB.value = result.memoryLimitKb / 1024
     files.value = result.files
-    sourceFileId.value = ''
+    source.value = ''
+    sourceName.value = ''
     selectedId.value = result.files[0]?.fileId ?? ''
   } catch (cause) {
     if (generation === forkGeneration) {
@@ -261,7 +313,8 @@ watch(forkId, () => {
   uploading.value = false
   pendingFiles.value = []
   files.value = []
-  sourceFileId.value = ''
+  source.value = ''
+  sourceName.value = ''
   selectedId.value = ''
   void loadFork()
 })
@@ -400,6 +453,17 @@ onMounted(() => {
             {{ $t('temporarySubmission.testFiles') }}
             <span>{{ cases.length }}</span>
           </h2>
+          <button
+            type="button"
+            class="file-name source-entry"
+            :class="{ active: editingSource }"
+            @click="selectedId = ''"
+          >
+            <span>{{ $t('problem.submitCode') }}</span
+            ><small>{{
+              sourceName || $t('temporarySubmission.sourceEditable')
+            }}</small>
+          </button>
           <p v-if="!files.length" class="muted">
             {{ $t('temporarySubmission.fileHint') }}
           </p>
@@ -453,23 +517,19 @@ onMounted(() => {
         </aside>
         <section class="file-preview">
           <div class="preview-heading">
-            <label
-              >{{ $t('temporarySubmission.sourceFile')
-              }}<select
-                v-model="sourceFileId"
-                :disabled="busy || initializing"
-                @change="selectedId = sourceFileId"
-              >
-                <option
-                  v-for="item in sourceFiles"
-                  :key="item.fileId"
-                  :value="item.fileId"
-                >
-                  {{ item.name }}
-                </option>
-              </select></label
+            <button
+              type="button"
+              class="source-tab"
+              :class="{ active: editingSource }"
+              @click="selectedId = ''"
             >
-            <span>{{ selected?.name || $t('problem.submitCode') }}</span>
+              {{ $t('problem.submitCode') }}
+            </button>
+            <span>{{
+              selected?.name ||
+              sourceName ||
+              $t('temporarySubmission.sourceFile')
+            }}</span>
             <span v-if="selected?.truncated" class="muted">{{
               $t('temporarySubmission.truncated')
             }}</span>
@@ -494,26 +554,45 @@ onMounted(() => {
               {{ editBusy ? $t('common.loading') : $t('fork.editFile') }}
             </button>
           </div>
-          <CodeEditor
-            v-if="advanced && selected"
-            :key="selected.fileId"
-            :model-value="selected.preview"
-            :language="editorLanguage"
-            read-only
-            :label="$t('temporarySubmission.preview')"
-          />
-          <pre v-else class="plain-preview" tabindex="0">{{
-            selected?.preview
-          }}</pre>
+          <template v-if="editingSource">
+            <CodeEditor
+              v-if="advanced"
+              v-model="source"
+              :language="editorLanguage"
+              :read-only="busy || initializing"
+              :label="$t('problem.submitCode')"
+            />
+            <textarea
+              v-else
+              v-model="source"
+              class="temporary-code-editor"
+              :aria-label="$t('problem.submitCode')"
+              :disabled="busy || initializing"
+              spellcheck="false"
+            />
+            <p v-if="sourceBytes > 1048576" class="source-error" role="alert">
+              {{ $t('temporarySubmission.sourceTooLarge') }}
+            </p>
+          </template>
+          <template v-else>
+            <CodeEditor
+              v-if="advanced && selected"
+              :key="selected.fileId"
+              :model-value="selected.preview"
+              :language="editorLanguage"
+              read-only
+              :label="$t('temporarySubmission.preview')"
+            />
+            <pre v-else class="plain-preview" tabindex="0">{{
+              selected?.preview
+            }}</pre>
+          </template>
         </section>
       </div>
       <div class="file-requirements muted">
         {{ $t('temporarySubmission.fileHint') }}
         <p v-if="typeCode === 'interactive'">
           {{ $t('temporarySubmission.interactiveHint') }}
-        </p>
-        <p v-if="sourceFiles.length > 1">
-          {{ $t('temporarySubmission.oneSource') }}
         </p>
         <div v-for="item in cases" :key="item.name" class="case-summary">
           <strong>{{ item.name }}</strong
@@ -617,6 +696,44 @@ onMounted(() => {
   </section>
 </template>
 <style scoped>
+.temporary-code-editor {
+  display: block;
+  width: 100%;
+  min-height: 360px;
+  resize: vertical;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 12px;
+  box-sizing: border-box;
+  font: 14px/1.6 var(--font-mono, monospace);
+  tab-size: 4;
+}
+.source-error {
+  color: var(--danger, #ef4444);
+  padding: 0 12px;
+  font-size: 13px;
+}
+.source-entry {
+  width: 100%;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+}
+.source-entry.active,
+.source-tab.active {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.source-tab {
+  padding: 4px 8px;
+  font-size: 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+}
+
 .temporary-submission h1 {
   margin: 8px 0;
 }

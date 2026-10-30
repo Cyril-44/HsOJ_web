@@ -117,7 +117,8 @@ export const submissionApi = {
     metadata: {
       typeCode: 'traditional' | 'interactive'
       language: string
-      sourceFileId: string
+      source?: string
+      sourceFileId?: string
       timeLimitMs: number
       memoryLimitKb: number
       files: { name: string; fileId: string }[]

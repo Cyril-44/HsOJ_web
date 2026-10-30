@@ -135,10 +135,10 @@ try {
   assert.equal(posts.length, 1)
   assert.equal(posts[0].timeLimitMs, 2500)
   assert.equal(posts[0].memoryLimitKb, 65536)
-  assert.equal(posts[0].files.length, 5)
+  assert.equal(posts[0].files.length, 4)
   assert.notEqual(posts[0].files.find(f => f.name === '1.in').fileId, copied[0].fileId)
-  assert.equal(posts[0].source, undefined)
-  assert(posts[0].sourceFileId)
+  assert.equal(posts[0].source, 'int main(){}')
+  assert.equal(posts[0].sourceFileId, undefined)
   assert.deepEqual(errors, [])
   console.log('PASS custom fork slug, validation/cancel/conflict/retry, temporary-only action, data/config copy, full-text editing, cancel/failure preservation, new source and independent UUIDs')
 } finally { await browser.close() }

@@ -1409,6 +1409,8 @@ export default {
     textOnly: 'Only UTF-8 text files can be edited online.',
   },
   temporarySubmission: {
+    sourceEditable: 'Type code or import a source file',
+    sourceTooLarge: 'Code must not exceed 1 MiB.',
     title: 'New temporary submission',
     label: 'Temporary submission',
     description:
@@ -1431,12 +1433,12 @@ export default {
     interactiveHint:
       'Interactive tests require interactor.cpp; answer files are optional. An optional checker.cpp checks the complete result written by the interactor to argv[2].',
     oneSource:
-      'Keep one contestant source file; remove additional source files.',
+      'Import one contestant source file at a time.',
     run: 'Run tests',
     testFiles: 'Test cases',
     chooseFiles: 'Upload files',
     fileHint:
-      'Upload one source file and .in / matching .out or .ans, with optional checker.cpp and headers. ZIP supported. Source <=1 MiB, data <=64 MiB each, 128 MiB total and 500 tests.',
+      'Type code or import a source file. Upload .in / matching .out or .ans, with optional checker.cpp and headers. ZIP supported. Source <=1 MiB, data <=64 MiB each, 128 MiB total and 500 tests.',
     missingInput: 'Missing input',
     missingAnswer: 'Missing answer',
     removeCase: 'Remove file',
