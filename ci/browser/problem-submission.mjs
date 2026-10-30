@@ -80,6 +80,15 @@ try {
     else if (/^\/problems\/[^/]+\/restore$/.test(path)) {
       const current = problems.get(path.split('/')[2]); data = { ...current, deletedAt: undefined, currentRevision: { ...current.currentRevision,state:'draft' } }; problems.set(data.slug,data)
     }
+    else if (/\/history\/[^/]+\/restore$/.test(path)) {
+      const slug = path.split('/')[2], current = problems.get(slug)
+      const target = scoringHistory.find(item => item.id === path.split('/').at(-2))
+      assert.equal(body.expectedRevision, current.currentRevision.revisionNo)
+      const version = current.currentRevision.revisionNo + 1
+      const next = { ...current, languages: target.languages, tags: target.tags, currentRevisionId: id(1000+version), currentRevision: { ...target.revision, id:id(1000+version),revisionNo:version,state:'draft',publishedAt:null } }
+      problems.set(slug,next);draft={...draft,...target.testdata,version};recordDraft(next)
+      data={version,revisionId:next.currentRevisionId,publishedRevisionId:id(3),updatedAt:new Date().toISOString()}
+    }
     else if (path.endsWith('/history')) data = { items: scoringHistory.map(item => ({ ...item.revision, action:'edit', reason:'Fixture', createdAt:new Date().toISOString() })), total:scoringHistory.length,page:1,pageSize:20 }
     else if (/\/history\/[^/]+$/.test(path)) data = scoringHistory.find(item => item.id === path.split('/').at(-1))
     else if (path.endsWith('/editor/testdata')) data = { ...draft, version: problems.get(path.split('/')[2]).currentRevision.revisionNo }
@@ -250,6 +259,29 @@ try {
   const earlierIndex = scoringHistory.findIndex(item => item.testdata.groups[0].score === 100)
   await historyDialog.locator('.history-list > button').nth(earlierIndex).click()
   await page.waitForFunction(() => document.querySelector('.testdata-score-summary')?.textContent.includes('100 pts'))
+  console.log('History restore confirms the whole draft even when previewing test data')
+  const restores = () => writes.filter(write => /\/history\/[^/]+\/restore$/.test(write.path))
+  const beforeRestores = restores().length, beforePublications = writes.filter(write => write.path.endsWith('/publish')).length
+  const restoreButton = historyDialog.getByRole('button',{name:'恢复',exact:true})
+  await restoreButton.click()
+  const restoreConfirm = page.locator('.confirm-dialog[open]')
+  await restoreConfirm.waitFor()
+  assert.match(await restoreConfirm.innerText(),/题面.*配置.*测试点.*文件清单.*新草稿/)
+  assert.equal(restores().length,beforeRestores)
+  await restoreConfirm.getByRole('button',{name:'取消',exact:true}).click()
+  assert.equal(restores().length,beforeRestores)
+  assert(await historyDialog.isVisible())
+  await restoreButton.click()
+  await page.keyboard.press('Escape')
+  await restoreConfirm.waitFor({state:'hidden'})
+  assert.equal(restores().length,beforeRestores)
+  assert(await historyDialog.isVisible(), 'Escape closes only the confirmation')
+  await restoreButton.click()
+  await restoreConfirm.getByRole('button',{name:'恢复',exact:true}).click()
+  await page.getByText('已恢复所选修订并生成新草稿，发布后生效。',{exact:true}).waitFor()
+  assert.equal(restores().length,beforeRestores+1)
+  assert.deepEqual(restores().at(-1).body.modules,[],'preview tab must not change whole-problem restore scope')
+  assert.equal(writes.filter(write => write.path.endsWith('/publish')).length,beforePublications)
   await historyDialog.getByRole('button',{name:'关闭',exact:true}).click()
 
   console.log('Only administrators see batch rejudge, with confirmation and one request')

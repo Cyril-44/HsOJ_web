@@ -9,7 +9,7 @@ import type {
 } from '../types'
 import StatementRenderer from './StatementRenderer.vue'
 import TestdataScoreSummary from './TestdataScoreSummary.vue'
-import ReasonAction from '../../../shared/components/ReasonAction.vue'
+import HistoryRestoreAction from './HistoryRestoreAction.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
 
 const props = defineProps<{
@@ -230,8 +230,10 @@ function turn(delta: number) {
         </dl>
         <TestdataScoreSummary v-else :groups="scores" />
         <footer>
-          <ReasonAction
-            :action-label="t('common.restore')"
+          <HistoryRestoreAction
+            :key="`${slug}:${detail.revision.id}`"
+            :revision="detail.revision.revisionNo"
+            scope="all"
             :disabled="Boolean(restoringId)"
             :auto-reason="`恢复题目修订 #${detail.revision.revisionNo}`"
             @run="emit('restore', detail!.revision, $event)"

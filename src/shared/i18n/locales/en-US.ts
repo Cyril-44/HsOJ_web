@@ -922,6 +922,13 @@ export default {
     new: 'New problem',
     edit: 'Edit problem',
   },
+  historyRestore: {
+    title: 'Restore historical version #{revision}?',
+    all: 'Restore the statement, judge configuration, tags, difficulty, languages, test cases and file manifest together as a new draft. Publish it to take effect. Current permissions remain in place.',
+    files:
+      'Restore only the selected file manifest as a new draft. Publish it to take effect. The statement, configuration, test groups and scores, and permissions remain in place.',
+    acl: 'Restore the selected permission list immediately and append a permission revision. Problem content and its published version remain in place.',
+  },
   problemEditor: {
     newBranchName: 'Branch {n}',
     addBranch: 'Add branch',
@@ -968,7 +975,8 @@ export default {
       'Initial code for the submit page and the online IDE; TopCoder problems may use a full class skeleton',
     languagesEmpty:
       'No languages enabled. Submissions and online runs are disabled.',
-    revisionRestored: 'The selected revision was restored and became current',
+    revisionRestored:
+      'Historical revision restored as a new draft. Publish it to take effect.',
     reasons: {
       draft: 'Save draft',
       publish: 'Save and publish',
@@ -1432,8 +1440,7 @@ export default {
     interactorJudges: 'Interactor verdict',
     interactiveHint:
       'Interactive tests require interactor.cpp; answer files are optional. An optional checker.cpp checks the complete result written by the interactor to argv[2].',
-    oneSource:
-      'Import one contestant source file at a time.',
+    oneSource: 'Import one contestant source file at a time.',
     run: 'Run tests',
     testFiles: 'Test cases',
     chooseFiles: 'Upload files',

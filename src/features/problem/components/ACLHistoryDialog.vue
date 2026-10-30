@@ -3,7 +3,7 @@ import { nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../api'
 import type { ProblemACLRevision } from '../types'
-import ReasonAction from '../../../shared/components/ReasonAction.vue'
+import HistoryRestoreAction from './HistoryRestoreAction.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
 const props = defineProps<{ open: boolean; slug: string; revision: number }>()
 const emit = defineEmits<{ close: []; restored: [] }>()
@@ -178,8 +178,10 @@ watch(
             }}</small>
           </li>
         </ul>
-        <ReasonAction
-          :action-label="t('common.restore')"
+        <HistoryRestoreAction
+          :key="`${slug}:${selected.revision}`"
+          :revision="selected.revision"
+          scope="acl"
           :auto-reason="
             t('problemScope.restoreACL', { revision: selected.revision })
           "

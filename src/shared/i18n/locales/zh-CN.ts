@@ -886,6 +886,13 @@ export default {
     new: '新建题目',
     edit: '编辑题目',
   },
+  historyRestore: {
+    title: '恢复历史版本 #{revision}？',
+    all: '将题面、评测配置、标签、难度、语言、测试点和文件清单整体恢复到所选版本，并生成新草稿；发布后生效。当前权限不会回退。',
+    files:
+      '仅恢复所选版本的文件清单，并生成新草稿；发布后生效。题面、题目配置、测试点分组与分数、权限不会一起回退。',
+    acl: '将权限列表恢复到所选版本并立即生效，同时新增权限修订。题目内容和发布版本不会回退。',
+  },
   problemEditor: {
     newBranchName: '分支 {n}',
     addBranch: '新增分支',
@@ -931,7 +938,7 @@ export default {
     languageTemplateHint:
       '提交页与在线 IDE 的初始代码；TopCoder 题可填完整 class 骨架',
     languagesEmpty: '未启用任何语言，提交与在线运行将停用。',
-    revisionRestored: '已恢复所选修订，并创建为当前版本',
+    revisionRestored: '已恢复所选修订并生成新草稿，发布后生效。',
     reasons: {
       draft: '保存草稿',
       publish: '保存并发布',

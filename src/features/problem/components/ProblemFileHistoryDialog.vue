@@ -8,7 +8,7 @@ import {
 } from '../problem-files-api'
 import { useProblemEditorSession } from '../editor-session'
 import type { ProblemRevision } from '../types'
-import ReasonAction from '../../../shared/components/ReasonAction.vue'
+import HistoryRestoreAction from './HistoryRestoreAction.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
 const props = defineProps<{ open: boolean; slug: string }>()
 const emit = defineEmits<{ close: []; restored: [] }>()
@@ -168,8 +168,10 @@ watch(
             ><small>{{ file.size }} B</small>
           </li>
         </ul>
-        <ReasonAction
-          :action-label="t('common.restore')"
+        <HistoryRestoreAction
+          :key="`${slug}:${selected.id}`"
+          :revision="selected.revisionNo"
+          scope="files"
           :disabled="restoring"
           :auto-reason="`恢复修订 #${selected.revisionNo} 的文件清单`"
           @run="restore"
