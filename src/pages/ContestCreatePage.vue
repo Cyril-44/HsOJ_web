@@ -595,8 +595,8 @@ async function save() {
 .contest-numbers {
   display: grid;
   grid-template-columns:
-    minmax(130px, 1fr) minmax(175px, 1fr) minmax(190px, 1.3fr)
-    minmax(110px, 0.75fr);
+    minmax(135px, 150px) minmax(185px, 200px) minmax(190px, 230px)
+    minmax(110px, 130px);
   gap: 12px;
 }
 .contest-field-hint {

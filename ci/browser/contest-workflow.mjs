@@ -106,6 +106,7 @@ try {
   assert(editor.width>=content.width-42,'desktop editor uses the normal page width')
   const numericRows=await form.locator('.contest-numbers label').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().y))
   assert(Math.max(...numericRows)-Math.min(...numericRows)<2,'desktop numeric fields share one row')
+  assert(await numbers.evaluateAll(nodes=>nodes.every(node=>node.getBoundingClientRect().width<=210)),'numeric controls stay compact on wide screens')
   assert.equal(await form.locator('input[type=checkbox]').count(),0,'scoreboard availability follows the format')
   const problemSearch = form.getByRole('combobox', { name: '搜索题号或题目名称' })
   await problemSearch.fill('private')
