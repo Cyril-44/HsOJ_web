@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { contestApi } from '../api'
 import type { SubmissionView } from '../../submission/types'
 import VerdictBadge from '../../../shared/components/VerdictBadge.vue'
@@ -29,40 +29,54 @@ watch(
   () => props.contestId,
   () => void load(1),
 )
-let refreshTimer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  void load(1)
-  refreshTimer = setInterval(() => {
-    if (document.visibilityState === 'visible' && !isLoading.value)
-      void load(page.value)
-  }, 5000)
-})
-onBeforeUnmount(() => clearInterval(refreshTimer))
+onMounted(() => void load(1))
 </script>
 
 <template>
   <section class="contest-submissions">
-    <p class="muted records-hint">{{ $t('contest.recordsHint') }}</p>
-    <form class="records-search" @submit.prevent="load(1)">
+    <p class="muted records-hint">
+      {{ $t('contest.recordsHint') }}
+    </p>
+    <form
+      class="records-search"
+      @submit.prevent="load(1)"
+    >
       <input
         v-model="keyword"
         type="search"
         :aria-label="$t('common.search')"
         :placeholder="$t('submission.searchPlaceholder')"
-      />
+      >
       <input
         v-model="user"
         type="search"
         :aria-label="$t('submission.userSearch')"
         :placeholder="$t('submission.userSearchPlaceholder')"
-      />
-      <button class="primary" type="submit">{{ $t('common.search') }}</button>
+      >
+      <button
+        class="primary"
+        type="submit"
+      >
+        {{ $t('common.search') }}
+      </button>
     </form>
-    <p v-if="isLoading" role="status">{{ $t('common.loading') }}</p>
-    <button v-else-if="hasError" class="secondary" @click="load(page)">
+    <p
+      v-if="isLoading"
+      role="status"
+    >
+      {{ $t('common.loading') }}
+    </p>
+    <button
+      v-else-if="hasError"
+      class="secondary"
+      @click="load(page)"
+    >
       {{ $t('common.retry') }}
     </button>
-    <div v-else class="records-table">
+    <div
+      v-else
+      class="records-table"
+    >
       <table>
         <thead>
           <tr>
@@ -75,27 +89,35 @@ onBeforeUnmount(() => clearInterval(refreshTimer))
           </tr>
         </thead>
         <tbody>
-          <tr v-for="item in items" :key="item.id">
+          <tr
+            v-for="item in items"
+            :key="item.id"
+          >
             <td>
-              <RouterLink :to="`/submissions/${item.id}`" class="mono">{{
-                item.id.slice(0, 8)
-              }}</RouterLink>
+              <RouterLink
+                :to="`/submissions/${item.id}`"
+                class="mono"
+              >
+                {{
+                  item.id.slice(0, 8)
+                }}
+              </RouterLink>
             </td>
             <td>{{ item.problemSlug }}</td>
             <td>{{ resolve(item.userId) }}</td>
             <td>{{ item.language }}</td>
-            <template v-if="item.resultVisibility === 'compile_only'"
-              ><td>
+            <template v-if="item.resultVisibility === 'compile_only'">
+              <td>
                 {{
                   $t(
                     `contest.compilation.${item.currentRevision.compilationStatus || 'pending'}`,
                   )
                 }}
               </td>
-              <td>—</td></template
-            >
-            <template v-else
-              ><td>
+              <td>—</td>
+            </template>
+            <template v-else>
+              <td>
                 <VerdictBadge
                   :status="item.currentRevision.status"
                   :verdict="item.currentRevision.verdict"
@@ -103,11 +125,16 @@ onBeforeUnmount(() => clearInterval(refreshTimer))
                 />
                 <span>{{ formatScore(item.currentRevision.score) }}</span>
               </td>
-              <td>{{ item.currentRevision.totalTimeMs }} ms</td></template
-            >
+              <td>{{ item.currentRevision.totalTimeMs }} ms</td>
+            </template>
           </tr>
           <tr v-if="!items.length">
-            <td colspan="6" class="muted">{{ $t('common.empty') }}</td>
+            <td
+              colspan="6"
+              class="muted"
+            >
+              {{ $t('common.empty') }}
+            </td>
           </tr>
         </tbody>
       </table>

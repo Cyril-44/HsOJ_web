@@ -205,7 +205,7 @@ export async function subscribeSubmissionEvents(
         }
       }
     } catch {
-      // Polling remains active while this stream reconnects.
+      // Only an active evaluation reconnects; completed/history views abort it.
     } finally {
       await reader?.cancel().catch(() => undefined)
       reader?.releaseLock()

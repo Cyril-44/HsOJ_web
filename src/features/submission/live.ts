@@ -5,7 +5,7 @@ function position(version?: string): bigint[] | undefined {
   return version.split('-').map((part) => BigInt(part))
 }
 
-/** Polling, reconnect snapshots and SSE may overlap. Finished/newer runs win. */
+/** Reconnect snapshots and SSE may overlap. Finished/newer runs win. */
 export function latestRevision(
   current: SubmissionRevision,
   next: SubmissionRevision,

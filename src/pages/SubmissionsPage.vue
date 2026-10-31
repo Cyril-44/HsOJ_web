@@ -24,7 +24,7 @@ const SCOPE_TABS: Array<{ value: ScopeTab; labelKey: string }> = [
 
 /**
  * 服务端分页 + 服务端搜索：q=题号/提交 ID 子串；user=提交人姓名子串或
- * UUID。每次只请求一页；5s 自动刷新仅重拉当前页。
+ * UUID。仅在进入页面、搜索、翻页或手动操作时获取当前页。
  */
 const {
   page,
@@ -202,7 +202,7 @@ onMounted(async () => {
             :verdict="submission.currentRevision.verdict"
             :status="submission.currentRevision.status"
           />
-          <span v-else>{{ $t('contest.resultsHiddenShort') }}</span>
+          <span v-else>{{ $t(`contest.compilation.${submission.currentRevision.compilationStatus || 'pending'}`) }}</span>
         </span>
         <span
           v-if="submission.resultVisibility !== 'compile_only'"

@@ -221,6 +221,7 @@ export default {
     enUS: 'English',
   },
   common: {
+    back: 'Back',
     appName: 'HsOJ',
     loading: 'Loading…',
     empty: 'No data',
@@ -439,7 +440,7 @@ export default {
         feedback:
           'Compilation status appears immediately after compilation and then stays fixed. Judging progress, scores and runtime remain hidden until the end. Compiler diagnostics are available.',
         board:
-          'Participants see standings after the end. Managers see the live board throughout. Submission details still expose compilation information only during the contest.',
+          'Participants see standings after the end and only their own code and compilation information during the contest. Contest editors see live standings and full judging results for every submission.',
         example:
           'Example: scores of 20, 70, 40, 90 and 60 produce a final score of 60.',
       },
@@ -498,7 +499,6 @@ export default {
       acm: 'Rank by solved problems, then penalty. The first accepted submission time plus preceding wrong-submission penalties counts. Defaults: 60-minute freeze, 20-minute penalty.',
       cf: 'The best score per problem counts. Rank by total score, then ranking time. Defaults: 60-minute freeze, 20-minute penalty.',
     },
-    resultsHiddenShort: 'Results after contest',
     edit: 'Edit contest',
     editReason: 'Edit contest rules',
     editForbidden: 'You cannot manage this contest.',
@@ -1568,7 +1568,6 @@ export default {
     submitter: 'Submitter',
     userSearch: 'Submitter search',
     userSearchPlaceholder: 'Name fragment or user UUID',
-    viewCases: 'View',
     historyBanner:
       'Viewing historical record #{n} ({time}): test data may have changed since; input/answer remain preview-only, downloads are unavailable.',
     historyBack: 'Back to latest',
@@ -1583,7 +1582,7 @@ export default {
       finished: 'Finished',
     },
     connecting: 'connecting',
-    sseFallback: 'Live connection lost; falling back to polling',
+    sseFallback: 'Live connection interrupted; reconnecting',
     rejudge: 'Rejudge',
     rejudgeCreated: 'A new rejudge revision was created',
     notFoundOrForbidden: 'Submission not found or not visible',

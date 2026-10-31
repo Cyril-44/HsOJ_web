@@ -13,8 +13,7 @@ const initial = {
 }
 const snapshot = revision => ({ id: id(7), userId: user.id, problemId: id(8), problemSlug: 'live-judge', language: 'cpp/17', currentRevisionId: revision.id, createdAt: initial.createdAt, updatedAt: initial.createdAt, sourceAvailable: true, codePermission: 'owner', source: 'int main() {}', currentRevision: revision, revisions: [revision] })
 let backend = snapshot(initial)
-let pollReply = backend
-const errors = []
+const errors = []; let resultRequests = 0
 const browser = await chromium.launch({ headless: true })
 try {
   const context = await browser.newContext({ viewport: { width: 1380, height: 1000 } })
@@ -43,7 +42,7 @@ try {
     if (path === '/auth/me') data = user
     else if (path === '/submissions') data = { items: [backend], total: 1, page: 1, pageSize: 20 }
     else if (path === `/submissions/${id(7)}`) data = backend
-    else if (path === `/submissions/${id(7)}/result`) data = pollReply.currentRevision
+    else if (path === `/submissions/${id(7)}/result`) { resultRequests++; data = backend.currentRevision }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, isMember: true, role: 'owner', allowPermissions: [], denyPermissions: [], globalAllowPermissions: [], globalDenyPermissions: [] }
     else if (path.startsWith('/problems/')) {
@@ -79,9 +78,9 @@ try {
   await page.locator('.case-item').nth(0).locator('.verdict--accepted').waitFor()
   assert.equal(await page.locator('.case-item--running').count(), 1)
   assert.match(await page.locator('.submission-summary-stats').innerText(), /最长耗时\s+12 ms/)
-  // A delayed polling response must not clear the live case list.
-  const polled = page.waitForResponse(response => response.url().endsWith('/result'))
-  await polled
+  // Progress uses the event stream, without periodically fetching /result.
+  await page.waitForTimeout(5200)
+  assert.equal(resultRequests, 0, 'submission details must not poll')
   assert.equal(await page.locator('.case-item').count(), 3)
   await page.locator('.case-item').nth(0).locator('.verdict--accepted').waitFor()
   await page.screenshot({ path: '/tmp/hsoj-realtime-progress.png', fullPage: true })
@@ -98,8 +97,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.case-item .verdict--accepted').length === 3)
   assert.equal(await page.locator('.judge-progress').count(), 0)
   assert.equal(await page.locator('.case-item--running').count(), 0)
-  // Later stale events cannot overwrite the terminal result.
-  await push(live)
+  // Finished details keep their last result without further requests.
   assert.equal(await page.locator('.judge-progress').count(), 0)
   assert.match(await page.locator('.submission-summary-stats').innerText(), /总耗时\s+35 ms/)
   assert.match(await page.locator('.submission-summary-stats').innerText(), /最长耗时\s+23 ms/)
@@ -116,6 +114,6 @@ try {
     assert.equal(await page.locator('.data-head > span').count(), cells)
   }
   assert.deepEqual(errors, [])
-  console.log('PASS: live cases, parallel statuses, stale polling, reconnect, refresh and terminal ordering')
+  console.log('PASS: live cases, parallel statuses, no polling, reconnect and terminal ordering')
   await context.close()
 } finally { await browser.close() }

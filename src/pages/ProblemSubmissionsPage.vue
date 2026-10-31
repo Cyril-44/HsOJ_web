@@ -185,7 +185,7 @@ onMounted(() => load(1))
             v-else
             class="muted"
           >{{
-            $t('contest.resultsHiddenShort')
+            $t(`contest.compilation.${item.currentRevision.compilationStatus || 'pending'}`)
           }}</span>
         </span>
         <span>{{

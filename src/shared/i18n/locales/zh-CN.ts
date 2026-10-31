@@ -207,6 +207,7 @@ export default {
     enUS: 'English',
   },
   common: {
+    back: '返回',
     appName: 'HsOJ',
     loading: '加载中…',
     empty: '暂无数据',
@@ -418,7 +419,7 @@ export default {
         feedback:
           '编译完成后立即显示编译状态，之后固定；赛中不显示评测进度、成绩或运行时间，编译失败可以查看编译信息。',
         board:
-          '普通参赛者在比赛结束后查看总榜；管理者赛中也可查看实时总榜。提交详情仍遵循赛中仅编译信息的规则。',
+          '普通选手赛后查看总榜，赛中只能查看自己的代码和编译信息；比赛编辑者可实时查看总榜及全体提交的评测结果。',
         example:
           '示例：五次得分 20、70、40、90、60，最后一次为 60 分，因此该题计 60 分。',
       },
@@ -474,7 +475,6 @@ export default {
       acm: '按通过题数排名，同通过题数时比较罚时。每题首次通过的提交时间与此前错误提交共同计入罚时。默认封榜 60 分钟，每次错误罚时 20 分钟。',
       cf: '每题取最高得分，按总分及排名用时排序。默认封榜 60 分钟，每次错误罚时 20 分钟。',
     },
-    resultsHiddenShort: '成绩赛后公布',
     edit: '编辑比赛',
     editReason: '编辑比赛规则',
     editForbidden: '你没有管理这场比赛的权限',
@@ -1493,7 +1493,6 @@ export default {
     submitter: '提交人',
     userSearch: '提交人搜索',
     userSearchPlaceholder: '姓名片段或用户 UUID',
-    viewCases: '浏览',
     historyBanner:
       '正在浏览历史评测记录 #{n}（{time}）：测试数据可能已更新，输入/答案仅保留预览，不提供下载。',
     historyBack: '返回最新评测',
@@ -1508,7 +1507,7 @@ export default {
       finished: '评测完成',
     },
     connecting: '连接中',
-    sseFallback: '实时更新连接中断，将使用轮询兜底',
+    sseFallback: '实时连接已断开，正在重新连接',
     rejudge: '创建重测',
     rejudgeCreated: '已创建新的重测修订',
     notFoundOrForbidden: '提交不存在或暂无权限',
