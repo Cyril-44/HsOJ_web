@@ -8,6 +8,7 @@ const actor = { id: id(1), email: 'reader@example.com', displayName: 'Reader', r
 const token = `header.${Buffer.from(JSON.stringify({ sub: actor.id, exp: 1999999999 })).toString('base64url')}.signature`
 const bank = { id: id(2), displayName: 'Main', kind: 'local' }
 let type = 'traditional', config = {}, sidebarSubmissions = [], heldScores
+let extraBranches = []
 const browser = await chromium.launch({ headless: true })
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
@@ -30,7 +31,7 @@ try {
     }
     else if (path === '/problems/info-fixture') data = {
       id: id(3), slug: 'info-fixture', bankId: bank.id, bank, ownerId: id(4), currentRevisionId: id(5), permissions: { edit: false, assignPermissions: false }, tags: [], grants: [],
-      currentRevision: { id: id(5), revisionNo: 1, typeCode: type, typeConfig: config, state: 'active', visibility: 'public', timeLimitMs: 1000, memoryLimitKb: 262144, branches: [{ branch: 'Default', language: 'zh-CN', title: 'Judge guidance fixture', statementMode: 'markdown', statement: 'Statement body remains readable' }] },
+      currentRevision: { id: id(5), revisionNo: 1, typeCode: type, typeConfig: config, state: 'active', visibility: 'public', timeLimitMs: 1000, memoryLimitKb: 262144, branches: [{ branch: 'Default', language: 'zh-CN', title: 'Judge guidance fixture', statementMode: 'markdown', statement: 'Statement body remains readable' }, ...extraBranches] },
     }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
   })
@@ -145,6 +146,43 @@ try {
     assert.equal(await scoreText(best),test.best)
     assert.equal(await scoreText(latest),test.latest)
   }
+  const codeSamples = ['#include <iostream>\nint main() { std::cout << "<tag>&中文"; }\n', '<script>window.codeExecuted = true</script>\n' + 'long-code-'.repeat(300) + '\n', 'indented code\n  keeps spaces\n']
+  extraBranches = [{ branch: 'Copy', language: 'en-US', title: 'Copy fixture', statementMode: 'markdown', statement: ['Inline `code` has no button.', '```cpp\n' + codeSamples[0] + '```', '```unknown-language\n' + codeSamples[1] + '```', '    indented code\n      keeps spaces'].join('\n\n') }]
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.setViewportSize({width:1440,height:1000})
+  await openPage()
+  await page.locator('.branch-select').selectOption('Copy')
+  const blocks = page.locator('.markdown-code-block')
+  await blocks.nth(2).getByRole('button', {name:'复制代码',exact:true}).waitFor()
+  assert.equal(await blocks.count(),3,'only block code receives copy controls')
+  for(let index=0;index<codeSamples.length;index++) {
+    const block=blocks.nth(index)
+    assert.equal(await block.locator('pre > code').textContent(),codeSamples[index])
+    await block.getByRole('button',{name:'复制代码',exact:true}).click()
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),codeSamples[index],'copy must retain complete text, Unicode, indentation and final newline')
+    await block.getByText('已复制',{exact:true}).waitFor()
+  }
+  assert.equal(await page.evaluate(()=>window.codeExecuted),undefined)
+  await page.screenshot({path:'/tmp/hsoj-markdown-copy-desktop.png',fullPage:true})
+  // Reopening the branch replaces its content and resets feedback without duplicate controls.
+  await page.locator('.branch-select').selectOption('Default')
+  await page.getByText('Statement body remains readable',{exact:true}).waitFor()
+  assert.equal(await page.locator('.code-copy-button').count(),0)
+  await page.locator('.branch-select').selectOption('Copy')
+  await blocks.nth(2).getByRole('button',{name:'复制代码',exact:true}).waitFor()
+  assert.equal(await blocks.count(),3)
+  assert.equal(await page.getByText('已复制',{exact:true}).count(),0)
+  // Exercise the existing non-secure-context clipboard fallback with the real browser selection.
+  await page.evaluate(()=>{window.originalClipboard=navigator.clipboard;Object.defineProperty(navigator,'clipboard',{configurable:true,value:undefined})})
+  await blocks.nth(0).getByRole('button',{name:'复制代码',exact:true}).focus()
+  await page.keyboard.press('Enter')
+  assert.equal(await page.evaluate(()=>window.originalClipboard.readText()),codeSamples[0])
+  await page.setViewportSize({width:390,height:844})
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'long code must scroll inside its own block')
+  await blocks.nth(1).locator('pre').evaluate(element=>{element.scrollLeft=element.scrollWidth})
+  const bounds=await blocks.nth(1).boundingBox(),button=await blocks.nth(1).getByRole('button',{name:'复制代码',exact:true}).boundingBox()
+  assert(button.x>=bounds.x&&button.x+button.width<=bounds.x+bounds.width,'copy control must stay at the upper right while code scrolls')
+  await page.screenshot({path:'/tmp/hsoj-markdown-copy-mobile.png',fullPage:true})
   assert.deepEqual(errors, [])
   console.log('Judge info: title-leading icon for interactive/communication guidance; file IO filenames and independent amber badge; no plain traditional icon; hover, keyboard, Escape, touch, themes and narrow screens')
 } finally { await browser.close() }
