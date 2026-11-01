@@ -44,6 +44,7 @@ export type PublicUserSummary = {
   displayName: string
   signature?: string
   role?: UserRole
+  isActive: boolean
   createdAt?: string
 }
 

@@ -1063,6 +1063,7 @@ export default {
     title: '用户列表',
     searchPlaceholder: '昵称 / 签名',
     joinedAt: '注册于',
+    banned: 'Banned',
     role: {
       moderator: '版主',
       admin: '管理员',

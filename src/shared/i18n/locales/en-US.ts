@@ -1110,6 +1110,7 @@ export default {
     title: 'Users',
     searchPlaceholder: 'Name / signature',
     joinedAt: 'Joined',
+    banned: 'Banned',
     role: {
       moderator: 'Moderator',
       admin: 'Admin',

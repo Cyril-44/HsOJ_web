@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { NTag } from 'naive-ui'
 import { authApi } from '../features/auth/api'
 import type { PublicUserSummary } from '../features/auth/types'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useServerPagination } from '../shared/composables/useServerPagination'
-import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 
 /** 用户目录：服务端昵称/签名搜索与分页，只展示公开只读字段。 */
@@ -24,12 +24,21 @@ const {
   fetchPage: (page, pageSize) =>
     authApi
       .listUsers({ q: keyword.value.trim() || undefined, page, pageSize })
-      .then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+      .then((result) => {
+        errorMessage.value = ''
+        return result
+      })
+      .catch((cause) => {
         errorMessage.value = getApiErrorMessage(cause)
         throw cause
       }),
 })
-useDebouncedSearch(keyword, 300, () => void loadPage(1))
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(keyword, () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(load, 300)
+})
+onBeforeUnmount(() => clearTimeout(searchTimer))
 
 function formatTime(iso?: string): string {
   return iso ? new Date(iso).toLocaleDateString() : '—'
@@ -40,6 +49,7 @@ function initials(name: string): string {
 }
 
 function load() {
+  clearTimeout(searchTimer)
   errorMessage.value = ''
   return loadPage(1)
 }
@@ -59,24 +69,23 @@ onMounted(load)
     </div>
 
     <form
-      class="filter-bar card"
-      @submit.prevent
+      class="filter-bar card user-filters"
+      @submit.prevent="load"
     >
-      <label>
-        {{ $t('common.search') }}
+      <div class="search-row">
         <input
           v-model="keyword"
           type="search"
+          :aria-label="$t('common.search')"
           :placeholder="$t('users.searchPlaceholder')"
         >
-      </label>
-      <button
-        class="secondary"
-        type="button"
-        @click="load"
-      >
-        {{ $t('common.retry') }}
-      </button>
+        <button
+          class="primary"
+          type="submit"
+        >
+          {{ $t('common.search') }}
+        </button>
+      </div>
     </form>
 
     <div
@@ -114,12 +123,20 @@ onMounted(load)
         >
           <span class="user-avatar">{{ initials(user.displayName) }}</span>
           <span class="user-main">
-            <span class="user-name">
-              {{ user.displayName }}
+            <span class="user-identity">
+              <span class="user-display-name">{{ user.displayName }}</span>
               <span
                 v-if="user.role && user.role !== 'user'"
                 class="user-role"
               >{{ $t(`users.role.${user.role}`) }}</span>
+              <NTag
+                v-if="user.isActive === false"
+                type="error"
+                size="small"
+                :bordered="false"
+              >
+                {{ $t('users.banned') }}
+              </NTag>
             </span>
             <span class="muted user-signature">
               {{ user.signature || $t('team.noSignature') }}
@@ -141,6 +158,41 @@ onMounted(load)
 </template>
 
 <style scoped>
+.user-filters {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-top: 0;
+  padding: 14px 16px;
+  border-radius: 6px;
+  box-shadow: none;
+}
+.search-row {
+  display: flex;
+  min-width: 0;
+}
+.search-row input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 36px;
+  padding: 7px 12px;
+  border-radius: 4px 0 0 4px;
+  font: inherit;
+  font-size: 0.875rem;
+}
+.search-row input:focus-visible {
+  position: relative;
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.search-row button {
+  flex: none;
+  min-width: 80px;
+  height: 36px;
+  padding: 7px 18px;
+  border-radius: 0 4px 4px 0;
+}
 .user-list {
   display: flex;
   flex-direction: column;
@@ -178,11 +230,18 @@ onMounted(load)
   min-width: 0;
   flex: 1;
 }
-.user-name {
+.user-identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   font-weight: 600;
 }
+.user-display-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .user-role {
-  margin-left: 8px;
   padding: 1px 8px;
   border-radius: 999px;
   font-size: 12px;
@@ -199,5 +258,19 @@ onMounted(load)
 .user-joined {
   font-size: 13px;
   white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .user-filters {
+    padding: 12px;
+  }
+  .user-row {
+    gap: 10px;
+    padding: 12px;
+    flex-wrap: wrap;
+  }
+  .user-joined {
+    width: 100%;
+    padding-left: 48px;
+  }
 }
 </style>

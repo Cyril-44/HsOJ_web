@@ -47,7 +47,7 @@ try {
   }
   else if(path===`/submissions/${temporary.id}`) data=temporary
   else if(path==='/submissions') data={items:[view(url.searchParams.get('page')==='2'?31:30)],total:101,page:Number(url.searchParams.get('page')||1),pageSize:50}
-  else if(path==='/users') data={items:[{...user,id:id(Number(url.searchParams.get('page')||1)+50),displayName:'Server page user',signature:'',createdAt:now}],total:101,page:Number(url.searchParams.get('page')||1),pageSize:50}
+  else if(path==='/users') data={items:[{...user,id:id(Number(url.searchParams.get('page')||1)+50),displayName:'Server page user',signature:'',createdAt:now},{...user,id:id(200),displayName:'Suspended user',role:'user',isActive:false,signature:'Suspended account fixture',createdAt:now}],total:101,page:Number(url.searchParams.get('page')||1),pageSize:50}
   else if(path==='/posts') data={items:[{id:id(60),slug:'server-post',title:'Server page blog',authorId:user.id,visibility:'public',createdAt:now,updatedAt:now}],total:41,page:Number(url.searchParams.get('page')||1),pageSize:20}
   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data})})
  })
@@ -156,6 +156,27 @@ try {
   await page.waitForResponse(response=>new URL(response.url()).searchParams.get('q')==='server-query')
   const query=requests.filter(r=>r.path===endpoint).at(-1).params
   assert.equal(query.page,'1');assert.equal(query.q,'server-query');assert(query.pageSize)
+  if(path==='/users') {
+   const row=page.locator('.user-row')
+   await row.filter({hasText:'Suspended user'}).getByText('Banned',{exact:true}).waitFor()
+   assert.equal(await row.filter({hasText:'Server page user'}).getByText('Banned',{exact:true}).count(),0)
+   const filters=page.locator('.user-filters'), search=filters.getByRole('searchbox')
+   assert.equal(await filters.getByRole('button',{name:'重试',exact:true}).count(),0)
+   const beforeSearch=requests.filter(r=>r.path===endpoint).length
+   await search.fill('button-query')
+   await Promise.all([page.waitForResponse(response=>new URL(response.url()).searchParams.get('q')==='button-query'),filters.getByRole('button',{name:'搜索',exact:true}).click()])
+   await page.waitForTimeout(400)
+   assert.equal(requests.filter(r=>r.path===endpoint).length-beforeSearch,1,'explicit search must cancel the pending debounced query')
+   const inputBox=await search.boundingBox(), buttonBox=await filters.getByRole('button',{name:'搜索',exact:true}).boundingBox()
+   assert(inputBox.height<=38&&Math.abs(inputBox.y-buttonBox.y)<1&&Math.abs(inputBox.x+inputBox.width-buttonBox.x)<1,'search controls must form one compact joined row')
+   await page.screenshot({path:'/tmp/hsoj-users-desktop.png',fullPage:true})
+   await page.getByRole('button',{name:'切换明暗主题',exact:true}).click()
+   await page.waitForFunction(()=>document.documentElement.dataset.theme==='light')
+   await page.locator('.app-shell').evaluate(element=>Promise.all(element.getAnimations().map(animation=>animation.finished)))
+   await page.setViewportSize({width:390,height:844})
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'user directory overflows the mobile viewport')
+   await page.screenshot({path:'/tmp/hsoj-users-mobile.png',fullPage:true})
+  }
  }
  assert.deepEqual(errors,[])
  console.log('PASS ordered metrics, server pages/search, private file/link uploads, interactive format, UUID retry and exact bytes')

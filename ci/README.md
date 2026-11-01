@@ -130,6 +130,7 @@ Fully Open 不请求测试点文件以及窄屏布局。不连接真实验证码
 `BROWSER_RECAPTCHA_SITE_KEY=fixture bash ci/browser/run.sh ci/browser/temporary-submissions.mjs`
 使用本地 Google/API fixture 验证单题多字段排序与页码、测试点配对、完整字节、失败重试保留输入、
 每次整批提交只申请一次 token，以及用户/博客目录单页搜索；不写入真实业务数据。
+用户目录另验证连体搜索栏、按钮搜索取消待执行的防抖请求、封禁标签、正常账号不误标，以及明暗主题和窄屏布局。
 
 `ci/browser/refresh-cookie-protocol.mjs` 由相邻 API 的真实 fixture 驱动。
 安装依赖和 Chromium 后，在 `api/` 运行
