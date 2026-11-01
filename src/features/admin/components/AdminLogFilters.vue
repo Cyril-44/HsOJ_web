@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { NTreeSelect, type TreeSelectOption } from 'naive-ui'
+import { useI18n } from 'vue-i18n'
 import UserPicker, { type PickedUser } from '../../user/UserPicker.vue'
 import type { LogFilters, LogActionOption } from '../types'
 import { logDateRange } from '../log-filters'
@@ -10,6 +12,7 @@ const props = defineProps<{
   actions: LogActionOption[]
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: LogFilters] }>()
+const { t } = useI18n()
 const from = ref('')
 const to = ref('')
 const actors = ref<PickedUser[]>([])
@@ -21,15 +24,28 @@ const selectedSources = computed(
 const selectedActions = computed(
   () => props.modelValue.actions?.split(',') ?? [],
 )
-function children(source: string) {
-  return props.actions.filter((item) => item.source === source)
-}
-function checked(source: string, action: string) {
-  return (
-    selectedSources.value.includes(source) ||
-    selectedActions.value.includes(`${source}:${action}`)
-  )
-}
+const sourceKey = (source: string) => `source:${source}`
+const actionKey = (source: string, action: string) =>
+  `action:${source}:${action}`
+const selectedLogTypes = computed(() => [
+  ...selectedSources.value.map(sourceKey),
+  ...selectedActions.value.map((action) => `action:${action}`),
+])
+const logTypeOptions = computed<TreeSelectOption[]>(() =>
+  props.sources.map((source) => {
+    const actions = props.actions.filter((item) => item.source === source)
+    return {
+      key: sourceKey(source),
+      label: t(`adminLogs.source.${source}`),
+      children: actions.length
+        ? actions.map((item) => ({
+            key: actionKey(source, item.action),
+            label: item.action,
+          }))
+        : undefined,
+    }
+  }),
+)
 function update(sources: string[], actions: string[]) {
   emit('update:modelValue', {
     ...props.modelValue,
@@ -37,33 +53,37 @@ function update(sources: string[], actions: string[]) {
     actions: actions.length ? actions.join(',') : undefined,
   })
 }
-function toggleSource(source: string, on: boolean) {
-  update(
-    on
-      ? [...new Set([...selectedSources.value, source])]
-      : selectedSources.value.filter((s) => s !== source),
-    selectedActions.value.filter((a) => !a.startsWith(`${source}:`)),
+function updateLogTypes(
+  value: string | number | Array<string | number> | null,
+) {
+  const values = Array.isArray(value)
+    ? value.map(String)
+    : value == null
+      ? []
+      : [String(value)]
+  const sources = new Set(
+    values
+      .filter((item) => item.startsWith('source:'))
+      .map((item) => item.slice('source:'.length)),
   )
-}
-function toggleAction(source: string, action: string, on: boolean) {
-  const full = selectedSources.value.includes(source)
-  const sources = selectedSources.value.filter((s) => s !== source)
-  const actions = new Set(selectedActions.value)
-  if (full)
-    for (const child of children(source))
-      actions.add(`${source}:${child.action}`)
-  const key = `${source}:${action}`
-  if (on) actions.add(key)
-  else actions.delete(key)
-  const all = children(source)
-  if (
-    all.length &&
-    all.every((child) => actions.has(`${source}:${child.action}`))
-  ) {
-    toggleSource(source, true)
-    return
+  const actions = new Set(
+    values
+      .filter((item) => item.startsWith('action:'))
+      .map((item) => item.slice('action:'.length))
+      .filter((item) => !sources.has(item.split(':', 1)[0])),
+  )
+  for (const source of props.sources) {
+    if (sources.has(source)) continue
+    const children = props.actions.filter((item) => item.source === source)
+    if (
+      children.length &&
+      children.every((item) => actions.has(`${source}:${item.action}`))
+    ) {
+      sources.add(source)
+      for (const item of children) actions.delete(`${source}:${item.action}`)
+    }
   }
-  update(sources, [...actions])
+  update([...sources], [...actions])
 }
 watch(
   [from, to, actors],
@@ -90,6 +110,27 @@ function reset() {
 <template>
   <div class="log-filters">
     <div class="filter-row">
+      <div class="log-type-filter">
+        <span>{{ $t('adminLogs.sources') }}</span>
+        <NTreeSelect
+          class="log-type-select"
+          :value="selectedLogTypes"
+          :options="logTypeOptions"
+          :placeholder="$t('adminLogs.sourcesHint')"
+          multiple
+          cascade
+          checkable
+          clearable
+          filterable
+          show-line
+          show-path
+          default-expand-all
+          check-strategy="all"
+          max-tag-count="responsive"
+          size="small"
+          @update:value="updateLogTypes"
+        />
+      </div>
       <label>{{ $t('adminLogs.from') }}<input
         v-model="from"
         type="date"
@@ -114,7 +155,6 @@ function reset() {
       >
         {{ $t('adminLogs.reset') }}
       </button>
-      <span class="muted">{{ $t('adminLogs.sourcesHint') }}</span>
     </div>
     <p
       v-if="!range"
@@ -128,65 +168,6 @@ function reset() {
       v-model="actors"
       source="admin"
     />
-    <div
-      class="filter-groups"
-      :aria-label="$t('adminLogs.sources')"
-    >
-      <details
-        v-for="source in sources"
-        :key="source"
-        class="filter-group"
-      >
-        <summary>
-          <label
-            class="checkbox-label"
-            @click.stop
-          >
-            <input
-              type="checkbox"
-              :checked="selectedSources.includes(source)"
-              :indeterminate="
-                !selectedSources.includes(source) &&
-                  selectedActions.some((a) => a.startsWith(`${source}:`))
-              "
-              @change="
-                toggleSource(
-                  source,
-                  ($event.target as HTMLInputElement).checked,
-                )
-              "
-            >
-            {{ $t(`adminLogs.source.${source}`) }}
-          </label>
-        </summary>
-        <div class="filter-children">
-          <label
-            v-for="item in children(source)"
-            :key="item.action"
-            class="checkbox-label"
-          >
-            <input
-              type="checkbox"
-              :checked="checked(source, item.action)"
-              @change="
-                toggleAction(
-                  source,
-                  item.action,
-                  ($event.target as HTMLInputElement).checked,
-                )
-              "
-            >
-            <code>{{ item.action }}</code>
-          </label>
-          <span
-            v-if="!children(source).length"
-            class="muted"
-          >{{
-            $t('adminLogs.noActions')
-          }}</span>
-        </div>
-      </details>
-    </div>
   </div>
 </template>
 
@@ -202,42 +183,33 @@ function reset() {
   flex-wrap: wrap;
   gap: 8px;
 }
+.log-type-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.log-type-select {
+  width: min(360px, 42vw);
+  min-width: 240px;
+}
+.log-type-select :deep(.n-base-selection) {
+  --n-border-radius: 8px !important;
+}
 .filter-row input {
   width: 145px;
   min-height: 30px;
   padding: 4px 7px;
 }
-.filter-row .muted {
-  font-size: 0.75rem;
-}
-.filter-groups {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: start;
-  gap: 8px 18px;
-  margin-top: 10px;
-}
-.filter-group summary {
-  cursor: pointer;
-}
-.filter-group summary .checkbox-label {
-  display: inline-flex;
-}
-.checkbox-label {
-  min-height: auto;
-  gap: 6px;
-}
-.filter-children {
-  display: grid;
-  gap: 7px;
-  padding: 10px 2px;
-  max-height: 220px;
-  overflow: auto;
-}
-.filter-children code {
-  overflow-wrap: anywhere;
-}
 .filter-error {
   color: var(--danger);
+}
+@media (max-width: 720px) {
+  .log-type-filter,
+  .log-type-select {
+    width: 100%;
+  }
+  .log-type-select {
+    min-width: 0;
+  }
 }
 </style>

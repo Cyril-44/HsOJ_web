@@ -890,7 +890,6 @@ export default {
     actors: 'Operators',
     reset: 'Clear filters',
     invalidRange: 'The start date must not follow the end date',
-    noActions: 'No recorded operations',
     col: {
       time: 'Time',
       source: 'Type',

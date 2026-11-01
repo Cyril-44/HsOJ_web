@@ -849,7 +849,6 @@ export default {
     actors: '操作人',
     reset: '清除筛选',
     invalidRange: '开始日期不能晚于结束日期',
-    noActions: '暂无已记录操作',
     col: {
       time: '时间',
       source: '类型',
