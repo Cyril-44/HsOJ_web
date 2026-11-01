@@ -885,6 +885,7 @@ export default {
     adminOnly: 'Platform administrators only.',
     sources: 'Log types',
     sourcesHint: 'Multi-select; none checked = all types',
+    dateRange: 'Date range',
     from: 'From date',
     to: 'Through date',
     actors: 'Operators',

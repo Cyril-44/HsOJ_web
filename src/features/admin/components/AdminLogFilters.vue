@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NTreeSelect, type TreeSelectOption } from 'naive-ui'
+import { NButton, NDatePicker, NTreeSelect, type TreeSelectOption } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import UserPicker, { type PickedUser } from '../../user/UserPicker.vue'
 import type { LogFilters, LogActionOption } from '../types'
@@ -13,11 +13,12 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: LogFilters] }>()
 const { t } = useI18n()
-const from = ref('')
-const to = ref('')
+const from = ref<string | null>(null)
+const to = ref<string | null>(null)
 const actors = ref<PickedUser[]>([])
-const choosingActors = ref(false)
-const range = computed(() => logDateRange(from.value, to.value))
+const range = computed(() =>
+  logDateRange(from.value ?? '', to.value ?? ''),
+)
 const selectedSources = computed(
   () => props.modelValue.sources?.split(',') ?? [],
 )
@@ -100,8 +101,8 @@ watch(
   { deep: true },
 )
 function reset() {
-  from.value = ''
-  to.value = ''
+  from.value = null
+  to.value = null
   actors.value = []
   emit('update:modelValue', {})
 }
@@ -131,30 +132,50 @@ function reset() {
           @update:value="updateLogTypes"
         />
       </div>
-      <label>{{ $t('adminLogs.from') }}<input
-        v-model="from"
-        type="date"
-      ></label>
-      <label>{{ $t('adminLogs.to') }}<input
-        v-model="to"
-        type="date"
-      ></label>
-      <button
-        type="button"
-        class="secondary small-button"
-        :aria-expanded="choosingActors"
-        @click="choosingActors = !choosingActors"
-      >
-        {{ $t('adminLogs.actors')
-        }}<span v-if="actors.length"> ({{ actors.length }})</span>
-      </button>
-      <button
-        type="button"
-        class="secondary small-button"
+      <div class="date-filter">
+        <span>{{ $t('adminLogs.dateRange') }}</span>
+        <NDatePicker
+          v-model:formatted-value="from"
+          class="date-select"
+          type="date"
+          value-format="yyyy-MM-dd"
+          format="yyyy-MM-dd"
+          :placeholder="$t('adminLogs.from')"
+          size="small"
+          clearable
+        />
+        <span
+          class="date-separator"
+          aria-hidden="true"
+        >–</span>
+        <NDatePicker
+          v-model:formatted-value="to"
+          class="date-select"
+          type="date"
+          value-format="yyyy-MM-dd"
+          format="yyyy-MM-dd"
+          :placeholder="$t('adminLogs.to')"
+          size="small"
+          clearable
+        />
+      </div>
+      <div class="actor-filter">
+        <span>{{ $t('adminLogs.actors') }}</span>
+        <UserPicker
+          v-model="actors"
+          class="actor-select"
+          source="admin"
+          :placeholder="$t('adminLogs.actors')"
+          :page-size="50"
+        />
+      </div>
+      <NButton
+        size="small"
+        secondary
         @click="reset"
       >
         {{ $t('adminLogs.reset') }}
-      </button>
+      </NButton>
     </div>
     <p
       v-if="!range"
@@ -163,11 +184,6 @@ function reset() {
     >
       {{ $t('adminLogs.invalidRange') }}
     </p>
-    <UserPicker
-      v-if="choosingActors"
-      v-model="actors"
-      source="admin"
-    />
   </div>
 </template>
 
@@ -176,14 +192,15 @@ function reset() {
   padding: 12px 0;
   font-size: 0.8rem;
 }
-.filter-row,
-.filter-row label {
+.filter-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
-.log-type-filter {
+.log-type-filter,
+.date-filter,
+.actor-filter {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -192,24 +209,35 @@ function reset() {
   width: min(360px, 42vw);
   min-width: 240px;
 }
+.date-select {
+  width: 138px;
+}
+.actor-select {
+  width: 250px;
+}
 .log-type-select :deep(.n-base-selection) {
   --n-border-radius: 8px !important;
-}
-.filter-row input {
-  width: 145px;
-  min-height: 30px;
-  padding: 4px 7px;
 }
 .filter-error {
   color: var(--danger);
 }
 @media (max-width: 720px) {
   .log-type-filter,
-  .log-type-select {
+  .date-filter,
+  .actor-filter,
+  .log-type-select,
+  .actor-select {
     width: 100%;
   }
   .log-type-select {
     min-width: 0;
+  }
+  .date-filter {
+    display: grid;
+    grid-template-columns: auto 1fr auto 1fr;
+  }
+  .date-select {
+    width: 100%;
   }
 }
 </style>

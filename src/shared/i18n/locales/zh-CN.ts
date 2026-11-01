@@ -844,6 +844,7 @@ export default {
     adminOnly: '仅平台管理员可查看站点日志。',
     sources: '日志类型',
     sourcesHint: '可多选；全不选 = 查看全部类型',
+    dateRange: '时间范围',
     from: '开始日期',
     to: '结束日期',
     actors: '操作人',

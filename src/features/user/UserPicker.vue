@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
-import PaginationBar from '../../shared/components/PaginationBar.vue'
+import { computed, ref } from 'vue'
+import { NSelect, type SelectOption } from 'naive-ui'
 import { useDebouncedSearch } from '../../shared/composables/useDebouncedSearch'
+import { authApi } from '../auth/api'
+import { siteAdminApi } from '../admin/api'
 
 /**
- * 通用用户搜索选择组件：防抖搜索（服务端 q 过滤）+ 分页 + 多选，
- * 选中集合以 chip 展示并回调宿主。数据源二选一：
+ * 通用用户搜索选择组件：防抖服务端搜索 + 多选。数据源二选一：
  * - users（默认）：/users 公共目录（q 按昵称过滤）；
  * - admin：/admin/users（平台管理员，含邮箱过滤）。
  */
@@ -24,21 +24,23 @@ const props = withDefaults(
   { source: 'users', modelValue: () => [], placeholder: '', pageSize: 20 },
 )
 const emit = defineEmits<{ 'update:modelValue': [users: PickedUser[]] }>()
-void useI18n()
-
-import { authApi } from '../auth/api'
-import { siteAdminApi } from '../admin/api'
 
 const query = ref('')
 const items = ref<PickedUser[]>([])
-const total = ref(0)
-const page = ref(1)
 const isLoading = ref(false)
 const errorMessage = ref('')
+const hasLoaded = ref(false)
 let generation = 0
 
-const pages = computed(() => Math.max(1, Math.ceil(total.value / props.pageSize)))
-const selectedIds = computed(() => new Set(props.modelValue.map((user) => user.id)))
+const options = computed<SelectOption[]>(() => {
+  const users = new Map(
+    [...props.modelValue, ...items.value].map((user) => [user.id, user]),
+  )
+  return [...users.values()].map((user) => ({
+    label: user.displayName,
+    value: user.id,
+  }))
+})
 
 async function load() {
   const run = ++generation
@@ -48,7 +50,7 @@ async function load() {
     if (props.source === 'admin') {
       const result = await siteAdminApi.users({
         q: query.value.trim() || undefined,
-        page: page.value,
+        page: 1,
         pageSize: props.pageSize,
       })
       if (run !== generation) return
@@ -56,17 +58,19 @@ async function load() {
         id: user.id,
         displayName: user.displayName,
       }))
-      total.value = result.total
     } else {
       const result = await authApi.listUsers({
         q: query.value.trim() || undefined,
-        page: page.value,
+        page: 1,
         pageSize: props.pageSize,
       })
       if (run !== generation) return
-      items.value = result.items.map((user) => ({ id: user.id, displayName: user.displayName }))
-      total.value = result.total
+      items.value = result.items.map((user) => ({
+        id: user.id,
+        displayName: user.displayName,
+      }))
     }
+    hasLoaded.value = true
   } catch (error) {
     if (run === generation) errorMessage.value = String(error)
   } finally {
@@ -75,36 +79,53 @@ async function load() {
 }
 
 useDebouncedSearch(query, 300, () => {
-  page.value = 1
   void load()
 })
-watch(page, () => void load())
-void load()
 
-function toggle(user: PickedUser) {
-  const next = selectedIds.value.has(user.id)
-    ? props.modelValue.filter((item) => item.id !== user.id)
-    : [...props.modelValue, user]
-  emit('update:modelValue', next)
+function handleFocus() {
+  if (!hasLoaded.value && !isLoading.value) void load()
 }
 
-function remove(user: PickedUser) {
+function updateSelection(
+  value: string | number | Array<string | number> | null,
+) {
+  const ids = (Array.isArray(value) ? value : value == null ? [] : [value]).map(
+    String,
+  )
+  const users = new Map(
+    [...props.modelValue, ...items.value].map((user) => [user.id, user]),
+  )
   emit(
     'update:modelValue',
-    props.modelValue.filter((item) => item.id !== user.id),
+    ids.map((id) => users.get(id) ?? { id, displayName: id.slice(0, 8) }),
   )
 }
 </script>
 
 <template>
   <div class="user-picker">
-    <input
-      v-model="query"
-      type="search"
-      class="user-picker-search"
+    <NSelect
+      class="user-picker-select"
+      :value="modelValue.map((user) => user.id)"
+      :options="options"
+      :loading="isLoading"
+      :status="errorMessage ? 'error' : undefined"
       :placeholder="placeholder || $t('userPicker.searchPlaceholder')"
       :aria-label="$t('userPicker.searchLabel')"
+      multiple
+      filterable
+      remote
+      clearable
+      size="small"
+      max-tag-count="responsive"
+      @focus="handleFocus"
+      @search="query = $event"
+      @update:value="updateSelection"
     >
+      <template #empty>
+        {{ $t('userPicker.noResults') }}
+      </template>
+    </NSelect>
     <p
       v-if="errorMessage"
       class="user-picker-error"
@@ -112,59 +133,6 @@ function remove(user: PickedUser) {
     >
       {{ errorMessage }}
     </p>
-    <p
-      v-else-if="isLoading"
-      class="muted"
-    >
-      {{ $t('common.loading') }}
-    </p>
-    <template v-else>
-      <div class="user-picker-list">
-        <label
-          v-for="user in items"
-          :key="user.id"
-          class="user-picker-row"
-          :class="{ 'user-picker-row--selected': selectedIds.has(user.id) }"
-        >
-          <input
-            type="checkbox"
-            :checked="selectedIds.has(user.id)"
-            @change="toggle(user)"
-          >
-          <span class="user-picker-name">{{ user.displayName }}</span>
-          <span class="mono muted user-picker-id">{{ user.id.slice(0, 8) }}</span>
-        </label>
-        <p
-          v-if="items.length === 0"
-          class="muted user-picker-empty"
-        >
-          {{ $t('userPicker.noResults') }}
-        </p>
-      </div>
-      <PaginationBar
-        v-model:page="page"
-        :pages="pages"
-        :total="total"
-      />
-    </template>
-    <div
-      v-if="modelValue.length > 0"
-      class="user-picker-chips"
-    >
-      <span
-        v-for="user in modelValue"
-        :key="user.id"
-        class="user-picker-chip"
-      >
-        {{ user.displayName }}
-        <button
-          type="button"
-          class="user-picker-chip-x"
-          :aria-label="$t('common.delete')"
-          @click="remove(user)"
-        >×</button>
-      </span>
-    </div>
   </div>
 </template>
 
@@ -175,68 +143,11 @@ function remove(user: PickedUser) {
   gap: 8px;
   min-width: 0;
 }
-.user-picker-search {
+.user-picker-select {
   width: 100%;
-}
-.user-picker-list {
-  display: flex;
-  flex-direction: column;
-  max-height: 240px;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.user-picker-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  font-size: 13px;
-  cursor: pointer;
-}
-.user-picker-row:hover {
-  background: var(--surface-muted, #8881);
-}
-.user-picker-row--selected {
-  background: color-mix(in srgb, var(--primary, #2563eb) 18%, transparent);
-}
-.user-picker-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.user-picker-id {
-  font-size: 11px;
-}
-.user-picker-empty {
-  margin: 0;
-  padding: 8px 10px;
 }
 .user-picker-error {
   color: #e5484d;
   margin: 0;
-}
-.user-picker-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.user-picker-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 4px 1px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--primary, #2563eb) 14%, transparent);
-  font-size: 12.5px;
-}
-.user-picker-chip-x {
-  border: none;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  padding: 0 4px;
 }
 </style>
