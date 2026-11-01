@@ -10,6 +10,7 @@ import type { TeamProfile } from '../../team/types'
 import { contestApi } from '../../contest/api'
 import { teamApi } from '../../team/api'
 import { submissionApi } from '../api'
+import { useAuthStore } from '../../auth/stores/auth'
 import { submissionSourceError } from '../source-errors'
 import { answerFiles, answersReady, type AnswerDraft } from '../answer-files'
 import {
@@ -59,7 +60,8 @@ const partnerSource = ref('')
 const teamId = ref('')
 const teams = ref<TeamProfile[]>([])
 const teamQuery = ref('')
-const openSource = ref<boolean | null>(null)
+const openSource = ref(useAuthStore().user?.defaultCodeOpen ?? false)
+const isPublic = ref(false)
 const answers = ref<AnswerDraft[]>([])
 const submissionFiles = computed(() => problem.value.submissionFiles ?? [])
 const answersBusy = ref(false)
@@ -214,7 +216,8 @@ async function submit() {
             {
               problemSlug: problem.value.slug,
               teamId: teamId.value || null,
-              openSource: openSource.value,
+              openSource: isPublic.value && openSource.value,
+              isPublic: isPublic.value,
               reason: t('submission.reasons.submit'),
             },
             answerFiles(answers.value),
@@ -262,7 +265,8 @@ async function submit() {
           language: languageRef.value,
           ...sources,
           teamId: teamId.value || null,
-          openSource: openSource.value,
+          openSource: isPublic.value && openSource.value,
+          isPublic: isPublic.value,
           reason: t('submission.reasons.submit'),
         })
     if (mounted) await router.push(`/submissions/${result.id}`)
@@ -311,7 +315,10 @@ defineExpose({ submit, canSubmit, isSubmitting, canRun, sampleSource })
           >{{
             $t('outputAnswers.title')
           }}</span>
-          <label v-if="!inContest" class="submission-domain"><span>{{ $t('problemSubmit.submissionDomain') }}</span><NSelect
+          <label
+            v-if="!inContest"
+            class="submission-domain"
+          ><span>{{ $t('problemSubmit.submissionDomain') }}</span><NSelect
             v-model:value="teamId"
             filterable
             remote
@@ -381,21 +388,30 @@ defineExpose({ submit, canSubmit, isSubmitting, canRun, sampleSource })
           </div>
         </div>
         <div class="submit-toolbar-row submit-toolbar-secondary">
-          <span v-if="inContest" class="muted">{{ $t('contest.privateSubmission') }}</span>
-          <label
-            v-else
-            class="toolbar-check"
-            :title="$t('problemSubmit.openSourceHint')"
-          ><input
-            type="checkbox"
-            :checked="openSource === true"
-            :disabled="isSubmitting"
-            @change="
-              openSource = ($event.target as HTMLInputElement).checked
-                ? true
-                : null
-            "
-          >{{ $t('problemSubmit.openSource') }}</label>
+          <span
+            v-if="inContest"
+            class="muted"
+          >{{
+            $t('contest.privateSubmission')
+          }}</span>
+          <template v-else>
+            <label class="toolbar-check"><input
+              v-model="isPublic"
+              type="checkbox"
+              :disabled="isSubmitting"
+              @change="!isPublic && (openSource = false)"
+            >{{ $t('submission.sharing.public') }}</label>
+            <label class="toolbar-check"><input
+              type="checkbox"
+              :checked="isPublic && openSource"
+              :disabled="isSubmitting || !isPublic"
+              @change="
+                openSource = ($event.target as HTMLInputElement).checked
+                  ? true
+                  : false
+              "
+            >{{ $t('problemSubmit.openSource') }}</label>
+          </template>
           <label class="toolbar-check"><input
             v-model="advancedEditor"
             type="checkbox"

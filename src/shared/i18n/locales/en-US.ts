@@ -482,8 +482,6 @@ export default {
     privateSubmission: 'Private personal submission',
     privateSubmissionHint:
       'Contest submissions are private and personal, with no domain or source-sharing option. Test files remain hidden.',
-    recordsHint:
-      'Your submissions in this contest. Contest managers may view all contest submissions.',
     runtime: 'Runtime',
     compilation: {
       pending: 'Waiting for compilation',
@@ -965,6 +963,7 @@ export default {
       translation_read: 'Translation status reads',
       submission_create: 'Program submissions',
       temporary_fork: 'Fork temporary submissions',
+      submission_sharing: 'Change submission visibility',
       temporary_files: 'Temporary submission batch uploads',
       submission_rejudge: 'Rejudges',
       contest_submit: 'Contest submissions',
@@ -1003,7 +1002,6 @@ export default {
     suspend: 'Suspend',
     activate: 'Activate',
     suspendHint: 'Suspending revokes all of the user sessions immediately.',
-    user: 'User',
     searchPlaceholder: 'Email / display name…',
     cannotModifySelf: 'Administrators cannot modify their own account',
     changeRole: 'Change role to {role}',
@@ -1233,7 +1231,8 @@ export default {
     providerDirect: 'Direct upload to server',
   },
   apiError: {
-    invitation_unavailable: 'This invitation has expired, is disabled or is unavailable',
+    invitation_unavailable:
+      'This invitation has expired, is disabled or is unavailable',
     invitation_password_invalid: 'Incorrect invitation password',
     contest_submission_required:
       'Submit this problem through its active contest.',
@@ -1402,7 +1401,6 @@ export default {
       'Switching will replace the current code with the template for that language. Continue?',
     personal: 'Personal submission',
     openSource: 'Open-source this submission',
-    openSourceHint: 'If unchecked, your account default will be used.',
     disableAdvancedEditor: 'Do not load the advanced editor',
     uploadSource: 'Upload source file',
     uploadSourceHint:
@@ -1535,6 +1533,19 @@ export default {
     duplicateFiles: 'Each test case accepts only one input and one answer.',
   },
   submission: {
+    submittedAt: 'Submitted',
+    sharing: {
+      title: 'Visibility',
+      public: 'Visible to problem viewers',
+      private: 'Private',
+      closedSource: 'Closed source',
+      audience:
+        'Shared records are visible only to users with problem view permission. Source sharing is a separate setting.',
+      history: 'Visibility history',
+      restore: 'Restore visibility settings',
+      restoreConfirm:
+        'Restore this visibility and source-sharing configuration? Existing history will be preserved.',
+    },
     sort: {
       title: 'Sort priority',
       newest: 'Newest first',
@@ -1586,9 +1597,7 @@ export default {
       admin: 'Admin',
     },
     defaultGroup: 'Default group',
-    subject: 'Subject',
     searchPlaceholder: 'Problem slug / submission ID…',
-    autoRefresh: 'Auto refresh',
     scope: {
       public: 'Public plaza',
       mine: 'Mine',
@@ -1820,8 +1829,6 @@ export default {
     blacklistEmpty: 'Blacklist is empty',
     unblacklist: 'Remove from blacklist',
     subjectTeam: 'Team subject',
-    submissionsHint:
-      'Members personal submissions plus team-subject submissions of this team only',
     unblacklisted: 'Removed from blacklist',
     reasons: {
       changeRole: 'Change member role',

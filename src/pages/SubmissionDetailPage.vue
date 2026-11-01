@@ -30,6 +30,8 @@ import TerminalOutput from '../shared/components/TerminalOutput.vue'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import ReasonAction from '../shared/components/ReasonAction.vue'
+import SubmissionSharingControls from '../features/submission/components/SubmissionSharingControls.vue'
+import { useUserNames } from '../shared/user-names/useUserNames'
 
 /**
  * 提交详情：总分/总耗时/最长耗时/最大内存/代码 + 按子任务分组的测试点列表
@@ -40,6 +42,7 @@ const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const auth = useAuthStore()
+const { resolve: userName } = useUserNames()
 const submissionId = computed(() => String(route.params.id ?? ''))
 const submission = ref<SubmissionView | null>(null)
 /** 题目语言元数据（displayName/编译选项）：尽力获取，失败不影响展示。 */
@@ -231,7 +234,13 @@ function actorLabel(actorId: string | undefined) {
 
 function subscribeEvents() {
   eventController?.abort()
-  if (disposed || !isRunning.value || viewingRevision.value || view.value === 'revisions') return
+  if (
+    disposed ||
+    !isRunning.value ||
+    viewingRevision.value ||
+    view.value === 'revisions'
+  )
+    return
   const id = submissionId.value
   const controller = new AbortController()
   eventController = controller
@@ -320,13 +329,33 @@ async function downloadCompileOutput() {
 
 <template>
   <section class="page submission-detail">
-    <button
-      class="back-link"
-      type="button"
-      @click="goBack"
-    >
-      ← {{ $t('common.back') }}
-    </button>
+    <div class="submission-heading">
+      <button
+        class="back-link"
+        type="button"
+        @click="goBack"
+      >
+        ← {{ $t('common.back') }}
+      </button>
+      <h1>{{ $t('submission.detail') }}</h1>
+      <div class="heading-actions">
+        <RouterLink
+          v-if="submission?.temporary"
+          class="secondary"
+          :to="`/submissions/temporary/new?fork=${submission.id}`"
+        >
+          {{ $t('fork.temporary') }}
+        </RouterLink>
+        <ReasonAction
+          v-if="submission && submission.canRejudge !== false"
+          :action-label="$t('submission.rejudge')"
+          :auto-reason="automaticRejudgeReason()"
+          button-class="primary"
+          :disabled="isacting || isRunning"
+          @run="rejudge"
+        />
+      </div>
+    </div>
     <div
       v-if="isLoading"
       class="card status-card"
@@ -345,348 +374,494 @@ async function downloadCompileOutput() {
         {{ $t('common.retry') }}
       </button>
     </div>
-    <template v-else-if="submission">
-      <div class="page-heading">
-        <div>
-          <p class="eyebrow mono">
-            {{ submission.id }}
-          </p>
-          <h1>
-            {{
-              submission.temporary
-                ? $t('temporarySubmission.label')
-                : submission.problemSlug
-            }}
-            ·
-            {{
-              submission.language === 'output_only'
-                ? $t('outputAnswers.title')
-                : submission.language
-            }}
-          </h1>
-        </div>
-        <div class="heading-actions">
-          <RouterLink
-            v-if="!submission.temporary"
-            class="secondary"
-            :to="contestProblemLink || `/problems/${submission.problemSlug}`"
+    <div
+      v-else-if="submission"
+      class="submission-layout"
+    >
+      <div class="submission-workspace">
+        <div class="submission-tabs">
+          <button
+            :class="{ active: view === 'cases' }"
+            type="button"
+            @click="view = 'cases'"
           >
-            {{ $t('problem.detail') }}
-          </RouterLink>
-          <RouterLink
-            v-if="submission.temporary"
-            class="secondary"
-            :to="`/submissions/temporary/new?fork=${submission.id}`"
+            {{
+              $t(
+                resultsHidden
+                  ? 'submission.compileOutput'
+                  : 'submission.casesTab',
+              )
+            }}
+          </button>
+          <button
+            :class="{ active: view === 'source' }"
+            type="button"
+            @click="view = 'source'"
           >
-            {{ $t('fork.temporary') }}
-          </RouterLink>
-          <ReasonAction
-            v-if="submission.canRejudge !== false"
-            :action-label="$t('submission.rejudge')"
-            :auto-reason="automaticRejudgeReason()"
-            button-class="primary"
-            :disabled="isacting || isRunning"
-            @run="rejudge"
-          />
+            {{ $t('submission.sourceTab') }}
+          </button>
+          <button
+            :class="{ active: view === 'revisions' }"
+            type="button"
+            @click="view = 'revisions'"
+          >
+            {{ $t('submission.revisionsTab') }}
+          </button>
         </div>
-      </div>
 
-      <p
-        v-if="!resultsHidden && submission.caseFilesAvailable === false"
-        class="muted"
-      >
-        {{ $t('contest.caseFilesHidden') }}
-      </p>
-
-      <!-- 总摘要：判定 / 总分 / 总耗时 / 最长耗时 / 最大内存 -->
-      <div
-        v-if="shownRevision && !resultsHidden"
-        class="card submission-summary"
-      >
-        <div class="submission-summary-verdict">
-          <VerdictBadge
-            :verdict-code="shownRevision.verdictCode"
-            :verdict="shownRevision.verdict"
-            :status="shownRevision.status"
-          />
-          <span class="muted submission-summary-trigger">
-            {{ triggerLabel(shownRevision) }} ·
-            {{ formatTime(shownRevision.createdAt) }}
-          </span>
-        </div>
-        <div class="submission-summary-stats">
-          <div class="summary-stat summary-stat--score">
-            <span>{{ $t('submission.totalScore') }}</span>
-            <strong>
-              {{ formatScore(shownRevision.score) }}
-              <template v-if="shownRevision.maxScore !== undefined">
-                / {{ shownRevision.maxScore }}
-              </template>
-              pts
-            </strong>
-          </div>
-          <div class="summary-stat">
-            <span>{{ $t('submission.totalTime') }}</span>
-            <strong>{{ shownRevision.totalTimeMs }} ms</strong>
-          </div>
-          <div class="summary-stat">
-            <span>{{ $t('submission.maxTime') }}</span>
-            <strong>{{ shownRevision.maxTimeMs ?? 0 }} ms</strong>
-          </div>
-          <div class="summary-stat">
-            <span>{{ $t('submission.peakMemory') }}</span>
-            <strong>{{ formatMemory(shownRevision.peakMemoryKb) }}</strong>
-          </div>
-        </div>
-      </div>
-
-      <div
-        v-if="!resultsHidden && liveProgress"
-        class="card judge-progress"
-        role="status"
-        aria-live="polite"
-      >
-        <div class="judge-progress-heading">
-          <strong>{{ $t(`submission.phase.${liveProgress.phase}`) }}</strong>
-          <span>{{
-            $t('submission.progressCount', {
-              completed: liveProgress.completed,
-              total: liveProgress.total,
-            })
-          }}</span>
-        </div>
-        <progress
-          :value="liveProgress.completed"
-          :max="liveProgress.total || 1"
-        />
-        <p
-          v-if="runningCases.length"
-          class="judge-progress-running"
-        >
-          {{ $t('submission.runningCases') }}
-          <span
-            v-for="item in runningCases"
-            :key="item.caseId"
-            class="mono"
-          >#{{ item.caseNo }}</span>
-        </p>
-      </div>
-
-      <div
-        v-if="shownRevision?.message && !hasCompilationLog"
-        class="card result-message"
-        role="status"
-      >
-        <h2>{{ $t('workspaceUpdates.diagnostic') }}</h2>
-        <pre class="mono">{{ shownRevision.message }}</pre>
-      </div>
-      <p
-        v-if="isRunning && !viewingRevision"
-        class="muted"
-      >
-        {{ $t('submission.liveUpdate') }}：{{
-          eventMessage || t('submission.connecting')
-        }}
-      </p>
-
-      <!-- 历史修订浏览提示：数据可能已变，输入/答案不提供下载 -->
-      <div
-        v-if="viewingRevision"
-        class="card history-banner"
-        role="status"
-      >
-        <span>
-          {{
-            $t('submission.historyBanner', {
-              n: viewingRevision.revisionNo,
-              time: formatTime(viewingRevision.createdAt),
-            })
-          }}
-        </span>
-        <button
-          type="button"
-          class="secondary"
-          @click="backToLatest"
-        >
-          {{ $t('submission.historyBack') }}
-        </button>
-      </div>
-
-      <div class="tabs">
-        <button
-          :class="{ active: view === 'cases' }"
-          type="button"
-          @click="view = 'cases'"
-        >
-          {{
-            $t(
-              resultsHidden
-                ? 'submission.compileOutput'
-                : 'submission.casesTab',
-            )
-          }}
-        </button>
-        <button
-          :class="{ active: view === 'source' }"
-          type="button"
-          @click="view = 'source'"
-        >
-          {{ $t('submission.sourceTab') }}
-        </button>
-        <button
-          :class="{ active: view === 'revisions' }"
-          type="button"
-          @click="view = 'revisions'"
-        >
-          {{ $t('submission.revisionsTab') }}
-        </button>
-      </div>
-
-      <div
-        v-if="view === 'cases' && hasCompilationInfo"
-        class="card compile-output"
-      >
-        <div class="compilation-heading">
-          <h2>{{ $t('submission.compileOutput') }}</h2>
-          <span
-            v-if="compilationStatus"
-            class="compilation-status"
-            :data-status="compilationStatus"
+        <div class="submission-panel">
+          <div
+            v-if="!resultsHidden && liveProgress"
+            class="card judge-progress"
             role="status"
-          >{{
-            $t(
-              `contest.compilation.${compilationStatus}`,
-            )
-          }}</span>
-        </div>
-        <TerminalOutput
-          v-if="compilationInfo.text"
-          :text="compilationInfo.text"
-        />
-        <button
-          v-if="shownRevision?.compileOutput?.fileId"
-          type="button"
-          class="small-button"
-          @click="downloadCompileOutput"
-        >
-          {{ $t('drive.download') }}
-        </button>
-        <p
-          v-if="compilationInfo.truncated"
-          class="muted"
-        >
-          {{ $t('submission.artifact.truncated') }}
-        </p>
-      </div>
-
-      <!-- 测试点：子任务分组 + 下拉详情（历史修订同样可浏览） -->
-      <SubmissionCaseList
-        v-if="view === 'cases' && shownRevision && !resultsHidden"
-        :key="shownRevision.id"
-        :cases="shownRevision.cases ?? []"
-        :files-available="submission.caseFilesAvailable !== false"
-        :subtask-results="shownRevision.subtaskResults"
-        :problem-slug="submission.problemSlug"
-        :submission-id="submission.id"
-        :revision-id="shownRevision.id"
-        :testdata-downloads="!viewingRevision"
-      />
-
-      <div
-        v-else-if="view === 'source'"
-        class="card"
-      >
-        <p
-          v-if="!submission.sourceAvailable"
-          class="muted"
-        >
-          {{
-            $t('submission.sourceUnavailable', {
-              permission: submission.codePermission,
-            })
-          }}
-        </p>
-        <div
-          v-else-if="submission.answers?.length"
-          class="answer-history"
-        >
-          <details
-            v-for="file in submission.answers"
-            :key="file.name"
-            open
+            aria-live="polite"
           >
-            <summary>{{ file.name }} · {{ file.bytes }} B</summary>
+            <div class="judge-progress-heading">
+              <strong>{{
+                $t(`submission.phase.${liveProgress.phase}`)
+              }}</strong>
+              <span>{{
+                $t('submission.progressCount', {
+                  completed: liveProgress.completed,
+                  total: liveProgress.total,
+                })
+              }}</span>
+            </div>
+            <progress
+              :value="liveProgress.completed"
+              :max="liveProgress.total || 1"
+            />
             <p
-              v-if="file.truncated"
+              v-if="runningCases.length"
+              class="judge-progress-running"
+            >
+              {{ $t('submission.runningCases') }}
+              <span
+                v-for="item in runningCases"
+                :key="item.caseId"
+                class="mono"
+              >#{{ item.caseNo }}</span>
+            </p>
+          </div>
+
+          <div
+            v-if="shownRevision?.message && !hasCompilationLog"
+            class="card result-message"
+            role="status"
+          >
+            <h2>{{ $t('workspaceUpdates.diagnostic') }}</h2>
+            <pre class="mono">{{ shownRevision.message }}</pre>
+          </div>
+          <p
+            v-if="isRunning && !viewingRevision"
+            class="muted"
+          >
+            {{ $t('submission.liveUpdate') }}：{{
+              eventMessage || t('submission.connecting')
+            }}
+          </p>
+
+          <!-- 历史修订浏览提示：数据可能已变，输入/答案不提供下载 -->
+          <div
+            v-if="viewingRevision"
+            class="card history-banner"
+            role="status"
+          >
+            <span>
+              {{
+                $t('submission.historyBanner', {
+                  n: viewingRevision.revisionNo,
+                  time: formatTime(viewingRevision.createdAt),
+                })
+              }}
+            </span>
+            <button
+              type="button"
+              class="secondary"
+              @click="backToLatest"
+            >
+              {{ $t('submission.historyBack') }}
+            </button>
+          </div>
+
+          <div
+            v-if="view === 'cases' && hasCompilationInfo"
+            class="card compile-output"
+          >
+            <div class="compilation-heading">
+              <h2>{{ $t('submission.compileOutput') }}</h2>
+              <span
+                v-if="compilationStatus"
+                class="compilation-status"
+                :data-status="compilationStatus"
+                role="status"
+              >{{ $t(`contest.compilation.${compilationStatus}`) }}</span>
+            </div>
+            <TerminalOutput
+              v-if="compilationInfo.text"
+              :text="compilationInfo.text"
+            />
+            <button
+              v-if="shownRevision?.compileOutput?.fileId"
+              type="button"
+              class="small-button"
+              @click="downloadCompileOutput"
+            >
+              {{ $t('drive.download') }}
+            </button>
+            <p
+              v-if="compilationInfo.truncated"
               class="muted"
             >
-              {{ $t('outputAnswers.storedPreviewHint') }}
+              {{ $t('submission.artifact.truncated') }}
             </p>
-            <pre>{{ file.preview }}</pre>
-          </details>
-        </div>
-        <SourceCode
-          v-else
-          :source="submission.source ?? ''"
-          :language="submission.language"
-          :meta="sourceMeta"
-          :meta-hint="sourceOptions"
-        />
-      </div>
+          </div>
 
-      <!-- 修订历史（持久化，含重测） -->
-      <div
-        v-else-if="view === 'revisions'"
-        class="card data-table"
-      >
-        <div class="data-row data-head submission-revision-grid">
-          <span>{{ $t('problem.revision') }}</span>
-          <span>{{ $t('submission.triggerLabel') }}</span>
-          <span>{{ $t('testdata.changedBy') }}</span>
-          <span>{{ $t('problemEditor.reason') }}</span>
-          <span>{{ $t('problem.state') }}</span>
-          <span>{{ $t('submission.totalScore') }}</span>
-          <span>{{ $t('problem.createdAt') }}</span>
-          <span>{{ $t('submission.finishedAt') }}</span>
-        </div>
-        <button
-          v-for="item in submission.revisions"
-          :key="item.id"
-          class="data-row submission-revision-grid revision-row"
-          type="button"
-          @click="viewRevision(item)"
-        >
-          <span class="mono">#{{ item.revisionNo }}</span>
-          <span>{{ triggerLabel(item) }}</span>
-          <span :title="item.requestedBy">
-            {{ actorLabel(item.requestedBy) }}
-          </span>
-          <span class="table-note">{{ item.reason || '—' }}</span>
-          <span>
-            <VerdictBadge
-              v-if="!resultsHidden"
-              size="sm"
-              :verdict-code="item.verdictCode"
-              :verdict="item.verdict"
-              :status="item.status"
+          <!-- 测试点：子任务分组 + 下拉详情（历史修订同样可浏览） -->
+          <SubmissionCaseList
+            v-if="view === 'cases' && shownRevision && !resultsHidden"
+            :key="shownRevision.id"
+            :cases="shownRevision.cases ?? []"
+            :files-available="submission.caseFilesAvailable !== false"
+            :subtask-results="shownRevision.subtaskResults"
+            :problem-slug="submission.problemSlug"
+            :submission-id="submission.id"
+            :revision-id="shownRevision.id"
+            :testdata-downloads="!viewingRevision"
+          />
+
+          <div
+            v-else-if="view === 'source'"
+            class="card"
+          >
+            <p
+              v-if="!submission.sourceAvailable"
+              class="muted"
+            >
+              {{
+                $t('submission.sourceUnavailable', {
+                  permission: submission.codePermission,
+                })
+              }}
+            </p>
+            <div
+              v-else-if="submission.answers?.length"
+              class="answer-history"
+            >
+              <details
+                v-for="file in submission.answers"
+                :key="file.name"
+                open
+              >
+                <summary>{{ file.name }} · {{ file.bytes }} B</summary>
+                <p
+                  v-if="file.truncated"
+                  class="muted"
+                >
+                  {{ $t('outputAnswers.storedPreviewHint') }}
+                </p>
+                <pre>{{ file.preview }}</pre>
+              </details>
+            </div>
+            <SourceCode
+              v-else
+              :source="submission.source ?? ''"
+              :language="submission.language"
+              :meta="sourceMeta"
+              :meta-hint="sourceOptions"
             />
-            <span v-else>{{
-              $t(`contest.compilation.${item.compilationStatus || 'pending'}`)
-            }}</span>
-          </span>
-          <span>{{ resultsHidden ? '—' : formatScore(item.score) }}</span>
-          <span>{{ formatTime(item.createdAt) }}</span>
-          <span>
-            {{ formatTime(item.finishedAt) }}
-            <span class="revision-open">{{ $t('common.view') }}</span>
-          </span>
-        </button>
+          </div>
+
+          <!-- 修订历史（持久化，含重测） -->
+          <div
+            v-else-if="view === 'revisions'"
+            class="card data-table"
+          >
+            <div class="data-row data-head submission-revision-grid">
+              <span>{{ $t('problem.revision') }}</span>
+              <span>{{ $t('submission.triggerLabel') }}</span>
+              <span>{{ $t('testdata.changedBy') }}</span>
+              <span>{{ $t('problemEditor.reason') }}</span>
+              <span>{{ $t('problem.state') }}</span>
+              <span>{{ $t('submission.totalScore') }}</span>
+              <span>{{ $t('problem.createdAt') }}</span>
+              <span>{{ $t('submission.finishedAt') }}</span>
+            </div>
+            <button
+              v-for="item in submission.revisions"
+              :key="item.id"
+              class="data-row submission-revision-grid revision-row"
+              type="button"
+              @click="viewRevision(item)"
+            >
+              <span class="mono">#{{ item.revisionNo }}</span>
+              <span>{{ triggerLabel(item) }}</span>
+              <span :title="item.requestedBy">
+                {{ actorLabel(item.requestedBy) }}
+              </span>
+              <span class="table-note">{{ item.reason || '—' }}</span>
+              <span>
+                <VerdictBadge
+                  v-if="!resultsHidden"
+                  size="sm"
+                  :verdict-code="item.verdictCode"
+                  :verdict="item.verdict"
+                  :status="item.status"
+                />
+                <span v-else>{{
+                  $t(
+                    `contest.compilation.${item.compilationStatus || 'pending'}`,
+                  )
+                }}</span>
+              </span>
+              <span>{{ resultsHidden ? '—' : formatScore(item.score) }}</span>
+              <span>{{ formatTime(item.createdAt) }}</span>
+              <span>
+                {{ formatTime(item.finishedAt) }}
+                <span class="revision-open">{{ $t('common.view') }}</span>
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
-    </template>
+      <aside class="card submission-sidebar">
+        <RouterLink
+          v-if="!submission.temporary"
+          class="sidebar-problem"
+          :to="contestProblemLink || `/problems/${submission.problemSlug}`"
+        >
+          <span class="mono">{{ submission.problemSlug }}</span>
+          <strong>{{
+            submission.problemTitle ||
+              problemDetail?.currentRevision?.branches?.[0]?.title ||
+              submission.problemSlug
+          }}</strong>
+        </RouterLink>
+        <h2 v-else>
+          {{ $t('temporarySubmission.label') }}
+        </h2>
+        <span class="sidebar-id mono">{{ submission.id }}</span>
+        <div
+          v-if="shownRevision && !resultsHidden"
+          class="card submission-summary"
+        >
+          <div class="submission-summary-verdict">
+            <VerdictBadge
+              :verdict-code="shownRevision.verdictCode"
+              :verdict="shownRevision.verdict"
+              :status="shownRevision.status"
+            />
+            <span class="muted submission-summary-trigger">
+              {{ triggerLabel(shownRevision) }} ·
+              {{ formatTime(shownRevision.createdAt) }}
+            </span>
+          </div>
+          <div class="submission-summary-stats">
+            <div class="summary-stat summary-stat--score">
+              <span>{{ $t('submission.totalScore') }}</span>
+              <strong>
+                {{ formatScore(shownRevision.score) }}
+                <template v-if="shownRevision.maxScore !== undefined">
+                  / {{ shownRevision.maxScore }}
+                </template>
+              </strong>
+            </div>
+            <div class="summary-stat">
+              <span>{{ $t('submission.totalTime') }}</span>
+              <strong>{{ shownRevision.totalTimeMs }} ms</strong>
+            </div>
+            <div class="summary-stat">
+              <span>{{ $t('submission.maxTime') }}</span>
+              <strong>{{ shownRevision.maxTimeMs ?? 0 }} ms</strong>
+            </div>
+            <div class="summary-stat">
+              <span>{{ $t('submission.peakMemory') }}</span>
+              <strong>{{ formatMemory(shownRevision.peakMemoryKb) }}</strong>
+            </div>
+          </div>
+        </div>
+        <dl class="submission-metadata">
+          <div>
+            <dt>{{ $t('submission.submitter') }}</dt>
+            <dd>
+              <RouterLink :to="`/users/${submission.userId}/profile`">
+                {{
+                  userName(submission.userId) || submission.userId.slice(0, 8)
+                }}
+              </RouterLink>
+            </dd>
+          </div>
+          <div>
+            <dt>{{ $t('problemSubmit.language') }}</dt>
+            <dd>{{ sourceMeta }}</dd>
+          </div>
+          <div>
+            <dt>{{ $t('submission.submittedAt') }}</dt>
+            <dd>
+              <time :datetime="submission.createdAt">{{
+                formatTime(submission.createdAt)
+              }}</time>
+            </dd>
+          </div>
+          <div v-if="!resultsHidden && shownRevision?.finishedAt">
+            <dt>{{ $t('submission.finishedAt') }}</dt>
+            <dd>{{ formatTime(shownRevision.finishedAt) }}</dd>
+          </div>
+        </dl>
+        <SubmissionSharingControls
+          v-if="submission.canEditSharing"
+          :id="submission.id"
+          :key="submission.id"
+          :sharing="submission.sharing"
+          @change="submission.sharing = $event"
+        />
+      </aside>
+    </div>
   </section>
 </template>
 
 <style scoped>
+.submission-detail {
+  min-width: 0;
+}
+.submission-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.submission-heading h1 {
+  margin: 0;
+  font-size: 22px;
+}
+.submission-heading .heading-actions {
+  margin-left: auto;
+}
+.submission-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 20px;
+  align-items: start;
+}
+.submission-workspace {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.submission-tabs {
+  display: flex;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+}
+.submission-tabs button {
+  padding: 12px 22px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.submission-tabs button.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+}
+.submission-tabs button:hover {
+  color: var(--primary);
+  background: var(--surface-muted);
+}
+.submission-tabs button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -4px;
+}
+.submission-panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px;
+}
+.submission-panel > .card {
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  border-radius: 0;
+}
+.submission-sidebar {
+  min-width: 0;
+  padding: 20px;
+  position: sticky;
+  top: 20px;
+}
+.sidebar-problem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-decoration: none;
+  font-size: 17px;
+}
+.sidebar-problem span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.sidebar-id {
+  display: block;
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.submission-metadata {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 0;
+  margin: 0;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.submission-metadata div {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: 12px;
+}
+.submission-metadata dt {
+  color: var(--muted);
+}
+.submission-metadata dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1000px) {
+  .submission-layout {
+    grid-template-columns: minmax(0, 1fr) 250px;
+    gap: 14px;
+  }
+  .submission-sidebar {
+    padding: 16px;
+  }
+}
+@media (max-width: 720px) {
+  .submission-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .submission-sidebar {
+    position: static;
+  }
+  .submission-panel {
+    padding: 12px;
+  }
+  .submission-tabs button {
+    padding: 10px 16px;
+  }
+}
+
 .back-link {
   padding: 0;
   border: 0;
@@ -775,11 +950,13 @@ async function downloadCompileOutput() {
 
 .submission-summary {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 14px 20px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 18px;
+  padding: 18px 0;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
 }
 
 .submission-summary-verdict {
@@ -794,9 +971,9 @@ async function downloadCompileOutput() {
 }
 
 .submission-summary-stats {
-  display: flex;
-  gap: 28px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 12px;
 }
 
 .summary-stat {

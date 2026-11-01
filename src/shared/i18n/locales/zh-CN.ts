@@ -459,7 +459,6 @@ export default {
     privateSubmission: '个人私有提交',
     privateSubmissionHint:
       '比赛提交固定为个人私有提交，不提供提交域或开源选项；测试点文件始终隐藏。',
-    recordsHint: '显示你在本场比赛中的提交；赛事管理员可以查看全部比赛提交。',
     runtime: '运行时间',
     compilation: {
       pending: '等待编译',
@@ -923,6 +922,7 @@ export default {
       translation_read: '翻译任务状态读取',
       submission_create: '提交程序',
       temporary_fork: '复制临时提交',
+      submission_sharing: '修改提交可见性',
       temporary_files: '临时提交批量上传',
       submission_rejudge: '重新评测',
       contest_submit: '比赛提交',
@@ -961,7 +961,6 @@ export default {
     suspend: '封禁',
     activate: '解封',
     suspendHint: '封禁会立即踢下线该用户的所有会话。',
-    user: '用户',
     searchPlaceholder: '邮箱 / 昵称…',
     cannotModifySelf: '管理员不能修改自己的账号',
     changeRole: '调整角色为 {role}',
@@ -1333,7 +1332,6 @@ export default {
     switchReplace: '切换语言将替换当前代码为对应模板，是否继续？',
     personal: '个人提交',
     openSource: '开源本次提交',
-    openSourceHint: '不选择时使用账户默认开源偏好。',
     disableAdvancedEditor: '不加载高级编辑器',
     uploadSource: '上传源文件',
     uploadSourceHint:
@@ -1460,6 +1458,17 @@ export default {
     duplicateFiles: '同一测试点不能同时提供两份输入或答案文件。',
   },
   submission: {
+    submittedAt: '提交时间',
+    sharing: {
+      title: '可见性',
+      public: '公开到题目可见域',
+      private: '私有',
+      closedSource: '不开源',
+      audience: '公开记录仅对有题目查看权限的用户可见；开源需单独开启。',
+      history: '可见性历史',
+      restore: '恢复可见性设置',
+      restoreConfirm: '确认恢复此次可见性和开源设置？历史记录将保留。',
+    },
     sort: {
       title: '排序优先级',
       newest: '按提交时间倒序',
@@ -1511,9 +1520,7 @@ export default {
       admin: '管理操作',
     },
     defaultGroup: '默认分组',
-    subject: '主体',
     searchPlaceholder: '题目 slug / 提交 ID…',
-    autoRefresh: '自动刷新',
     scope: {
       public: '公开广场',
       mine: '我的',
@@ -1739,7 +1746,6 @@ export default {
     blacklistEmpty: '黑名单为空',
     unblacklist: '移出黑名单',
     subjectTeam: '团队主体',
-    submissionsHint: '默认包含本团队成员的个人提交与团队主体提交，仅本团队可见',
     unblacklisted: '已移出黑名单',
     reasons: {
       changeRole: '调整成员角色',

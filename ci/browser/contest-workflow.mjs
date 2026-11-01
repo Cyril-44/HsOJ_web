@@ -193,9 +193,9 @@ try {
   if (process.env.CONTEST_SCREENSHOTS) await page.screenshot({ path: '/tmp/hsoj-contest-desktop.png', fullPage: true })
 
   await page.getByRole('tab', { name: '提交记录', exact: true }).click()
-  await page.locator('.contest-submissions tbody tr').first().waitFor()
-  assert.equal(await page.locator('.contest-submissions tbody tr a').first().getAttribute('href'), `/submissions/${id(7)}`)
-  assert.equal(await page.locator('.contest-submissions tbody').getByText('编译完成', { exact: true }).count(), 1)
+  await page.locator('.contest-submissions .submission-row').first().waitFor()
+  assert.equal(await page.locator('.contest-submissions .submission-result-link').first().getAttribute('href'), `/submissions/${id(7)}`)
+  assert.equal(await page.locator('.contest-submissions .submission-row').getByText('编译完成', { exact: true }).count(), 1)
   assert(reads.includes(`/contests/${contest.id}/submissions`))
   // All score links and small-print metrics refer to the selected submission.
   await page.reload()

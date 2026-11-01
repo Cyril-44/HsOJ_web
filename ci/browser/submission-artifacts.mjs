@@ -97,7 +97,7 @@ try {
   await page.locator('.case-row').click()
   assert.equal(previewRequests.length, 2, 'reopening a testcase repeated the preview request')
   await assertSingleChecker()
-  await page.locator('.tabs button').nth(2).click()
+  await page.locator('.submission-tabs button').nth(2).click()
   await page.locator('.submission-revision-grid.revision-row').first().click()
   await page.locator('.case-row').click()
   await page.getByText('original input', { exact: true }).waitFor()

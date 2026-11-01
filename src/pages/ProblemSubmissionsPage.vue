@@ -7,12 +7,10 @@ import { useRoute } from 'vue-router'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
 import { useDomain } from '../shared/domain/useDomain'
-import { formatScore } from '../shared/format/score'
-import VerdictBadge from '../shared/components/VerdictBadge.vue'
+import SubmissionTable from '../features/submission/components/SubmissionTable.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
-import { useUserNames } from '../shared/user-names/useUserNames'
 
 /**
  * 题目提交记录页（域感知）：某道题的公开提交记录 + 我的提交切换。
@@ -64,9 +62,6 @@ const {
     }),
 })
 
-/** 提交人列：UUID → 显示名。 */
-const { resolve: resolveUserName } = useUserNames()
-
 function switchScope(next: ScopeTab) {
   scope.value = next
   void load(1)
@@ -97,9 +92,7 @@ onMounted(() => load(1))
         class="primary"
         to="/submissions/temporary/new"
       >
-        {{
-          $t('temporarySubmission.title')
-        }}
+        {{ $t('temporarySubmission.title') }}
       </RouterLink>
     </div>
 
@@ -153,63 +146,7 @@ onMounted(() => load(1))
       v-else
       class="card data-table"
     >
-      <div class="data-row data-head problem-sub-grid">
-        <span>{{ $t('adminUsers.user') }}</span>
-        <span>{{ $t('problemSubmit.language') }}</span>
-        <span>{{ $t('problem.state') }}</span>
-        <span>{{ $t('submission.totalScore') }}</span>
-        <span>{{ $t('submission.totalTime') }}</span>
-        <span>{{ $t('submission.maxTime') }}</span>
-        <span>{{ $t('submission.peakMemory') }}</span>
-        <span />
-      </div>
-      <RouterLink
-        v-for="item in submissions"
-        :key="item.id"
-        class="data-row problem-sub-grid"
-        :to="`/submissions/${item.id}`"
-      >
-        <span>{{
-          resolveUserName(item.userId) ?? item.userId.slice(0, 8)
-        }}</span>
-        <span>{{ item.language }}</span>
-        <span>
-          <VerdictBadge
-            v-if="item.resultVisibility !== 'compile_only'"
-            size="sm"
-            :verdict-code="item.currentRevision.verdictCode"
-            :verdict="item.currentRevision.verdict"
-            :status="item.currentRevision.status"
-          />
-          <span
-            v-else
-            class="muted"
-          >{{
-            $t(`contest.compilation.${item.currentRevision.compilationStatus || 'pending'}`)
-          }}</span>
-        </span>
-        <span>{{
-          item.resultVisibility === 'compile_only'
-            ? '—'
-            : `${formatScore(item.currentRevision.score)} pts`
-        }}</span>
-        <span>{{
-          item.resultVisibility === 'compile_only'
-            ? '—'
-            : `${item.currentRevision.totalTimeMs} ms`
-        }}</span>
-        <span>{{
-          item.resultVisibility === 'compile_only'
-            ? '—'
-            : `${item.currentRevision.maxTimeMs ?? 0} ms`
-        }}</span>
-        <span>{{
-          item.resultVisibility === 'compile_only'
-            ? '—'
-            : `${Math.round(item.currentRevision.peakMemoryKb / 1024)} MiB`
-        }}</span>
-        <span>{{ $t('common.view') }}</span>
-      </RouterLink>
+      <SubmissionTable :items="submissions" />
       <PaginationBar
         :page="page"
         :pages="pageCount"
@@ -221,10 +158,6 @@ onMounted(() => load(1))
 </template>
 
 <style scoped>
-.problem-sub-grid {
-  grid-template-columns: 0.9fr 0.7fr 1.3fr 0.9fr 0.8fr 0.8fr 0.9fr auto;
-}
-
 .submission-scope-bar {
   display: flex;
   align-items: center;

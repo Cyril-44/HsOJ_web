@@ -12,6 +12,13 @@ function revision(version: string, status = 'running', n = 1) {
 }
 
 describe('live submission ordering', () => {
+  it('does not undo a visibility change when a stale judge snapshot arrives', () => {
+    const run = revision('10-2')
+    const sharing = { id: 'private', version: 3, isPublic: false, isOpenSource: false, changedBy: 'owner', createdAt: '2026-11-01T00:00:00Z' }
+    const before = { id: 'submission', sharing, currentRevision: run, revisions: [run] } as SubmissionView
+    const after = { ...before, sharing: { ...sharing, id: 'open', version: 2, isPublic: true, isOpenSource: true } }
+    expect(mergeSubmission(before, after).sharing).toBe(sharing)
+  })
   it('replaces cached visible results when contest policy becomes compilation-only', () => {
     const visible = {
       ...revision('10-2', 'done'),

@@ -24,6 +24,17 @@ const { t } = useI18n()
 const { domainPath } = useDomain()
 const id = computed(() => String(route.params.contestId ?? ''))
 const contest = ref<ContestRules | null>(null)
+const submissionProblemLinks = computed(() => {
+  const current = contest.value
+  return current
+    ? Object.fromEntries(
+        current.problems.map((item) => [
+          item.problemSlug,
+          domainPath(contestProblemPath(current.id, item.label)),
+        ]),
+      )
+    : {}
+})
 const loading = ref(true),
   acting = ref(false),
   now = ref(Date.now())
@@ -334,6 +345,7 @@ watch(id, () => {
           </template>
           <ContestSubmissions
             v-else-if="activeTab === 'submissions'"
+            :problem-links="submissionProblemLinks"
             :contest-id="contest.id"
           />
           <ContestScoreboard

@@ -1,5 +1,5 @@
 export type SubmissionStatus = 'queued' | 'running' | 'done' | 'failed'
-export type CodePermission = 'open' | 'owner' | 'team' | 'admin' | 'denied'
+export type CodePermission = 'open' | 'owner' | 'admin' | 'denied'
 
 /** 评测判定（openapi SubmissionVerdict）；旧 worker 的自由文本由前端归一化。 */
 export type SubmissionVerdict =
@@ -53,6 +53,7 @@ export type SubmissionArtifacts = {
 }
 
 export type SubmissionCreateRequest = {
+  isPublic?: boolean
   problemSlug: string
   teamId?: string | null
   /** 题目允许列表中的执行器引用，如 "cpp/17"、"python/3" 或 "go"。 */
@@ -141,6 +142,7 @@ export type SubmissionRevision = {
 }
 
 export type Submission = {
+  sharing?: SubmissionSharing
   temporary?: boolean
   contestId?: string
   id: string
@@ -148,6 +150,7 @@ export type Submission = {
   teamId?: string | null
   problemId: string
   problemSlug: string
+  problemTitle?: string
   language: string
   currentRevisionId: string
   createdAt: string
@@ -155,6 +158,7 @@ export type Submission = {
 }
 
 export type SubmissionView = Submission & {
+  canEditSharing?: boolean
   resultVisibility?: 'full' | 'compile_only'
   caseFilesAvailable?: boolean
   canRejudge?: boolean
@@ -170,4 +174,15 @@ export type SubmissionView = Submission & {
   codePermission: CodePermission
   currentRevision: SubmissionRevision
   revisions: SubmissionRevision[]
+}
+
+export type SubmissionSharing = {
+  id: string
+  version: number
+  isPublic: boolean
+  isOpenSource: boolean
+  changedBy: string
+  createdAt: string
+  reason?: string
+  restoredFrom?: string
 }

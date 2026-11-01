@@ -105,13 +105,12 @@ try {
   backend = snapshot(terminal)
   for (const path of ['/submissions', '/problems/live-judge/submissions']) {
     await page.goto(`${base}${path}`)
-    const row = page.locator('a.data-row').first()
+    const row = page.locator('.submission-row').first()
     await row.waitFor()
-    assert.match(await page.locator('.data-head').innerText(), /最长耗时/)
-    assert.match(await page.locator('.data-head').innerText(), /最大内存/)
-    assert.match(await row.innerText(), /35 ms[\s\S]*23 ms[\s\S]*4 MiB/)
-    const cells = await row.locator(':scope > span').count()
-    assert.equal(await page.locator('.data-head > span').count(), cells)
+    assert.equal(await page.locator('.data-head').count(), 0, 'no redundant table heading')
+    assert.match(await row.innerText(), /35 ms[\s\S]*23 ms[\s\S]*4\.0 MiB/)
+    assert.equal(await row.locator('.record-resource').count(), 2)
+    assert.equal(await row.locator('.problem-link').getAttribute('href'), '/problems/live-judge')
   }
   assert.deepEqual(errors, [])
   console.log('PASS: live cases, parallel statuses, no polling, reconnect and terminal ordering')

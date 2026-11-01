@@ -13,6 +13,7 @@ import type {
   SubmissionCasePreview,
   SubmissionRevision,
   SubmissionView,
+  SubmissionSharing,
 } from './types'
 
 export type SubmissionListQuery = {
@@ -43,6 +44,19 @@ export type SubmissionPage = {
 }
 
 export const submissionApi = {
+  sharingHistory: (id: string) =>
+    unwrapResponse<{ items: SubmissionSharing[] }>(
+      http.get(`/submissions/${encodeURIComponent(id)}/sharing`),
+    ),
+  updateSharing: (
+    id: string,
+    payload:
+      | { expectedVersion: number; isPublic: boolean; isOpenSource: boolean }
+      | { expectedVersion: number; restoreId: string },
+  ) =>
+    unwrapResponse<SubmissionSharing>(
+      http.patch(`/submissions/${encodeURIComponent(id)}/sharing`, payload),
+    ),
   forkTemporary: (id: string, idempotencyKey: string) =>
     unwrapResponse<{
       typeCode: 'traditional' | 'interactive'
@@ -82,6 +96,7 @@ export const submissionApi = {
       problemSlug: string
       teamId?: string | null
       openSource?: boolean | null
+      isPublic?: boolean
       reason?: string
     },
     files: File[],

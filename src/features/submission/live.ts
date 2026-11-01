@@ -43,6 +43,10 @@ export function mergeSubmission(
   const revision = latestRevision(current.currentRevision, next.currentRevision)
   return {
     ...next,
+    sharing:
+      (current.sharing?.version ?? 0) > (next.sharing?.version ?? 0)
+        ? current.sharing
+        : next.sharing,
     currentRevisionId: revision.id,
     currentRevision: revision,
     revisions: [...revisions.values()].sort(

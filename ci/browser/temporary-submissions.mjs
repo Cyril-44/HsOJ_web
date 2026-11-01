@@ -53,7 +53,7 @@ try {
  })
  const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',error=>errors.push(error.message))
  await page.goto(`${base}/problems/sorting/submissions`)
- await page.locator('.problem-sub-grid').nth(1).waitFor().catch(async error => {console.error({url:page.url(),errors,requests,body:(await page.locator('body').innerText()).slice(0,3000)});throw error})
+ await page.locator('.submission-row').first().waitFor().catch(async error => {console.error({url:page.url(),errors,requests,body:(await page.locator('body').innerText()).slice(0,3000)});throw error})
  await page.getByRole('button',{name:'添加排序字段',exact:true}).click()
  await page.waitForFunction(()=>document.querySelector('.sort-rule'))
  await page.getByRole('button',{name:'添加排序字段',exact:true}).click()

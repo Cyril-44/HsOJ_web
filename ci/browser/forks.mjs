@@ -16,7 +16,8 @@ const file = (n, name, bytes) => ({ name, fileId: id(n), size: bytes.length, pre
 const input = Buffer.alloc(2048, 49), answer = Buffer.from('2\n')
 const copied = [file(20, '1.in', input), file(21, '1.out', answer), file(22, 'huge.in', Buffer.alloc(1048577, 48)), file(23, 'huge.out', answer)]
 const requests = [], uploads = [], posts = [], problemForks = [], temporaryForks = [], errors = []
-let failProblem = true, failTemporary = true, failEdit = true
+let failProblem = true, failTemporary = true, failEdit = true, releaseTemporary
+const temporaryResponse = new Promise(resolve => { releaseTemporary = resolve })
 const browser = await chromium.launch({ headless: true })
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
@@ -45,6 +46,7 @@ try {
     else if (path === `/submissions/${id(11)}/fork`) {
       temporaryForks.push(request.headers()['idempotency-key'])
       if (failTemporary) { failTemporary = false; return fail() }
+      await temporaryResponse
       data = { typeCode: 'traditional', language: 'cpp/17', timeLimitMs: 2500, memoryLimitKb: 65536, files: copied }
     } else if (path === `/files/${id(20)}/raw`) return route.fulfill({ contentType: 'text/plain', body: input })
     else if (path === '/submissions/temporary/files') {
@@ -97,6 +99,12 @@ try {
   await page.locator('.notification-error').waitFor()
   await page.locator('.notification-error .notification-close').click()
   await page.getByRole('button', { name: '重试', exact: true }).click()
+  await page.locator('.fork-loading-overlay').waitFor()
+  assert.equal(await page.locator('.temporary-submission').getAttribute('aria-busy'), 'true')
+  assert(await page.locator('.temporary-workspace').evaluate(el => Boolean(el.closest('[inert]'))), 'fork blocks all editor input')
+  await page.screenshot({ path: '/tmp/hsoj-fork-loading.png' })
+  releaseTemporary()
+  await page.locator('.fork-loading-overlay').waitFor({ state: 'hidden' })
   await page.locator('.file-name').filter({ hasText: '1.in' }).waitFor()
   assert.equal(temporaryForks.length, 2)
   assert(temporaryForks[0])

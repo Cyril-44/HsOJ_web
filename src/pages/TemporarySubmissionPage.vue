@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { NModal } from 'naive-ui'
+import { NModal, NSpin } from 'naive-ui'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { fileApi } from '../features/file/api'
@@ -32,7 +32,7 @@ const files = ref<TemporaryUploadedFile[]>([]),
   sourceName = ref(''),
   selectedId = ref('')
 const pendingFiles = ref<File[]>([])
-const initializing = ref(false),
+const initializing = ref(Boolean(route.query.fork)),
   forkFailed = ref(false),
   editOpen = ref(false),
   editBusy = ref(false),
@@ -327,27 +327,55 @@ onMounted(() => {
 })
 </script>
 <template>
-  <section class="page temporary-submission">
-    <RouterLink class="back-link" to="/submissions"
-      >← {{ $t('nav.submissions') }}</RouterLink
-    >
-    <h1>{{ $t('temporarySubmission.title') }}</h1>
-    <p class="muted">{{ $t('temporarySubmission.description') }}</p>
-    <p v-if="forkId" class="muted" role="status">
-      {{ initializing ? $t('fork.copying') : $t('fork.temporaryHint') }}
-      <button
-        v-if="forkFailed"
-        class="secondary"
-        type="button"
-        @click="loadFork"
+  <section
+    class="page temporary-submission"
+    :aria-busy="initializing"
+  >
+    <Teleport to="body">
+      <div
+        v-if="initializing"
+        class="fork-loading-overlay"
+        role="status"
+        aria-live="polite"
+        @wheel.prevent
+        @touchmove.prevent
       >
-        {{ $t('common.retry') }}
-      </button>
-    </p>
-    <form class="temporary-workspace card" @submit.prevent="submit">
-      <div class="execution-options">
-        <label
-          >{{ $t('temporarySubmission.format')
+        <NSpin size="large" />
+        <strong>{{ $t('fork.copying') }}</strong>
+      </div>
+    </Teleport>
+    <div :inert="initializing || undefined">
+      <RouterLink
+        class="back-link"
+        to="/submissions"
+      >
+        ← {{ $t('nav.submissions') }}
+      </RouterLink>
+      <h1>{{ $t('temporarySubmission.title') }}</h1>
+      <p class="muted">
+        {{ $t('temporarySubmission.description') }}
+      </p>
+      <p
+        v-if="forkId"
+        class="muted"
+        role="status"
+      >
+        {{ initializing ? $t('fork.copying') : $t('fork.temporaryHint') }}
+        <button
+          v-if="forkFailed"
+          class="secondary"
+          type="button"
+          @click="loadFork"
+        >
+          {{ $t('common.retry') }}
+        </button>
+      </p>
+      <form
+        class="temporary-workspace card"
+        @submit.prevent="submit"
+      >
+        <div class="execution-options">
+          <label>{{ $t('temporarySubmission.format')
           }}<select
             v-model="typeCode"
             :disabled="busy || uploading || initializing"
@@ -358,344 +386,377 @@ onMounted(() => {
             <option value="interactive">
               {{ $t('temporarySubmission.interactive') }}
             </option>
-          </select></label
-        >
-        <label
-          >{{ $t('problem.timeLimit') }} (ms)<input
+          </select></label>
+          <label>{{ $t('problem.timeLimit') }} (ms)<input
             v-model.number="timeLimitMs"
             type="number"
             min="100"
             required
             :disabled="busy || initializing"
-        /></label>
-        <label
-          >{{ $t('problem.memoryLimit') }} (MiB)<input
+          ></label>
+          <label>{{ $t('problem.memoryLimit') }} (MiB)<input
             v-model.number="memoryMiB"
             type="number"
             min="1"
             max="8192"
             required
             :disabled="busy || initializing"
-        /></label>
-        <span class="comparison-label"
-          >{{ $t('temporarySubmission.checker') }}：{{
+          ></label>
+          <span class="comparison-label">{{ $t('temporarySubmission.checker') }}：{{
             special
               ? $t('judgeConfig.special')
               : typeCode === 'interactive'
                 ? $t('temporarySubmission.interactorJudges')
                 : $t('judgeConfig.default')
-          }}</span
-        >
-      </div>
-      <div class="submission-toolbar">
-        <div class="toolbar-row">
-          <LanguagePicker
-            v-model="language"
-            :problem="{ languages }"
-            :disabled="busy || loading || initializing"
-            @change="language = $event"
-          />
-          <span class="submission-domain"
-            >{{ $t('problemSubmit.submissionDomain') }}：{{
+          }}</span>
+        </div>
+        <div class="submission-toolbar">
+          <div class="toolbar-row">
+            <LanguagePicker
+              v-model="language"
+              :problem="{ languages }"
+              :disabled="busy || loading || initializing"
+              @change="language = $event"
+            />
+            <span class="submission-domain">{{ $t('problemSubmit.submissionDomain') }}：{{
               $t('temporarySubmission.personal')
-            }}</span
+            }}</span>
+            <button
+              type="button"
+              class="secondary"
+              :disabled="busy || uploading || initializing"
+              @click="fileInput?.click()"
+            >
+              {{
+                uploading
+                  ? $t('common.loading')
+                  : $t('temporarySubmission.chooseFiles')
+              }}
+            </button>
+            <button
+              type="button"
+              class="secondary"
+              :disabled="busy || uploading || initializing"
+              @click="linkOpen = true"
+            >
+              {{ $t('temporarySubmission.fromLink') }}
+            </button>
+            <input
+              ref="fileInput"
+              type="file"
+              multiple
+              hidden
+              :disabled="busy || uploading || initializing"
+              @change="chooseFiles"
+            >
+          </div>
+          <div class="toolbar-row">
+            <span class="private-label">{{
+              $t('temporarySubmission.private')
+            }}</span>
+            <label class="checkbox-label"><input
+              v-model="advanced"
+              type="checkbox"
+            >{{
+              $t('temporarySubmission.loadEditor')
+            }}</label>
+            <button
+              type="submit"
+              class="primary submit-button"
+              :disabled="!ready"
+            >
+              {{ busy ? $t('common.loading') : $t('temporarySubmission.run') }}
+            </button>
+          </div>
+        </div>
+        <div class="file-workspace">
+          <aside class="uploaded-files">
+            <h2>
+              {{ $t('temporarySubmission.testFiles') }}
+              <span>{{ cases.length }}</span>
+            </h2>
+            <button
+              type="button"
+              class="file-name source-entry"
+              :class="{ active: editingSource }"
+              @click="selectedId = ''"
+            >
+              <span>{{ $t('problem.submitCode') }}</span><small>{{
+                sourceName || $t('temporarySubmission.sourceEditable')
+              }}</small>
+            </button>
+            <p
+              v-if="!files.length"
+              class="muted"
+            >
+              {{ $t('temporarySubmission.fileHint') }}
+            </p>
+            <div
+              v-if="pendingFiles.length"
+              class="pending-files"
+              aria-live="polite"
+            >
+              <small>{{
+                uploading
+                  ? $t('common.loading')
+                  : $t('temporarySubmission.pendingFiles')
+              }}</small>
+              <span
+                v-for="file in pendingFiles"
+                :key="file.name"
+              >{{
+                file.name
+              }}</span>
+              <button
+                v-if="!uploading"
+                type="button"
+                class="secondary"
+                :disabled="busy || initializing"
+                @click="upload(pendingFiles)"
+              >
+                {{ $t('common.retry') }}
+              </button>
+            </div>
+            <div
+              v-for="item in files"
+              :key="item.fileId"
+              class="uploaded-file"
+              :class="{ active: selectedId === item.fileId }"
+            >
+              <button
+                type="button"
+                class="file-name"
+                @click="selectedId = item.fileId"
+              >
+                <span>{{ item.name }}</span><small>{{ item.size.toLocaleString() }} B</small>
+              </button>
+              <button
+                type="button"
+                class="remove-file"
+                :disabled="busy || uploading || initializing"
+                :aria-label="$t('temporarySubmission.removeCase')"
+                @click="removeFile(item.fileId)"
+              >
+                ×
+              </button>
+            </div>
+          </aside>
+          <section class="file-preview">
+            <div class="preview-heading">
+              <button
+                type="button"
+                class="source-tab"
+                :class="{ active: editingSource }"
+                @click="selectedId = ''"
+              >
+                {{ $t('problem.submitCode') }}
+              </button>
+              <span>{{
+                selected?.name ||
+                  sourceName ||
+                  $t('temporarySubmission.sourceFile')
+              }}</span>
+              <span
+                v-if="selected?.truncated"
+                class="muted"
+              >{{
+                $t('temporarySubmission.truncated')
+              }}</span>
+            </div>
+            <div
+              v-if="forkId && selected"
+              class="file-edit-action"
+            >
+              <button
+                type="button"
+                class="secondary"
+                :disabled="
+                  busy ||
+                    uploading ||
+                    initializing ||
+                    editBusy ||
+                    pendingFiles.length > 0 ||
+                    selected.size > 1048576
+                "
+                :title="
+                  selected.size > 1048576 ? $t('fork.largeFile') : undefined
+                "
+                @click="editSelected"
+              >
+                {{ editBusy ? $t('common.loading') : $t('fork.editFile') }}
+              </button>
+            </div>
+            <template v-if="editingSource">
+              <CodeEditor
+                v-if="advanced"
+                v-model="source"
+                :language="editorLanguage"
+                :read-only="busy || initializing"
+                :label="$t('problem.submitCode')"
+              />
+              <textarea
+                v-else
+                v-model="source"
+                class="temporary-code-editor"
+                :aria-label="$t('problem.submitCode')"
+                :disabled="busy || initializing"
+                spellcheck="false"
+              />
+              <p
+                v-if="sourceBytes > 1048576"
+                class="source-error"
+                role="alert"
+              >
+                {{ $t('temporarySubmission.sourceTooLarge') }}
+              </p>
+            </template>
+            <template v-else>
+              <CodeEditor
+                v-if="advanced && selected"
+                :key="selected.fileId"
+                :model-value="selected.preview"
+                :language="editorLanguage"
+                read-only
+                :label="$t('temporarySubmission.preview')"
+              />
+              <pre
+                v-else
+                class="plain-preview"
+                tabindex="0"
+              >{{
+                selected?.preview
+              }}</pre>
+            </template>
+          </section>
+        </div>
+        <div class="file-requirements muted">
+          {{ $t('temporarySubmission.fileHint') }}
+          <p v-if="typeCode === 'interactive'">
+            {{ $t('temporarySubmission.interactiveHint') }}
+          </p>
+          <div
+            v-for="item in cases"
+            :key="item.name"
+            class="case-summary"
           >
+            <strong>{{ item.name }}</strong><span>{{
+              item.input?.name || $t('temporarySubmission.missingInput')
+            }}</span><span>{{
+              item.answer?.name ||
+                (typeCode === 'traditional'
+                  ? $t('temporarySubmission.missingAnswer')
+                  : '—')
+            }}</span>
+          </div>
+        </div>
+      </form>
+      <NModal
+        v-model:show="editOpen"
+        preset="card"
+        :title="$t('fork.editFile') + ' · ' + (editFile?.name || '')"
+        class="temporary-file-editor"
+        :style="{ width: 'min(960px, calc(100vw - 32px))' }"
+        :closable="!uploading"
+        :mask-closable="!uploading"
+        :close-on-esc="!uploading"
+      >
+        <CodeEditor
+          v-if="advanced"
+          v-model="editText"
+          :read-only="uploading"
+          :language="
+            editFile && isTemporaryData(editFile.name)
+              ? 'plaintext'
+              : editorLanguage
+          "
+        />
+        <textarea
+          v-else
+          v-model="editText"
+          class="file-edit-text"
+          rows="16"
+          :aria-label="$t('fork.editFile')"
+          :disabled="uploading"
+        />
+        <div class="file-edit-buttons">
           <button
             type="button"
             class="secondary"
-            :disabled="busy || uploading || initializing"
-            @click="fileInput?.click()"
+            :disabled="uploading"
+            @click="editOpen = false"
+          >
+            {{ $t('common.cancel') }}
+          </button><button
+            type="button"
+            class="primary"
+            :disabled="uploading"
+            @click="saveEditedFile"
+          >
+            {{ uploading ? $t('common.loading') : $t('fork.saveFile') }}
+          </button>
+        </div>
+      </NModal>
+      <NModal
+        v-model:show="linkOpen"
+        preset="card"
+        :title="$t('temporarySubmission.fromLink')"
+        class="temporary-link-dialog"
+        :style="{ width: 'min(560px, calc(100vw - 32px))' }"
+        :mask-closable="!uploading"
+        :close-on-esc="!uploading"
+        :closable="!uploading"
+      >
+        <form
+          @submit.prevent="
+            upload(
+              [],
+              links
+                .split(/\r?\n/)
+                .map((url) => url.trim())
+                .filter(Boolean)
+                .map((url) => ({ url })),
+            )
+          "
+        >
+          <label>{{ $t('temporarySubmission.linkHint')
+          }}<textarea
+            v-model="links"
+            rows="5"
+            required
+            :disabled="uploading"
+          />
+          </label>
+          <button
+            type="submit"
+            class="primary"
+            :disabled="uploading || !links.trim()"
           >
             {{
               uploading
                 ? $t('common.loading')
-                : $t('temporarySubmission.chooseFiles')
+                : $t('temporarySubmission.importFiles')
             }}
           </button>
-          <button
-            type="button"
-            class="secondary"
-            :disabled="busy || uploading || initializing"
-            @click="linkOpen = true"
-          >
-            {{ $t('temporarySubmission.fromLink') }}
-          </button>
-          <input
-            ref="fileInput"
-            type="file"
-            multiple
-            hidden
-            :disabled="busy || uploading || initializing"
-            @change="chooseFiles"
-          />
-        </div>
-        <div class="toolbar-row">
-          <span class="private-label">{{
-            $t('temporarySubmission.private')
-          }}</span>
-          <label class="checkbox-label"
-            ><input v-model="advanced" type="checkbox" />{{
-              $t('temporarySubmission.loadEditor')
-            }}</label
-          >
-          <button
-            type="submit"
-            class="primary submit-button"
-            :disabled="!ready"
-          >
-            {{ busy ? $t('common.loading') : $t('temporarySubmission.run') }}
-          </button>
-        </div>
-      </div>
-      <div class="file-workspace">
-        <aside class="uploaded-files">
-          <h2>
-            {{ $t('temporarySubmission.testFiles') }}
-            <span>{{ cases.length }}</span>
-          </h2>
-          <button
-            type="button"
-            class="file-name source-entry"
-            :class="{ active: editingSource }"
-            @click="selectedId = ''"
-          >
-            <span>{{ $t('problem.submitCode') }}</span
-            ><small>{{
-              sourceName || $t('temporarySubmission.sourceEditable')
-            }}</small>
-          </button>
-          <p v-if="!files.length" class="muted">
-            {{ $t('temporarySubmission.fileHint') }}
-          </p>
-          <div
-            v-if="pendingFiles.length"
-            class="pending-files"
-            aria-live="polite"
-          >
-            <small>{{
-              uploading
-                ? $t('common.loading')
-                : $t('temporarySubmission.pendingFiles')
-            }}</small>
-            <span v-for="file in pendingFiles" :key="file.name">{{
-              file.name
-            }}</span>
-            <button
-              v-if="!uploading"
-              type="button"
-              class="secondary"
-              :disabled="busy || initializing"
-              @click="upload(pendingFiles)"
-            >
-              {{ $t('common.retry') }}
-            </button>
-          </div>
-          <div
-            v-for="item in files"
-            :key="item.fileId"
-            class="uploaded-file"
-            :class="{ active: selectedId === item.fileId }"
-          >
-            <button
-              type="button"
-              class="file-name"
-              @click="selectedId = item.fileId"
-            >
-              <span>{{ item.name }}</span
-              ><small>{{ item.size.toLocaleString() }} B</small>
-            </button>
-            <button
-              type="button"
-              class="remove-file"
-              :disabled="busy || uploading || initializing"
-              :aria-label="$t('temporarySubmission.removeCase')"
-              @click="removeFile(item.fileId)"
-            >
-              ×
-            </button>
-          </div>
-        </aside>
-        <section class="file-preview">
-          <div class="preview-heading">
-            <button
-              type="button"
-              class="source-tab"
-              :class="{ active: editingSource }"
-              @click="selectedId = ''"
-            >
-              {{ $t('problem.submitCode') }}
-            </button>
-            <span>{{
-              selected?.name ||
-              sourceName ||
-              $t('temporarySubmission.sourceFile')
-            }}</span>
-            <span v-if="selected?.truncated" class="muted">{{
-              $t('temporarySubmission.truncated')
-            }}</span>
-          </div>
-          <div v-if="forkId && selected" class="file-edit-action">
-            <button
-              type="button"
-              class="secondary"
-              :disabled="
-                busy ||
-                uploading ||
-                initializing ||
-                editBusy ||
-                pendingFiles.length > 0 ||
-                selected.size > 1048576
-              "
-              :title="
-                selected.size > 1048576 ? $t('fork.largeFile') : undefined
-              "
-              @click="editSelected"
-            >
-              {{ editBusy ? $t('common.loading') : $t('fork.editFile') }}
-            </button>
-          </div>
-          <template v-if="editingSource">
-            <CodeEditor
-              v-if="advanced"
-              v-model="source"
-              :language="editorLanguage"
-              :read-only="busy || initializing"
-              :label="$t('problem.submitCode')"
-            />
-            <textarea
-              v-else
-              v-model="source"
-              class="temporary-code-editor"
-              :aria-label="$t('problem.submitCode')"
-              :disabled="busy || initializing"
-              spellcheck="false"
-            />
-            <p v-if="sourceBytes > 1048576" class="source-error" role="alert">
-              {{ $t('temporarySubmission.sourceTooLarge') }}
-            </p>
-          </template>
-          <template v-else>
-            <CodeEditor
-              v-if="advanced && selected"
-              :key="selected.fileId"
-              :model-value="selected.preview"
-              :language="editorLanguage"
-              read-only
-              :label="$t('temporarySubmission.preview')"
-            />
-            <pre v-else class="plain-preview" tabindex="0">{{
-              selected?.preview
-            }}</pre>
-          </template>
-        </section>
-      </div>
-      <div class="file-requirements muted">
-        {{ $t('temporarySubmission.fileHint') }}
-        <p v-if="typeCode === 'interactive'">
-          {{ $t('temporarySubmission.interactiveHint') }}
-        </p>
-        <div v-for="item in cases" :key="item.name" class="case-summary">
-          <strong>{{ item.name }}</strong
-          ><span>{{
-            item.input?.name || $t('temporarySubmission.missingInput')
-          }}</span
-          ><span>{{
-            item.answer?.name ||
-            (typeCode === 'traditional'
-              ? $t('temporarySubmission.missingAnswer')
-              : '—')
-          }}</span>
-        </div>
-      </div>
-    </form>
-    <NModal
-      v-model:show="editOpen"
-      preset="card"
-      :title="$t('fork.editFile') + ' · ' + (editFile?.name || '')"
-      class="temporary-file-editor"
-      :style="{ width: 'min(960px, calc(100vw - 32px))' }"
-      :closable="!uploading"
-      :mask-closable="!uploading"
-      :close-on-esc="!uploading"
-    >
-      <CodeEditor
-        v-if="advanced"
-        v-model="editText"
-        :read-only="uploading"
-        :language="
-          editFile && isTemporaryData(editFile.name)
-            ? 'plaintext'
-            : editorLanguage
-        "
-      />
-      <textarea
-        v-else
-        v-model="editText"
-        class="file-edit-text"
-        rows="16"
-        :aria-label="$t('fork.editFile')"
-        :disabled="uploading"
-      />
-      <div class="file-edit-buttons">
-        <button
-          type="button"
-          class="secondary"
-          :disabled="uploading"
-          @click="editOpen = false"
-        >
-          {{ $t('common.cancel') }}</button
-        ><button
-          type="button"
-          class="primary"
-          :disabled="uploading"
-          @click="saveEditedFile"
-        >
-          {{ uploading ? $t('common.loading') : $t('fork.saveFile') }}
-        </button>
-      </div>
-    </NModal>
-    <NModal
-      v-model:show="linkOpen"
-      preset="card"
-      :title="$t('temporarySubmission.fromLink')"
-      class="temporary-link-dialog"
-      :style="{ width: 'min(560px, calc(100vw - 32px))' }"
-      :mask-closable="!uploading"
-      :close-on-esc="!uploading"
-      :closable="!uploading"
-    >
-      <form
-        @submit.prevent="
-          upload(
-            [],
-            links
-              .split(/\r?\n/)
-              .map((url) => url.trim())
-              .filter(Boolean)
-              .map((url) => ({ url })),
-          )
-        "
-      >
-        <label
-          >{{ $t('temporarySubmission.linkHint')
-          }}<textarea v-model="links" rows="5" required :disabled="uploading" />
-        </label>
-        <button
-          type="submit"
-          class="primary"
-          :disabled="uploading || !links.trim()"
-        >
-          {{
-            uploading
-              ? $t('common.loading')
-              : $t('temporarySubmission.importFiles')
-          }}
-        </button>
-      </form>
-    </NModal>
+        </form>
+      </NModal>
+    </div>
   </section>
 </template>
 <style scoped>
+.fork-loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  color: white;
+  background: rgb(0 0 0 / 55%);
+  backdrop-filter: blur(3px);
+  cursor: wait;
+}
 .temporary-code-editor {
   display: block;
   width: 100%;

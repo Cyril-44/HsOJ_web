@@ -50,6 +50,7 @@ void props
   <dialog
     ref="dialog"
     class="confirm-dialog"
+    :aria-label="title"
     @cancel="onCancel"
   >
     <header class="confirm-header">
