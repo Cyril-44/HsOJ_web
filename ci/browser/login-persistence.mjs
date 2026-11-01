@@ -41,17 +41,10 @@ try {
     } else if (path === '/auth/me') {
       assert.equal(request.headers().authorization, `Bearer ${fresh}`)
       data = user
-    } else if (path === '/admin/auth/settings/revisions') {
-      data = { items: [...revisions].reverse() }
     } else if (path === '/admin/auth/settings' && request.method() === 'PATCH') {
       const payload = request.postDataJSON()
       assert(payload.reason.trim()); assert.equal(payload.expectedRevision,revisions.at(-1).revisionNo)
       revisions.push({ ...revisions[0], id: `revision-${revisions.length + 1}`, revisionNo: revisions.length + 1, persistenceDays: payload.persistenceDays, registrationEnabled: payload.registrationEnabled, reason: payload.reason })
-      data = revisions.at(-1)
-    } else if (path.endsWith('/restore')) {
-      const payload = request.postDataJSON()
-      assert(payload.reason.trim()); assert.equal(payload.expectedRevision,revisions.at(-1).revisionNo)
-      revisions.push({ ...revisions[0], id: `revision-${revisions.length + 1}`, revisionNo: revisions.length + 1, reason: payload.reason })
       data = revisions.at(-1)
     } else if (path === '/admin/auth/settings') {
       data = revisions.at(-1)
@@ -74,7 +67,8 @@ try {
     localStorage.setItem('oj.locale', 'zh-CN')
   }, { expired })
   await page.goto(`${base}/admin`)
-  const panel = page.locator('section.card').filter({ has: page.getByRole('heading', { name: '登录持久化', exact: true }) })
+  const panel = page.locator('.platform-settings').filter({ has: page.getByRole('heading', { name: '登录持久化', exact: true }) })
+  const loginSettings = panel.locator('.login-settings')
   try { await panel.getByRole('spinbutton').waitFor({ timeout: 10_000 }) }
   catch (error) {
     console.error({ url: page.url(), requests, errors, body: (await page.locator('body').innerText()).slice(0, 1400) })
@@ -82,13 +76,17 @@ try {
   }
   await page.waitForFunction(() => document.querySelector('input[type="number"]')?.value === '30')
   assert.equal(refreshes, 1, 'expired access token did not renew once')
+  assert.equal(await panel.locator('.platform-settings-section').count(), 2, 'platform settings are not connected in one panel')
+  assert.equal(await panel.getByText('配置历史', { exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: /重试|Retry/ }).count(), 0)
+  assert((await panel.getByRole('spinbutton').boundingBox()).width <= 100, 'persistence days input is still needlessly wide')
   await panel.getByRole('spinbutton').fill('7')
-  await panel.getByRole('button', { name: '保存', exact: true }).click()
+  await panel.getByRole('checkbox', { name: '允许新用户注册' }).uncheck()
+  await loginSettings.getByRole('button', { name: '保存', exact: true }).click()
   await page.waitForFunction(() => document.querySelector('input[type="number"]')?.value === '7' && !document.querySelector('input[type="number"]')?.disabled)
-  await panel.locator('summary').click()
-  await panel.getByRole('button', { name: '恢复', exact: true }).click()
-  await page.waitForFunction(() => document.querySelector('input[type="number"]')?.value === '30' && !document.querySelector('input[type="number"]')?.disabled)
-  assert.deepEqual(revisions.map((item) => item.persistenceDays), [30, 7, 30])
+  assert.deepEqual(revisions.map((item) => item.persistenceDays), [30, 7])
+  assert.equal(revisions.at(-1).registrationEnabled, false)
+  assert(!requests.includes('/admin/auth/settings/revisions'), 'removed settings history was still requested')
 
   const result = await page.evaluate(async (expired) => {
     localStorage.setItem('oj.accessToken', expired)
@@ -116,7 +114,7 @@ try {
   assert.equal(await restored.evaluate(() => localStorage.getItem('oj.accessToken')), fresh)
   assert((await context.cookies()).some((cookie) => cookie.name === 'refresh_token' && cookie.expires > Date.now() / 1000 + 29 * 86400))
   assert.deepEqual(errors, [])
-  console.log('PASS: persistent cookie, expired-token renewal, admin save/restore, file download, transient failure and cookie bootstrap')
+  console.log('PASS: compact connected platform settings, persistent cookie, admin save, file download, transient failure and cookie bootstrap')
 } finally {
   await browser.close()
 }

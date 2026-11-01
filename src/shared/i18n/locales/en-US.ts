@@ -1345,10 +1345,7 @@ export default {
     hint: 'Press Enter to create the tag you type; use ↑↓ or click to select an existing tag (max 32 characters)',
   },
   adminLlm: {
-    codexHint:
-      'Local codex mode: the server shells out to the codex CLI (prompt on stdin, answer on stdout); no baseUrl/apiKey needed, model defaults to gpt-6-luna.',
     title: 'LLM translation service',
-    hint: 'Configure an OpenAI-compatible provider for the problem translation queue. The API key is masked after saving.',
     provider: 'Provider label',
     baseUrl: 'Base URL',
     model: 'Model',
@@ -1359,19 +1356,11 @@ export default {
   },
   adminLogin: {
     registrationEnabled: 'Allow new registrations',
-    registrationOpen: 'Registration open',
-    registrationClosed: 'Registration closed',
     title: 'Login persistence',
-    hint: 'Stay signed in for 30 days by default, including after closing the browser. Each successful login or renewal restarts the lifetime. Changes apply on the next login or renewal.',
     days: 'Days to stay signed in',
     invalidDays: 'Enter a whole number of days from 1 to 3650',
     saved: 'Login persistence settings saved',
     saveReason: 'Set login persistence to {days} days',
-    history: 'Settings history',
-    revision: 'Revision {revision} · {days} days',
-    current: 'Current revision',
-    restore: 'Restore',
-    restoreReason: 'Restore login settings revision {revision}',
   },
   translation: {
     running: 'Translation task in progress…',
@@ -1655,9 +1644,6 @@ export default {
     title: 'Personal space',
     fileDownload: 'File download',
     fileId: 'File ID',
-  },
-  adminBank: {
-    currentRole: 'Current role: {role}',
   },
   adminTabs: {
     label: 'Administration navigation',

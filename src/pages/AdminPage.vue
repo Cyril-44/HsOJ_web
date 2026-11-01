@@ -65,93 +65,92 @@ onMounted(loadLlm)
 <template>
   <section class="page">
     <div class="page-heading">
-      <div>
-        <p class="eyebrow">
-          {{
-            $t('adminBank.currentRole', { role: auth.user?.role ?? 'unknown' })
-          }}
-        </p>
-        <h1>{{ $t('nav.admin') }}</h1>
-      </div>
-      <button
-        class="secondary"
-        type="button"
-        @click="loadLlm"
-      >
-        {{ $t('common.retry') }}
-      </button>
+      <h1>{{ $t('nav.admin') }}</h1>
     </div>
 
     <AdminTabs />
 
-    <LoginSettingsPanel v-if="auth.user?.role === 'admin'" />
+    <div class="card platform-settings">
+      <LoginSettingsPanel v-if="auth.user?.role === 'admin'" />
 
-    <!-- LLM 翻译服务（平台管理员；apiKey 保存后回显脱敏值） -->
-    <form
-      class="card stack-form admin-llm"
-      @submit.prevent="saveLlm"
-    >
-      <h2>{{ $t('adminLlm.title') }}</h2>
-      <p class="muted">
-        {{ $t('adminLlm.hint') }}
-      </p>
-      <div class="admin-llm-grid">
-        <label>
-          {{ $t('adminLlm.provider') }}
-          <select v-model="llm.provider">
-            <option value="codex">codex（本地 CLI）</option>
-            <option value="openai-compatible">openai-compatible（HTTP）</option>
-          </select>
-        </label>
-        <label v-if="llm.provider !== 'codex'">
-          {{ $t('adminLlm.baseUrl') }}
-          <input
-            v-model="llm.baseUrl"
-            type="text"
-            maxlength="512"
-            placeholder="https://api.openai.com/v1"
-          >
-        </label>
-        <label>
-          {{ $t('adminLlm.model') }}
-          <input
-            v-model="llm.model"
-            type="text"
-            required
-            maxlength="128"
-            :placeholder="llm.provider === 'codex' ? 'gpt-6-luna' : ''"
-          >
-        </label>
-        <label v-if="llm.provider !== 'codex'">
-          {{ $t('adminLlm.apiKey') }}
-          <input
-            v-model="llm.apiKey"
-            type="password"
-            maxlength="256"
-            autocomplete="off"
-          >
-        </label>
-      </div>
-      <p
-        v-if="llm.provider === 'codex'"
-        class="muted"
+      <!-- LLM 翻译服务（平台管理员；apiKey 保存后回显脱敏值） -->
+      <form
+        class="platform-settings-section admin-llm"
+        @submit.prevent="saveLlm"
       >
-        {{ $t('adminLlm.codexHint') }}
-      </p>
-      <div class="button-row">
-        <button
-          class="primary"
-          type="submit"
-          :disabled="llmSaving"
-        >
-          {{ llmSaving ? $t('common.loading') : $t('common.save') }}
-        </button>
-      </div>
-    </form>
+        <h2>{{ $t('adminLlm.title') }}</h2>
+        <div class="admin-llm-grid">
+          <label>
+            {{ $t('adminLlm.provider') }}
+            <select v-model="llm.provider">
+              <option value="codex">codex（本地 CLI）</option>
+              <option value="openai-compatible">openai-compatible（HTTP）</option>
+            </select>
+          </label>
+          <label v-if="llm.provider !== 'codex'">
+            {{ $t('adminLlm.baseUrl') }}
+            <input
+              v-model="llm.baseUrl"
+              type="text"
+              maxlength="512"
+              placeholder="https://api.openai.com/v1"
+            >
+          </label>
+          <label>
+            {{ $t('adminLlm.model') }}
+            <input
+              v-model="llm.model"
+              type="text"
+              required
+              maxlength="128"
+              :placeholder="llm.provider === 'codex' ? 'gpt-6-luna' : ''"
+            >
+          </label>
+          <label v-if="llm.provider !== 'codex'">
+            {{ $t('adminLlm.apiKey') }}
+            <input
+              v-model="llm.apiKey"
+              type="password"
+              maxlength="256"
+              autocomplete="off"
+            >
+          </label>
+        </div>
+        <div class="settings-actions">
+          <button
+            class="primary"
+            type="submit"
+            :disabled="llmSaving"
+          >
+            {{ llmSaving ? $t('common.loading') : $t('common.save') }}
+          </button>
+        </div>
+      </form>
+    </div>
   </section>
 </template>
 
 <style scoped>
+.page-heading h1 {
+  margin-bottom: 0;
+}
+.platform-settings {
+  padding: 0;
+  overflow: hidden;
+}
+:deep(.platform-settings-section) {
+  padding: 20px 22px;
+}
+:deep(.platform-settings-section + .platform-settings-section) {
+  border-top: 1px solid var(--border);
+}
+.admin-llm {
+  display: grid;
+  gap: 14px;
+}
+.admin-llm h2 {
+  margin: 0;
+}
 .admin-llm-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -162,5 +161,17 @@ onMounted(loadLlm)
   flex-direction: column;
   gap: 6px;
   font-size: 14px;
+}
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+@media (max-width: 640px) {
+  :deep(.platform-settings-section) {
+    padding: 16px;
+  }
+  .admin-llm-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

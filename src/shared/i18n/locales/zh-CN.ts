@@ -1278,10 +1278,7 @@ export default {
     hint: '输入新标签后按 Enter 创建；使用 ↑↓ 或点击选择已有标签（最长 32 字符）',
   },
   adminLlm: {
-    codexHint:
-      '本地 codex 模式：服务器直接调用 codex CLI（stdin 送提示词、stdout 取结果），无需 baseUrl/apiKey；模型默认 gpt-6-luna。',
     title: 'LLM 翻译服务',
-    hint: '配置 OpenAI 兼容服务，用于题目翻译队列。API Key 保存后仅回显脱敏值。',
     provider: '服务商名称',
     baseUrl: 'Base URL',
     model: '模型',
@@ -1291,19 +1288,11 @@ export default {
   },
   adminLogin: {
     registrationEnabled: '允许新用户注册',
-    registrationOpen: '注册开放',
-    registrationClosed: '注册关闭',
     title: '登录持久化',
-    hint: '默认保持登录 30 天。每次成功登录或续期都会重新计算有效期，关闭浏览器后仍可恢复登录。调整天数在下次登录或续期时生效。',
     days: '保持登录的天数',
     invalidDays: '请输入 1 到 3650 之间的整数天数',
     saved: '登录持久化配置已保存',
     saveReason: '调整登录持久化为 {days} 天',
-    history: '配置历史',
-    revision: '版本 {revision} · {days} 天',
-    current: '当前版本',
-    restore: '恢复',
-    restoreReason: '恢复登录持久化配置版本 {revision}',
   },
   translation: {
     running: '翻译任务执行中…',
@@ -1578,9 +1567,6 @@ export default {
     title: '个人空间',
     fileDownload: '文件下载',
     fileId: '文件 ID',
-  },
-  adminBank: {
-    currentRole: '当前角色：{role}',
   },
   adminTabs: {
     label: '管理后台导航',

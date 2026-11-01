@@ -111,17 +111,6 @@ export const loginSettingsApi = {
         reason,
       }),
     ),
-  history: () =>
-    unwrapResponse<{ items: LoginSettingsRevision[] }>(
-      http.get('/admin/auth/settings/revisions'),
-    ),
-  restore: (id: string, expectedRevision: number, reason: string) =>
-    unwrapResponse<LoginSettingsRevision>(
-      http.post(`/admin/auth/settings/revisions/${id}/restore`, {
-        expectedRevision,
-        reason,
-      }),
-    ),
 }
 
 export const recaptchaAdminApi = {
