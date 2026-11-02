@@ -4,6 +4,7 @@ import { NModal, NSpin } from 'naive-ui'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { fileApi } from '../features/file/api'
+import { importHosts } from '../features/file/import-hosts'
 import { problemApi } from '../features/problem/api'
 import { submissionApi } from '../features/submission/api'
 import {
@@ -54,6 +55,15 @@ const timeLimitMs = ref(1000),
 const linkOpen = ref(false),
   links = ref(''),
   fileInput = ref<HTMLInputElement | null>(null)
+const uploadPercent = ref<number | null>(null)
+const importingLinks = ref(false)
+const uploadStatus = computed(() =>
+  importingLinks.value
+    ? t('temporarySubmission.importingLinks')
+    : uploadPercent.value === 100
+      ? t('temporarySubmission.processingFiles')
+      : t('temporarySubmission.uploadingFiles'),
+)
 const advanced = ref(
   localStorage.getItem('oj.submission.disableAdvancedEditor') !== 'true',
 )
@@ -133,6 +143,8 @@ async function upload(localFiles: File[] = [], urls: { url: string }[] = []) {
   const generation = forkGeneration,
     version = sourceVersion
   uploading.value = true
+  uploadPercent.value = null
+  importingLinks.value = urls.length > 0
   try {
     const codeFiles = localFiles.filter(
       (item) => isTemporarySource(item.name) && !/\.zip$/i.test(item.name),
@@ -151,7 +163,9 @@ async function upload(localFiles: File[] = [], urls: { url: string }[] = []) {
     const staged = localFiles.filter((item) => !codeFiles.includes(item))
     const result =
       staged.length || urls.length
-        ? await submissionApi.uploadTemporaryFiles(staged, urls)
+        ? await submissionApi.uploadTemporaryFiles(staged, urls, (percent) => {
+            if (generation === forkGeneration) uploadPercent.value = percent
+          })
         : { items: [] as TemporaryUploadedFile[] }
     if (generation !== forkGeneration) return false
     const remoteSources = result.items.filter((item) =>
@@ -471,6 +485,19 @@ onMounted(() => {
         </div>
         <div class="file-workspace">
           <aside class="uploaded-files">
+            <div
+              v-if="uploading && !linkOpen && !editOpen"
+              class="import-progress"
+              role="status"
+              aria-live="polite"
+            >
+              <span>{{ uploadStatus }}</span>
+              <progress
+                :aria-label="$t('temporarySubmission.uploadProgress')"
+                max="100"
+                :value="uploadPercent !== null && uploadPercent < 100 ? uploadPercent : undefined"
+              />
+            </div>
             <h2>
               {{ $t('temporarySubmission.testFiles') }}
               <span>{{ cases.length }}</span>
@@ -679,6 +706,19 @@ onMounted(() => {
           :disabled="uploading"
         />
         <div class="file-edit-buttons">
+          <div
+            v-if="uploading"
+            class="import-progress"
+            role="status"
+            aria-live="polite"
+          >
+            <span>{{ uploadStatus }}</span>
+            <progress
+              :aria-label="$t('temporarySubmission.uploadProgress')"
+              max="100"
+              :value="uploadPercent !== null && uploadPercent < 100 ? uploadPercent : undefined"
+            />
+          </div>
           <button
             type="button"
             class="secondary"
@@ -718,6 +758,21 @@ onMounted(() => {
             )
           "
         >
+          <p class="link-guide">
+            {{ $t('temporarySubmission.linkGuide') }}
+          </p>
+          <nav
+            class="file-host-links"
+            :aria-label="$t('temporarySubmission.fromLink')"
+          >
+            <a
+              v-for="host in importHosts"
+              :key="host.id"
+              :href="host.siteUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+            >{{ host.siteName }} ↗</a>
+          </nav>
           <label>{{ $t('temporarySubmission.linkHint')
           }}<textarea
             v-model="links"
@@ -726,6 +781,18 @@ onMounted(() => {
             :disabled="uploading"
           />
           </label>
+          <div
+            v-if="uploading"
+            class="import-progress"
+            role="status"
+            aria-live="polite"
+          >
+            <span>{{ uploadStatus }}</span>
+            <progress
+              :aria-label="$t('temporarySubmission.uploadProgress')"
+              max="100"
+            />
+          </div>
           <button
             type="submit"
             class="primary"
@@ -998,5 +1065,33 @@ select {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 12px;
+}
+.link-guide {
+  margin: 0 0 10px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.file-host-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.file-host-links a {
+  padding: 5px 10px;
+  background: var(--primary-soft);
+  border-radius: 4px;
+}
+.import-progress {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  color: var(--primary);
+  font-size: 13px;
+}
+.import-progress progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--primary);
 }
 </style>

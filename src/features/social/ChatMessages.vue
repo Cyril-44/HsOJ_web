@@ -73,7 +73,7 @@ const labels = computed(() =>
   JSON.stringify({
     ROOMS_EMPTY: t('common.empty'),
     ROOM_EMPTY: t('common.empty'),
-    MESSAGES_EMPTY: t('common.empty'),
+    MESSAGES_EMPTY: t('social.noMessages'),
     NEW_MESSAGES: t('social.newMessages'),
     CONVERSATION_STARTED: t('social.conversationStarted'),
   }),
@@ -115,7 +115,9 @@ function fetchMessages(event: Event) {
       :room-id="roomId"
       :rooms="rooms"
       :messages="libraryMessages"
-      :messages-loaded="before === 0 || (!messages.length && !loading)"
+      :messages-loaded="
+        hydrated && !loading && (before === 0 || !messages.length)
+      "
       :rooms-loaded="true"
       :show-rooms-list="false"
       :show-footer="false"
@@ -165,7 +167,9 @@ function fetchMessages(event: Event) {
       <span
         slot="messages-empty"
         class="muted"
-      >{{ $t('common.empty') }}</span>
+      >{{
+        $t('social.noMessages')
+      }}</span>
     </vue-advanced-chat>
     <p
       v-else

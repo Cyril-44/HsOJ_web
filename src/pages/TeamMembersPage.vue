@@ -1,490 +1,549 @@
 <script setup lang="ts">
-import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  NBadge,
+  NButton,
+  NDataTable,
+  NModal,
+  NSelect,
+  NTag,
+  type DataTableColumns,
+} from 'naive-ui'
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 import { teamApi } from '../features/team/api'
 import type {
   BlacklistEntry,
   TeamMember,
   TeamRole,
 } from '../features/team/types'
-import PermissionMatrixDialog from '../features/admin/components/PermissionMatrixDialog.vue'
+import type { AdminUserRow } from '../features/admin/types'
+import UserPermissionManagement from '../features/admin/components/UserPermissionManagement.vue'
 import TeamAdmissions from '../features/social/TeamAdmissions.vue'
+import UserPicker from '../features/social/UserPicker.vue'
+import { admissionApi } from '../features/social/api'
 import ReasonAction from '../shared/components/ReasonAction.vue'
+import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useDomain } from '../shared/domain/useDomain'
 import { outranks, roleLabelKey } from '../shared/domain/role-catalog'
-import type { DomainRole } from '../shared/domain/types'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
-
-/**
- * 团队用户管理：列表形式展示成员（角色徽标）。
- * - 单击成员 → 弹出权限矩阵（PermissionMatrixDialog，与后台面板共用），
- *   可用性要求：当前用户为管理员/超管/团主，且严格高于目标角色；
- * - 管理员可调整角色（add 接口带 role 的 designed 契约）、移除成员
- *   （可同时拉黑）、维护黑名单。
- */
-const { t } = useI18n()
-const auth = useAuthStore()
-const { domainId, role } = useDomain()
-
-const members = ref<TeamMember[]>([])
-const blacklist = ref<BlacklistEntry[]>([])
-const isLoading = ref(true)
-const errorMessage = useNotificationMessage('error')
-const actionMessage = useNotificationMessage('success', true)
-
-const isMatrixOpen = ref(false)
-const matrixTarget = ref<TeamMember | null>(null)
-
-const isAddOpen = ref(false)
-const addUserId = ref('')
-const addRole = ref<Exclude<TeamRole, 'owner'> | ''>('')
-const addReason = ref('')
-const isAddSubmitting = ref(false)
-
-const canManage = computed(() =>
-  auth.user?.role==='admin' || ['owner', 'super_admin', 'admin'].includes(role.value),
+import { useNotificationMessage } from '../shared/notifications/notifications'
+import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
+const { t } = useI18n(),
+  auth = useAuthStore(),
+  { domainId, role } = useDomain()
+const members = ref<TeamMember[]>([]),
+  blacklist = ref<BlacklistEntry[]>([])
+const loading = ref(false),
+  total = ref(0),
+  page = ref(1),
+  pageSize = 50
+const keyword = ref(''),
+  roleFilter = ref<TeamRole | 'all'>('all'),
+  tab = ref('members'),
+  pendingCount = ref(0)
+const error = useNotificationMessage('error'),
+  success = useNotificationMessage('success')
+const canManage = computed(
+  () =>
+    auth.user?.role === 'admin' ||
+    ['owner', 'super_admin', 'admin'].includes(role.value),
 )
-const canViewBlacklist = computed(() => canManage.value)
-
-/** Admin 不能管理 SuperAdmin/Owner；不能操作自己。 */
-function manageable(member: TeamMember): boolean {
+const effectiveRole = computed(() =>
+  auth.user?.role === 'admin' ? ('owner' as const) : role.value,
+)
+const roles = computed(() =>
+  ['member', 'admin', 'super_admin', 'owner'].map((value) => ({
+    value,
+    label: t(roleLabelKey(value as TeamRole)),
+  })),
+)
+const assignableRoles = computed(() =>
+  roles.value.filter(
+    (option) =>
+      option.value !== 'owner' &&
+      outranks(effectiveRole.value, option.value as TeamRole),
+  ),
+)
+const rows = computed<AdminUserRow[]>(() =>
+  members.value.map((member) => ({
+    ...member,
+    displayName: member.displayName || member.userId.slice(0, 8),
+    allowPermissions: member.allowPermissions ?? [],
+    denyPermissions: member.denyPermissions ?? [],
+  })),
+)
+const membersById = computed(
+  () => new Map(members.value.map((item) => [item.userId, item])),
+)
+let version = 0,
+  controller: AbortController | undefined,
+  disposed = false
+onBeforeUnmount(() => {
+  disposed = true
+  version++
+  controller?.abort()
+})
+function search() {
+  if (page.value !== 1) page.value = 1
+  else void load()
+}
+useDebouncedSearch(keyword, 300, search)
+watch(roleFilter, search)
+watch(page, () => void load())
+watch(domainId, () => {
+  page.value = 1
+  keyword.value = ''
+  roleFilter.value = 'all'
+  void load()
+  void loadRequests()
+})
+async function load() {
+  controller?.abort()
+  controller = new AbortController()
+  const run = ++version,
+    signal = controller.signal
+  loading.value = true
+  try {
+    const result = await teamApi.members(
+      domainId.value,
+      {
+        q: keyword.value.trim() || undefined,
+        role: roleFilter.value === 'all' ? undefined : roleFilter.value,
+        page: page.value,
+        pageSize,
+      },
+      signal,
+    )
+    if (run !== version || disposed) return
+    members.value = result.items
+    total.value = result.total
+  } catch (cause) {
+    if (run === version && !signal.aborted)
+      error.value = getApiErrorMessage(cause)
+  } finally {
+    if (run === version) loading.value = false
+  }
+}
+async function loadRequests() {
+  const id = domainId.value
+  try {
+    const result = await admissionApi.requests(id, 1, 'pending')
+    if (!disposed && domainId.value === id) pendingCount.value = result.total
+  } catch (cause) {
+    if (!disposed) error.value = getApiErrorMessage(cause)
+  }
+}
+async function loadBlacklist() {
+  if (!canManage.value) return
+  const id = domainId.value
+  try {
+    const result = await teamApi.blacklist(id)
+    if (!disposed && domainId.value === id) blacklist.value = result.items
+  } catch (cause) {
+    error.value = getApiErrorMessage(cause)
+  }
+}
+watch(tab, (value) => {
+  if (value === 'blacklist') void loadBlacklist()
+  if (value === 'members') void load()
+})
+function changed() {
+  void load()
+  void loadRequests()
+}
+function manageable(member?: TeamMember) {
   return (
+    !!member &&
     canManage.value &&
     member.userId !== auth.user?.id &&
-    outranks(role.value as DomainRole, member.role as DomainRole)
+    outranks(effectiveRole.value, member.role)
   )
 }
-
-function roleTagClass(memberRole: TeamRole): string {
-  return `member-role member-role--${memberRole}`
-}
-
-async function load() {
-  isLoading.value = true
-  errorMessage.value = ''
+const mutating = ref(false)
+async function run(action: () => Promise<unknown>, message: string) {
+  if (mutating.value) return
+  mutating.value = true
   try {
-    const list = await teamApi.members(domainId.value)
-    members.value = list.items
-    if (canViewBlacklist.value) {
-      blacklist.value = (
-        await teamApi.blacklist(domainId.value).catch(() => ({ items: [] }))
-      ).items
-    }
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
+    await action()
+    success.value = t(message)
+    await load()
+    await loadRequests()
+    if (tab.value === 'blacklist') await loadBlacklist()
+  } catch (cause) {
+    error.value = getApiErrorMessage(cause)
   } finally {
-    isLoading.value = false
+    mutating.value = false
   }
 }
-
-function openMatrix(member: TeamMember) {
-  if (!manageable(member)) return
-  matrixTarget.value = member
-  isMatrixOpen.value = true
+function changeRole(user: AdminUserRow, next: Exclude<TeamRole, 'owner'>) {
+  if (next === user.role) return
+  void run(
+    () =>
+      teamApi.addMember(domainId.value, {
+        userId: user.userId,
+        role: next,
+        reason: t('team.reasons.changeRole'),
+      }),
+    'team.roleUpdated',
+  )
 }
-
-async function changeRole(
-  member: TeamMember,
-  nextRole: Exclude<TeamRole, 'owner'>,
-  reason: string,
-) {
-  errorMessage.value = ''
-  actionMessage.value = ''
-  try {
-    await teamApi.addMember(domainId.value, {
-      userId: member.userId,
-      role: nextRole,
-      reason,
-    })
-    actionMessage.value = 'team.roleUpdated'
-    await load()
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
+const addOpen = ref(false),
+  addUser = ref(''),
+  addRole = ref<Exclude<TeamRole, 'owner'>>('member'),
+  addReason = ref('')
+watch(addOpen, (open) => {
+  if (open) {
+    addUser.value = ''
+    addRole.value = 'member'
+    addReason.value = ''
   }
-}
-
-async function removeMember(
-  member: TeamMember,
-  reason: string,
-  alsoBlacklist: boolean,
-) {
-  errorMessage.value = ''
-  actionMessage.value = ''
-  try {
-    await teamApi.removeMember(domainId.value, member.userId, {
-      reason,
-      alsoBlacklist,
-    })
-    actionMessage.value = 'team.memberRemoved'
-    await load()
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  }
-}
-
-async function unblacklist(entry: BlacklistEntry, reason: string) {
-  errorMessage.value = ''
-  actionMessage.value = ''
-  try {
-    await teamApi.unblacklistUser(domainId.value, entry.userId, reason)
-    actionMessage.value = 'team.unblacklisted'
-    await load()
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  }
-}
-
+})
 async function addMember() {
-  if (!addUserId.value.trim() || !addReason.value.trim()) {
-    errorMessage.value = t('team.addMemberRequired')
-    return
-  }
-  isAddSubmitting.value = true
-  errorMessage.value = ''
-  try {
+  if (!addUser.value || !addReason.value.trim()) return
+  await run(async () => {
     await teamApi.addMember(domainId.value, {
-      userId: addUserId.value.trim(),
-      role: addRole.value === '' ? undefined : addRole.value,
+      userId: addUser.value,
+      role: addRole.value,
       reason: addReason.value.trim(),
     })
-    actionMessage.value = 'team.memberAdded'
-    isAddOpen.value = false
-    addUserId.value = ''
-    addRole.value = ''
-    addReason.value = ''
-    await load()
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isAddSubmitting.value = false
-  }
+    addOpen.value = false
+  }, 'team.memberAdded')
 }
-
-const ROLE_OPTIONS: Array<{
-  value: Exclude<TeamRole, 'owner'>
-  labelKey: string
-}> = [
-  { value: 'member', labelKey: 'role.member' },
-  { value: 'admin', labelKey: 'role.admin' },
-  { value: 'super_admin', labelKey: 'role.super_admin' },
-]
-
-onMounted(load)
+const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
+  {
+    key: 'account',
+    title: t('adminUsers.status'),
+    width: 100,
+    render: (row) =>
+      membersById.value.get(row.userId)?.isActive === false
+        ? h(
+            NTag,
+            { type: 'error', bordered: false, size: 'small' },
+            { default: () => t('adminUsers.suspendedTag') },
+          )
+        : '—',
+  },
+])
+const blacklistColumns = computed<DataTableColumns<BlacklistEntry>>(() => [
+  {
+    key: 'name',
+    title: t('permissions.column.user'),
+    minWidth: 180,
+    render: (row) =>
+      h(
+        RouterLink,
+        { to: `/users/${row.userId}/profile` },
+        { default: () => row.displayName || row.userId.slice(0, 8) },
+      ),
+  },
+  { key: 'reason', title: t('permissions.dialog.reason'), minWidth: 200 },
+  {
+    key: 'createdAt',
+    title: t('adminLogs.col.time'),
+    width: 170,
+    render: (row) => new Date(row.createdAt).toLocaleString(),
+  },
+  {
+    key: 'actions',
+    title: t('common.actions'),
+    width: 130,
+    render: (row) =>
+      h(ReasonAction, {
+        actionLabel: t('team.unblacklist'),
+        autoReason: t('team.reasons.unblacklist'),
+        buttonClass: 'secondary',
+        onRun: (reason: string) =>
+          run(
+            () => teamApi.unblacklistUser(domainId.value, row.userId, reason),
+            'team.unblacklisted',
+          ),
+      }),
+  },
+])
+onMounted(() => {
+  void load()
+  void loadRequests()
+})
 </script>
-
 <template>
   <section class="page team-members">
     <div class="page-heading">
-      <div>
-        <p class="eyebrow">
-          {{ $t('team.title') }}
-        </p>
-        <h1>{{ $t('team.tabs.members') }}</h1>
-      </div>
-      <button
+      <h1>{{ $t('team.tabs.members') }}</h1>
+      <NButton
         v-if="canManage"
-        class="primary"
-        type="button"
-        @click="isAddOpen = !isAddOpen"
+        type="primary"
+        @click="addOpen = true"
       >
         + {{ $t('team.addMember') }}
-      </button>
+      </NButton>
     </div>
-
-    <!-- 添加成员 -->
-    <form
-      v-if="isAddOpen"
-      class="card member-add-form"
-      @submit.prevent="addMember"
-    >
-      <label>
-        {{ $t('team.memberUserId') }}
-        <input
-          v-model="addUserId"
-          required
-          pattern="[0-9a-fA-F-]{36}"
-        >
-      </label>
-      <label>
-        {{ $t('team.memberRole') }}
-        <select v-model="addRole">
-          <option value="">{{ $t('team.roleDefault') }}</option>
-          <option
-            v-for="option in ROLE_OPTIONS"
-            :key="option.value"
-            :value="option.value"
-          >
-            {{ $t(option.labelKey) }}
-          </option>
-        </select>
-      </label>
-      <label>
-        {{ $t('team.memberReason') }}
-        <input
-          v-model="addReason"
-          maxlength="2048"
-          required
-        >
-      </label>
-      <button
-        class="primary"
-        type="submit"
-        :disabled="isAddSubmitting"
+    <section class="card team-management-panel">
+      <nav
+        class="management-tabs"
+        :aria-label="$t('team.tabs.members')"
       >
-        {{ $t('team.addMember') }}
-      </button>
-    </form>
-
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
-      {{ $t('common.loading') }}
-    </div>
-
-    <template v-else>
-      <TeamAdmissions />
-      <!-- 成员列表 -->
-      <div class="card member-list">
-        <div class="member-row member-row--head">
-          <span>{{ $t('permissions.column.user') }}</span>
-          <span>{{ $t('permissions.column.role') }}</span>
-          <span>{{ $t('common.actions') }}</span>
-        </div>
-        <div
-          v-for="member in members"
-          :key="member.userId"
-          class="member-row"
-          :class="{ 'member-row--clickable': manageable(member) }"
-          :title="manageable(member) ? $t('team.clickToAdjust') : ''"
-          @click="openMatrix(member)"
+        <button
+          :class="{ active: tab === 'members' }"
+          @click="tab = 'members'"
         >
-          <span class="member-name">
-            <RouterLink :to="`/users/${member.userId}/profile`">
-              {{ member.displayName ?? member.userId.slice(0, 8) }}
-            </RouterLink>
-            <span class="mono member-uuid">{{ member.userId.slice(0, 8) }}…</span>
-          </span>
-          <span :class="roleTagClass(member.role)">
-            {{ $t(roleLabelKey(member.role as never)) }}
-          </span>
-          <span
-            class="member-actions"
-            @click.stop
+          {{ $t('social.membersTab') }}
+        </button>
+        <button
+          :class="{ active: tab === 'requests' }"
+          @click="tab = 'requests'"
+        >
+          <NBadge
+            :value="pendingCount"
+            :max="99"
+            :show="pendingCount > 0"
           >
-            <select
-              v-if="manageable(member) && member.role !== 'owner'"
-              class="member-role-select"
-              :value="member.role"
-              @change="
-                changeRole(
-                  member,
-                  ($event.target as HTMLSelectElement).value as Exclude<
-                    TeamRole,
-                    'owner'
-                  >,
-                  t('team.reasons.changeRole'),
-                )
-              "
-            >
-              <option
-                v-for="option in ROLE_OPTIONS"
-                :key="option.value"
-                :value="option.value"
-              >
-                {{ $t(option.labelKey) }}
-              </option>
-            </select>
+            {{
+              $t('social.requestsTab')
+            }}
+          </NBadge>
+        </button>
+        <button
+          v-if="canManage"
+          :class="{ active: tab === 'blacklist' }"
+          @click="tab = 'blacklist'"
+        >
+          {{ $t('team.blacklist') }}
+        </button>
+      </nav>
+      <UserPermissionManagement
+        v-if="tab === 'members'"
+        :domain-id="domainId"
+        :users="rows"
+        :current-role="effectiveRole"
+        :current-user-id="auth.user?.id ?? ''"
+        :loading="loading"
+        :show-role-filter="false"
+        :show-local-filters="false"
+        :show-joined-at="false"
+        :extra-columns="accountColumns"
+        :min-table-width="1000"
+        @search="search"
+        @applied="load"
+      >
+        <template #filters>
+          <label class="member-search">{{ $t('common.search')
+          }}<input
+            v-model="keyword"
+            type="search"
+            maxlength="128"
+            :placeholder="$t('social.memberSearch')"
+          ></label>
+          <label>{{ $t('permissions.column.role')
+          }}<NSelect
+            v-model:value="roleFilter"
+            :options="[
+              { value: 'all', label: t('permissions.filter.allRoles') },
+              ...roles,
+            ]"
+            size="small"
+            class="role-filter"
+          /></label>
+          <NButton
+            attr-type="submit"
+            size="small"
+            :loading="loading"
+          >
+            {{
+              $t('common.search')
+            }}
+          </NButton>
+        </template>
+        <template #role="{ user }">
+          <NSelect
+            v-if="manageable(membersById.get(user.userId)!)"
+            :value="user.role"
+            :options="assignableRoles"
+            size="small"
+            :disabled="mutating"
+            @update:value="(value) => changeRole(user, value)"
+          /><NTag
+            v-else
+            size="small"
+            :bordered="false"
+          >
+            {{
+              $t(roleLabelKey(user.role))
+            }}
+          </NTag>
+        </template>
+        <template #actions="{ user }">
+          <template v-if="manageable(membersById.get(user.userId)!)">
             <ReasonAction
-              v-if="manageable(member) && member.role !== 'owner'"
               :action-label="$t('team.removeMember')"
               :auto-reason="$t('team.reasons.removeMember')"
               button-class="secondary"
-              @run="(reason) => removeMember(member, reason, false)"
+              @run="
+                (reason) =>
+                  run(
+                    () =>
+                      teamApi.removeMember(domainId, user.userId, { reason }),
+                    'team.memberRemoved',
+                  )
+              "
             />
             <ReasonAction
-              v-if="manageable(member) && member.role !== 'owner'"
               :action-label="$t('team.removeAndBlacklist')"
               :auto-reason="$t('team.reasons.blacklist')"
               button-class="danger"
-              @run="(reason) => removeMember(member, reason, true)"
+              @run="
+                (reason) =>
+                  run(
+                    () =>
+                      teamApi.removeMember(domainId, user.userId, {
+                        reason,
+                        alsoBlacklist: true,
+                      }),
+                    'team.memberRemoved',
+                  )
+              "
             />
-            <span
-              v-if="!manageable(member) && member.userId !== auth.user?.id"
-              class="muted member-locked"
-            >{{ $t('permissions.rankInsufficient') }}</span>
-          </span>
-        </div>
-      </div>
-
-      <!-- 黑名单 -->
-      <div
-        v-if="canViewBlacklist"
-        class="card member-list"
+          </template>
+        </template>
+        <template #footer>
+          <PaginationBar
+            v-model:page="page"
+            :pages="Math.max(1, Math.ceil(total / pageSize))"
+            :total="total"
+          />
+        </template>
+      </UserPermissionManagement>
+      <TeamAdmissions
+        v-else-if="tab === 'requests'"
+        @changed="changed"
+      />
+      <NDataTable
+        v-else-if="canManage"
+        :columns="blacklistColumns"
+        :data="blacklist"
+        :row-key="(row: BlacklistEntry) => row.userId"
+        :bordered="false"
+        :scroll-x="720"
+        size="small"
+      />
+    </section>
+    <NModal
+      v-model:show="addOpen"
+      preset="card"
+      :title="$t('team.addMember')"
+      :style="{ width: 'min(480px, calc(100vw - 32px))' }"
+      :mask-closable="!mutating"
+      :close-on-esc="!mutating"
+      :closable="!mutating"
+    >
+      <form
+        class="member-add-form"
+        @submit.prevent="addMember"
       >
-        <h2>{{ $t('team.blacklist') }}</h2>
-        <p
-          v-if="blacklist.length === 0"
-          class="muted"
-        >
-          {{ $t('team.blacklistEmpty') }}
-        </p>
-        <div
-          v-for="entry in blacklist"
-          :key="entry.userId"
-          class="member-row"
-        >
-          <span class="member-name">
-            {{ entry.displayName ?? entry.userId.slice(0, 8) }}
-            <span class="mono member-uuid">{{ entry.userId.slice(0, 8) }}…</span>
-          </span>
-          <span class="muted">{{ entry.reason || '—' }}</span>
-          <span class="member-actions">
-            <ReasonAction
-              :action-label="$t('team.unblacklist')"
-              :auto-reason="$t('team.reasons.unblacklist')"
-              button-class="secondary"
-              @run="(reason) => unblacklist(entry, reason)"
-            />
-          </span>
+        <label>{{ $t('permissions.column.user')
+        }}<UserPicker
+          v-model="addUser"
+          :disabled="mutating"
+        /></label>
+        <label>{{ $t('team.memberRole')
+        }}<NSelect
+          v-model:value="addRole"
+          :options="assignableRoles"
+          :disabled="mutating"
+        /></label>
+        <label>{{ $t('permissions.dialog.reason')
+        }}<textarea
+          v-model="addReason"
+          required
+          maxlength="2048"
+          rows="2"
+          :disabled="mutating"
+        />
+        </label>
+        <div class="button-row">
+          <NButton
+            attr-type="submit"
+            type="primary"
+            :loading="mutating"
+            :disabled="!addUser || !addReason.trim()"
+          >
+            {{ $t('common.confirm') }}
+          </NButton><NButton
+            :disabled="mutating"
+            @click="addOpen = false"
+          >
+            {{
+              $t('common.cancel')
+            }}
+          </NButton>
         </div>
-      </div>
-    </template>
-
-    <!-- 权限矩阵弹窗（与后台面板共用） -->
-    <PermissionMatrixDialog
-      v-model:show="isMatrixOpen"
-      :targets="
-        matrixTarget
-          ? [
-            {
-              userId: matrixTarget.userId,
-              displayName:
-                matrixTarget.displayName ?? matrixTarget.userId.slice(0, 8),
-              role: matrixTarget.role as never,
-              allowPermissions: matrixTarget.allowPermissions ?? [],
-              denyPermissions: matrixTarget.denyPermissions ?? [],
-            },
-          ]
-          : []
-      "
-      :domain-id="domainId"
-      :current-role="role"
-      @applied="load"
-    />
+      </form>
+    </NModal>
   </section>
 </template>
-
 <style scoped>
 .team-members {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-
-.member-add-form {
-  display: grid;
-  grid-template-columns: 1fr 160px 1fr auto;
-  gap: 12px;
-  align-items: end;
+.team-management-panel {
+  min-width: 0;
 }
-
+.management-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+.management-tabs button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 12px 18px;
+  border-bottom: 2px solid transparent;
+}
+.management-tabs button.active {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.management-tabs button:hover {
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+.team-management-panel :deep(.user-permission-management),
+.team-management-panel :deep(.team-admissions) {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.member-search {
+  flex: 1 1 240px;
+}
+.member-search input {
+  width: 100%;
+  padding: 6px 10px;
+  box-sizing: border-box;
+}
+.role-filter {
+  min-width: 150px;
+}
+.member-add-form,
 .member-add-form label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
+  gap: 10px;
 }
-
-.member-list {
-  display: flex;
-  flex-direction: column;
+.member-add-form {
+  gap: 16px;
 }
-
-.member-row {
-  display: grid;
-  grid-template-columns: 1fr 120px minmax(240px, auto);
-  gap: 12px;
-  align-items: center;
-  padding: 10px 16px;
-  border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent);
-  font-size: 14px;
-}
-
-.member-row:last-child {
-  border-bottom: none;
-}
-
-.member-row--head {
-  font-weight: 600;
-  font-size: 12px;
-  background: color-mix(in srgb, currentColor 5%, transparent);
-}
-
-.member-row--clickable {
-  cursor: pointer;
-}
-
-.member-row--clickable:hover {
-  background: color-mix(in srgb, currentColor 4%, transparent);
-}
-
-.member-name {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-
-.member-uuid {
-  font-size: 11px;
-  color: #9aa4b2;
-}
-
-.member-role {
-  font-size: 12px;
-  padding: 2px 10px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-  white-space: nowrap;
-}
-
-.member-role--owner {
-  color: #b8860b;
-  border-color: #b8860b;
-  background: color-mix(in srgb, #e8b93e 12%, transparent);
-}
-
-.member-role--super_admin {
-  color: #e5484d;
-  border-color: #e5484d;
-}
-
-.member-role--admin {
-  color: #4c6ef5;
-  border-color: #4c6ef5;
-}
-
-.member-actions {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.member-role-select {
-  font-size: 13px;
-  padding: 2px 6px;
-}
-
-.member-locked {
-  font-size: 12px;
-}
-
-.member-danger {
-  color: #e5484d;
+@media (max-width: 600px) {
+  .management-tabs button {
+    padding: 10px;
+  }
 }
 </style>

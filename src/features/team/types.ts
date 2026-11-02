@@ -28,6 +28,7 @@ export type TeamMember = {
   userId: string
   role: TeamRole
   displayName?: string
+  isActive?: boolean
 }
 
 export type TeamListScope = 'all' | 'joined' | 'owned'

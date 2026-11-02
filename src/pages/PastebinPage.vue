@@ -27,7 +27,7 @@ onMounted(() => load(1))
 <template>
   <section class="page pastebin-page">
     <div class="page-heading">
-      <h1>Pastebin</h1>
+      <h1>{{ $t('nav.pastebin') }}</h1>
       <RouterLink
         class="primary"
         to="/pastebin/new"

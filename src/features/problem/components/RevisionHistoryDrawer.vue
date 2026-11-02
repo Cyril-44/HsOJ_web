@@ -358,6 +358,16 @@ function turn(delta: number) {
   background: var(--primary-soft);
   color: var(--primary);
 }
+.history-list > button {
+  transition:
+    background-color 140ms,
+    box-shadow 140ms;
+}
+.history-list > button:hover,
+.history-list > button:focus-visible {
+  background: var(--primary-soft);
+  box-shadow: inset 3px 0 var(--primary);
+}
 .history-list small {
   opacity: 0.65;
 }

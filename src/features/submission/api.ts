@@ -50,7 +50,11 @@ export const submissionApi = {
     ),
   updateSharing: (
     id: string,
-    payload: { expectedVersion: number; isPublic: boolean; isOpenSource: boolean },
+    payload: {
+      expectedVersion: number
+      isPublic: boolean
+      isOpenSource: boolean
+    },
   ) =>
     unwrapResponse<SubmissionSharing>(
       http.patch(`/submissions/${encodeURIComponent(id)}/sharing`, payload),
@@ -115,6 +119,7 @@ export const submissionApi = {
   uploadTemporaryFiles: (
     files: File[],
     urls: { url: string; name?: string }[] = [],
+    onProgress?: (percent: number | null) => void,
   ) => {
     const form = new FormData()
     for (const file of files) form.append('files', file, file.name)
@@ -123,6 +128,10 @@ export const submissionApi = {
       http.post('/submissions/temporary/files', form, {
         headers: { 'Content-Type': undefined },
         timeout: 0,
+        onUploadProgress: ({ loaded, total }) =>
+          onProgress?.(
+            total ? Math.min(100, Math.round((loaded * 100) / total)) : null,
+          ),
       }),
     )
   },

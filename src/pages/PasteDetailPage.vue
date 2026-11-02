@@ -130,7 +130,7 @@ function toggleHistory() {
   >
     <div class="page-heading">
       <RouterLink to="/pastebin">
-        ← Pastebin
+        ← {{ $t('nav.pastebin') }}
       </RouterLink>
       <h1>{{ id ? `#${id.slice(0, 8)}` : $t('social.newPaste') }}</h1>
       <span
@@ -291,6 +291,16 @@ function toggleHistory() {
 .history-row time {
   color: var(--muted);
   font-size: 11px;
+}
+.history-row {
+  transition:
+    background-color 140ms,
+    box-shadow 140ms;
+}
+.history-row:hover,
+.history-row:focus-visible {
+  background: var(--primary-soft);
+  box-shadow: inset 3px 0 var(--primary);
 }
 .paste-body {
   min-width: 0;

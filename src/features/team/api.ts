@@ -41,10 +41,22 @@ export const teamApi = {
     unwrapResponse<TeamProfile>(http.patch(`/teams/${teamId}`, payload)),
 
   /** 成员富列表：{userId, role, displayName}。 */
-  members: (teamId: string) =>
-    unwrapResponse<{ items: TeamMember[] }>(
-      http.get(`/teams/${teamId}/members`),
-    ),
+  members: (
+    teamId: string,
+    query: {
+      q?: string
+      role?: TeamMember['role']
+      page?: number
+      pageSize?: number
+    } = {},
+    signal?: AbortSignal,
+  ) =>
+    unwrapResponse<{
+      items: TeamMember[]
+      total: number
+      page: number
+      pageSize: number
+    }>(http.get(`/teams/${teamId}/members`, { params: query, signal })),
 
   addMember: (teamId: string, payload: TeamMemberAddRequest) =>
     unwrapResponse<{ userId: string; role: TeamMember['role'] }>(

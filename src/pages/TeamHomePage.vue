@@ -41,7 +41,7 @@ const canEditProfile = computed(
 async function loadCount() {
   try {
     const list = await teamApi.members(domainId.value)
-    memberCount.value = list.items.length
+    memberCount.value = list.total
   } catch {
     memberCount.value = null
   }

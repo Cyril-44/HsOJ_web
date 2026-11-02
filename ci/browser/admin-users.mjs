@@ -36,6 +36,8 @@ try {
         (!url.searchParams.has('role') || user.role === url.searchParams.get('role')) &&
         (!url.searchParams.has('active') || user.isActive === (url.searchParams.get('active') === 'true')))
       data = { items: filtered.slice((page - 1) * 50, page * 50), total: filtered.length, page, pageSize: 50 }
+    } else if (path.endsWith('/password') && method === 'PATCH') {
+      const body=request.postDataJSON();assert.equal(body.newPassword,'new-password-fixture');assert(body.reason.trim());writes.push({path,body});data={passwordChanged:true}
     } else if (path.startsWith('/admin/users/') && method === 'PATCH') {
       const body = request.postDataJSON(), user = users.find(user => path.endsWith(user.id))
       assert(user && user.id !== actor.id)
@@ -101,6 +103,17 @@ try {
   await accountDialog.waitFor({ state: 'hidden' })
   await row('Reader').getByRole('button', { name: '解封', exact: true }).waitFor()
   assert.equal(writes[1].body.isActive, false)
+
+  await row('Reader').getByRole('button',{name:'修改密码',exact:true}).click()
+  await accountDialog.getByLabel('新密码',{exact:true}).fill('new-password-fixture')
+  await accountDialog.getByLabel('确认新密码',{exact:true}).fill('does-not-match')
+  await accountDialog.locator('textarea').fill('User requested password recovery')
+  assert(await accountDialog.getByRole('button',{name:'确定',exact:true}).isDisabled())
+  await accountDialog.getByRole('alert').filter({hasText:'两次输入的密码不一致'}).waitFor()
+  await accountDialog.getByLabel('确认新密码',{exact:true}).fill('new-password-fixture')
+  await accountDialog.getByRole('button',{name:'确定',exact:true}).click()
+  await accountDialog.waitFor({state:'hidden'})
+  assert.equal(writes.filter(write=>write.path.endsWith('/password')).length,1)
 
   // Reset is a prepared draft requiring confirmation, followed by a refreshed row.
   await row('Reader').getByRole('checkbox').click()

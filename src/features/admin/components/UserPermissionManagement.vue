@@ -42,6 +42,8 @@ const props = withDefaults(
     currentUserId?: string
     loading?: boolean
     showRoleFilter?: boolean
+    showLocalFilters?: boolean
+    showJoinedAt?: boolean
     extraColumns?: DataTableColumns<AdminUserRow>
     minTableWidth?: number
   }>(),
@@ -49,6 +51,8 @@ const props = withDefaults(
     currentUserId: '',
     loading: false,
     showRoleFilter: true,
+    showLocalFilters: true,
+    showJoinedAt: true,
     extraColumns: () => [],
     minTableWidth: 720,
   },
@@ -138,8 +142,10 @@ function disabledReason(row: AdminUserRow): string {
   return ''
 }
 
-const canManageAnyone = computed(() =>
-  outranks(props.currentRole, MIN_ROLE_FOR_PERMISSION_MANAGEMENT),
+const canManageAnyone = computed(
+  () =>
+    props.currentRole === MIN_ROLE_FOR_PERMISSION_MANAGEMENT ||
+    outranks(props.currentRole, MIN_ROLE_FOR_PERMISSION_MANAGEMENT),
 )
 
 /* -------------------------------- 表格 ---------------------------------- */
@@ -221,12 +227,16 @@ const columns = computed<DataTableColumns<AdminUserRow>>(() => [
       ),
   },
   ...props.extraColumns,
-  {
-    title: t('permissions.column.joinedAt'),
-    key: 'joinedAt',
-    width: 130,
-    render: (row) => formatJoined(row.joinedAt),
-  },
+  ...(props.showJoinedAt
+    ? [
+        {
+          title: t('permissions.column.joinedAt'),
+          key: 'joinedAt',
+          width: 130,
+          render: (row: AdminUserRow) => formatJoined(row.joinedAt),
+        },
+      ]
+    : []),
   {
     title: t('permissions.column.status'),
     key: 'status',
@@ -269,7 +279,7 @@ const columns = computed<DataTableColumns<AdminUserRow>>(() => [
   {
     title: t('common.actions'),
     key: 'actions',
-    width: slots.actions ? 210 : 120,
+    width: slots.actions ? 320 : 120,
     render: (row) => {
       const button = h(
         NButton,
@@ -331,7 +341,7 @@ function onApplied() {
           class="permission-select"
         />
       </label>
-      <label>
+      <label v-if="showLocalFilters">
         {{ $t('permissions.filter.joinedAt') }}
         <NDatePicker
           v-model:value="joinedRange"
@@ -340,7 +350,7 @@ function onApplied() {
           clearable
         />
       </label>
-      <label>
+      <label v-if="showLocalFilters">
         {{ $t('permissions.filter.status') }}
         <NSelect
           v-model:value="statusFilter"

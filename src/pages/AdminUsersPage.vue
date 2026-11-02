@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, h, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { NButton, NModal, NSelect, NTag, type DataTableColumns } from 'naive-ui'
+import {
+  NButton,
+  NInput,
+  NModal,
+  NSelect,
+  NTag,
+  type DataTableColumns,
+} from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { siteAdminApi } from '../features/admin/api'
 import type { AdminUserRow, SiteAdminUser } from '../features/admin/types'
@@ -84,12 +91,18 @@ async function load() {
 
 const dialog = ref<{
   user: SiteAdminUser
-  kind: 'role' | 'isActive'
+  kind: 'role' | 'isActive' | 'password'
   nextRole?: SiteRole
   nextActive?: boolean
 } | null>(null)
 const dialogTitleId = useId()
 const reason = ref('')
+const newPassword = ref(''),
+  confirmPassword = ref('')
+watch(dialog, () => {
+  newPassword.value = ''
+  confirmPassword.value = ''
+})
 const isSubmitting = ref(false)
 const dialogError = useNotificationMessage('error')
 const isSelf = (id: string) => id === auth.user?.id
@@ -111,13 +124,38 @@ function toggleActive(userId: string) {
 }
 
 const canSubmit = computed(
-  () => !isSubmitting.value && reason.value.trim().length > 0,
+  () =>
+    !isSubmitting.value &&
+    reason.value.trim().length > 0 &&
+    (dialog.value?.kind !== 'password' ||
+      (new TextEncoder().encode(newPassword.value).length >= 12 &&
+        new TextEncoder().encode(newPassword.value).length <= 72 &&
+        newPassword.value === confirmPassword.value)),
 )
+function changePassword(userId: string) {
+  const user = usersById.value.get(userId)
+  if (!user || isSelf(userId)) return
+  reason.value = ''
+  dialogError.value = ''
+  dialog.value = { user, kind: 'password' }
+}
 async function submitPatch() {
   if (!dialog.value || !canSubmit.value) return
   isSubmitting.value = true
   dialogError.value = ''
   try {
+    if (dialog.value.kind === 'password') {
+      await siteAdminApi.setPassword(
+        dialog.value.user.id,
+        newPassword.value,
+        reason.value.trim(),
+      )
+      actionMessage.value = t('adminUsers.passwordUpdated', {
+        name: dialog.value.user.displayName,
+      })
+      dialog.value = null
+      return
+    }
     const payload =
       dialog.value.kind === 'role'
         ? { role: dialog.value.nextRole, reason: reason.value.trim() }
@@ -250,9 +288,7 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
           size="small"
           :loading="isLoading"
         >
-          {{
-            $t('common.search')
-          }}
+          {{ $t('common.search') }}
         </NButton>
       </template>
       <template #role="{ user }">
@@ -266,6 +302,13 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
         />
       </template>
       <template #actions="{ user }">
+        <NButton
+          size="small"
+          :disabled="isSelf(user.userId) || isSubmitting"
+          @click="changePassword(user.userId)"
+        >
+          {{ $t('adminUsers.resetPassword') }}
+        </NButton>
         <NButton
           size="small"
           :type="usersById.get(user.userId)?.isActive ? 'error' : 'default'"
@@ -320,9 +363,11 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
                   (option) => option.value === dialog?.nextRole,
                 )?.label,
               })
-              : dialog.nextActive
-                ? $t('adminUsers.activate')
-                : $t('adminUsers.suspend')
+              : dialog.kind === 'password'
+                ? $t('adminUsers.resetPassword')
+                : dialog.nextActive
+                  ? $t('adminUsers.activate')
+                  : $t('adminUsers.suspend')
           }}
           · {{ dialog.user.displayName }}
         </h2>
@@ -332,6 +377,43 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
         >
           {{ $t('adminUsers.suspendHint') }}
         </p>
+        <template v-if="dialog.kind === 'password'">
+          <p class="muted">
+            {{ $t('adminUsers.passwordHint') }}
+          </p>
+          <label class="admin-reason">
+            {{ $t('adminUsers.newPassword') }}
+            <NInput
+              v-model:value="newPassword"
+              type="password"
+              autocomplete="new-password"
+              show-password-on="click"
+              :input-props="{ 'aria-label': t('adminUsers.newPassword') }"
+              :disabled="isSubmitting"
+            />
+          </label>
+          <label class="admin-reason">
+            {{ $t('adminUsers.confirmPassword') }}
+            <NInput
+              v-model:value="confirmPassword"
+              type="password"
+              autocomplete="new-password"
+              show-password-on="click"
+              :input-props="{ 'aria-label': t('adminUsers.confirmPassword') }"
+              :status="
+                confirmPassword && confirmPassword !== newPassword
+                  ? 'error'
+                  : undefined
+              "
+              :disabled="isSubmitting"
+            />
+          </label>
+          <span
+            v-if="confirmPassword && confirmPassword !== newPassword"
+            role="alert"
+            class="password-mismatch"
+          >{{ $t('adminUsers.passwordMismatch') }}</span>
+        </template>
         <label class="admin-reason">
           {{ $t('permissions.dialog.reason') }}
           <textarea
@@ -354,9 +436,7 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
             :disabled="isSubmitting"
             @click="dialog = null"
           >
-            {{
-              $t('common.cancel')
-            }}
+            {{ $t('common.cancel') }}
           </NButton>
         </div>
       </div>
@@ -396,5 +476,9 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
   flex-direction: column;
   gap: 4px;
   font-size: 14px;
+}
+.password-mismatch {
+  color: var(--danger);
+  font-size: 13px;
 }
 </style>

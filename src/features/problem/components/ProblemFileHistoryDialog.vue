@@ -204,6 +204,16 @@ nav > button.active {
   background: var(--primary-soft);
   color: var(--primary);
 }
+nav > button {
+  transition:
+    background-color 140ms,
+    box-shadow 140ms;
+}
+nav > button:hover,
+nav > button:focus-visible {
+  background: var(--primary-soft);
+  box-shadow: inset 3px 0 var(--primary);
+}
 .file-list,
 .file-changes {
   padding: 0;

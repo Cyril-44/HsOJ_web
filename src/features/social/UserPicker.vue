@@ -8,12 +8,14 @@ const props = defineProps<{
   modelValue: string
   disabled?: boolean
   selectedLabel?: string
+  excludeIds?: string[]
 }>()
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
 const options = ref<{ label: string; value: string }[]>([])
 const loading = ref(false)
 const shownOptions = computed(() =>
   props.modelValue &&
+  !props.excludeIds?.includes(props.modelValue) &&
   !options.value.some((item) => item.value === props.modelValue)
     ? [
         {
@@ -47,7 +49,10 @@ async function load(q: string, version: number) {
     })
     if (version === generation)
       options.value = page.items
-        .filter((user) => user.isActive !== false)
+        .filter(
+          (user) =>
+            user.isActive !== false && !props.excludeIds?.includes(user.id),
+        )
         .map((user) => ({ value: user.id, label: user.displayName }))
   } catch (cause) {
     if (version === generation) error.value = getApiErrorMessage(cause)

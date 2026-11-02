@@ -32,6 +32,10 @@ export const adminLogApi = {
 
 /** 站点用户目录与管理（openapi /admin/users，平台管理员 + 静默 v3 验证）。 */
 export const siteAdminApi = {
+  setPassword: (userId: string, newPassword: string, reason: string) =>
+    unwrapResponse<{ passwordChanged: boolean }>(
+      http.patch(`/admin/users/${userId}/password`, { newPassword, reason }),
+    ),
   users: (
     query: {
       q?: string

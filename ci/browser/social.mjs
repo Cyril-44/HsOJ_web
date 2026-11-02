@@ -4,6 +4,7 @@ import { chromium } from 'playwright'
 const base=process.env.SMOKE_URL;assert(base)
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`
 const now='2026-11-02T06:00:00Z', owner={id:id(1),displayName:'Owner',role:'user',isActive:true}
+let emptyChat=false
 let viewer=false,viewerId=id(2),paste,versions=[],failSend=false,sequence=1
 const team={id:id(10),name:'Admission team',kind:'team',ownerId:owner.id,isPublic:true,joinType:'invite'}
 let members=[{userId:owner.id,displayName:'Owner',role:'owner'}],requests=[{id:id(20),userId:id(2),displayName:'Alice',message:'First application',status:'pending',createdAt:now}],invitations=[]
@@ -29,7 +30,7 @@ try{
   else if(path==='/domains/0/me')data={domainId:'0',isMember:true,role:'member',allowPermissions:[],denyPermissions:[]}
   else if(path===`/domains/${team.id}`)data=team
   else if(path===`/domains/${team.id}/me`){const member=members.find(item=>item.userId===currentUser().id);data={domainId:team.id,isMember:!!member,role:member?.role??null,allowPermissions:[],denyPermissions:[]}}
-  else if(path==='/users')data={items:[{...owner,id:id(2),displayName:'Alice'},{...owner,id:id(3),displayName:'Cara'}],total:2,page:1,pageSize:20}
+  else if(path==='/users')data={items:[owner,{...owner,id:id(2),displayName:'Alice'},{...owner,id:id(3),displayName:'Cara'}],total:3,page:1,pageSize:20}
   else if(path==='/pastes'&&method==='GET')data={items:paste?[{...paste,body:paste.body.slice(0,120)}]:[],total:paste?1:0,page:1,pageSize:30}
   else if(path==='/pastes'||path===`/pastes/${id(40)}`&&method==='PATCH'){
    const body=request.postDataJSON();writes.push({path,body})
@@ -45,14 +46,14 @@ try{
    await liveGate;liveSent=true
    return route.fulfill({contentType:'text/event-stream',body:'event: chat.changed\ndata: {"notice":"new"}\n\n'})
   }
-  else if(path==='/chat/conversations')data={items:[conversation()],total:1,page:1,pageSize:30}
-  else if(path===`/chat/conversations/with/${id(2)}`)data=conversation()
+  else if(path==='/chat/conversations')data={items:emptyChat?[]:[conversation()],total:emptyChat?0:1,page:1,pageSize:30}
+  else if(path===`/chat/conversations/with/${id(2)}`)data=emptyChat?null:conversation()
   else if(path===`/chat/conversations/${id(11)}/messages`){const q=url.searchParams.get('q')??'';data={items:[...messages].reverse().filter(item=>item.body.toLowerCase().includes(q.toLowerCase())),nextBefore:0}}
   else if(path==='/chat/messages'){
    const body=request.postDataJSON();writes.push({path,body});if(failSend){failSend=false;return failure(503,'fixture_send_failed')}
    data={id:id(60+ ++sequence),conversationId:id(11),sequence,senderId:owner.id,clientId:body.clientId,body:body.body,createdAt:now};messages.push(data)
   }
-  else if(path===`/teams/${team.id}/members`)data={items:members}
+  else if(path===`/teams/${team.id}/members`)data={items:members,total:members.length,page:1,pageSize:50}
   else if(path===`/teams/${team.id}/blacklist`)data={items:[]}
   else if(path===`/teams/${team.id}`&&method==='PATCH'){const body=request.postDataJSON();writes.push({path,body});Object.assign(team,body);data=team}
   else if(path===`/teams/${team.id}/join-requests`){const status=url.searchParams.get('status')??'pending';const items=requests.filter(item=>item.status===status);data={items,total:items.length,page:1,pageSize:30}}
@@ -87,7 +88,16 @@ try{
  viewer=true;await page.reload();await page.locator('.paste-body h1').waitFor();assert.equal(await page.getByRole('button',{name:'编辑',exact:true}).count(),0)
  console.log('PASS Pastebin private creation, Markdown editing, public switch, immutable history restore confirmation and owner-only controls')
 
- viewer=false;await page.goto(`${base}/chat?user=${id(2)}`);try{await page.locator('.chat-message').getByText('Offline hello',{exact:true}).waitFor()}catch(error){console.error({errors,widget:await page.locator('vue-advanced-chat').evaluate(element=>({text:element.shadowRoot?.textContent?.slice(-2000),html:element.shadowRoot?.innerHTML.slice(-4000),attributes:[...element.attributes].map(item=>[item.name,item.value])}))});await page.screenshot({path:'/tmp/hsoj-chat-widget-debug.png',fullPage:true});throw error}
+ viewer=false;emptyChat=true;await page.goto(`${base}/chat?user=${id(2)}`)
+ await page.getByRole('heading',{name:'聊天',exact:true}).waitFor()
+ await page.getByText('暂无会话，搜索用户开始聊天',{exact:true}).waitFor()
+ await page.getByText('暂无消息',{exact:true}).waitFor()
+ await page.locator('vue-advanced-chat .vac-loader-wrapper:visible').waitFor({state:'hidden'})
+ await page.locator('.conversation-list .n-base-selection').click()
+ await page.locator('.n-base-select-option').filter({hasText:/^Alice$/}).waitFor()
+ assert.equal(await page.locator('.n-base-select-option').filter({hasText:/^Owner$/}).count(),0,'the user picker must exclude the signed-in user')
+ await page.keyboard.press('Escape')
+ emptyChat=false;await page.goto(`${base}/chat?user=${id(2)}`);try{await page.locator('.chat-message').getByText('Offline hello',{exact:true}).waitFor()}catch(error){console.error({errors,widget:await page.locator('vue-advanced-chat').evaluate(element=>({text:element.shadowRoot?.textContent?.slice(-2000),html:element.shadowRoot?.innerHTML.slice(-4000),attributes:[...element.attributes].map(item=>[item.name,item.value])}))});await page.screenshot({path:'/tmp/hsoj-chat-widget-debug.png',fullPage:true});throw error}
  await page.locator('.cm-content').fill('**Unsent draft**')
  messages.push({id:id(61),conversationId:id(11),sequence:++sequence,senderId:id(2),clientId:id(62),body:'Live arrival',createdAt:now});releaseLive()
  await page.locator('.chat-message').getByText('Live arrival',{exact:true}).waitFor();assert.match(await page.locator('.cm-content').innerText(),/Unsent draft/)
@@ -101,11 +111,11 @@ try{
  await page.setViewportSize({width:390,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:'/tmp/hsoj-chat-mobile.png',fullPage:true})
  console.log('PASS offline chat history, live invalidation without losing a draft, idempotent send retry, server search and mobile layout')
 
- await page.setViewportSize({width:1440,height:1000});await page.goto(`${base}/team/${team.id}/members`);const admissions=page.locator('.team-admissions')
+ await page.setViewportSize({width:1440,height:1000});await page.goto(`${base}/team/${team.id}/members`);await page.getByRole('button',{name:/申请与邀请/}).click();const admissions=page.locator('.team-admissions')
  await admissions.locator('.application-row').waitFor();await admissions.getByRole('button',{name:'拒绝一次',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.team-admissions .application-row'))
  viewer=true;await page.goto(`${base}/team/${team.id}/home`);await page.locator('.team-join input').fill('Second application');await page.getByRole('button',{name:'申请加入',exact:true}).click();await page.getByRole('button',{name:'等待审批',exact:true}).waitFor()
- viewer=false;await page.goto(`${base}/team/${team.id}/members`);await admissions.locator('.application-row').waitFor();await admissions.getByRole('button',{name:'批准',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.team-admissions .application-row'));assert(members.some(item=>item.userId===id(2)))
- requests.push({id:id(22),userId:id(3),displayName:'Cara',status:'pending',createdAt:now});await page.reload();await admissions.getByRole('button',{name:'永久拉黑',exact:true}).click()
+ viewer=false;await page.goto(`${base}/team/${team.id}/members`);await page.getByRole('button',{name:/申请与邀请/}).click();await admissions.locator('.application-row').waitFor();await admissions.getByRole('button',{name:'批准',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.team-admissions .application-row'));assert(members.some(item=>item.userId===id(2)))
+ requests.push({id:id(22),userId:id(3),displayName:'Cara',status:'pending',createdAt:now});await page.reload();await page.getByRole('button',{name:/申请与邀请/}).click();await admissions.getByRole('button',{name:'永久拉黑',exact:true}).click()
  const ban=page.getByRole('dialog',{name:'永久拉黑',exact:true});await ban.getByRole('button',{name:'取消',exact:true}).click();assert.equal(requests.at(-1).status,'pending')
  await admissions.getByRole('button',{name:'永久拉黑',exact:true}).click();await ban.getByRole('button',{name:'确定',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.team-admissions .application-row'));assert.equal(requests.at(-1).status,'blocked')
  await admissions.locator('summary').click();await admissions.getByRole('button',{name:'创建邀请链接',exact:true}).click();await admissions.locator('.invitation-row a').waitFor();assert.equal(await admissions.locator('.invitation-row a').getAttribute('href'),`${base}/team-invitations/${id(50)}`)

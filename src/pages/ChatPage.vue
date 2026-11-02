@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   chatApi,
@@ -31,6 +31,12 @@ const messages = ref<Message[]>([]),
   sending = ref(false),
   online = ref(false)
 const error = useNotificationMessage('error')
+const visibleConversations = computed(
+  () =>
+    conversations.value?.items.filter(
+      (item) => item.peerId !== auth.user?.id,
+    ) ?? [],
+)
 const controller = new AbortController()
 let generation = 0,
   refreshRunning = false,
@@ -89,7 +95,12 @@ async function selectPeer() {
   before.value = null
   query.value = ''
   appliedQuery.value = ''
-  if (!peer.value) return
+  loading.value = false
+  if (!peer.value || peer.value === auth.user?.id) {
+    peer.value = ''
+    return
+  }
+  loading.value = true
   try {
     const item = await chatApi.withPeer(peer.value)
     if (run !== generation || controller.signal.aborted) return
@@ -97,6 +108,8 @@ async function selectPeer() {
     await loadMessages()
   } catch (cause) {
     if (run === generation) error.value = getApiErrorMessage(cause)
+  } finally {
+    if (run === generation) loading.value = false
   }
 }
 async function refresh() {
@@ -161,6 +174,7 @@ function search() {
   void loadMessages()
 }
 function chooseUser(id: string) {
+  if (id === auth.user?.id) return
   void router.replace({ query: id ? { user: id } : {} })
 }
 watch(
@@ -187,7 +201,7 @@ onMounted(() => {
 <template>
   <section class="page chat-page">
     <div class="page-heading">
-      <h1>Chat</h1>
+      <h1>{{ $t('nav.chat') }}</h1>
       <span
         class="connection-state"
         :class="{ online }"
@@ -201,10 +215,11 @@ onMounted(() => {
           :model-value="peer"
           :selected-label="current?.peerName"
           :disabled="sending"
+          :exclude-ids="auth.user ? [auth.user.id] : []"
           @update:model-value="chooseUser"
         />
         <button
-          v-for="item in conversations?.items"
+          v-for="item in visibleConversations"
           :key="item.id"
           class="conversation-row"
           :class="{ active: item.peerId === peer }"
@@ -212,6 +227,12 @@ onMounted(() => {
         >
           <strong>{{ item.peerName }}</strong><span>{{ item.preview }}</span><time>{{ new Date(item.updatedAt).toLocaleString() }}</time>
         </button>
+        <p
+          v-if="conversations && !visibleConversations.length"
+          class="empty-conversations"
+        >
+          {{ $t('social.noConversations') }}
+        </p>
         <PaginationBar
           v-if="conversations"
           :page="conversations.page"
@@ -238,9 +259,7 @@ onMounted(() => {
           <template #header>
             <header class="chat-heading">
               <RouterLink :to="`/users/${peer}/profile`">
-                {{
-                  current?.peerName || peer.slice(0, 8)
-                }}
+                {{ current?.peerName || peer.slice(0, 8) }}
               </RouterLink>
               <form @submit.prevent="search">
                 <input
@@ -309,6 +328,20 @@ onMounted(() => {
 .conversation-row.active {
   background: var(--surface-muted);
   color: var(--primary);
+}
+.conversation-row {
+  transition:
+    background-color 140ms,
+    box-shadow 140ms;
+}
+.conversation-row:hover,
+.conversation-row:focus-visible {
+  background: var(--primary-soft);
+  box-shadow: inset 3px 0 var(--primary);
+}
+.empty-conversations {
+  color: var(--muted);
+  padding: 12px 8px;
 }
 .conversation-row span {
   overflow: hidden;

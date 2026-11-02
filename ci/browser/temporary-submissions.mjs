@@ -12,6 +12,8 @@ const view = n => ({id:id(n),userId:user.id,problemId:id(4),problemSlug:'sorting
 const temporary = {...view(20),temporary:true,problemId:id(0),problemSlug:'',source:'int main(){}',canRejudge:true}
 const importedCode = 'int main(){}\n//' + 'original-code'.repeat(150) + 'FILE-IMPORT-TAIL'
 const requests = [], posts = [], uploads = [], errors = []
+let releaseLink,linkStarted
+const linkReady=new Promise(resolve=>{linkStarted=resolve}),linkGate=new Promise(resolve=>{releaseLink=resolve})
 let failTemporary = true, failUpload = true
 const browser = await chromium.launch({headless:true})
 try {
@@ -35,6 +37,7 @@ try {
   else if(path==='/submissions/temporary/files') {
     const form=await new Response(request.postDataBuffer(),{headers:{'Content-Type':request.headers()['content-type']}}).formData()
     const files=form.getAll('files')
+    if(form.has('urls')) {linkStarted();await linkGate}
     const imported = form.has('urls') ? [{name:'checker.cpp',bytes:Buffer.from('int main(){}')}] : await Promise.all(files.map(async file=>({name:file.name,bytes:Buffer.from(await file.arrayBuffer())})))
     if(failUpload) {failUpload=false;await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'unavailable',message:'Fixture upload retry'}})});return}
     uploads.push({files:imported,headers:request.headers(),urls:form.has('urls')?JSON.parse(form.get('urls')):[]})
@@ -80,7 +83,16 @@ try {
  await page.waitForFunction(()=>!document.querySelector('.temporary-workspace button[type=submit]').disabled)
  await page.getByRole('button',{name:'从链接上传',exact:true}).click()
  await page.locator('.temporary-link-dialog textarea').fill('https://zip4.tempfilestorage.link/public/fixture/checker.cpp')
+ assert.equal(await page.locator('.file-host-links a').count(),5)
+ assert.equal(await page.locator('.file-host-links a').filter({hasText:'tmpfile.link'}).getAttribute('href'),'https://tmpfile.link/')
  await page.getByRole('button',{name:'导入文件',exact:true}).click()
+ await linkReady
+ await page.getByRole('progressbar',{name:'文件导入进度',exact:true}).waitFor()
+ await page.getByText('正在从链接下载并导入文件，请稍候…',{exact:true}).waitFor()
+ assert(await page.locator('.temporary-link-dialog textarea').isDisabled())
+ await page.screenshot({path:'/tmp/hsoj-temporary-link-progress.png',fullPage:true,animations:'disabled'})
+ releaseLink()
+
  await page.getByText('checker.cpp',{exact:true}).first().waitFor()
  await page.locator('.temporary-link-dialog').waitFor({state:'hidden'})
  assert.match(await page.locator('.comparison-label').innerText(),/特殊/)

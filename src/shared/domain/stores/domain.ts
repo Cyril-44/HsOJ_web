@@ -118,7 +118,7 @@ export const useDomainStore = defineStore('domain', () => {
           profiles.value[domainId]
             ? Promise.resolve(profiles.value[domainId])
             : ensureProfile(domainId),
-          teamApi.members(domainId).catch(() => null),
+          teamApi.members(domainId, { q: userId, pageSize: 1 }).catch(() => null),
         ])
         let role: DomainRole = 'guest'
         if (profile?.ownerId === userId) role = 'owner'

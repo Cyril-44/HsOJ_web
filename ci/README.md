@@ -1,5 +1,10 @@
 # 持续验证
 
+`team-members.mjs` 覆盖后台样式的团队成员表格、服务端搜索/分页、角色变更、
+本人/等级限制、搜索添加成员弹窗及窄屏布局。`admin-users.mjs` 验证修改密码时
+两次输入一致、原因必填和独立凭据请求。`social.mjs` 覆盖中文导航、空会话结束加载、
+联系人排除自己；`temporary-submissions.mjs` 延迟链接导入，确认站点指引和等待进度条。
+
 `bash ci/browser/run.sh ci/browser/social.mjs` 使用本地 API 和 SSE fixture 验证：
 Pastebin 的 Markdown 编辑、两种可见性、所有者编辑与历史恢复确认；聊天离线历史、
 实时更新保留草稿、发送失败后复用消息 UUID、服务端搜索和窄屏布局；团队申请、

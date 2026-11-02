@@ -19,6 +19,7 @@ import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
 const { t } = useI18n(),
   auth = useAuthStore(),
   store = useDomainStore()
+const emit = defineEmits<{ changed: [] }>()
 const { domainId, role, profile } = useDomain()
 const canManage = computed(
   () =>
@@ -55,6 +56,7 @@ async function run(action: () => Promise<unknown>) {
   try {
     await action()
     await Promise.all([loadRequests(), loadInvitations()])
+    if (!disposed) emit('changed')
   } catch (cause) {
     if (!disposed) error.value = getApiErrorMessage(cause)
   } finally {
