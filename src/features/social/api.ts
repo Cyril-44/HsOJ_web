@@ -162,6 +162,7 @@ export async function listenChat(
   connection: (online: boolean) => void,
 ) {
   let delay = 500
+  let refreshed = false
   while (!signal.aborted) {
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
     try {
@@ -174,10 +175,11 @@ export async function listenChat(
           Accept: 'text/event-stream',
         },
       })
-      if (response.status === 401 && token) {
+      if (response.status === 401 && token && !refreshed) {
         await response.body?.cancel()
         await refreshAccessToken(token)
-        throw new Error('reconnect')
+        refreshed = true
+        continue
       }
       if (
         !response.ok ||
@@ -188,6 +190,7 @@ export async function listenChat(
         throw new Error('offline')
       }
       connection(true)
+      refreshed = false
       delay = 500
       reader = response.body.getReader()
       const decoder = new SubmissionEventDecoder()
@@ -201,12 +204,14 @@ export async function listenChat(
       }
     } catch {
       /* Offline history remains usable; reconnect without losing drafts. */
+      if (!signal.aborted) connection(false)
     } finally {
       await reader?.cancel().catch(() => undefined)
       reader?.releaseLock()
     }
     if (signal.aborted) break
-    connection(false)
+    // The server closes healthy streams periodically for fresh authentication.
+    // A clean EOF reconnects silently; a failed connection reports offline.
     await new Promise<void>((resolve) => {
       const abort = () => {
         clearTimeout(timer)

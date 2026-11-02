@@ -14,8 +14,8 @@ export default {
     history: '历史记录',
     restorePaste:
       '确认将此版本的 Markdown 恢复为新修订？当前公开设置保持不变。',
-    online: '在线',
-    reconnecting: '正在重连，历史仍可查看',
+    offline: '离线',
+    connectionError: '聊天服务器连接失败，正在自动重连。',
     searchMessages: '搜索聊天记录',
     older: '加载更早消息',
     newMessages: '新消息',

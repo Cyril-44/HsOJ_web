@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import {
   chatApi,
   listenChat,
@@ -15,10 +16,11 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { getApiErrorMessage } from '../shared/api/http'
-import { useNotificationMessage } from '../shared/notifications/notifications'
+import { dismissNotification, notify, useNotificationMessage } from '../shared/notifications/notifications'
 const auth = useAuthStore(),
   route = useRoute(),
   router = useRouter()
+const { t } = useI18n()
 const peer = ref(String(route.query.user ?? '')),
   current = ref<Conversation>(),
   conversations = ref<Page<Conversation>>()
@@ -29,7 +31,7 @@ const messages = ref<Message[]>([]),
   before = ref<number | null>(null),
   loading = ref(false),
   sending = ref(false),
-  online = ref(false)
+  offline = ref(false)
 const error = useNotificationMessage('error')
 const visibleConversations = computed(
   () =>
@@ -42,10 +44,12 @@ let generation = 0,
   refreshRunning = false,
   refreshAgain = false
 let pending: { peer: string; body: string; key: string } | undefined
+let connectionNotice: number | undefined
 const drafts = new Map<string, string>()
 onBeforeUnmount(() => {
   generation++
   controller.abort()
+  if (connectionNotice !== undefined) dismissNotification(connectionNotice)
 })
 async function loadConversations(page = conversations.value?.page ?? 1) {
   const result = await chatApi.conversations(page)
@@ -193,7 +197,13 @@ onMounted(() => {
     controller.signal,
     () => void refresh(),
     (value) => {
-      online.value = value
+      if (controller.signal.aborted) return
+      if (!value && !offline.value) connectionNotice = notify(t('social.connectionError'), 'error')
+      if (value && connectionNotice !== undefined) {
+        dismissNotification(connectionNotice)
+        connectionNotice = undefined
+      }
+      offline.value = !value
     },
   )
 })
@@ -203,11 +213,11 @@ onMounted(() => {
     <div class="page-heading">
       <h1>{{ $t('nav.chat') }}</h1>
       <span
+        v-if="offline"
         class="connection-state"
-        :class="{ online }"
-      >{{
-        online ? $t('social.online') : $t('social.reconnecting')
-      }}</span>
+        role="status"
+        aria-live="polite"
+      >{{ $t('social.offline') }}</span>
     </div>
     <div class="chat-layout">
       <aside class="card conversation-list">
@@ -386,10 +396,7 @@ time {
 }
 .connection-state {
   font-size: 12px;
-  color: var(--muted);
-}
-.online {
-  color: var(--success, #25a669);
+  color: var(--danger, #e5484d);
 }
 @media (max-width: 760px) {
   .chat-layout {

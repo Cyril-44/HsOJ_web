@@ -4,7 +4,7 @@ import { chromium } from 'playwright'
 const base=process.env.SMOKE_URL;assert(base)
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`
 const now='2026-11-02T06:00:00Z', owner={id:id(1),displayName:'Owner',role:'user',isActive:true}
-let emptyChat=false
+let emptyChat=false,chatServiceOffline=false,failedConnections=0
 let viewer=false,viewerId=id(2),paste,versions=[],failSend=false,sequence=1
 const team={id:id(10),name:'Admission team',kind:'team',ownerId:owner.id,isPublic:true,joinType:'invite'}
 let members=[{userId:owner.id,displayName:'Owner',role:'owner'}],requests=[{id:id(20),userId:id(2),displayName:'Alice',message:'First application',status:'pending',createdAt:now}],invitations=[]
@@ -42,7 +42,8 @@ try{
   else if(path===`/pastes/${id(40)}/history`)data={items:[...versions].reverse(),total:versions.length,page:1,pageSize:30}
   else if(path.startsWith(`/pastes/${id(40)}/history/`))data=versions.find(item=>item.version===Number(path.split('/').at(-1)))
   else if(path==='/chat/events'){
-   if(liveSent)return failure(503,'live_unavailable')
+   if(chatServiceOffline){failedConnections++;return failure(503,'live_unavailable')}
+   if(liveSent)return route.fulfill({contentType:'text/event-stream',body:'event: chat.sync\ndata: {"sync":true}\n\n'})
    await liveGate;liveSent=true
    return route.fulfill({contentType:'text/event-stream',body:'event: chat.changed\ndata: {"notice":"new"}\n\n'})
   }
@@ -109,6 +110,19 @@ try{
  await page.waitForFunction(()=>document.querySelectorAll('.chat-message').length===1);assert(reads.some(path=>path.includes('q=Offline')))
  await page.screenshot({path:'/tmp/hsoj-chat-desktop.png',fullPage:true,animations:'disabled'})
  await page.setViewportSize({width:390,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:'/tmp/hsoj-chat-mobile.png',fullPage:true})
+ assert.equal(await page.locator('.connection-state').count(),0,'healthy Chat must not display a presence indicator')
+ assert.equal(await page.locator('.notification-error').count(),0,'normal stream renewal must stay silent')
+ await page.locator('.cm-content').fill('Draft retained through disconnection')
+ chatServiceOffline=true
+ await page.getByText('离线',{exact:true}).waitFor()
+ await page.locator('.notification-error').getByText('聊天服务器连接失败，正在自动重连。',{exact:true}).waitFor()
+ await page.waitForResponse(response=>new URL(response.url()).pathname==='/api/chat/events'&&response.status()===503)
+ assert(failedConnections>=2)
+ assert.equal(await page.locator('.notification-error').count(),1,'retries must not repeat the outage notification')
+ chatServiceOffline=false
+ await page.locator('.connection-state').waitFor({state:'hidden'})
+ await page.locator('.notification-error').waitFor({state:'hidden'})
+ assert.match(await page.locator('.cm-content').innerText(),/Draft retained through disconnection/)
  console.log('PASS offline chat history, live invalidation without losing a draft, idempotent send retry, server search and mobile layout')
 
  await page.setViewportSize({width:1440,height:1000});await page.goto(`${base}/team/${team.id}/members`);await page.getByRole('button',{name:/申请与邀请/}).click();const admissions=page.locator('.team-admissions')

@@ -5,6 +5,9 @@
 两次输入一致、原因必填和独立凭据请求。`social.mjs` 覆盖中文导航、空会话结束加载、
 联系人排除自己；`temporary-submissions.mjs` 延迟链接导入，确认站点指引和等待进度条。
 
+`chat-connection.test.ts` 验证连接失败与恢复、正常 SSE 轮换、凭据续期、持续认证失败退避和离页取消。
+`social.mjs` 同时验证正常时不显示在线状态、离线报错只提示一次、恢复后清除提示并保留草稿。
+
 `bash ci/browser/run.sh ci/browser/social.mjs` 使用本地 API 和 SSE fixture 验证：
 Pastebin 的 Markdown 编辑、两种可见性、所有者编辑与历史恢复确认；聊天离线历史、
 实时更新保留草稿、发送失败后复用消息 UUID、服务端搜索和窄屏布局；团队申请、

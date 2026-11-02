@@ -15,8 +15,8 @@ export default {
     history: 'History',
     restorePaste:
       'Restore this Markdown as a new revision? Current visibility will be preserved.',
-    online: 'Online',
-    reconnecting: 'Reconnecting; history remains available',
+    offline: 'Offline',
+    connectionError: 'Unable to connect to the chat server. Reconnecting automatically.',
     searchMessages: 'Search messages',
     older: 'Load earlier messages',
     newMessages: 'New messages',
