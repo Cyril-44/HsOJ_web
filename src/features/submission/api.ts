@@ -50,9 +50,7 @@ export const submissionApi = {
     ),
   updateSharing: (
     id: string,
-    payload:
-      | { expectedVersion: number; isPublic: boolean; isOpenSource: boolean }
-      | { expectedVersion: number; restoreId: string },
+    payload: { expectedVersion: number; isPublic: boolean; isOpenSource: boolean },
   ) =>
     unwrapResponse<SubmissionSharing>(
       http.patch(`/submissions/${encodeURIComponent(id)}/sharing`, payload),

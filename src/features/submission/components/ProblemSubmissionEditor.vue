@@ -131,6 +131,11 @@ function persistEditorPreference() {
     String(!advancedEditor.value),
   )
 }
+
+function changeOpenSource(event: Event) {
+  openSource.value = (event.target as HTMLInputElement).checked
+  if (openSource.value) isPublic.value = true
+}
 async function loadTeams() {
   if (inContest.value) return
   const run = ++teamGeneration
@@ -404,12 +409,8 @@ defineExpose({ submit, canSubmit, isSubmitting, canRun, sampleSource })
             <label class="toolbar-check"><input
               type="checkbox"
               :checked="isPublic && openSource"
-              :disabled="isSubmitting || !isPublic"
-              @change="
-                openSource = ($event.target as HTMLInputElement).checked
-                  ? true
-                  : false
-              "
+              :disabled="isSubmitting"
+              @change="changeOpenSource"
             >{{ $t('problemSubmit.openSource') }}</label>
           </template>
           <label class="toolbar-check"><input

@@ -1462,12 +1462,12 @@ export default {
     sharing: {
       title: '可见性',
       public: '公开到题目可见域',
+      publicRecord: '公开',
       private: '私有',
+      openSource: '开源',
       closedSource: '不开源',
       audience: '公开记录仅对有题目查看权限的用户可见；开源需单独开启。',
       history: '可见性历史',
-      restore: '恢复可见性设置',
-      restoreConfirm: '确认恢复此次可见性和开源设置？历史记录将保留。',
     },
     sort: {
       title: '排序优先级',

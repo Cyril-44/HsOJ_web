@@ -1537,14 +1537,13 @@ export default {
     sharing: {
       title: 'Visibility',
       public: 'Visible to problem viewers',
+      publicRecord: 'Shared',
       private: 'Private',
+      openSource: 'Open source',
       closedSource: 'Closed source',
       audience:
         'Shared records are visible only to users with problem view permission. Source sharing is a separate setting.',
       history: 'Visibility history',
-      restore: 'Restore visibility settings',
-      restoreConfirm:
-        'Restore this visibility and source-sharing configuration? Existing history will be preserved.',
     },
     sort: {
       title: 'Sort priority',

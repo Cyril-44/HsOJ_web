@@ -4,7 +4,6 @@ import { NSwitch } from 'naive-ui'
 import { isAxiosError } from 'axios'
 import { submissionApi } from '../api'
 import type { SubmissionSharing } from '../types'
-import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { useNotificationMessage } from '../../../shared/notifications/notifications'
 
@@ -15,8 +14,6 @@ const busy = ref(false),
   loading = ref(false),
   historyOpen = ref(false)
 const history = ref<SubmissionSharing[]>([])
-const pendingRestore = ref<SubmissionSharing>()
-const confirmation = ref<InstanceType<typeof ConfirmDialog>>()
 let disposed = false
 onBeforeUnmount(() => {
   disposed = true
@@ -34,20 +31,14 @@ async function loadHistory() {
     if (!disposed) loading.value = false
   }
 }
-async function save(
-  isPublic: boolean,
-  isOpenSource: boolean,
-  restoreId?: string,
-) {
+async function save(isPublic: boolean, isOpenSource: boolean) {
   if (busy.value) return
   busy.value = true
   try {
     const expectedVersion = props.sharing?.version ?? 0
     const result = await submissionApi.updateSharing(
       props.id,
-      restoreId
-        ? { expectedVersion, restoreId }
-        : { expectedVersion, isPublic, isOpenSource },
+      { expectedVersion, isPublic, isOpenSource },
     )
     if (disposed) return
     emit('change', result)
@@ -64,10 +55,6 @@ async function save(
   } finally {
     if (!disposed) busy.value = false
   }
-}
-function restore(item: SubmissionSharing) {
-  pendingRestore.value = item
-  confirmation.value?.show()
 }
 function toggleHistory(event: Event) {
   historyOpen.value = (event.target as HTMLDetailsElement).open
@@ -95,8 +82,8 @@ function toggleHistory(event: Event) {
       <span>{{ $t('problemSubmit.openSource') }}</span>
       <NSwitch
         :value="sharing?.isOpenSource ?? false"
-        :disabled="busy || !sharing?.isPublic"
-        :aria-disabled="busy || !sharing?.isPublic"
+        :disabled="busy"
+        :aria-disabled="busy"
         :aria-label="$t('problemSubmit.openSource')"
         @update:value="save(true, $event)"
       />
@@ -112,43 +99,32 @@ function toggleHistory(event: Event) {
       >
         {{ $t('common.loading') }}
       </p>
-      <ol v-else>
+      <ol
+        v-else
+        class="sharing-history"
+      >
         <li
           v-for="item in history"
           :key="item.id"
         >
-          <div>
-            <strong>#{{ item.version }} ·
-              {{
-                $t(
-                  item.isPublic
-                    ? 'submission.sharing.public'
-                    : 'submission.sharing.private',
-                )
-              }}</strong><small>{{
-              item.isOpenSource
-                ? $t('problemSubmit.openSource')
-                : $t('submission.sharing.closedSource')
-            }}</small><time :datetime="item.createdAt">{{
-              new Date(item.createdAt).toLocaleString()
-            }}</time>
-          </div>
-          <button
-            type="button"
-            :disabled="busy || item.id === sharing?.id"
-            @click="restore(item)"
-          >
-            {{ $t('common.restore') }}
-          </button>
+          <span class="history-version mono">#{{ item.version }}</span>
+          <span>{{
+            $t(
+              item.isPublic
+                ? 'submission.sharing.publicRecord'
+                : 'submission.sharing.private',
+            )
+          }} · {{
+            item.isOpenSource
+              ? $t('submission.sharing.openSource')
+              : $t('submission.sharing.closedSource')
+          }}</span>
+          <time :datetime="item.createdAt">{{
+            new Date(item.createdAt).toLocaleString()
+          }}</time>
         </li>
       </ol>
     </details>
-    <ConfirmDialog
-      ref="confirmation"
-      :title="$t('submission.sharing.restore')"
-      :message="$t('submission.sharing.restoreConfirm')"
-      @confirm="pendingRestore && save(false, false, pendingRestore.id)"
-    />
   </section>
 </template>
 
@@ -171,7 +147,7 @@ h3 {
 }
 .sharing-description,
 time,
-small {
+.history-version {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.7;
@@ -188,29 +164,17 @@ ol {
   overflow-y: auto;
 }
 li {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 0;
+  gap: 0 8px;
+  padding: 4px 0;
   border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
-li div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-li button {
-  padding: 4px 6px;
-  border: 0;
-  color: var(--primary);
-  background: transparent;
-  cursor: pointer;
-  font: inherit;
-}
-li button:disabled {
-  opacity: 0.4;
-  cursor: default;
+time {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 </style>
