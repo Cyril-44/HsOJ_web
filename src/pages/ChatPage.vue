@@ -326,7 +326,6 @@ onMounted(() => {
   background: transparent;
 }
 .conversation-row.active {
-  background: var(--surface-muted);
   color: var(--primary);
 }
 .conversation-row {
@@ -334,6 +333,7 @@ onMounted(() => {
     background-color 140ms,
     box-shadow 140ms;
 }
+.conversation-row.active,
 .conversation-row:hover,
 .conversation-row:focus-visible {
   background: var(--primary-soft);
