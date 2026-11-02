@@ -9,6 +9,7 @@ import { roleLabelKey } from '../shared/domain/role-catalog'
 import { getApiErrorMessage } from '../shared/api/http'
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
 import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
+import TeamJoin from '../features/social/TeamJoin.vue'
 
 /**
  * 团队主页：档案（图标/名称/签名/加入策略）、我的角色、快捷入口。
@@ -106,7 +107,7 @@ onMounted(loadCount)
               v-if="memberCount !== null"
               class="muted"
             >· {{ $t('team.memberCount', { n: memberCount }) }}</span>
-            <span class="muted">· {{ $t('team.joinType') }}: {{ shown?.joinType ?? '—' }}</span>
+            <span class="muted">· {{ $t('team.joinType') }}: {{ $t(shown?.joinType==='open' ? 'social.openJoin' : shown?.joinType==='invite' ? 'social.requestJoin' : 'social.closedJoin') }}</span>
             <span class="muted">· {{ $t(roleLabelKey(role)) }}</span>
           </p>
         </div>
@@ -190,6 +191,7 @@ onMounted(loadCount)
         <span aria-hidden="true">→</span>
       </RouterLink>
     </div>
+    <TeamJoin />
   </section>
 </template>
 

@@ -34,6 +34,8 @@ const navigationLinks = computed<NavItem[]>(() => {
     { label: 'nav.contests', path: '/contests', icon: 'contests' },
     { label: 'nav.discussions', path: '/discussions', icon: 'discussions' },
     { label: 'nav.blogs', path: '/blogs', icon: 'blogs' },
+    { label: 'nav.pastebin', path: '/pastebin', icon: 'blogs' },
+    { label: 'nav.chat', path: '/chat', icon: 'discussions' },
     { label: 'nav.users', path: '/users', icon: 'personal' },
     { label: 'nav.teams', path: '/teams', icon: 'teams' },
     { label: 'nav.workspace', path: '/workspace', icon: 'workspace' },

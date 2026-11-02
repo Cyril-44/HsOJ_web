@@ -1,0 +1,223 @@
+import {
+  apiBaseUrl,
+  createIdempotencyKey,
+  getValidAccessToken,
+  http,
+  refreshAccessToken,
+  unwrapResponse,
+} from '../../shared/api/http'
+import { SubmissionEventDecoder } from '../submission/live'
+
+export type Page<T> = {
+  items: T[]
+  total: number
+  page: number
+  pageSize: number
+}
+export type Paste = {
+  id: string
+  ownerId: string
+  version: number
+  body: string
+  isPublic: boolean
+  reason?: string
+  createdAt: string
+  updatedAt: string
+}
+export type Message = {
+  id: string
+  conversationId: string
+  sequence: number
+  senderId: string
+  clientId: string
+  body: string
+  createdAt: string
+}
+export type Conversation = {
+  id: string
+  peerId: string
+  peerName: string
+  preview: string
+  lastSequence: number
+  updatedAt: string
+}
+export type JoinRequest = {
+  id: string
+  userId: string
+  displayName: string
+  status: string
+  message?: string
+  createdAt: string
+}
+export type TeamInvitation = {
+  id: string
+  teamId: string
+  teamName: string
+  version: number
+  enabled: boolean
+  uses: number
+  maxUses: number
+  expiresAt: string
+  createdAt: string
+}
+
+export const pasteApi = {
+  list: (params: { scope: string; q?: string; page: number }) =>
+    unwrapResponse<Page<Paste>>(http.get('/pastes', { params })),
+  detail: (id: string, version?: number) =>
+    unwrapResponse<Paste>(
+      http.get(`/pastes/${id}${version ? `/history/${version}` : ''}`),
+    ),
+  history: (id: string, page: number) =>
+    unwrapResponse<Page<Paste>>(
+      http.get(`/pastes/${id}/history`, { params: { page } }),
+    ),
+  save: (
+    id: string | undefined,
+    data: {
+      expectedVersion: number
+      body?: string
+      isPublic?: boolean
+      restoreVersion?: number
+    },
+  ) =>
+    unwrapResponse<Paste>(
+      id ? http.patch(`/pastes/${id}`, data) : http.post('/pastes', data),
+    ),
+}
+export const chatApi = {
+  withPeer: (id: string) =>
+    unwrapResponse<Conversation | null>(
+      http.get(`/chat/conversations/with/${encodeURIComponent(id)}`),
+    ),
+  conversations: (page = 1) =>
+    unwrapResponse<Page<Conversation>>(
+      http.get('/chat/conversations', { params: { page } }),
+    ),
+  messages: (id: string, before = 0, q = '') =>
+    unwrapResponse<{ items: Message[]; nextBefore: number }>(
+      http.get(`/chat/conversations/${id}/messages`, { params: { before, q } }),
+    ),
+  send: (recipientId: string, body: string, clientId: string) =>
+    unwrapResponse<Message>(
+      http.post(
+        '/chat/messages',
+        { recipientId, body, clientId },
+        { headers: { 'Idempotency-Key': clientId } },
+      ),
+    ),
+  messageKey: createIdempotencyKey,
+}
+export const admissionApi = {
+  requests: (id: string, page = 1, status = 'pending') =>
+    unwrapResponse<Page<JoinRequest>>(
+      http.get(`/teams/${id}/join-requests`, { params: { page, status } }),
+    ),
+  decide: (team: string, request: string, decision: string) =>
+    http.post(`/teams/${team}/join-requests/${request}/decision`, {
+      decision,
+      reason: decision,
+    }),
+  invitations: (id: string, page = 1) =>
+    unwrapResponse<Page<TeamInvitation>>(
+      http.get(`/teams/${id}/invitations`, { params: { page } }),
+    ),
+  saveInvitation: (
+    team: string,
+    value: {
+      id?: string
+      version?: number
+      enabled: boolean
+      maxUses: number
+      expiresAt: string
+    },
+  ) =>
+    unwrapResponse<TeamInvitation>(
+      value.id
+        ? http.patch(`/teams/${team}/invitations/${value.id}`, {
+            expectedVersion: value.version,
+            enabled: value.enabled,
+            maxUses: value.maxUses,
+            expiresAt: value.expiresAt,
+          })
+        : http.post(`/teams/${team}/invitations`, {
+            enabled: value.enabled,
+            maxUses: value.maxUses,
+            expiresAt: value.expiresAt,
+          }),
+    ),
+  invitation: (id: string) =>
+    unwrapResponse<TeamInvitation>(http.get(`/team-invitations/${id}`)),
+  accept: (id: string) =>
+    unwrapResponse<{ teamId: string }>(
+      http.post(`/team-invitations/${id}/accept`, {}),
+    ),
+}
+
+// Notifications only invalidate server-backed views. Every reconnect requests
+// SQL history again, so disconnected delivery never becomes missing messages.
+export async function listenChat(
+  signal: AbortSignal,
+  changed: () => void,
+  connection: (online: boolean) => void,
+) {
+  let delay = 500
+  while (!signal.aborted) {
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    try {
+      const token = await getValidAccessToken()
+      const response = await fetch(`${apiBaseUrl}/chat/events`, {
+        signal,
+        credentials: 'include',
+        headers: {
+          Authorization: `Bearer ${token ?? ''}`,
+          Accept: 'text/event-stream',
+        },
+      })
+      if (response.status === 401 && token) {
+        await response.body?.cancel()
+        await refreshAccessToken(token)
+        throw new Error('reconnect')
+      }
+      if (
+        !response.ok ||
+        !response.body ||
+        !response.headers.get('content-type')?.includes('text/event-stream')
+      ) {
+        await response.body?.cancel()
+        throw new Error('offline')
+      }
+      connection(true)
+      delay = 500
+      reader = response.body.getReader()
+      const decoder = new SubmissionEventDecoder()
+      for (;;) {
+        const part = await reader.read()
+        if (part.done) break
+        for (const raw of decoder.push(part.value)) {
+          const event = JSON.parse(raw) as { sync?: boolean; notice?: string }
+          if (event.sync || event.notice) changed()
+        }
+      }
+    } catch {
+      /* Offline history remains usable; reconnect without losing drafts. */
+    } finally {
+      await reader?.cancel().catch(() => undefined)
+      reader?.releaseLock()
+    }
+    if (signal.aborted) break
+    connection(false)
+    await new Promise<void>((resolve) => {
+      const abort = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', abort)
+        resolve()
+      }, delay)
+      signal.addEventListener('abort', abort, { once: true })
+    })
+    delay = Math.min(delay * 2, 10000)
+  }
+}

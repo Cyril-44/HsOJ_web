@@ -9,6 +9,7 @@ import type {
   TeamRole,
 } from '../features/team/types'
 import PermissionMatrixDialog from '../features/admin/components/PermissionMatrixDialog.vue'
+import TeamAdmissions from '../features/social/TeamAdmissions.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import { useDomain } from '../shared/domain/useDomain'
 import { outranks, roleLabelKey } from '../shared/domain/role-catalog'
@@ -43,7 +44,7 @@ const addReason = ref('')
 const isAddSubmitting = ref(false)
 
 const canManage = computed(() =>
-  ['owner', 'super_admin', 'admin'].includes(role.value),
+  auth.user?.role==='admin' || ['owner', 'super_admin', 'admin'].includes(role.value),
 )
 const canViewBlacklist = computed(() => canManage.value)
 
@@ -200,7 +201,11 @@ onMounted(load)
     >
       <label>
         {{ $t('team.memberUserId') }}
-        <input v-model="addUserId" required pattern="[0-9a-fA-F-]{36}" />
+        <input
+          v-model="addUserId"
+          required
+          pattern="[0-9a-fA-F-]{36}"
+        >
       </label>
       <label>
         {{ $t('team.memberRole') }}
@@ -217,18 +222,30 @@ onMounted(load)
       </label>
       <label>
         {{ $t('team.memberReason') }}
-        <input v-model="addReason" maxlength="2048" required />
+        <input
+          v-model="addReason"
+          maxlength="2048"
+          required
+        >
       </label>
-      <button class="primary" type="submit" :disabled="isAddSubmitting">
+      <button
+        class="primary"
+        type="submit"
+        :disabled="isAddSubmitting"
+      >
         {{ $t('team.addMember') }}
       </button>
     </form>
 
-    <div v-if="isLoading" class="card status-card">
+    <div
+      v-if="isLoading"
+      class="card status-card"
+    >
       {{ $t('common.loading') }}
     </div>
 
     <template v-else>
+      <TeamAdmissions />
       <!-- 成员列表 -->
       <div class="card member-list">
         <div class="member-row member-row--head">
@@ -248,14 +265,15 @@ onMounted(load)
             <RouterLink :to="`/users/${member.userId}/profile`">
               {{ member.displayName ?? member.userId.slice(0, 8) }}
             </RouterLink>
-            <span class="mono member-uuid"
-              >{{ member.userId.slice(0, 8) }}…</span
-            >
+            <span class="mono member-uuid">{{ member.userId.slice(0, 8) }}…</span>
           </span>
           <span :class="roleTagClass(member.role)">
             {{ $t(roleLabelKey(member.role as never)) }}
           </span>
-          <span class="member-actions" @click.stop>
+          <span
+            class="member-actions"
+            @click.stop
+          >
             <select
               v-if="manageable(member) && member.role !== 'owner'"
               class="member-role-select"
@@ -296,24 +314,31 @@ onMounted(load)
             <span
               v-if="!manageable(member) && member.userId !== auth.user?.id"
               class="muted member-locked"
-              >{{ $t('permissions.rankInsufficient') }}</span
-            >
+            >{{ $t('permissions.rankInsufficient') }}</span>
           </span>
         </div>
       </div>
 
       <!-- 黑名单 -->
-      <div v-if="canViewBlacklist" class="card member-list">
+      <div
+        v-if="canViewBlacklist"
+        class="card member-list"
+      >
         <h2>{{ $t('team.blacklist') }}</h2>
-        <p v-if="blacklist.length === 0" class="muted">
+        <p
+          v-if="blacklist.length === 0"
+          class="muted"
+        >
           {{ $t('team.blacklistEmpty') }}
         </p>
-        <div v-for="entry in blacklist" :key="entry.userId" class="member-row">
+        <div
+          v-for="entry in blacklist"
+          :key="entry.userId"
+          class="member-row"
+        >
           <span class="member-name">
             {{ entry.displayName ?? entry.userId.slice(0, 8) }}
-            <span class="mono member-uuid"
-              >{{ entry.userId.slice(0, 8) }}…</span
-            >
+            <span class="mono member-uuid">{{ entry.userId.slice(0, 8) }}…</span>
           </span>
           <span class="muted">{{ entry.reason || '—' }}</span>
           <span class="member-actions">
@@ -334,15 +359,15 @@ onMounted(load)
       :targets="
         matrixTarget
           ? [
-              {
-                userId: matrixTarget.userId,
-                displayName:
-                  matrixTarget.displayName ?? matrixTarget.userId.slice(0, 8),
-                role: matrixTarget.role as never,
-                allowPermissions: matrixTarget.allowPermissions ?? [],
-                denyPermissions: matrixTarget.denyPermissions ?? [],
-              },
-            ]
+            {
+              userId: matrixTarget.userId,
+              displayName:
+                matrixTarget.displayName ?? matrixTarget.userId.slice(0, 8),
+              role: matrixTarget.role as never,
+              allowPermissions: matrixTarget.allowPermissions ?? [],
+              denyPermissions: matrixTarget.denyPermissions ?? [],
+            },
+          ]
           : []
       "
       :domain-id="domainId"

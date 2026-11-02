@@ -172,6 +172,7 @@ export const useDomainStore = defineStore('domain', () => {
     ensureProfile,
     ensureMembership,
     putProfile,
+    applyMembership,
     patchMembershipOverrides,
     isGlobalDomain,
   }

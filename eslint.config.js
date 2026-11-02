@@ -35,4 +35,9 @@ export default [
       '@typescript-eslint/no-explicit-any': 'error',
     },
   },
+  {
+    files: ['src/features/social/ChatMessages.vue'],
+    // vue-advanced-chat is a Web Component: these are native Shadow DOM slots.
+    rules: { 'vue/no-deprecated-slot-attribute': 'off' },
+  },
 ]

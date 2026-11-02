@@ -11,6 +11,7 @@ export const PAGE_SIZES = {
   teams: 30,
   users: 50,
   submissions: 50,
+  pastes: 30,
 } as const
 
 export type PageKind = keyof typeof PAGE_SIZES

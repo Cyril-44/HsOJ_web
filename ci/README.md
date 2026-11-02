@@ -1,5 +1,10 @@
 # 持续验证
 
+`bash ci/browser/run.sh ci/browser/social.mjs` 使用本地 API 和 SSE fixture 验证：
+Pastebin 的 Markdown 编辑、两种可见性、所有者编辑与历史恢复确认；聊天离线历史、
+实时更新保留草稿、发送失败后复用消息 UUID、服务端搜索和窄屏布局；团队申请、
+拒绝后再申请、批准、永久拉黑确认、邀请创建/停用/接受。不会修改线上业务数据。
+
 `bash ci/browser/run.sh ci/browser/submission-sharing.mjs` 验证紧凑的提交列表、题目与用户链接、
 右侧元数据与连体选项卡、私有记录一键公开并开源、独立关闭开源、撤回公开、紧凑只读历史、
 失败保留和版本冲突刷新，以及明暗主题和窄屏布局。所有请求使用本地 fixture。

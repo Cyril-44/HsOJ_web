@@ -1,6 +1,10 @@
 import ContestInvitationPage from '../pages/ContestInvitationPage.vue'
 import TemporarySubmissionPage from '../pages/TemporarySubmissionPage.vue'
 import TeamCreatePage from '../pages/TeamCreatePage.vue'
+const PastebinPage = () => import('../pages/PastebinPage.vue')
+const PasteDetailPage = () => import('../pages/PasteDetailPage.vue')
+const ChatPage = () => import('../pages/ChatPage.vue')
+const TeamInvitationPage = () => import('../pages/TeamInvitationPage.vue')
 import type { RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHistory } from 'vue-router'
 import { i18n } from '../shared/i18n'
@@ -49,6 +53,11 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     component: AppLayout,
     children: [
+      { path:'pastebin',component:PastebinPage,meta:{title:'nav.pastebin',authRequired:true} },
+      { path:'pastebin/new',component:PasteDetailPage,meta:{title:'nav.pastebin',authRequired:true} },
+      { path:'pastebin/:id',component:PasteDetailPage,meta:{title:'nav.pastebin',authRequired:true} },
+      { path:'chat',component:ChatPage,meta:{title:'nav.chat',authRequired:true} },
+      { path:'team-invitations/:id',component:TeamInvitationPage,meta:{title:'social.invitations',authRequired:true} },
       { path: 'contest-invitations/:invitationId', component: ContestInvitationPage, meta: { title: 'contest.access.invitations', authRequired: true } },
       { path: 'home', component: HomePage, meta: { title: 'nav.home' } },
       // 全局域题目区（/problems…）：与团队域共享同一套页面组件。

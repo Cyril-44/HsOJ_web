@@ -3,7 +3,16 @@ import vue from '@vitejs/plugin-vue'
 import { pdfAssets } from './build/pdf-assets'
 
 export default defineConfig({
-  plugins: [vue(), pdfAssets()],
+  plugins: [
+    vue({
+      template: {
+        compilerOptions: {
+          isCustomElement: (tag) => tag === 'vue-advanced-chat',
+        },
+      },
+    }),
+    pdfAssets(),
+  ],
   build: {
     // 拆分后的 vendor 家族块（编辑器/markdown/naive-ui）在 700K 量级且
     // 独立缓存、按页面按需加载；500K 默认阈值不再适用。
@@ -15,6 +24,12 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined
           if (id.includes('md-editor-v3')) return 'editor'
+          if (
+            id.includes('vue-advanced-chat') ||
+            id.includes('emoji-picker-element') ||
+            id.includes('micromark')
+          )
+            return 'chat-ui'
           if (
             id.includes('katex') ||
             id.includes('markdown-it') ||
