@@ -11,6 +11,7 @@ export function recaptchaPolicy(path: string, method: string): string | null {
 
   if (verb === 'get') return readRecaptchaPolicy(path)
   if (path === '/files/download-batch') return 'file_download'
+  if (/^\/file-shares\/[^/]+\/download$/.test(path)) return 'file_download'
   if (!['post', 'put', 'patch', 'delete'].includes(verb)) return null
   if (/^\/problems\/[^/]+\/rejudge$/.test(path)) return 'submission'
   if (root === 'auth') {
@@ -45,10 +46,14 @@ export function recaptchaPolicy(path: string, method: string): string | null {
 /** Only business content is protected; session bootstrap and live polling stay quiet. */
 export function readRecaptchaPolicy(path: string): string | null {
   if (path === '/domains/0') return null
-  if (/^\/submissions\/[^/]+\/revisions\/[^/]+\/cases\/[^/]+\/previews$/.test(path)) return 'file_read'
+  if (
+    /^\/submissions\/[^/]+\/revisions\/[^/]+\/cases\/[^/]+\/previews$/.test(
+      path,
+    )
+  )
+    return 'file_read'
   if (/^\/problems\/[^/]+\/testdata\/files\/[^/]+\/preview$/.test(path))
     return 'file_read'
-  if (/^\/drives\/me\/files\/[^/]+\/raw$/.test(path)) return 'file_download'
   if (/^\/admin\/users(?:\/|$)/.test(path)) return 'search'
   if (
     /^\/(problems|posts|discussions|contests|teams|domains|users|tags|problem-banks)$/.test(

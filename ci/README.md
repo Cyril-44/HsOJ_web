@@ -107,10 +107,18 @@ Shift 双向区间与锚点重置、拖动时保留选择，以及云盘文件/�
 待上传文件移除、超过 2 MiB 的二进制直传和新版本上传。
 运行 `bash ci/browser/run.sh ci/browser/file-upload.mjs`。
 
+`ci/browser/personal-drive.mjs` 验证云盘分页顺序、单击/Ctrl/Shift 选择、右键上下文菜单、
+同空间剪切/复制/粘贴、上传菜单的文件/链接/纯文本模式、文件夹操作、分组历史中的选中恢复，
+以及所有者共享管理和匿名密码/无密码下载。覆盖明暗主题与手机布局；截图保存到
+`/tmp/hsoj-personal-drive-desktop-light.png`、`/tmp/hsoj-personal-drive-desktop-dark.png`
+和 `/tmp/hsoj-personal-drive-mobile.png`。接口由本地 fixture 提供。运行
+`bash ci/browser/run.sh ci/browser/personal-drive.mjs`。
+
 `ci/browser/file-delete.mjs` 验证目录及多选删除只提交一次请求，覆盖嵌套文件和 `.keep`、
 取消确认、等待时禁止重复提交、引用冲突后保留选择和整批重试。
 也检查云盘的 Shift/Ctrl 多选、本页全选以及删除后仍能查看历史。
 运行 `bash ci/browser/run.sh ci/browser/file-delete.mjs`。
+指定 `BROWSER_RECAPTCHA_SITE_KEY=fixture` 时会模拟 V3，并确认含 80 项清单的目录操作只申请一枚验证码。
 
 `ci/browser/problem-file-history.mjs` 验证原生模态文件历史、按批次合并的操作记录、
 分页、整题文件快照及变更展示、恢复确认与取消、过期版本不覆盖新文件，

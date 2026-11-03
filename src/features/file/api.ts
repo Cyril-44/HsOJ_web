@@ -309,7 +309,9 @@ function idPath(id: string) {
   return `/files/${id}`
 }
 export type DownloadEntry = { name: string } & (
-  { fileId: string; text?: never } | { text: string; fileId?: never }
+  | { fileId: string; text?: never; directory?: never }
+  | { text: string; fileId?: never; directory?: never }
+  | { directory: true; fileId?: never; text?: never }
 )
 export const fileApi = {
   async batch(entries: DownloadEntry[]): Promise<Blob> {

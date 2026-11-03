@@ -1,6 +1,7 @@
 import ContestInvitationPage from '../pages/ContestInvitationPage.vue'
 import TemporarySubmissionPage from '../pages/TemporarySubmissionPage.vue'
 import TeamCreatePage from '../pages/TeamCreatePage.vue'
+import ShareDownloadPage from '../pages/ShareDownloadPage.vue'
 const PastebinPage = () => import('../pages/PastebinPage.vue')
 const PasteDetailPage = () => import('../pages/PasteDetailPage.vue')
 const ChatPage = () => import('../pages/ChatPage.vue')
@@ -42,6 +43,11 @@ import { createDomainRoutes, createIdeRoutes } from './domain-routes'
 
 const routes: RouteRecordRaw[] = [
   ...createIdeRoutes(),
+  {
+    path: '/file-shares/:token',
+    component: ShareDownloadPage,
+    meta: { title: 'fileShare.title' },
+  },
   { path: '/', redirect: '/home' },
   { path: '/login', component: LoginPage, meta: { title: 'auth.loginTitle' } },
   {
@@ -53,17 +59,45 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     component: AppLayout,
     children: [
-      { path:'pastebin',component:PastebinPage,meta:{title:'nav.pastebin',authRequired:true} },
-      { path:'pastebin/new',component:PasteDetailPage,meta:{title:'nav.pastebin',authRequired:true} },
-      { path:'pastebin/:id',component:PasteDetailPage,meta:{title:'nav.pastebin',authRequired:true} },
-      { path:'chat',component:ChatPage,meta:{title:'nav.chat',authRequired:true} },
-      { path:'team-invitations/:id',component:TeamInvitationPage,meta:{title:'social.invitations',authRequired:true} },
-      { path: 'contest-invitations/:invitationId', component: ContestInvitationPage, meta: { title: 'contest.access.invitations', authRequired: true } },
+      {
+        path: 'pastebin',
+        component: PastebinPage,
+        meta: { title: 'nav.pastebin', authRequired: true },
+      },
+      {
+        path: 'pastebin/new',
+        component: PasteDetailPage,
+        meta: { title: 'nav.pastebin', authRequired: true },
+      },
+      {
+        path: 'pastebin/:id',
+        component: PasteDetailPage,
+        meta: { title: 'nav.pastebin', authRequired: true },
+      },
+      {
+        path: 'chat',
+        component: ChatPage,
+        meta: { title: 'nav.chat', authRequired: true },
+      },
+      {
+        path: 'team-invitations/:id',
+        component: TeamInvitationPage,
+        meta: { title: 'social.invitations', authRequired: true },
+      },
+      {
+        path: 'contest-invitations/:invitationId',
+        component: ContestInvitationPage,
+        meta: { title: 'contest.access.invitations', authRequired: true },
+      },
       { path: 'home', component: HomePage, meta: { title: 'nav.home' } },
       // 全局域题目区（/problems…）：与团队域共享同一套页面组件。
       ...createDomainRoutes('global'),
       { path: 'personal', children: createDomainRoutes('personal') },
-      { path: 'teams/new', component: TeamCreatePage, meta: { title: 'team.add', authRequired: true } },
+      {
+        path: 'teams/new',
+        component: TeamCreatePage,
+        meta: { title: 'team.add', authRequired: true },
+      },
       {
         path: 'submissions',
         component: SubmissionsPage,
@@ -147,7 +181,10 @@ const routes: RouteRecordRaw[] = [
         path: 'users/:id',
         component: UserProfileLayout,
         children: [
-          { path: '', redirect: (to) => `/users/${String(to.params.id)}/profile` },
+          {
+            path: '',
+            redirect: (to) => `/users/${String(to.params.id)}/profile`,
+          },
           {
             path: 'profile',
             component: PublicProfilePage,
@@ -186,16 +223,51 @@ const routes: RouteRecordRaw[] = [
         path: 'team/:teamUuid',
         component: TeamLayout,
         children: [
-          { path: '', redirect: (to) => `/team/${String(to.params.teamUuid)}/home` },
-          { path: 'contest-invitations/:invitationId', component: ContestInvitationPage, meta: { title: 'contest.access.invitations', authRequired: true } },
-      { path: 'home', component: TeamHomePage, meta: { title: 'team.overview', authRequired: true, domainKind: 'team' } },
+          {
+            path: '',
+            redirect: (to) => `/team/${String(to.params.teamUuid)}/home`,
+          },
+          {
+            path: 'contest-invitations/:invitationId',
+            component: ContestInvitationPage,
+            meta: { title: 'contest.access.invitations', authRequired: true },
+          },
+          {
+            path: 'home',
+            component: TeamHomePage,
+            meta: {
+              title: 'team.overview',
+              authRequired: true,
+              domainKind: 'team',
+            },
+          },
           ...createDomainRoutes('team'),
-          { path: 'members', component: TeamMembersPage, meta: { title: 'team.members', authRequired: true, domainKind: 'team' } },
-          { path: 'submissions', component: TeamSubmissionsPage, meta: { title: 'team.tabs.submissions', authRequired: true, domainKind: 'team' } },
+          {
+            path: 'members',
+            component: TeamMembersPage,
+            meta: {
+              title: 'team.members',
+              authRequired: true,
+              domainKind: 'team',
+            },
+          },
+          {
+            path: 'submissions',
+            component: TeamSubmissionsPage,
+            meta: {
+              title: 'team.tabs.submissions',
+              authRequired: true,
+              domainKind: 'team',
+            },
+          },
           {
             path: 'permissions',
             component: AdminPermissionsPage,
-            meta: { title: 'permissions.panelTitle', authRequired: true, domainKind: 'team' },
+            meta: {
+              title: 'permissions.panelTitle',
+              authRequired: true,
+              domainKind: 'team',
+            },
           },
         ],
       },
@@ -208,10 +280,7 @@ const router = createRouter({ history: createWebHistory(), routes })
 
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
-  if (
-    to.meta.authRequired &&
-    !auth.isAuthenticated
-  ) {
+  if (to.meta.authRequired && !auth.isAuthenticated) {
     await auth.loadCurrentUser()
   }
   if (to.meta.authRequired && !auth.isAuthenticated) {
@@ -222,7 +291,9 @@ router.beforeEach(async (to) => {
 
 router.afterEach((to) => {
   // 基础标题；详情（题目名/博客名…）由 usePageTitle 登记并随行。
-  applyRouteTitle(`${i18n.global.t(String(to.meta.title ?? 'common.appName'))} · HsOJ`)
+  applyRouteTitle(
+    `${i18n.global.t(String(to.meta.title ?? 'common.appName'))} · HsOJ`,
+  )
 })
 
 export default router

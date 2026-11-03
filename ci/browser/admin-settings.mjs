@@ -10,7 +10,8 @@ const catalog = [
   make('login', 'account', 'auth', 'POST', '/auth/login', 2), make('register', 'account', 'auth', 'POST', '/auth/register', 2),
   make('problem_list', 'search', 'search', 'GET', '/problems'), make('problem_read', 'read', 'read', 'GET', '/problems/[^/]+'),
   make('problem_edit', 'problems', 'problem_write', 'PATCH', '/problems/[^/]+/editor'), make('submission_create', 'judge', 'submission', 'POST', '/submissions'),
-  make('drive_write', 'files', 'file_write', 'POST', '/drives/me/nodes'), make('post_write', 'content', 'content_publish', 'POST', '/posts'),
+  make('drive_write', 'files', 'file_write', 'POST,PATCH,PUT,DELETE', '/drives/.*'),
+  make('file_share_download', 'files', 'file_download', 'POST', '/file-shares/[^/]+/download'), make('post_write', 'content', 'content_publish', 'POST', '/posts'),
   make('team_manage', 'teams', 'team_write', 'POST', '/teams'), make('recaptcha_settings', 'admin', 'admin', 'PUT,POST', '/admin/recaptcha(/.*)?'),
 ]
 const groups = ['account', 'search', 'read', 'problems', 'judge', 'files', 'content', 'teams', 'admin']

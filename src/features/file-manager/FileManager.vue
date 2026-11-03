@@ -1,0 +1,597 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import ContextMenu, {
+  type ContextMenuItem,
+} from '../../shared/components/ContextMenu.vue'
+import {
+  clearFileManagerClipboard,
+  getFileManagerClipboard,
+  setFileManagerClipboard,
+  useFileManagerClipboard,
+} from './clipboard'
+import {
+  directoryBreadcrumbs,
+  formatFileManagerDate,
+  formatFileManagerSize,
+  selectFileManagerRows,
+  sortFileManagerEntries,
+} from './file-manager'
+import type { FileManagerEntry } from './types'
+
+const props = withDefaults(
+  defineProps<{
+    entries: FileManagerEntry[]
+    directory: string
+    /** Personal user id / problem slug scope. Clipboard never crosses spaces. */
+    space: string
+    loading?: boolean
+    busy?: boolean
+    draggable?: boolean
+    /** Keeps server-paged order intact; useful when the backend sorts globally. */
+    preserveOrder?: boolean
+    /** Keeps row selection/navigation while disabling clipboard and edit shortcuts. */
+    selectionOnly?: boolean
+    selectedIds: string[]
+    cutIds?: string[]
+    actions?: ContextMenuItem[]
+    emptyActions?: ContextMenuItem[]
+    actionsForEntry?: (entry: FileManagerEntry | null) => ContextMenuItem[]
+  }>(),
+  {
+    loading: false,
+    busy: false,
+    draggable: false,
+    preserveOrder: false,
+    selectionOnly: false,
+    cutIds: () => [],
+    actions: () => [],
+    emptyActions: () => [],
+  },
+)
+
+const emit = defineEmits<{
+  'update:selectedIds': [ids: string[]]
+  navigate: [path: string]
+  action: [key: string, entries: FileManagerEntry[]]
+  dragstart: [event: DragEvent, entries: FileManagerEntry[]]
+  drop: [event: DragEvent]
+  clipboardMismatch: [sourceSpace: string, targetSpace: string]
+}>()
+
+const root = ref<HTMLElement>()
+const contextMenu = ref<InstanceType<typeof ContextMenu>>()
+const selectionAnchor = ref<string | null>(null)
+const menuEntries = ref<FileManagerEntry[]>([])
+const sortedEntries = computed(() =>
+  props.preserveOrder ? props.entries : sortFileManagerEntries(props.entries),
+)
+const breadcrumbs = computed(() => directoryBreadcrumbs(props.directory))
+const selected = computed(() => new Set(props.selectedIds))
+const clipboard = useFileManagerClipboard()
+const currentCutIds = computed(() => {
+  if (props.selectionOnly) return new Set<string>()
+  if (props.cutIds.length > 0) return new Set(props.cutIds)
+  const value = clipboard.value
+  return value?.mode === 'cut' && value.space === props.space
+    ? new Set(value.entries.map((entry) => entry.id))
+    : new Set<string>()
+})
+const selectedEntries = computed(() =>
+  sortedEntries.value.filter((entry) => selected.value.has(entry.id)),
+)
+const selectionCount = computed(() => selectedEntries.value.length)
+
+watch(
+  () => [props.directory, props.entries.map((entry) => entry.id).join('\0')],
+  () => {
+    selectionAnchor.value = null
+    const ids = new Set(props.entries.map((entry) => entry.id))
+    const kept = props.selectedIds.filter((id) => ids.has(id))
+    if (kept.length !== props.selectedIds.length)
+      emit('update:selectedIds', kept)
+  },
+)
+
+function updateSelection(ids: Iterable<string>) {
+  emit('update:selectedIds', [...new Set(ids)])
+}
+
+function selectEntry(
+  entry: FileManagerEntry,
+  event: MouseEvent | KeyboardEvent,
+) {
+  if (props.busy) return
+  const result = selectFileManagerRows(
+    selected.value,
+    selectionAnchor.value,
+    entry,
+    sortedEntries.value,
+    event,
+  )
+  selectionAnchor.value = result.anchor
+  updateSelection(result.selected)
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  return Boolean(
+    target.closest(
+      'input, textarea, select, button, [contenteditable="true"], [role="textbox"], .cm-editor, .cm-content, .monaco-editor, .markdown-editor, .code-editor',
+    ),
+  )
+}
+
+function visibleActionEntries(): FileManagerEntry[] {
+  return selectedEntries.value
+}
+
+function executeAction(key: string, targets?: FileManagerEntry[]) {
+  const entries = targets ?? menuEntries.value
+  if (key === 'copy' || key === 'cut') {
+    if (props.selectionOnly) return
+    setFileManagerClipboard(props.space, key, entries)
+    menuEntries.value = []
+    return
+  }
+  if (key === 'paste') {
+    if (props.selectionOnly) return
+    const source = getFileManagerClipboard()
+    if (!source) return
+    if (source.space !== props.space) {
+      emit('clipboardMismatch', source.space, props.space)
+      return
+    }
+    emit('action', key, source.entries)
+    menuEntries.value = []
+    return
+  }
+  emit('action', key, entries)
+  menuEntries.value = []
+}
+
+async function openContextMenu(event: MouseEvent, entry?: FileManagerEntry) {
+  event.preventDefault()
+  if (props.busy) return
+  if (entry) {
+    if (!selected.value.has(entry.id)) {
+      updateSelection([entry.id])
+      selectionAnchor.value = entry.id
+      menuEntries.value = [entry]
+      await nextTick()
+    } else menuEntries.value = visibleActionEntries()
+    contextMenu.value?.open(
+      event.clientX,
+      event.clientY,
+      props.actionsForEntry?.(entry) ?? props.actions,
+    )
+  } else {
+    menuEntries.value = []
+    contextMenu.value?.open(
+      event.clientX,
+      event.clientY,
+      props.actionsForEntry?.(null) ?? props.emptyActions,
+    )
+  }
+}
+
+function onContextAction(key: string) {
+  executeAction(key)
+}
+
+function currentEntry(
+  target: EventTarget | null,
+): FileManagerEntry | undefined {
+  if (!(target instanceof Element)) return undefined
+  const id = target.closest<HTMLElement>('[data-entry-id]')?.dataset.entryId
+  return sortedEntries.value.find((entry) => entry.id === id)
+}
+
+function focusRelativeRow(direction: -1 | 1) {
+  const active = currentEntry(document.activeElement)
+  const index = active
+    ? sortedEntries.value.findIndex((entry) => entry.id === active.id)
+    : -1
+  const next =
+    sortedEntries.value[
+      Math.max(0, Math.min(sortedEntries.value.length - 1, index + direction))
+    ]
+  if (!next) return
+  root.value
+    ?.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(next.id)}"]`)
+    ?.focus()
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (
+    props.busy ||
+    event.defaultPrevented ||
+    event.isComposing ||
+    isEditableTarget(event.target)
+  )
+    return
+  const modifier = event.ctrlKey || event.metaKey
+  const key = event.key.toLowerCase()
+  if (props.selectionOnly) {
+    if (key === 'enter') {
+      const entry = currentEntry(event.target)
+      if (entry?.kind === 'directory') {
+        event.preventDefault()
+        emit('navigate', entry.path)
+      }
+      return
+    }
+    if (key === 'arrowdown' || key === 'arrowup') {
+      event.preventDefault()
+      focusRelativeRow(key === 'arrowdown' ? 1 : -1)
+    }
+    return
+  }
+  if (modifier && key === 'a') {
+    event.preventDefault()
+    selectionAnchor.value = sortedEntries.value[0]?.id ?? null
+    updateSelection(sortedEntries.value.map((entry) => entry.id))
+    return
+  }
+  if (modifier && (key === 'c' || key === 'x')) {
+    const entries = visibleActionEntries()
+    if (entries.length === 0) return
+    event.preventDefault()
+    setFileManagerClipboard(props.space, key === 'c' ? 'copy' : 'cut', entries)
+    return
+  }
+  if (modifier && key === 'v') {
+    event.preventDefault()
+    executeAction('paste', [])
+    return
+  }
+  if (key === 'f2' && selectionCount.value > 0) {
+    event.preventDefault()
+    executeAction('rename', visibleActionEntries())
+    return
+  }
+  if (key === 'delete' && selectionCount.value > 0) {
+    event.preventDefault()
+    executeAction('delete', visibleActionEntries())
+    return
+  }
+  if (key === 'enter') {
+    const entry = currentEntry(event.target)
+    if (entry?.kind === 'directory') {
+      event.preventDefault()
+      emit('navigate', entry.path)
+    }
+    return
+  }
+  if (key === 'arrowdown' || key === 'arrowup') {
+    event.preventDefault()
+    focusRelativeRow(key === 'arrowdown' ? 1 : -1)
+  }
+}
+
+function openEntry(entry: FileManagerEntry) {
+  if (entry.kind === 'directory') emit('navigate', entry.path)
+  else {
+    updateSelection([entry.id])
+    selectionAnchor.value = entry.id
+  }
+}
+
+function onDrop(event: DragEvent) {
+  if (event.dataTransfer?.files.length) {
+    event.preventDefault()
+    emit('drop', event)
+  }
+}
+
+function startDrag(event: DragEvent, entry: FileManagerEntry) {
+  const entries = selected.value.has(entry.id)
+    ? visibleActionEntries()
+    : [entry]
+  if (!selected.value.has(entry.id)) {
+    updateSelection([entry.id])
+    selectionAnchor.value = entry.id
+  }
+  emit('dragstart', event, entries)
+}
+
+function clearSelection(event: MouseEvent) {
+  if (props.busy || !(event.target instanceof Element)) return
+  if (
+    event.target.closest(
+      '.file-manager-row, .file-manager-toolbar, .file-manager-breadcrumbs, button, input, textarea, select',
+    )
+  )
+    return
+  selectionAnchor.value = null
+  updateSelection([])
+}
+
+function clearCutAfterSuccessfulPaste(nonce: number) {
+  const current = getFileManagerClipboard()
+  if (current?.mode === 'cut') clearFileManagerClipboard(props.space, nonce)
+}
+
+defineExpose({ clearCutAfterSuccessfulPaste, selectedEntries })
+
+onBeforeUnmount(() => {
+  contextMenu.value?.close()
+})
+</script>
+
+<template>
+  <section
+    ref="root"
+    class="file-manager"
+    :class="{ 'file-manager--busy': busy }"
+    :aria-busy="loading || busy"
+    tabindex="0"
+    @keydown="onKeydown"
+    @dragover.prevent
+    @drop="onDrop"
+    @click="clearSelection"
+    @contextmenu.prevent="openContextMenu($event)"
+  >
+    <div class="file-manager-toolbar">
+      <slot name="toolbar" />
+    </div>
+    <nav
+      class="file-manager-breadcrumbs"
+      :aria-label="$t('fileManager.breadcrumb')"
+    >
+      <template v-for="(crumb, index) in breadcrumbs" :key="crumb.path">
+        <span v-if="index > 0" class="file-manager-separator" aria-hidden="true"
+          >/</span
+        >
+        <button
+          type="button"
+          class="file-manager-crumb"
+          :class="{
+            'file-manager-crumb--current': index === breadcrumbs.length - 1,
+          }"
+          :aria-current="
+            index === breadcrumbs.length - 1 ? 'location' : undefined
+          "
+          :disabled="busy"
+          @click.stop="emit('navigate', crumb.path)"
+        >
+          {{ crumb.name || $t('fileManager.root') }}
+        </button>
+      </template>
+    </nav>
+
+    <div
+      class="file-manager-table"
+      role="table"
+      :aria-label="$t('fileManager.title')"
+    >
+      <div class="file-manager-row file-manager-row--head" role="row">
+        <span role="columnheader">{{ $t('fileManager.name') }}</span>
+        <span role="columnheader">{{ $t('fileManager.size') }}</span>
+        <span role="columnheader">{{ $t('fileManager.created') }}</span>
+      </div>
+      <div v-if="loading" class="file-manager-status" role="status">
+        {{ $t('common.loading') }}
+      </div>
+      <div
+        v-else-if="sortedEntries.length === 0"
+        class="file-manager-status muted"
+      >
+        {{ $t('fileManager.empty') }}
+      </div>
+      <template v-else>
+        <div
+          v-for="entry in sortedEntries"
+          :key="entry.id"
+          class="file-manager-row"
+          :class="{
+            'file-manager-row--selected': selected.has(entry.id),
+            'file-manager-row--cut': currentCutIds.has(entry.id),
+          }"
+          :data-entry-id="entry.id"
+          :data-entry-path="entry.path"
+          :data-file-path="entry.path"
+          :data-entry-kind="entry.kind"
+          role="row"
+          :aria-selected="selected.has(entry.id)"
+          tabindex="0"
+          :draggable="draggable"
+          @click.stop="selectEntry(entry, $event)"
+          @dblclick.stop="openEntry(entry)"
+          @contextmenu.stop="openContextMenu($event, entry)"
+          @dragstart="startDrag($event, entry)"
+        >
+          <span class="file-manager-name" role="cell">
+            <svg
+              v-if="entry.kind === 'directory'"
+              class="file-manager-icon"
+              viewBox="0 0 20 20"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M2.5 5.25A1.75 1.75 0 0 1 4.25 3.5h3.2l1.8 1.8h6.5A1.75 1.75 0 0 1 17.5 7v7.75a1.75 1.75 0 0 1-1.75 1.75h-11A2.25 2.25 0 0 1 2.5 14.25v-9Z"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M3 7.25h14"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+              />
+            </svg>
+            <svg
+              v-else
+              class="file-manager-icon"
+              viewBox="0 0 20 20"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M5 2.75h6.25L15.5 7v10.25H5a1.5 1.5 0 0 1-1.5-1.5v-11A2 2 0 0 1 5.5 2.75Z"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M11 3v4.5h4.25M7 10.25h5.5M7 13.25h5.5"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span class="file-manager-name-text">{{ entry.name }}</span>
+            <span class="file-manager-row-extra"
+              ><slot name="row-extra" :entry="entry"
+            /></span>
+          </span>
+          <span class="file-manager-size muted" role="cell">
+            {{
+              entry.kind === 'directory'
+                ? '—'
+                : formatFileManagerSize(entry.size)
+            }}
+          </span>
+          <span class="file-manager-created muted" role="cell">
+            {{ formatFileManagerDate(entry.createdAt) }}
+          </span>
+        </div>
+      </template>
+    </div>
+    <ContextMenu ref="contextMenu" @select="onContextAction" />
+  </section>
+</template>
+
+<style scoped>
+.file-manager {
+  min-width: 0;
+  outline: none;
+  border-radius: 8px;
+}
+.file-manager:focus-visible {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+.file-manager--busy {
+  cursor: progress;
+}
+.file-manager-toolbar {
+  min-height: 0;
+}
+.file-manager-breadcrumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 36px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.file-manager-crumb {
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.file-manager-crumb:hover:not(:disabled),
+.file-manager-crumb--current {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+.file-manager-crumb:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.file-manager-separator {
+  color: var(--text-muted);
+}
+.file-manager-table {
+  min-width: 0;
+  overflow-x: auto;
+}
+.file-manager-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(90px, 140px) minmax(
+      150px,
+      220px
+    );
+  align-items: center;
+  gap: 12px;
+  min-height: 38px;
+  padding: 4px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  text-align: left;
+  cursor: default;
+}
+.file-manager-row--head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: 34px;
+  color: var(--text-muted);
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 600;
+}
+.file-manager-row:not(.file-manager-row--head):hover {
+  background: var(--surface-muted);
+}
+.file-manager-row:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.file-manager-row--selected,
+.file-manager-row--selected:hover {
+  background: var(--primary-soft);
+}
+.file-manager-row--cut {
+  opacity: 0.5;
+}
+.file-manager-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.file-manager-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.file-manager-name-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-manager-row-extra {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.file-manager-size,
+.file-manager-created {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.file-manager-status {
+  padding: 18px 10px;
+}
+@media (max-width: 640px) {
+  .file-manager-row {
+    grid-template-columns: minmax(130px, 1fr) 75px 120px;
+    gap: 8px;
+    padding-inline: 6px;
+  }
+  .file-manager-created {
+    font-size: 11px;
+  }
+}
+</style>

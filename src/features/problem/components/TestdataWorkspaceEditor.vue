@@ -108,7 +108,7 @@ function onCaseDrop(event: DragEvent, groupIndex: number, caseIndex: number) {
  */
 function hitDropTarget(x: number, y: number) {
   const el = document.elementFromPoint(x, y)
-  const tile = el?.closest('.case-tile') as HTMLElement | null
+  const tile = el?.closest('.case-table-row[data-key]') as HTMLElement | null
   if (tile?.dataset.key) {
     for (let g = 0; g < model.value.groups.length; g++) {
       const c = model.value.groups[g].cases.findIndex(

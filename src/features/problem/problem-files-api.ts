@@ -20,6 +20,23 @@ export type ProblemFileChange = {
   before?: { fileId: string; path: string; size: number }
   after?: { fileId: string; path: string; size: number }
 }
+export type ProblemFileTreeAction =
+  'mkdir' | 'rename' | 'move' | 'copy' | 'delete'
+export type ProblemFileTreeOperation = {
+  action: ProblemFileTreeAction
+  entryIds?: string[]
+  destinationPath?: string
+  name?: string
+  replace?: boolean
+  reason?: string
+  operationId?: string
+}
+export type ProblemFileRestoreRequest = {
+  paths: string[]
+  source?: 'before' | 'after'
+  replace?: boolean
+  reason?: string
+}
 export function createProblemFilesApi(session: ProblemEditorSession) {
   async function write<T>(
     method: 'post' | 'patch' | 'delete',
@@ -74,14 +91,39 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
       }),
     history: (slug: string, page = 1) =>
       problemApi.history(slug, { kind: 'files', page, pageSize: 20 }),
-    historyFiles: (slug: string, revisionId: string) =>
+    historyFiles: (
+      slug: string,
+      revisionId: string,
+      source: 'before' | 'after' = 'after',
+    ) =>
       unwrapResponse<{
         items: ProblemFileEntry[]
         changes: ProblemFileChange[]
+        source: 'before' | 'after'
       }>(
         http.get(
           `${base(slug)}/history/${encodeURIComponent(revisionId)}/files`,
+          { params: { source } },
         ),
+      ),
+    operate: (slug: string, operation: ProblemFileTreeOperation) =>
+      write<{ items: ProblemFileEntry[] }>(
+        'post',
+        `${base(slug)}/files/operations`,
+        {
+          ...operation,
+          operationId: operation.operationId ?? createIdempotencyKey(),
+        },
+      ),
+    restoreFiles: (
+      slug: string,
+      revisionId: string,
+      request: ProblemFileRestoreRequest,
+    ) =>
+      write<{ items: ProblemFileEntry[] }>(
+        'post',
+        `${base(slug)}/history/${encodeURIComponent(revisionId)}/files/restore`,
+        request,
       ),
     removeMany: (slug: string, fileIds: string[], reason: string) =>
       write<{ deleted: boolean; fileIds: string[]; count: number }>(

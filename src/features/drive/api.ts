@@ -1,90 +1,351 @@
-import { i18n } from '../../shared/i18n'
 import {
-  assertFileContent,
+  createIdempotencyKey,
+  getValidAccessToken,
+  http,
+  unwrapResponse,
+  apiBaseUrl,
+} from '../../shared/api/http'
+import { recaptchaHeaders } from '../../shared/api/recaptcha'
+import { resolveRecaptchaPolicy } from '../../shared/domain/recaptcha-settings'
+import { responseData } from '../../shared/api/response'
+import {
+  FileRequestError,
   fileJson,
-  fileApi,
+  fileRequest,
   isValidImportUrl,
   multipartJson,
 } from '../file/api'
-import { IMPORT_MAX_BYTES } from '../file/import-hosts'
-import { http, unwrapResponse } from '../../shared/api/http'
 import type {
   Drive,
-  DriveNode,
-  DriveUploadRequest,
-  DriveVersion,
+  DriveEntry,
+  DriveHistoryDetail,
+  DriveHistoryOperation,
+  DriveOperationRequest,
+  DriveShare,
+  DriveShareStatus,
+  PublicDriveShare,
 } from './types'
 
-/** 个人云盘 API（openapi /drives/me，字节存 MinIO、库内仅 fileId）。 */
+const DRIVE_ENTRIES = '/drives/me/entries'
+const DRIVE_OPERATIONS = '/drives/me/operations'
+const DRIVE_HISTORY = '/drives/me/history'
+const DRIVE_SHARES = '/drives/me/shares'
+
+export type DriveUploadPayload = {
+  expectedRevision: number
+  directory: string
+  operationId?: string
+  files?: Array<{ file: File; relativePath?: string }>
+  urls?: Array<{ url: string; name?: string }>
+  textFiles?: Array<{ name: string; content: string; contentType?: string }>
+}
+
+export type DriveUploadResult = { items: DriveEntry[]; revision: number }
+
+export type DriveListResult = {
+  items: DriveEntry[]
+  directory: string
+  revision: number
+  total: number
+  page: number
+  pageSize: number
+}
+
+export type DrivePageQuery = {
+  path?: string
+  q?: string
+  page?: number
+  pageSize?: number
+}
+
+function validateUpload(payload: DriveUploadPayload) {
+  for (const item of payload.urls ?? []) {
+    if (!isValidImportUrl(item.url.trim()))
+      throw new FileRequestError(
+        400,
+        'import_invalid_url',
+        'Unsupported file URL',
+      )
+  }
+}
+
 export const driveApi = {
   drive: () => unwrapResponse<Drive>(http.get('/drives/me')),
 
-  nodes: (
-    query: { page?: number; pageSize?: number; showDeleted?: boolean } = {},
-  ) =>
-    unwrapResponse<{
-      items: DriveNode[]
-      total: number
-      page: number
-      pageSize: number
-    }>(http.get('/drives/me/nodes', { params: query })),
+  entries: (query: DrivePageQuery = {}) =>
+    unwrapResponse<DriveListResult>(http.get(DRIVE_ENTRIES, { params: query })),
 
-  /** 上传新文件；带 nodeId 时上传该文件的新版本（不可变历史）。 */
-  upload: (payload: DriveUploadRequest) => {
-    const viaUrl = 'url' in payload && Boolean(payload.url)
-    if (viaUrl && !isValidImportUrl(payload.url!))
-      throw new Error(i18n.global.t('fileImport.invalidUrl'))
-    if (!viaUrl) assertFileContent(payload)
-    // 外链导入可省名：后端用服务商返回的文件名兜底。
-    if (!viaUrl && !payload.nodeId && !payload.name?.trim())
-      throw new Error(i18n.global.t('files.uploadMissingName'))
-    return fileJson<DriveNode>('/drives/me/nodes', {
+  /** One JSON request for links and plaintext files; the server commits it atomically. */
+  upload: (payload: DriveUploadPayload) => {
+    validateUpload(payload)
+    const operationId = payload.operationId ?? createIdempotencyKey()
+    const files = [
+      ...(payload.textFiles ?? []).map((file) => ({
+        name: file.name,
+        content: file.content,
+        contentType: file.contentType ?? 'text/plain; charset=utf-8',
+      })),
+    ]
+    const json: Record<string, unknown> = {
+      expectedRevision: payload.expectedRevision,
+      directory: payload.directory,
+      operationId,
+    }
+    if (files.length) json.files = files
+    if (payload.urls?.length) json.urls = payload.urls
+    return fileJson<DriveUploadResult>(DRIVE_ENTRIES, {
       method: 'POST',
-      payload,
+      payload: json,
       action: 'file_write',
-      timeoutMs: viaUrl ? 330000 : undefined,
+      timeoutMs: payload.urls?.length ? 330_000 : undefined,
     })
   },
 
-  /** 二进制直传，不做 base64 编码；与文本/链接使用同一个版本入口。 */
+  /** A direct multi-file/folder batch uses one CAPTCHA and one operation id. */
   uploadMultipart: (
-    payload: { file: File; name?: string; nodeId?: string },
+    payload: {
+      expectedRevision: number
+      directory: string
+      operationId?: string
+      files: Array<{ file: File; relativePath?: string }>
+    },
     onProgress?: (percent: number) => void,
   ) => {
-    if (payload.file.size > IMPORT_MAX_BYTES)
-      throw new Error(i18n.global.t('fileImport.tooLarge'))
+    const operationId = payload.operationId ?? createIdempotencyKey()
     const form = new FormData()
-    if (payload.nodeId) form.append('nodeId', payload.nodeId)
-    form.append('name', payload.name?.trim() || payload.file.name)
-    form.append('file', payload.file)
-    return multipartJson<DriveNode>(
-      '/drives/me/nodes',
+    form.append('expectedRevision', String(payload.expectedRevision))
+    form.append('directory', payload.directory)
+    form.append('operationId', operationId)
+    for (const { file, relativePath } of payload.files) {
+      // Keep the relative path in its own multipart field; browsers sanitize
+      // path separators from the `filename` parameter.
+      form.append(
+        'relativePath',
+        relativePath || file.webkitRelativePath || file.name,
+      )
+      form.append('files', file, file.name)
+    }
+    return multipartJson<DriveUploadResult>(
+      DRIVE_ENTRIES,
       form,
       onProgress,
       'file_write',
     )
   },
 
-  /** 软删（列表里 deletedAt 非空，历史版本保留）。 */
-  removeMany: (nodeIds: string[], reason: string) =>
-    fileJson<{ deleted: boolean; nodeIds: string[]; count: number }>(
-      '/drives/me/nodes/delete-batch',
-      { method: 'POST', action: 'file_write', payload: { nodeIds, reason } },
-    ),
-  remove: (nodeId: string, reason: string) =>
-    driveApi.removeMany([nodeId], reason).then(() => undefined),
+  operation: (payload: DriveOperationRequest) =>
+    fileJson<{ revision: number; items?: DriveEntry[] }>(DRIVE_OPERATIONS, {
+      method: 'POST',
+      payload: {
+        ...payload,
+        operationId: payload.operationId ?? createIdempotencyKey(),
+      },
+      action: 'file_write',
+    }),
 
-  versions: (nodeId: string) =>
-    unwrapResponse<{ items: DriveVersion[] }>(
-      http.get(`/drives/me/nodes/${nodeId}/versions`),
+  /** One bounded ZIP request; the API expands selected directories securely. */
+  downloadEntries: (entryIds: string[]) =>
+    fileRequest('/files/download-batch', {
+      method: 'POST',
+      payload: { driveEntryIds: entryIds },
+      action: 'file_download',
+      timeoutMs: 120_000,
+    }).then((response) => response.blob()),
+
+  history: (query: { page?: number; pageSize?: number } = {}) =>
+    unwrapResponse<{
+      items: DriveHistoryOperation[]
+      total: number
+      page: number
+      pageSize: number
+    }>(http.get(DRIVE_HISTORY, { params: query })),
+
+  historyDetail: (
+    operationId: string,
+    query: {
+      source?: 'before' | 'after'
+      path?: string
+      q?: string
+      page?: number
+      pageSize?: number
+    } = {},
+  ) =>
+    unwrapResponse<DriveHistoryDetail>(
+      http.get(`${DRIVE_HISTORY}/${encodeURIComponent(operationId)}`, {
+        params: query,
+      }),
     ),
 
-  /** 恢复历史版本：产出新的版本号，历史永不被改写。 */
-  restoreVersion: (nodeId: string, versionNo: number, reason: string) =>
-    fileJson<DriveNode>(
-      `/drives/me/nodes/${encodeURIComponent(nodeId)}/versions/${versionNo}/restore`,
-      { method: 'POST', action: 'file_write', payload: { reason } },
+  restoreHistory: (
+    operationId: string,
+    payload: {
+      expectedRevision: number
+      entryIds: string[]
+      destinationPath?: string
+      source?: 'before' | 'after'
+      replace?: boolean
+      reason?: string
+    },
+  ) =>
+    fileJson<{ revision: number }>(
+      `${DRIVE_HISTORY}/${encodeURIComponent(operationId)}/restore`,
+      { method: 'POST', payload, action: 'file_write' },
     ),
 
-  downloadUrl: (fileId: string) => fileApi.pointer(fileId),
+  shares: (
+    query: {
+      entryId?: string
+      page?: number
+      pageSize?: number
+      q?: string
+    } = {},
+  ) =>
+    unwrapResponse<{
+      items: DriveShare[]
+      total: number
+      page: number
+      pageSize: number
+    }>(http.get(DRIVE_SHARES, { params: query })),
+
+  createShare: async (payload: {
+    entryIds: string[]
+    password?: string
+    expiresAt?: string
+  }) => {
+    // Share passwords are sent only once in this non-replayable body. This
+    // route intentionally avoids the global JSON idempotency interceptor.
+    const token = await getValidAccessToken()
+    if (!token)
+      throw new FileRequestError(401, 'unauthorized', 'Login is required')
+    const body = JSON.stringify(payload)
+    let captchaRetried = false
+    for (;;) {
+      const captchaAction = await resolveRecaptchaPolicy(
+        DRIVE_SHARES,
+        'POST',
+        'file_write',
+        captchaRetried,
+      )
+      const captcha = captchaAction
+        ? await recaptchaHeaders(captchaAction, captchaRetried)
+        : {}
+      const response = await fetch(`${apiBaseUrl}${DRIVE_SHARES}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          ...captcha,
+        },
+        body,
+        credentials: 'include',
+        cache: 'no-store',
+        redirect: 'error',
+      })
+      if (response.ok)
+        return responseData<DriveShare>(await response.text(), response.status)
+      const text = await response.text()
+      let code = ''
+      try {
+        code = JSON.parse(text)?.error?.code ?? ''
+      } catch {
+        // responseData below creates a useful HTTP error for non-JSON bodies.
+      }
+      if (
+        !captchaRetried &&
+        [
+          'recaptcha_required',
+          'recaptcha_failed',
+          'recaptcha_unavailable',
+        ].includes(code)
+      ) {
+        captchaRetried = true
+        continue
+      }
+      return responseData<DriveShare>(text, response.status)
+    }
+  },
+
+  setShareRevoked: (shareId: string, revoked: boolean, reason?: string) =>
+    fileJson<DriveShareStatus>(
+      `${DRIVE_SHARES}/${encodeURIComponent(shareId)}`,
+      {
+        method: 'PATCH',
+        payload: { revoked, ...(reason ? { reason } : {}) },
+        action: 'file_write',
+      },
+    ),
+
+  /** Public capability metadata: no bearer token, no protected contents. */
+  publicShare: async (token: string) => {
+    const response = await fetch(
+      `${apiBaseUrl}/file-shares/${encodeURIComponent(token)}`,
+      { credentials: 'omit', cache: 'no-store', redirect: 'error' },
+    )
+    return responseData<PublicDriveShare>(
+      await response.text(),
+      response.status,
+    )
+  },
+
+  /** Public raw attachment: guest CAPTCHA only, and password only in POST body. */
+  publicShareDownload: async (
+    token: string,
+    password?: string,
+    signal?: AbortSignal,
+  ) => {
+    const path = `/file-shares/${encodeURIComponent(token)}/download`
+    const body = JSON.stringify(password ? { password } : {})
+    const throwIfAborted = () => {
+      if (signal?.aborted)
+        throw new DOMException('Download aborted', 'AbortError')
+    }
+    const send = async (forceCaptcha = false) => {
+      throwIfAborted()
+      const captchaAction = await resolveRecaptchaPolicy(
+        path,
+        'POST',
+        'file_download',
+        forceCaptcha,
+      )
+      const captcha = captchaAction
+        ? await recaptchaHeaders(captchaAction, forceCaptcha)
+        : {}
+      throwIfAborted()
+      return fetch(`${apiBaseUrl}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...captcha },
+        body,
+        credentials: 'omit',
+        cache: 'no-store',
+        redirect: 'error',
+        signal,
+      })
+    }
+    let response = await send()
+    if (response.status === 403) {
+      const payload = (await response
+        .clone()
+        .json()
+        .catch(() => ({}))) as {
+        error?: { code?: string }
+      }
+      if (
+        ['recaptcha_required', 'recaptcha_failed'].includes(
+          payload.error?.code ?? '',
+        )
+      )
+        response = await send(true)
+    }
+    if (!response.ok) {
+      const text = await response.text()
+      responseData<never>(text, response.status)
+    }
+    throwIfAborted()
+    const blob = await response.blob()
+    throwIfAborted()
+    return {
+      blob,
+      contentDisposition: response.headers.get('Content-Disposition') ?? '',
+    }
+  },
 }

@@ -264,6 +264,10 @@ watch(
   align-items: flex-start;
   gap: 8px;
 }
+.captcha-operation > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .captcha-operation input {
   margin-top: 4px;
 }

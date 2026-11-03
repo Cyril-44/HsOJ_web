@@ -1,45 +1,80 @@
-/** 个人云盘（openapi /drives/me 契约）。 */
+import type { FileManagerEntry } from '../file-manager/types'
+
+/** Personal drive metadata and optimistic head revision. */
 export type Drive = {
   id: string
   ownerId: string
   name: string
-  createdAt?: string
-}
-
-export type DriveNode = {
-  id: string
-  driveId: string
-  name: string
-  /** 后端文件 UUID（下载用 fileId，节点操作用 id）。 */
-  fileId: string
-  version: number
-  size: number
-  /** 软删标记：非空表示已删除（历史保留）。 */
-  deletedAt?: string | null
-  updatedAt?: string
-}
-
-export type DriveVersion = {
-  versionNo: number
-  fileId: string
-  size: number
-  checksum?: string
   createdAt: string
+  revision: number
 }
 
-export type DriveUploadRequest =
-  | (import('../file/types').FileContent & {
-      name?: string
-      contentType?: string
-      nodeId?: string
-      url?: never
-    })
-  | {
-      /** 外链导入：服务器从受支持的文件站拉取后存为节点/新版本。 */
-      url: string
-      name?: string
-      contentType?: string
-      nodeId?: string
-      content?: never
-      contentBase64?: never
-    }
+export type DriveEntry = FileManagerEntry
+
+export type DriveOperationAction =
+  'mkdir' | 'rename' | 'move' | 'copy' | 'delete' | 'extract'
+
+export type DriveOperationRequest = {
+  expectedRevision: number
+  action: DriveOperationAction
+  entryIds?: string[]
+  destinationPath?: string
+  name?: string
+  reason?: string
+  replace?: boolean
+  operationId?: string
+}
+
+export type DriveHistoryOperation = {
+  id: string
+  revision: number
+  action: string
+  actorId: string
+  actorName?: string
+  reason: string
+  createdAt: string
+  changeCount: number
+  fileCount: number
+}
+
+export type DriveHistoryChange = {
+  kind: 'add' | 'delete' | 'replace' | 'move'
+  before?: DriveEntry
+  after?: DriveEntry
+}
+
+export type DriveHistoryDetail = {
+  items: DriveEntry[]
+  changes: DriveHistoryChange[]
+  directory: string
+  revision: number
+  total: number
+  page: number
+  pageSize: number
+}
+
+export type DriveShare = {
+  id: string
+  url: string
+  passwordRequired: boolean
+  expiresAt?: string | null
+  revoked: boolean
+  createdAt: string
+  entries: Array<{
+    entryId: string
+    path: string
+    name: string
+    kind: 'file' | 'directory'
+    fileCount: number
+  }>
+}
+
+export type DriveShareStatus = Pick<DriveShare, 'id' | 'revoked'>
+
+export type PublicDriveShare = {
+  id: string
+  passwordRequired: boolean
+  expiresAt?: string | null
+  name?: string
+  fileCount?: number
+}
