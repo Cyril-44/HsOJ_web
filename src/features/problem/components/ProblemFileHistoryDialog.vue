@@ -262,6 +262,7 @@ watch(
           :entries="snapshotEntries"
           :directory="directory"
           :space="`problem-history:${slug}:${selected.id}:${source}`"
+          density="compact"
           :loading="loading"
           :busy="restoring"
           selection-only

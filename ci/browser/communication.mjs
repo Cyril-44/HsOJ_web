@@ -113,6 +113,7 @@ try{
  await save()
  assert.deepEqual(problem.currentRevision.typeConfig.checker,{kind:'testlib',source:{fileId:id(23)}})
  await page.goto(`${base}/submissions/${id(50)}`)
+ await page.getByRole('button',{name:'列表视图',exact:true}).click()
  await page.locator('.case-row').click()
  await page.getByText('A：10 ms + B：20 ms = 总用时 30 ms',{exact:true}).waitFor()
  assert.match(await page.locator('.case-row .case-stat').first().innerText(),/30 ms/)

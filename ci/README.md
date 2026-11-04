@@ -24,6 +24,11 @@ Pastebin 的 Markdown 编辑、两种可见性、所有者编辑与历史恢复�
 比对器输出仅在文件预览板块展示，重复的错误说明会隐藏；独立错误说明仍保留，
 并覆盖正常/错误答案、预览失败重试、历史及折叠重开时的唯一显示和 1 KiB 限制。
 
+`ci/browser/submission-case-grid.mjs` 覆盖默认方格视图、判定颜色、跳过测试点隐藏但保留服务端分数、
+测试点序号、无请求的安全悬停、惰性详情弹窗、历史文件下载限制、修订切换时的过期预览隔离、
+无文件权限，以及明暗主题和手机布局截图。单独运行：
+`bash ci/browser/run.sh ci/browser/submission-case-grid.mjs`。
+
 `bash ci/browser/run.sh ci/browser/homepage.mjs` 使用本地接口 fixture 验证匿名、普通用户和管理员视图、主页编辑弹窗、保存失败保留输入、取消不生效、清空事件、刷新后重载、一言异常与手动重试、第三方请求不携带登录凭据，以及明暗主题和手机布局。
 
 `bash ci/run.sh` 运行前端回归、类型检查和构建，再启动独立 Vite 服务，

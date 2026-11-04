@@ -13,7 +13,7 @@ const initial = {
 }
 const snapshot = revision => ({ id: id(7), userId: user.id, problemId: id(8), problemSlug: 'live-judge', language: 'cpp/17', currentRevisionId: revision.id, createdAt: initial.createdAt, updatedAt: initial.createdAt, sourceAvailable: true, codePermission: 'owner', source: 'int main() {}', currentRevision: revision, revisions: [revision] })
 let backend = snapshot(initial)
-const errors = []; let resultRequests = 0
+const errors = []; let resultRequests = 0, previewRequests = 0
 const browser = await chromium.launch({ headless: true })
 try {
   const context = await browser.newContext({ viewport: { width: 1380, height: 1000 } })
@@ -43,6 +43,13 @@ try {
     else if (path === '/submissions') data = { items: [backend], total: 1, page: 1, pageSize: 20 }
     else if (path === `/submissions/${id(7)}`) data = backend
     else if (path === `/submissions/${id(7)}/result`) { resultRequests++; data = backend.currentRevision }
+    else if (path.endsWith('/previews')) {
+      previewRequests++
+      data = { artifacts: {
+        input: { status: 'ready', preview: 'Final input preview', bytes: 40, truncated: false },
+        answer: { status: 'ready', preview: 'Final answer preview', bytes: 40, truncated: false },
+      } }
+    }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, isMember: true, role: 'owner', allowPermissions: [], denyPermissions: [], globalAllowPermissions: [], globalDenyPermissions: [] }
     else if (path.startsWith('/problems/')) {
@@ -58,6 +65,7 @@ try {
   await page.waitForFunction(() => window.__liveConnections === 1).catch(async error => {
     console.error({ errors, url: page.url(), body: (await page.locator('body').innerText()).slice(0, 4000), live: await page.evaluate(() => window.__liveConnections) }); throw error
   })
+  await page.getByRole('button', { name: '列表视图', exact: true }).click()
   const cases = Array.from({ length: 3 }, (_, n) => ({ caseId: id(20+n), caseNo: n+1, status: 'queued', verdict: 'queued', verdictCode: 'pending', score: 0, maxScore: 100/3, timeMs: 0, wallTimeMs: 0, memoryKb: 0, exitCode: 0 }))
   const live = { ...initial, status: 'running', verdict: 'running', cases, progress: { phase: 'compiling', completed: 0, total: 3, version: '10-1' } }
   const push = async revision => { backend = snapshot(structuredClone(revision)); await page.evaluate(value => window.__livePush(value), backend) }
@@ -69,12 +77,23 @@ try {
   await push(live)
   await page.waitForFunction(() => document.querySelectorAll('.case-item--running').length === 2)
   assert.match(await page.locator('.judge-progress-running').innerText(), /#1[\s\S]*#2/)
-  cases[0] = { ...cases[0], status: 'done', verdict: 'accepted', verdictCode: 'accepted', score: 100/3, timeMs: 12 }
+  await page.getByRole('button', { name: '方格视图', exact: true }).click()
+  await page.locator('.case-tile[data-case-no="1"]').click()
+  const activeCaseDialog = page.getByRole('dialog', { name: '测试点 #1 详情' })
+  await activeCaseDialog.waitFor()
+  assert.equal(previewRequests, 0, 'running cases do not request unfinished artifacts')
+  cases[0] = { ...cases[0], status: 'done', verdict: 'accepted', verdictCode: 'accepted', score: 100/3, timeMs: 12, artifacts: { input: { fileId: id(30), bytes: 40, truncated: false }, answer: { fileId: id(31), bytes: 40, truncated: false } } }
   live.totalTimeMs = live.maxTimeMs = 12
   live.peakMemoryKb = 2048
   live.cases = cases
   live.progress = { ...live.progress, completed: 1, version: '10-3' }
   await push(live)
+  await activeCaseDialog.getByText('Final input preview', { exact: true }).waitFor()
+  await activeCaseDialog.getByText('Final answer preview', { exact: true }).waitFor()
+  assert.equal(previewRequests, 1, 'an open case loads artifacts when live progress publishes its final status')
+  await activeCaseDialog.getByRole('button', { name: '关闭测试点详情', exact: true }).click()
+  await page.waitForFunction(() => !document.querySelector('.case-modal'))
+  await page.getByRole('button', { name: '列表视图', exact: true }).click()
   await page.locator('.case-item').nth(0).locator('.verdict--accepted').waitFor()
   assert.equal(await page.locator('.case-item--running').count(), 1)
   assert.match(await page.locator('.submission-summary-stats').innerText(), /最长耗时\s+12 ms/)

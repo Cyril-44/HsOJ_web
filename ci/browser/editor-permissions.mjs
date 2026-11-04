@@ -308,6 +308,7 @@ try {
 
   console.log('Submission files and diagnostics')
   await page.goto(`${base}/submissions/${id(7)}`)
+  await page.getByRole('button', { name: '列表视图', exact: true }).click()
   await page.locator('.case-row').click()
   assert.equal(await page.locator('.case-artifact').count(), 6)
   assert(await page.getByText('程序 A 输出', { exact: true }).isVisible())

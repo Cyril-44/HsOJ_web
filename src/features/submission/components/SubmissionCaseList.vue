@@ -1,48 +1,84 @@
 <script setup lang="ts">
-import { notify } from '../../../shared/notifications/notifications'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type {
-  SubmissionArtifact,
-  SubmissionArtifacts,
   SubmissionCasePreview,
   SubmissionCaseResult,
   SubmissionSubtaskResult,
 } from '../types'
 import VerdictBadge from '../../../shared/components/VerdictBadge.vue'
-import { downloadFile } from '../../file/api'
-import { getApiErrorMessage } from '../../../shared/api/http'
 import { submissionApi } from '../api'
 import { useI18n } from 'vue-i18n'
+import SubmissionCaseDetail from './SubmissionCaseDetail.vue'
 
-/**
- * 测试点结果列表：按子任务（测试点分组）分组渲染，
- * 每行折叠态显示 序号/状态徽标/得分/耗时/内存，展开（下拉）后显示
- * 持久化文件与有界记录（输出、stderr、checker 提供 1KiB 预览）。
- * 输入和答案仅提供受权限检查的文件引用。后端按题型返回子集，前端按
- * 存在性渲染——传统题 input/output/answer/stderr/checker，交互题
- * feed/output/stderr/checker（交互输入 + 选手输出），提交答案题
- * answer/output/checker，通信题 input/answer/stageAOutput/output/stderr/checker。
- */
 const props = defineProps<{
   filesAvailable?: boolean
   cases: SubmissionCaseResult[]
   subtaskResults?: SubmissionSubtaskResult[]
-  /** 下载文件名用：题号（problem slug）。 */
+  /** Download names use the problem slug. */
   problemSlug: string
-  /** 下载文件名用：选手输出文件以提交 UUID 命名。 */
+  /** Output files use the submission UUID as a filename prefix. */
   submissionId: string
   revisionId: string
-  /** 测试数据可能已更新：历史评测记录不提供输入/答案下载。 */
+  /** Historical results do not offer input/answer downloads. */
   testdataDownloads?: boolean
 }>()
+
+type CaseView = 'grid' | 'list'
+const VIEW_STORAGE_KEY = 'oj.submission.case-view'
+
+function initialView(): CaseView {
+  try {
+    return localStorage.getItem(VIEW_STORAGE_KEY) === 'list' ? 'list' : 'grid'
+  } catch {
+    return 'grid'
+  }
+}
+
+const view = ref<CaseView>(initialView())
+watch(view, (value) => {
+  try {
+    localStorage.setItem(VIEW_STORAGE_KEY, value)
+  } catch {
+    // The preference is optional when storage is unavailable.
+  }
+})
 
 const expandedCaseIds = ref<Set<string>>(new Set())
 const filePreviews = ref<Record<string, SubmissionCasePreview>>({})
 const loadingPreviews = ref(new Set<string>())
 const failedPreviews = ref(new Set<string>())
-const controller = new AbortController()
+let previewController = new AbortController()
+let previewGeneration = 0
 const { t } = useI18n()
-onBeforeUnmount(() => controller.abort())
+const selectedCaseId = ref<string | null>(null)
+const caseDialog = ref<HTMLDialogElement | null>(null)
+let lastFocusedTile: HTMLElement | null = null
+
+function resetPreviewSession() {
+  if (caseDialog.value?.open) caseDialog.value.close()
+  previewController.abort()
+  previewController = new AbortController()
+  previewGeneration += 1
+  filePreviews.value = {}
+  loadingPreviews.value = new Set()
+  failedPreviews.value = new Set()
+  expandedCaseIds.value = new Set()
+  selectedCaseId.value = null
+}
+
+watch(() => [props.submissionId, props.revisionId], resetPreviewSession)
+
+watch(
+  () => props.filesAvailable,
+  (available) => {
+    if (available === false) resetPreviewSession()
+  },
+)
+
+onBeforeUnmount(() => {
+  if (caseDialog.value?.open) caseDialog.value.close()
+  previewController.abort()
+})
 
 async function loadPreviews(caseId: string) {
   if (props.filesAvailable === false) return
@@ -58,6 +94,9 @@ async function loadPreviews(caseId: string) {
     filePreviews.value[caseId]
   )
     return
+
+  const controller = previewController
+  const generation = previewGeneration
   loadingPreviews.value.add(caseId)
   failedPreviews.value.delete(caseId)
   try {
@@ -67,12 +106,14 @@ async function loadPreviews(caseId: string) {
       caseId,
       controller.signal,
     )
+    if (generation !== previewGeneration) return
     if (!data.artifacts) throw new Error('Missing case previews')
     filePreviews.value[caseId] = data
   } catch {
-    if (!controller.signal.aborted) failedPreviews.value.add(caseId)
+    if (!controller.signal.aborted && generation === previewGeneration)
+      failedPreviews.value.add(caseId)
   } finally {
-    loadingPreviews.value.delete(caseId)
+    if (generation === previewGeneration) loadingPreviews.value.delete(caseId)
   }
 }
 
@@ -80,40 +121,18 @@ watch(
   () => props.cases,
   () => {
     for (const id of expandedCaseIds.value) void loadPreviews(id)
+    if (selectedCaseId.value) void loadPreviews(selectedCaseId.value)
   },
 )
 
-function artifactOf(
-  item: SubmissionCaseResult,
-  key: keyof SubmissionArtifacts,
-): SubmissionArtifact | undefined {
-  const stored = item.artifacts?.[key]
-  const preview = filePreviews.value[item.caseId]?.artifacts[key]
-  return stored && preview?.status === 'ready'
-    ? { ...stored, ...preview }
-    : stored
-}
-
-function previewText(
-  item: SubmissionCaseResult,
-  key: keyof SubmissionArtifacts,
-): string {
-  const preview = filePreviews.value[item.caseId]?.artifacts[key]
-  if (preview?.status === 'forbidden')
-    return t('submission.artifact.previewForbidden')
-  if (preview?.status === 'unavailable')
-    return t('submission.artifact.previewUnavailable')
-  const value = artifactOf(item, key)?.preview
-  if (value !== undefined) return value || t('submission.artifact.emptyFile')
-  if (loadingPreviews.value.has(item.caseId)) return t('common.loading')
-  if (failedPreviews.value.has(item.caseId))
-    return t('submission.artifact.previewUnavailable')
-  return t('submission.artifact.noPreview')
-}
-
-/** 分数展示：去掉多余的尾零（点数制可能是 33.33 这类小数）。 */
 function formatScore(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(2)
+}
+
+function formatMemory(kb: number): string {
+  if (kb >= 1024 * 1024) return `${(kb / 1024 / 1024).toFixed(1)} GiB`
+  if (kb >= 1024) return `${(kb / 1024).toFixed(1)} MiB`
+  return `${kb} KiB`
 }
 
 type Group = {
@@ -132,7 +151,7 @@ const groups = computed<Group[]>(() => {
     const ordinal = item.groupOrdinal ?? 0
     let group = byGroup.get(name)
     if (!group) {
-      // 服务端子任务得分优先；缺失时前端按用例求和兜底。
+      // Keep the server score intact even when the grid hides skipped cases.
       const server = props.subtaskResults?.find((entry) => entry.name === name)
       group = {
         name,
@@ -166,6 +185,44 @@ const groups = computed<Group[]>(() => {
   return Array.from(byGroup.values()).sort((a, b) => a.ordinal - b.ordinal)
 })
 
+function isCompilationCase(item: SubmissionCaseResult) {
+  return (item.verdictCode ?? item.verdict) === 'compile_error'
+}
+
+function isSkipped(item: SubmissionCaseResult) {
+  // Match VerdictBadge's legacy skipped/ignore spellings for old worker rows.
+  const legacyVerdict = (item.verdict || item.status).trim()
+  return (
+    item.verdictCode === 'skipped' ||
+    /^(skipped|ignore[d]?)$/i.test(legacyVerdict)
+  )
+}
+
+function shortVerdict(item: SubmissionCaseResult): string {
+  if (item.status === 'running') return t('submission.caseView.running')
+  if (item.status === 'queued' || item.status === 'pending')
+    return t('submission.caseView.pending')
+  const labels: Record<string, string> = {
+    accepted: 'AC',
+    wrong_answer: 'WA',
+    time_limit_exceeded: 'TLE',
+    memory_limit_exceeded: 'MLE',
+    runtime_error: 'RE',
+    output_limit_exceeded: 'OLE',
+    compile_error: 'CE',
+    uke: 'UKE',
+    system_error: 'UKE',
+    pending: t('submission.caseView.pending'),
+  }
+  return labels[item.verdictCode ?? ''] ?? (item.verdict || item.status)
+}
+
+function checkerTooltip(item: SubmissionCaseResult) {
+  if (props.filesAvailable === false) return undefined
+  if (item.checkerMessage !== undefined) return item.checkerMessage
+  return item.artifacts?.checkerOutput?.preview?.slice(0, 1024) || undefined
+}
+
 function toggleExpand(caseId: string) {
   if (props.filesAvailable === false) return
   const next = new Set(expandedCaseIds.value)
@@ -173,6 +230,67 @@ function toggleExpand(caseId: string) {
   else next.add(caseId)
   expandedCaseIds.value = next
   if (next.has(caseId)) void loadPreviews(caseId)
+}
+
+function openCase(item: SubmissionCaseResult, event: MouseEvent) {
+  if (props.filesAvailable === false) return
+  lastFocusedTile = event.currentTarget as HTMLElement
+  selectedCaseId.value = item.caseId
+  void loadPreviews(item.caseId)
+  void nextTick(() => {
+    if (
+      selectedCaseId.value === item.caseId &&
+      props.filesAvailable !== false &&
+      caseDialog.value &&
+      !caseDialog.value.open
+    ) {
+      caseDialog.value.showModal()
+    }
+  })
+}
+
+function closeCase() {
+  if (caseDialog.value?.open) caseDialog.value.close()
+  else handleDialogClose()
+}
+
+function handleDialogClose() {
+  selectedCaseId.value = null
+  const tile = lastFocusedTile
+  lastFocusedTile = null
+  if (tile?.isConnected && props.filesAvailable !== false)
+    void nextTick(() => tile.focus())
+}
+
+function onDialogClick(event: MouseEvent) {
+  const dialog = caseDialog.value
+  if (event.target !== dialog || !dialog) return
+  const bounds = dialog.getBoundingClientRect()
+  const outside =
+    event.clientX < bounds.left ||
+    event.clientX > bounds.right ||
+    event.clientY < bounds.top ||
+    event.clientY > bounds.bottom
+  if (outside) closeCase()
+}
+
+function trapDialogTab(event: KeyboardEvent) {
+  if (event.key !== 'Tab' || !caseDialog.value?.open) return
+  const focusable = Array.from(
+    caseDialog.value.querySelectorAll<HTMLElement>(
+      'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((element) => element.getClientRects().length > 0)
+  const first = focusable[0]
+  const last = focusable.at(-1)
+  if (!first || !last) return
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
 }
 
 function retryPreviews(caseId: string) {
@@ -189,114 +307,56 @@ function previewsFailed(caseId: string) {
   )
 }
 
-/** 工件展示目录（仅渲染存在的工件，label 由 i18n 提供）。 */
-const ARTIFACT_FIELDS: Array<{
-  key: keyof NonNullable<SubmissionCaseResult['artifacts']>
-  labelKey: string
-}> = [
-  { key: 'input', labelKey: 'submission.artifact.input' },
-  { key: 'feed', labelKey: 'submission.artifact.feed' },
-  { key: 'stageAOutput', labelKey: 'workspaceUpdates.stageA' },
-  { key: 'output', labelKey: 'submission.artifact.output' },
-  { key: 'answer', labelKey: 'submission.artifact.answer' },
-  { key: 'stderr', labelKey: 'submission.artifact.stderr' },
-  { key: 'checkerOutput', labelKey: 'submission.artifact.checkerOutput' },
-]
-
-function isCompilationCase(item: SubmissionCaseResult) {
-  return (item.verdictCode ?? item.verdict) === 'compile_error'
-}
-
-function artifactsOf(item: SubmissionCaseResult) {
-  if (isCompilationCase(item)) return []
-  return ARTIFACT_FIELDS.filter(
-    (field) =>
-      (artifactOf(item, field.key) as SubmissionArtifact | undefined) !==
-      undefined,
-  )
-}
-
-/** 输入/答案引用自测试数据；历史评测的这两类文件不提供下载。 */
-function downloadable(item: SubmissionCaseResult, key: string): boolean {
-  if (
-    !item.artifacts?.[
-      key as keyof NonNullable<SubmissionCaseResult['artifacts']>
-    ]?.fileId
-  )
-    return false
-  if (props.testdataDownloads !== false) return true
-  return !['input', 'answer'].includes(key)
-}
-
-/** 文件名安全化：路径分隔符、空白与控制字符压成下划线。 */
-function filenameSafe(value: string): string {
-  return (
-    value.replace(/[\\/:*?"<>|\s]+/g, '_').replace(/^[_.-]+|[_.-]+$/g, '') ||
-    'x'
-  )
-}
-
-/**
- * 下载命名规则（统一约定）：
- * - 测试数据（输入/答案）：`题号_组名_测试点号.in` / `.ans`；
- * - 选手输出：`提交UUID_测试点号.out`；
- * - 其余（stderr/checker）：`题号_组名_测试点号.stderr.txt` / `.checker.txt`。
- */
-function downloadName(item: SubmissionCaseResult, key: string): string {
-  if (key === 'output')
-    return `${filenameSafe(props.submissionId)}_${item.caseNo}.out`
-  if (key === 'stageAOutput')
-    return `${filenameSafe(props.submissionId)}_${item.caseNo}.a.out`
-  const base = [
-    filenameSafe(props.problemSlug),
-    filenameSafe(item.groupName ?? 'case'),
-    item.caseNo,
-  ].join('_')
-  switch (key) {
-    case 'input':
-    case 'feed': // 交互题的交互输入流，同样按输入命名
-      return `${base}.in`
-    case 'answer':
-      return `${base}.ans`
-    case 'stderr':
-      return `${base}.stderr.txt`
-    default:
-      return `${base}.checker.txt`
-  }
-}
-
-async function download(
-  artifact: SubmissionArtifact,
-  item: SubmissionCaseResult,
-  key: string,
-) {
-  if (!artifact.fileId) return
-  try {
-    await downloadFile(
-      artifact.fileId,
-      downloadName(item, key),
-      ['input', 'answer'].includes(key) ? 'testdata' : 'userdata',
-    )
-  } catch (error) {
-    notify(getApiErrorMessage(error), 'error')
-  }
-}
-
-function formatMemory(kb: number): string {
-  if (kb >= 1024 * 1024) return `${(kb / 1024 / 1024).toFixed(1)} GiB`
-  if (kb >= 1024) return `${(kb / 1024).toFixed(1)} MiB`
-  return `${kb} KiB`
-}
-
-function formatBytes(bytes?: number): string {
-  if (bytes === undefined) return ''
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`
-  return `${bytes} B`
-}
+const selectedCase = computed(() =>
+  props.cases.find((item) => item.caseId === selectedCaseId.value),
+)
 </script>
 
 <template>
-  <div class="case-list">
+  <div class="case-list" :class="`case-list--${view}`">
+    <div
+      class="case-view-controls"
+      role="group"
+      :aria-label="$t('submission.caseView.controls')"
+    >
+      <button
+        class="case-view-button"
+        type="button"
+        :aria-label="
+          $t(
+            view === 'grid'
+              ? 'submission.caseView.list'
+              : 'submission.caseView.grid',
+          )
+        "
+        :title="
+          $t(
+            view === 'grid'
+              ? 'submission.caseView.list'
+              : 'submission.caseView.grid',
+          )
+        "
+        :aria-pressed="view === 'grid'"
+        @click="view = view === 'grid' ? 'list' : 'grid'"
+      >
+        <svg
+          v-if="view === 'grid'"
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          focusable="false"
+        >
+          <path d="M9 6h11M9 12h11M9 18h11" />
+          <path d="M4 6h.01M4 12h.01M4 18h.01" />
+        </svg>
+        <svg v-else aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+          <rect x="3.5" y="3.5" width="6" height="6" rx="1" />
+          <rect x="14.5" y="3.5" width="6" height="6" rx="1" />
+          <rect x="3.5" y="14.5" width="6" height="6" rx="1" />
+          <rect x="14.5" y="14.5" width="6" height="6" rx="1" />
+        </svg>
+      </button>
+    </div>
+
     <section
       v-for="group in groups"
       :key="group.name || 'default'"
@@ -315,165 +375,155 @@ function formatBytes(bytes?: number): string {
         </span>
       </header>
 
-      <div
-        v-for="item in group.cases"
-        :key="item.caseId"
-        class="case-item"
-        :class="{
-          'case-item--open': expandedCaseIds.has(item.caseId),
-          'case-item--running': item.status === 'running',
-        }"
-      >
-        <!-- 折叠行：点击展开详情 -->
+      <div v-show="view === 'grid'" class="case-grid">
         <button
-          class="case-row"
+          v-for="item in group.cases.filter((item) => !isSkipped(item))"
+          :key="item.caseId"
+          class="case-tile"
+          :class="{ 'case-tile--running': item.status === 'running' }"
           type="button"
           :disabled="filesAvailable === false"
-          @click="toggleExpand(item.caseId)"
+          :aria-label="`#${item.caseNo} ${shortVerdict(item)}`"
+          :title="checkerTooltip(item)"
+          :data-case-no="item.caseNo"
+          @click="openCase(item, $event)"
         >
-          <span class="mono case-no">#{{ item.caseNo }}</span>
           <VerdictBadge
+            class="case-tile-verdict"
             size="sm"
             :verdict-code="item.verdictCode"
             :verdict="item.verdict"
             :status="item.status"
-          />
-          <span class="case-score">
-            {{ formatScore(item.score) }}
-            <template v-if="item.maxScore !== undefined"
-              >/ {{ formatScore(item.maxScore) }}</template
-            >
-            pts
-          </span>
-          <span
-            class="case-stat"
-            :title="
-              item.stageATimeMs !== undefined
-                ? $t('submission.communicationTiming', {
-                    a: item.stageATimeMs,
-                    b: item.stageBTimeMs ?? 0,
-                    total: item.timeMs,
-                  })
-                : undefined
-            "
-            >{{ item.timeMs }} ms</span
-          >
-          <span class="case-stat">{{ formatMemory(item.memoryKb) }}</span>
-          <span
-            v-if="filesAvailable !== false"
-            class="case-toggle"
             aria-hidden="true"
-            >{{ expandedCaseIds.has(item.caseId) ? '▴' : '▾' }}</span
-          >
+          />
+          <span class="case-tile-no mono">#{{ item.caseNo }}</span>
+          <span class="case-tile-status">{{ shortVerdict(item) }}</span>
+          <span class="case-tile-stats">
+            <span>{{ item.timeMs }} ms</span>
+            <span>{{ formatMemory(item.memoryKb) }}</span>
+          </span>
         </button>
+      </div>
 
-        <!-- 展开详情：持久化工件（1KiB 截断预览 + 下载） -->
+      <div v-show="view === 'list'" class="case-list-rows">
         <div
-          v-if="filesAvailable !== false && expandedCaseIds.has(item.caseId)"
-          class="case-detail"
+          v-for="item in group.cases"
+          :key="item.caseId"
+          class="case-item"
+          :class="{
+            'case-item--open': expandedCaseIds.has(item.caseId),
+            'case-item--running': item.status === 'running',
+          }"
         >
-          <p
-            v-if="item.stageATimeMs !== undefined"
-            class="communication-timing"
-          >
-            {{
-              $t('submission.communicationTiming', {
-                a: item.stageATimeMs,
-                b: item.stageBTimeMs ?? 0,
-                total: item.timeMs,
-              })
-            }}
-          </p>
-          <p
-            v-if="props.testdataDownloads === false"
-            class="muted history-download-note"
-          >
-            {{ $t('submission.artifact.historyDownloadsDisabled') }}
-          </p>
-          <pre
-            v-if="
-              item.message &&
-              !isCompilationCase(item) &&
-              (!item.artifacts?.checkerOutput ||
-                item.message !== item.checkerMessage)
-            "
-            class="case-message"
-            role="status"
-            >{{ item.message }}</pre>
-          <p v-if="item.exitCode !== 0" class="muted">
-            exit={{ item.exitCode
-            }}<template v-if="item.signal"> signal={{ item.signal }} </template>
-            <template v-if="item.sandbox"> · {{ item.sandbox }} </template>
-          </p>
-
           <button
-            v-if="previewsFailed(item.caseId)"
-            class="small-button"
+            class="case-row"
             type="button"
-            :disabled="loadingPreviews.has(item.caseId)"
-            @click="retryPreviews(item.caseId)"
+            :disabled="filesAvailable === false"
+            @click="toggleExpand(item.caseId)"
           >
-            {{ $t('submission.artifact.retryPreview') }}
-          </button>
-          <div class="case-artifacts">
-            <div
-              v-for="field in artifactsOf(item)"
-              :key="field.key"
-              class="case-artifact"
+            <span class="mono case-no">#{{ item.caseNo }}</span>
+            <VerdictBadge
+              size="sm"
+              :verdict-code="item.verdictCode"
+              :verdict="item.verdict"
+              :status="item.status"
+            />
+            <span class="case-score">
+              {{ formatScore(item.score) }}
+              <template v-if="item.maxScore !== undefined"
+                >/ {{ formatScore(item.maxScore) }}</template
+              >
+              pts
+            </span>
+            <span
+              class="case-stat"
+              :title="
+                item.stageATimeMs !== undefined
+                  ? $t('submission.communicationTiming', {
+                      a: item.stageATimeMs,
+                      b: item.stageBTimeMs ?? 0,
+                      total: item.timeMs,
+                    })
+                  : undefined
+              "
+              >{{ item.timeMs }} ms</span
             >
-              <div class="case-artifact-head">
-                <strong>{{
-                  $t(
-                    field.key === 'output' && item.artifacts?.stageAOutput
-                      ? 'workspaceUpdates.stageB'
-                      : field.labelKey,
-                  )
-                }}</strong>
-                <span
-                  v-if="
-                    artifactOf(item, field.key)?.bytes !== undefined ||
-                    artifactOf(item, field.key)?.captureTruncated ||
-                    artifactOf(item, field.key)?.truncated
-                  "
-                  class="muted"
-                >
-                  {{ formatBytes(artifactOf(item, field.key)?.bytes) }}
-                  <template
-                    v-if="artifactOf(item, field.key)?.captureTruncated"
-                  >
-                    · {{ $t('workspaceUpdates.captureTruncated') }}</template
-                  >
-                  <template v-if="artifactOf(item, field.key)?.truncated">
-                    · {{ $t('submission.artifact.truncated') }}
-                  </template>
-                </span>
-                <button
-                  v-if="downloadable(item, field.key)"
-                  class="small-button"
-                  type="button"
-                  @click="
-                    download(item.artifacts![field.key]!, item, field.key)
-                  "
-                >
-                  {{
-                    $t(
-                      ['input', 'answer'].includes(field.key)
-                        ? 'files.downloadTestdata'
-                        : artifactOf(item, field.key)?.captureTruncated
-                          ? 'workspaceUpdates.downloadRecorded'
-                          : 'submission.artifact.download',
-                    )
-                  }}
-                </button>
-              </div>
-              <pre class="mono case-artifact-preview">{{
-                previewText(item, field.key)
-              }}</pre>
-            </div>
-          </div>
+            <span class="case-stat">{{ formatMemory(item.memoryKb) }}</span>
+            <span
+              v-if="filesAvailable !== false"
+              class="case-toggle"
+              aria-hidden="true"
+              >{{ expandedCaseIds.has(item.caseId) ? '▴' : '▾' }}</span
+            >
+          </button>
+
+          <SubmissionCaseDetail
+            v-if="filesAvailable !== false && expandedCaseIds.has(item.caseId)"
+            :item="item"
+            :previews="filePreviews[item.caseId]"
+            :loading="loadingPreviews.has(item.caseId)"
+            :failed="previewsFailed(item.caseId)"
+            :problem-slug="problemSlug"
+            :submission-id="submissionId"
+            :testdata-downloads="testdataDownloads"
+            @retry="retryPreviews(item.caseId)"
+          />
         </div>
       </div>
     </section>
+
+    <dialog
+      v-if="selectedCase && filesAvailable !== false"
+      ref="caseDialog"
+      class="case-modal card"
+      :aria-label="
+        $t('submission.caseView.detailTitle', { caseNo: selectedCase.caseNo })
+      "
+      @close="handleDialogClose"
+      @click="onDialogClick"
+      @keydown="trapDialogTab"
+    >
+      <header class="case-modal-head">
+        <h2>
+          {{
+            $t('submission.caseView.detailTitle', {
+              caseNo: selectedCase.caseNo,
+            })
+          }}
+        </h2>
+        <button
+          class="case-modal-close"
+          type="button"
+          autofocus
+          :aria-label="$t('submission.caseView.close')"
+          @click="closeCase"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+            <path d="m6 6 12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </header>
+      <div class="case-modal-summary">
+        <VerdictBadge
+          size="sm"
+          :verdict-code="selectedCase.verdictCode"
+          :verdict="selectedCase.verdict"
+          :status="selectedCase.status"
+        />
+        <span>{{ selectedCase.timeMs }} ms</span>
+        <span>{{ formatMemory(selectedCase.memoryKb) }}</span>
+      </div>
+      <SubmissionCaseDetail
+        :item="selectedCase"
+        :previews="filePreviews[selectedCase.caseId]"
+        :loading="loadingPreviews.has(selectedCase.caseId)"
+        :failed="previewsFailed(selectedCase.caseId)"
+        :problem-slug="problemSlug"
+        :submission-id="submissionId"
+        :testdata-downloads="testdataDownloads"
+        @retry="retryPreviews(selectedCase.caseId)"
+      />
+    </dialog>
   </div>
 </template>
 
@@ -482,6 +532,48 @@ function formatBytes(bytes?: number): string {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.case-view-controls {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.case-view-button {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.case-view-button[aria-pressed='true'] {
+  color: var(--accent, #4c6ef5);
+  background: color-mix(in srgb, var(--accent, #4c6ef5) 13%, transparent);
+  border-color: color-mix(in srgb, var(--accent, #4c6ef5) 50%, transparent);
+}
+
+.case-view-button:focus-visible,
+.case-tile:focus-visible,
+.case-modal-close:focus-visible {
+  outline: 2px solid var(--accent, #4c6ef5);
+  outline-offset: 2px;
+}
+
+.case-view-button svg,
+.case-modal-close svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .case-group {
@@ -505,6 +597,117 @@ function formatBytes(bytes?: number): string {
   font-size: 14px;
   font-weight: 600;
   color: #4c6ef5;
+}
+
+.case-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 82px));
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.case-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 19px 3px 17px;
+  overflow: hidden;
+  color: var(--text-primary, inherit);
+  font: inherit;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.case-tile:disabled {
+  cursor: default;
+}
+
+.case-tile-verdict {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+:deep(.verdict-badge.case-tile-verdict) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, currentColor 18%, var(--surface));
+  transition: filter 120ms ease;
+}
+
+.case-tile:hover :deep(.verdict-badge.case-tile-verdict),
+.case-tile:focus-visible :deep(.verdict-badge.case-tile-verdict) {
+  filter: brightness(1.08);
+}
+
+.case-tile-verdict :deep(.verdict-icon),
+.case-tile-verdict :deep(.verdict-label) {
+  display: none;
+}
+
+.case-tile-no,
+.case-tile-status,
+.case-tile-stats {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.case-tile-no {
+  top: 5px;
+  left: 6px;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  font-size: 10px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.case-tile-status {
+  top: 50%;
+  left: 2px;
+  right: 2px;
+  transform: translateY(-50%);
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.case-tile-stats {
+  right: 3px;
+  bottom: 4px;
+  left: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.case-tile--running :deep(.verdict-badge.case-tile-verdict) {
+  animation: case-running-pulse 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes case-running-pulse {
+  to {
+    filter: brightness(1.15);
+  }
 }
 
 .case-item--running {
@@ -556,67 +759,75 @@ function formatBytes(bytes?: number): string {
   text-align: center;
 }
 
-.case-detail {
-  padding: 4px 6px 12px;
-  border-top: 1px dashed color-mix(in srgb, currentColor 15%, transparent);
+.case-modal {
+  width: min(940px, calc(100vw - 40px));
+  max-height: min(88vh, 900px);
+  overflow: auto;
+  padding: 14px 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: inherit;
+  box-shadow: 0 18px 44px #00000033;
 }
 
-.history-download-note {
-  font-size: 12px;
-  margin: 6px 0 0;
+.case-modal::backdrop {
+  background: rgb(0 0 0 / 58%);
 }
 
-.case-artifacts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: 10px;
-  margin-top: 8px;
-}
-
-.case-artifact {
+.case-modal-head {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.case-artifact-head {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.case-modal-head h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.case-modal-close {
+  display: inline-grid;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  color: inherit;
+  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.case-modal-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
   font-size: 13px;
 }
-.case-artifact-head > strong {
-  flex: 1;
-}
-.case-artifact-head > .muted {
-  order: 2;
-  flex-basis: 100%;
-  font-size: 12px;
-}
-.case-artifact-head > button {
-  flex-shrink: 0;
+
+.case-modal :deep(.case-detail) {
+  padding-right: 0;
+  padding-left: 0;
 }
 
-.case-artifact-preview {
-  margin: 0;
-  padding: 8px 10px;
-  font-size: 12px;
-  max-height: 200px;
-  overflow: auto;
-  border-radius: 6px;
-  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-  background: color-mix(in srgb, currentColor 4%, transparent);
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-.case-message {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--danger, #e5484d);
-}
 @media (max-width: 700px) {
+  .case-grid {
+    grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
+    gap: 6px;
+  }
+
+  .case-tile-status {
+    font-size: 12px;
+  }
+
+  .case-tile-stats {
+    font-size: 8px;
+  }
+
   .case-row {
     grid-template-columns: 32px minmax(0, 1fr) auto 20px;
   }
@@ -643,6 +854,18 @@ function formatBytes(bytes?: number): string {
   .case-toggle {
     grid-column: 4;
     grid-row: 1 / 3;
+  }
+
+  .case-modal {
+    width: calc(100vw - 16px);
+    max-height: 94vh;
+    padding: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .case-tile--running :deep(.verdict-badge.case-tile-verdict) {
+    animation: none;
   }
 }
 </style>

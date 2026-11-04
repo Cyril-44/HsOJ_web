@@ -308,6 +308,7 @@ try {
     'sample.ans',
     'cases/existing.in',
     'cases/.keep',
+    `${'z'.repeat(80)}.in`,
   ]
   files.push(
     ...selectionPaths.map((path, index) => ({
@@ -324,6 +325,31 @@ try {
     panel
       .locator('[data-entry-kind=file][aria-selected=true]')
       .evaluateAll((rows) => rows.map((row) => row.dataset.entryPath))
+  assert.equal(
+    await panel.locator('[role=columnheader]').count(),
+    3,
+    'the compact file list keeps name, size, and creation columns',
+  )
+  const rowHeight = await row('1.in').evaluate(
+    (element) => element.getBoundingClientRect().height,
+  )
+  assert.equal(rowHeight, 28, `compact desktop row is ${rowHeight}px`)
+  const longNameText = row(`${'z'.repeat(80)}.in`).locator(
+    '.file-manager-name-text',
+  )
+  assert.deepEqual(
+    await longNameText.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return {
+        whiteSpace: style.whiteSpace,
+        textOverflow: style.textOverflow,
+        overflows: element.scrollWidth > element.clientWidth,
+      }
+    }),
+    { whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflows: true },
+    'long file names stay on one line and truncate in the name column',
+  )
+  await page.screenshot({ path: '/tmp/hsoj-problem-files-desktop.png' })
   await row('1.in').click()
   await row('2.in').click()
   assert.deepEqual(
@@ -519,6 +545,12 @@ try {
     operationIds[batchStart + 1],
     'all multipart chunks must share one history operation',
   )
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mobileRowHeight = await page
+    .locator('.problem-files-panel .file-manager-row[data-entry-id]')
+    .first()
+    .evaluate((element) => element.getBoundingClientRect().height)
+  assert.equal(mobileRowHeight, 32, 'compact mobile rows remain touch-friendly')
   assert.deepEqual(errors, [])
   console.log(
     'Problem upload queue, shared selection and clipboard, drag/import integration and 501-file upload passed',

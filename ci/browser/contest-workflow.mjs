@@ -257,6 +257,7 @@ try {
   hidden = false
   contest.format = 'fully_open'
   await page.reload()
+  await page.getByRole('button', { name: '列表视图', exact: true }).click()
   await page.locator('.case-row').waitFor()
   assert.equal(await page.locator('.case-row').first().isDisabled(), true)
   assert.equal(reads.some(path => path.endsWith('/previews')), false)

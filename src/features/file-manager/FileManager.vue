@@ -26,6 +26,7 @@ const props = withDefaults(
     space: string
     loading?: boolean
     busy?: boolean
+    density?: 'comfortable' | 'compact'
     draggable?: boolean
     /** Keeps server-paged order intact; useful when the backend sorts globally. */
     preserveOrder?: boolean
@@ -40,6 +41,7 @@ const props = withDefaults(
   {
     loading: false,
     busy: false,
+    density: 'comfortable',
     draggable: false,
     preserveOrder: false,
     selectionOnly: false,
@@ -322,7 +324,10 @@ onBeforeUnmount(() => {
   <section
     ref="root"
     class="file-manager"
-    :class="{ 'file-manager--busy': busy }"
+    :class="{
+      'file-manager--busy': busy,
+      'file-manager--compact': density === 'compact',
+    }"
     :aria-busy="loading || busy"
     tabindex="0"
     @keydown="onKeydown"
@@ -574,6 +579,35 @@ onBeforeUnmount(() => {
   gap: 4px;
   flex: none;
 }
+.file-manager--compact .file-manager-breadcrumbs {
+  min-height: 28px;
+  gap: 4px;
+  padding-block: 1px;
+}
+.file-manager--compact .file-manager-crumb {
+  padding: 2px 4px;
+}
+.file-manager--compact .file-manager-row {
+  grid-template-columns: minmax(96px, 1fr) minmax(62px, 76px) minmax(
+      100px,
+      132px
+    );
+  gap: 8px;
+  min-height: 28px;
+  padding: 2px 6px;
+  line-height: 20px;
+}
+.file-manager--compact .file-manager-row--head {
+  min-height: 26px;
+  font-size: 11px;
+}
+.file-manager--compact .file-manager-name {
+  gap: 6px;
+}
+.file-manager--compact .file-manager-icon {
+  width: 16px;
+  height: 16px;
+}
 .file-manager-size,
 .file-manager-created {
   overflow: hidden;
@@ -592,6 +626,10 @@ onBeforeUnmount(() => {
   }
   .file-manager-created {
     font-size: 11px;
+  }
+  .file-manager--compact .file-manager-row {
+    grid-template-columns: minmax(130px, 1fr) 70px minmax(100px, 1fr);
+    min-height: 32px;
   }
 }
 </style>

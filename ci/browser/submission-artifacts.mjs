@@ -58,6 +58,7 @@ try {
   const errorColor = await compile.locator('span').filter({ hasText: /^error:$/ }).evaluate(el => ({ color: getComputedStyle(el).color, bold: getComputedStyle(el).fontWeight }))
   assert.equal(errorColor.bold, '700')
   assert.notEqual(errorColor.color, await compile.locator('pre').evaluate(el => getComputedStyle(el).color))
+  await page.getByRole('button', { name: '列表视图', exact: true }).click()
   await page.locator('.case-row').click()
   assert.equal(await page.locator('.case-message').count(), 0, 'compile message repeated under a testcase')
   await page.screenshot({ path: '/tmp/hsoj-compilation-colors.png', fullPage: true })

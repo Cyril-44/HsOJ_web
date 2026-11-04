@@ -756,6 +756,7 @@ defineExpose({ isDragging, selectedFiles, files, reload })
       :entries="entries"
       :directory="currentDir"
       :space="problemSpace"
+      density="compact"
       :loading="loading"
       :busy="busy"
       :draggable="false"
@@ -956,7 +957,7 @@ defineExpose({ isDragging, selectedFiles, files, reload })
 }
 .problem-files-toolbar {
   justify-content: flex-start;
-  padding: 6px 8px;
+  padding: 4px 8px;
 }
 .problem-files-reference {
   padding: 1px 5px;
