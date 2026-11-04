@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HsOJ 前端一键部署：npm run deploy
+# HsOJ 前端旧版 Nginx 手动部署：bash scripts/deploy.sh；Cloudflare Pages 通过 Git 集成部署。
 #   1) 构建 dist（含类型检查，使用生产站同源 /api 代理）
 #   2) sudo 同步 dist → /srv/HsOJ（81 端口生产站的 web 根）
 #   3) 安装/刷新 nginx 站点并 reload（首次运行会提示输入 sudo 密码）
