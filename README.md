@@ -46,6 +46,10 @@ VITE_USE_MOCK=true
 - `VITE_HITOKOTO_API_URL`：首页一言地址，默认 `https://v1.hitokoto.cn/`，可放入 `.env.local` 或 `.env.production`，修改后重新构建。接口需支持 CORS，返回 `{ hitokoto, from, from_who }` JSON；已有查询参数会保留，输出格式固定为 JSON。浏览器直接请求，省略凭据与来源页面，不走站点 API 或 CAPTCHA。参见[一言官方示例](https://developer.hitokoto.cn/sentence/demo.html)。
 - 不要把 MinIO 密钥放入前端。文件通过后端鉴权接口上传、下载，不直连 MinIO。
 
+## 部署
+
+Cloudflare Pages 通过配置的 GitHub 集成发布，参见 [Pages 部署与 reCAPTCHA hostname 配置](docs/cloudflare.md)。旧版 `scripts/deploy.sh` 和 `scripts/sync.sh` 只更新本机 81 端口的 Nginx 站点，不会发布 Pages。
+
 首页仅保留 HsOJ 简介及右侧一言、倒计时。平台管理员通过「编辑主页」修改 Markdown 简介和最多 20 个事件；事件按访客本地日历显示剩余、当天或已过天数。配置持久化在根域档案，清空或移除也保留后台操作历史，可通过日志回滚。
 
 ## 目录结构
