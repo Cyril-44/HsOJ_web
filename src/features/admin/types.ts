@@ -76,7 +76,11 @@ export type AuditEvent = {
   targetId?: string
   summary: string
   reason?: string
-  detail?: Record<string, unknown>
+  detail?: Record<string, unknown> & {
+    ip?: string
+    flow?: string
+    rotation?: string
+  }
   occurredAt: string
 }
 

@@ -6,6 +6,7 @@ import SubmissionTable from '../../submission/components/SubmissionTable.vue'
 import PaginationBar from '../../../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../../../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../../../shared/composables/useDebouncedSearch'
+import SearchPanel from '../../../shared/components/SearchPanel.vue'
 
 const props = defineProps<{
   contestId: string
@@ -24,39 +25,44 @@ const { page, items, total, pageCount, isLoading, hasError, load, go } =
         user: user.value.trim() || undefined,
       }),
   })
-useDebouncedSearch([keyword, user], 300, () => void load(1))
+const pendingSearch = useDebouncedSearch([keyword, user], 300, () => void load(1))
+function search() {
+  pendingSearch.cancel()
+  void load(1)
+}
 watch(
   () => props.contestId,
-  () => void load(1),
+  search,
 )
 onMounted(() => void load(1))
 </script>
 
 <template>
   <section class="contest-submissions">
-    <form
-      class="records-search"
-      @submit.prevent="load(1)"
-    >
-      <input
-        v-model="keyword"
-        type="search"
-        :aria-label="$t('common.search')"
-        :placeholder="$t('submission.searchPlaceholder')"
-      >
-      <input
-        v-model="user"
-        type="search"
-        :aria-label="$t('submission.userSearch')"
-        :placeholder="$t('submission.userSearchPlaceholder')"
-      >
-      <button
-        class="primary"
-        type="submit"
-      >
-        {{ $t('common.search') }}
-      </button>
-    </form>
+    <SearchPanel class="records-search" @submit="search">
+      <template #search>
+        <input
+          v-model="keyword"
+          type="search"
+          :aria-label="$t('common.search')"
+          :placeholder="$t('submission.searchPlaceholder')"
+        >
+        <button class="primary" type="submit">
+          {{ $t('common.search') }}
+        </button>
+      </template>
+      <template #below>
+        <label>
+          <span>{{ $t('submission.userSearch') }}</span>
+          <input
+            v-model="user"
+            type="search"
+            :aria-label="$t('submission.userSearch')"
+            :placeholder="$t('submission.userSearchPlaceholder')"
+          >
+        </label>
+      </template>
+    </SearchPanel>
     <p
       v-if="isLoading"
       role="status"
@@ -96,20 +102,6 @@ onMounted(() => void load(1))
 
 <style scoped>
 .records-search {
-  display: flex;
-  gap: 8px;
   margin-bottom: 18px;
-}
-.records-search input {
-  min-width: 0;
-  flex: 1;
-}
-@media (max-width: 640px) {
-  .records-search {
-    flex-wrap: wrap;
-  }
-  .records-search input {
-    flex-basis: 35%;
-  }
 }
 </style>

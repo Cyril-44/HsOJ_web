@@ -20,6 +20,7 @@ import AccessSummaryBadge from '../features/problem/components/AccessSummaryBadg
 import { useAuthStore } from '../features/auth/stores/auth'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import TagSelectModal from '../features/problem/components/TagSelectModal.vue'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 
 const { domainPath, profile, kind, domainId, isPersonalWorkspace } = useDomain()
 const route = useRoute()
@@ -161,7 +162,7 @@ watch(filterSignature, () => {
   if (primingFilters) return
   window.clearTimeout(reloadTimer)
   reloadTimer = window.setTimeout(() => void load(1), 300)
-})
+}, { flush: 'sync' })
 function search() {
   window.clearTimeout(reloadTimer)
   void load(1)
@@ -265,43 +266,45 @@ onMounted(async () => {
       </RouterLink>
     </div>
 
-    <form class="filter-bar card problem-filters" @submit.prevent="search">
-      <div
-        class="bank-filter"
-        role="group"
-        :aria-label="$t('problem.bankFilter')"
-      >
-        <span class="bank-filter-label">{{ $t('problem.bankFilter') }}</span>
-        <div class="bank-chips">
-          <button
-            type="button"
-            class="bank-chip"
-            :class="{ active: !bankFilterActive }"
-            :aria-pressed="!bankFilterActive"
-            @click="clearBankFilter"
-          >
-            {{ $t('problem.all') }}
-          </button>
-          <label
-            v-for="bank in banks"
-            :key="bank.id"
-            class="bank-chip"
-            :class="{ active: selectedBankIds.includes(bank.id) }"
-          >
-            <input
-              v-model="selectedBankIds"
-              type="checkbox"
-              :value="bank.id"
-              @change="bankTouched = true"
-            />
-            {{ bank.displayName }}
-            <span v-if="bank.isPrimary" class="bank-chip-primary">{{
-              $t('problem.primaryBank')
-            }}</span>
-          </label>
+    <SearchPanel class="problem-filters" @submit="search">
+      <template #above>
+        <div
+          class="bank-filter"
+          role="group"
+          :aria-label="$t('problem.bankFilter')"
+        >
+          <span class="bank-filter-label">{{ $t('problem.bankFilter') }}</span>
+          <div class="bank-chips">
+            <button
+              type="button"
+              class="bank-chip"
+              :class="{ active: !bankFilterActive }"
+              :aria-pressed="!bankFilterActive"
+              @click="clearBankFilter"
+            >
+              {{ $t('problem.all') }}
+            </button>
+            <label
+              v-for="bank in banks"
+              :key="bank.id"
+              class="bank-chip"
+              :class="{ active: selectedBankIds.includes(bank.id) }"
+            >
+              <input
+                v-model="selectedBankIds"
+                type="checkbox"
+                :value="bank.id"
+                @change="bankTouched = true"
+              />
+              {{ bank.displayName }}
+              <span v-if="bank.isPrimary" class="bank-chip-primary">{{
+                $t('problem.primaryBank')
+              }}</span>
+            </label>
+          </div>
         </div>
-      </div>
-      <div class="search-row">
+      </template>
+      <template #search>
         <input
           v-model="keyword"
           type="search"
@@ -311,8 +314,8 @@ onMounted(async () => {
         <button class="primary" type="submit">
           {{ $t('common.search') }}
         </button>
-      </div>
-      <div class="additional-filters">
+      </template>
+      <template #below>
         <label class="scope-filter">
           <span>{{ $t('problemScope.range') }}</span>
           <select v-model="scope">
@@ -367,8 +370,8 @@ onMounted(async () => {
             </button>
           </div>
         </div>
-      </div>
-    </form>
+      </template>
+    </SearchPanel>
 
     <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
@@ -507,68 +510,11 @@ onMounted(async () => {
   flex: none;
   font-weight: 400;
 }
-.problem-filters {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-  margin-top: 0;
-  padding: 14px 16px;
-  border-radius: 6px;
-  box-shadow: none;
-}
-.search-row {
-  display: flex;
-  min-width: 0;
-}
-.search-row input {
-  flex: 1;
-  width: 0;
-  min-width: 0;
-  height: 36px;
-  padding: 7px 12px;
-  border-radius: 4px 0 0 4px;
-  font: inherit;
-  font-size: 0.875rem;
-}
-.search-row input:focus-visible {
-  position: relative;
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
-}
-.search-row button {
-  flex: none;
-  min-width: 80px;
-  height: 36px;
-  padding: 7px 18px;
-  border-radius: 0 4px 4px 0;
-}
-.additional-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 18px;
-}
-.additional-filters > label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.additional-filters > label > span,
 .bank-filter-label {
   flex: none;
   color: var(--muted);
   font-size: 0.8125rem;
   font-weight: 600;
-}
-.additional-filters input,
-.additional-filters select {
-  height: 30px;
-  padding: 4px 8px;
-  border-radius: 4px;
-  font: inherit;
-  font-size: 0.8125rem;
 }
 .scope-filter select {
   width: auto;
@@ -639,12 +585,6 @@ onMounted(async () => {
   font-weight: 700;
 }
 @media (max-width: 480px) {
-  .problem-filters {
-    padding: 12px;
-  }
-  .additional-filters {
-    gap: 8px 12px;
-  }
   .tag-filter {
     flex-basis: 100%;
   }

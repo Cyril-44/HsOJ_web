@@ -27,6 +27,7 @@ const availableSources = ref<string[]>([])
 const filters = ref<LogFilters>({})
 const availableActions = ref<LogActionOption[]>([])
 const sourceLabelKey = (source: string) => `adminLogs.source.${source}`
+const anonymousActorID = '00000000-0000-0000-0000-000000000000'
 const { resolve: resolveUserName } = useUserNames()
 
 const {
@@ -194,6 +195,9 @@ watch(
               {{ $t('adminLogs.col.actor') }}
             </th>
             <th scope="col">
+              {{ $t('adminLogs.col.ip') }}
+            </th>
+            <th scope="col">
               {{ $t('adminLogs.col.summary') }}
             </th>
             <th scope="col">
@@ -217,7 +221,14 @@ watch(
               class="log-actor"
               :title="event.actorId"
             >
-              {{ resolveUserName(event.actorId) ?? event.actorId.slice(0, 8) }}
+              {{
+                event.actorId === anonymousActorID
+                  ? $t('adminLogs.unauthenticated')
+                  : resolveUserName(event.actorId) ?? event.actorId.slice(0, 8)
+              }}
+            </td>
+            <td class="mono log-ip">
+              {{ typeof event.detail?.ip === 'string' ? event.detail.ip : '—' }}
             </td>
             <td class="log-summary">
               {{ event.summary }}

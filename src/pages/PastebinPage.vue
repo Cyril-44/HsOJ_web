@@ -7,6 +7,7 @@ import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { getApiErrorMessage } from '../shared/api/http'
 import PaginationBar from '../shared/components/PaginationBar.vue'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 const { t } = useI18n()
 const scope = ref('public'),
   query = ref('')
@@ -35,31 +36,33 @@ onMounted(() => load(1))
         {{ $t('social.newPaste') }}
       </RouterLink>
     </div>
-    <form
-      class="card social-search"
-      @submit.prevent="load(1)"
-    >
-      <NSelect
-        v-model:value="scope"
-        :aria-label="$t('social.scope')"
-        :options="[
-          { value: 'public', label: t('social.public') },
-          { value: 'mine', label: t('social.mine') },
-        ]"
-        @update:value="load(1)"
-      />
-      <input
-        v-model="query"
-        type="search"
-        :placeholder="$t('common.search')"
-        :aria-label="$t('common.search')"
-      ><button
-        class="primary"
-        type="submit"
-      >
-        {{ $t('common.search') }}
-      </button>
-    </form>
+    <SearchPanel @submit="load(1)">
+      <template #above>
+        <label class="paste-scope-filter">
+          <span>{{ $t('social.scope') }}</span>
+          <NSelect
+            v-model:value="scope"
+            :aria-label="$t('social.scope')"
+            :options="[
+              { value: 'public', label: t('social.public') },
+              { value: 'mine', label: t('social.mine') },
+            ]"
+            @update:value="load(1)"
+          />
+        </label>
+      </template>
+      <template #search>
+        <input
+          v-model="query"
+          type="search"
+          :placeholder="$t('common.search')"
+          :aria-label="$t('common.search')"
+        >
+        <button class="primary" type="submit">
+          {{ $t('common.search') }}
+        </button>
+      </template>
+    </SearchPanel>
     <div
       v-if="isLoading"
       class="card"
@@ -99,17 +102,13 @@ onMounted(() => load(1))
   </section>
 </template>
 <style scoped>
-.social-search {
-  display: flex;
-  gap: 8px;
+.paste-scope-filter :deep(.n-select) {
+  width: 180px;
+}
+.paste-scope-filter {
+  display: inline-flex;
   align-items: center;
-}
-.social-search .n-select {
-  width: 150px;
-}
-.social-search input {
-  min-width: 0;
-  flex: 1;
+  gap: 8px;
 }
 .paste-list {
   padding: 0;
@@ -134,11 +133,9 @@ onMounted(() => load(1))
   font-size: 12px;
 }
 @media (max-width: 600px) {
-  .social-search {
-    flex-wrap: wrap;
-  }
-  .social-search input {
-    flex-basis: 60%;
+  .paste-scope-filter,
+  .paste-scope-filter :deep(.n-select) {
+    width: 100%;
   }
   .paste-row {
     grid-template-columns: 1fr;

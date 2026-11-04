@@ -8,8 +8,10 @@ assert.equal(fixtures.length, 3, 'run from the API browser-session test harness'
 const browser = await chromium.launch({
   headless: true,
   args: [
-    '--host-resolver-rules=MAP *.hsoj-cookie.test 127.0.0.1',
-    '--no-proxy-server',
+    '--host-resolver-rules=MAP http.hsoj-cookie.test 127.0.0.1,MAP https.hsoj-cookie.test 127.0.0.1,MAP proxy.hsoj-cookie.test 127.0.0.1',
+    // The test inherits CI proxy variables; .test hosts must reach local servers.
+    '--proxy-server=direct://',
+    '--proxy-bypass-list=*',
   ],
 })
 
@@ -23,7 +25,13 @@ async function request(page, path, body, token) {
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-    const payload = await response.json()
+    const raw = await response.text()
+    let payload
+    try {
+      payload = JSON.parse(raw)
+    } catch {
+      throw new Error(`${path} from ${window.location.origin} returned non-JSON response: status=${response.status} content-type=${response.headers.get('content-type') || 'missing'} body-bytes=${raw.length}`)
+    }
     return { status: response.status, data: payload.data }
   }, { path, body, token })
 }
@@ -46,7 +54,9 @@ try {
     let context = await browser.newContext({ ignoreHTTPSErrors: true })
     try {
       let page = await context.newPage()
-      await page.goto(fixture.url)
+      const pageResponse = await page.goto(fixture.url)
+      assert.equal(pageResponse?.status(), 200, `${fixture.name} fixture did not reach its local HTTP server`)
+      assert.equal(await page.title(), 'Isolated login persistence fixture')
       assert.equal(await page.evaluate(() => window.isSecureContext), fixture.name !== 'http', 'HTTP fixture must not use the localhost Secure-cookie exception')
       const credentials = { email: `${fixture.name}@example.test`, password: 'browser-password-12345' }
       assert.equal((await request(page, 'register', { ...credentials, displayName: 'Browser fixture' })).status, 201)

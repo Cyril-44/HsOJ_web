@@ -10,6 +10,7 @@ import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import { useAuthStore } from '../features/auth/stores/auth'
 import PaginationBar from '../shared/components/PaginationBar.vue'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 
 /**
  * 比赛列表（域感知）：全域 /contests、团队 /team/:uuid/contests、
@@ -60,10 +61,11 @@ const {
       }),
 })
 function load() {
+  pendingSearch.cancel()
   errorMessage.value = ''
   return loadPage(1)
 }
-useDebouncedSearch(keyword, 300, () => void loadPage(1))
+const pendingSearch = useDebouncedSearch(keyword, 300, () => void loadPage(1))
 
 function contestState(item: ContestRules): 'upcoming' | 'running' | 'ended' {
   const now = Date.now()
@@ -76,7 +78,7 @@ function formatTime(iso: string): string {
   return new Date(iso).toLocaleString()
 }
 
-watch([sort, order], () => void loadPage(1))
+watch([sort, order], () => void load())
 onMounted(load)
 </script>
 
@@ -107,41 +109,38 @@ onMounted(load)
     <!-- 创建比赛 -->
 
     <!-- 筛选 -->
-    <form
-      class="filter-bar card"
-      @submit.prevent="load"
-    >
-      <label>
-        {{ $t('common.search') }}
+    <SearchPanel @submit="load">
+      <template #search>
         <input
           v-model="keyword"
           type="search"
           maxlength="256"
+          :aria-label="$t('common.search')"
+          :placeholder="$t('common.search')"
         >
-      </label>
-      <label>
-        {{ $t('common.sort') }}
-        <select v-model="sort">
-          <option value="startsAt">{{ $t('contest.startsAt') }}</option>
-          <option value="createdAt">
-            {{ $t('discussion.sortCreatedAt') }}
-          </option>
-        </select>
-      </label>
-      <label>
-        {{ $t('common.order') }}
-        <select v-model="order">
-          <option value="asc">{{ $t('common.orderAsc') }}</option>
-          <option value="desc">{{ $t('common.orderDesc') }}</option>
-        </select>
-      </label>
-      <button
-        class="secondary"
-        type="submit"
-      >
-        {{ $t('common.search') }}
-      </button>
-    </form>
+        <button class="primary" type="submit">
+          {{ $t('common.search') }}
+        </button>
+      </template>
+      <template #below>
+        <label>
+          {{ $t('common.sort') }}
+          <select v-model="sort">
+            <option value="startsAt">{{ $t('contest.startsAt') }}</option>
+            <option value="createdAt">
+              {{ $t('discussion.sortCreatedAt') }}
+            </option>
+          </select>
+        </label>
+        <label>
+          {{ $t('common.order') }}
+          <select v-model="order">
+            <option value="asc">{{ $t('common.orderAsc') }}</option>
+            <option value="desc">{{ $t('common.orderDesc') }}</option>
+          </select>
+        </label>
+      </template>
+    </SearchPanel>
 
     <div
       v-if="isLoading"

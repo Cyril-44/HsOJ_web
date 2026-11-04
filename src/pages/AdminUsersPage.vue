@@ -18,6 +18,7 @@ import { useDomain } from '../shared/domain/useDomain'
 import AdminTabs from '../features/admin/components/AdminTabs.vue'
 import UserPermissionManagement from '../features/admin/components/UserPermissionManagement.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 
 const { t } = useI18n()
@@ -50,9 +51,20 @@ function search() {
   if (page.value !== 1) page.value = 1
   else void load()
 }
-useDebouncedSearch(keyword, 300, search)
-watch([roleFilter, activeFilter], search)
-watch(page, () => void load())
+const searchDebounce = useDebouncedSearch(keyword, 300, search)
+function submitSearch() {
+  searchDebounce.cancel()
+  search()
+}
+function refreshUsers() {
+  searchDebounce.cancel()
+  void load()
+}
+watch([roleFilter, activeFilter], submitSearch)
+watch(page, () => {
+  searchDebounce.cancel()
+  void load()
+})
 onMounted(load)
 onBeforeUnmount(() => requestController?.abort())
 
@@ -245,51 +257,53 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
       :show-role-filter="false"
       :extra-columns="accountColumns"
       :min-table-width="1040"
-      @search="search"
-      @applied="load"
+      @search="submitSearch"
+      @applied="refreshUsers"
     >
-      <template #filters>
-        <label class="user-search">
-          {{ $t('common.search') }}
-          <input
-            v-model="keyword"
-            type="search"
-            maxlength="128"
-            :placeholder="$t('adminUsers.searchPlaceholder')"
-          >
-        </label>
-        <label>
-          {{ $t('permissions.column.role') }}
-          <select v-model="roleFilter">
-            <option value="all">{{ $t('permissions.filter.allRoles') }}</option>
-            <option
-              v-for="option in roleOptions"
-              :key="option.value"
-              :value="option.value"
-            >
-              {{ option.label }}
-            </option>
-          </select>
-        </label>
-        <label>
-          {{ $t('adminUsers.status') }}
-          <select v-model="activeFilter">
-            <option value="all">
-              {{ $t('permissions.filter.allStatuses') }}
-            </option>
-            <option value="active">{{ $t('adminUsers.active') }}</option>
-            <option value="suspended">
-              {{ $t('adminUsers.suspendedTag') }}
-            </option>
-          </select>
-        </label>
-        <NButton
-          attr-type="submit"
-          size="small"
-          :loading="isLoading"
-        >
-          {{ $t('common.search') }}
-        </NButton>
+      <template #search-panel>
+        <SearchPanel embedded @submit="submitSearch">
+          <template #search>
+            <input
+              v-model="keyword"
+              type="search"
+              maxlength="128"
+              :placeholder="$t('adminUsers.searchPlaceholder')"
+              :aria-label="$t('common.search')"
+            />
+            <button type="submit" class="primary">
+              {{ $t('common.search') }}
+            </button>
+          </template>
+          <template #below>
+            <label>
+              <span>{{ $t('permissions.column.role') }}</span>
+              <select v-model="roleFilter">
+                <option value="all">
+                  {{ $t('permissions.filter.allRoles') }}
+                </option>
+                <option
+                  v-for="option in roleOptions"
+                  :key="option.value"
+                  :value="option.value"
+                >
+                  {{ option.label }}
+                </option>
+              </select>
+            </label>
+            <label>
+              <span>{{ $t('adminUsers.status') }}</span>
+              <select v-model="activeFilter">
+                <option value="all">
+                  {{ $t('permissions.filter.allStatuses') }}
+                </option>
+                <option value="active">{{ $t('adminUsers.active') }}</option>
+                <option value="suspended">
+                  {{ $t('adminUsers.suspendedTag') }}
+                </option>
+              </select>
+            </label>
+          </template>
+        </SearchPanel>
       </template>
       <template #role="{ user }">
         <NSelect
@@ -324,17 +338,10 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
         </NButton>
       </template>
       <template #footer>
-        <p
-          v-if="pages === 1"
-          class="muted user-list-total"
-        >
+        <p v-if="pages === 1" class="muted user-list-total">
           {{ $t('pagination.summary', { total, page, pages }) }}
         </p>
-        <PaginationBar
-          v-model:page="page"
-          :pages="pages"
-          :total="total"
-        />
+        <PaginationBar v-model:page="page" :pages="pages" :total="total" />
       </template>
     </UserPermissionManagement>
 
@@ -359,10 +366,10 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
           {{
             dialog.kind === 'role'
               ? $t('adminUsers.changeRole', {
-                role: roleOptions.find(
-                  (option) => option.value === dialog?.nextRole,
-                )?.label,
-              })
+                  role: roleOptions.find(
+                    (option) => option.value === dialog?.nextRole,
+                  )?.label,
+                })
               : dialog.kind === 'password'
                 ? $t('adminUsers.resetPassword')
                 : dialog.nextActive
@@ -412,7 +419,8 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
             v-if="confirmPassword && confirmPassword !== newPassword"
             role="alert"
             class="password-mismatch"
-          >{{ $t('adminUsers.passwordMismatch') }}</span>
+            >{{ $t('adminUsers.passwordMismatch') }}</span
+          >
         </template>
         <label class="admin-reason">
           {{ $t('permissions.dialog.reason') }}
@@ -432,10 +440,7 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
           >
             {{ $t('common.confirm') }}
           </NButton>
-          <NButton
-            :disabled="isSubmitting"
-            @click="dialog = null"
-          >
+          <NButton :disabled="isSubmitting" @click="dialog = null">
             {{ $t('common.cancel') }}
           </NButton>
         </div>
@@ -449,16 +454,6 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-.user-search {
-  flex: 1 1 240px;
-  min-width: 0;
-}
-.user-search input {
-  min-width: 0;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 6px 10px;
 }
 .user-list-total {
   margin: 14px 0 0;

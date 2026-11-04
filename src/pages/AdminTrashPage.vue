@@ -8,6 +8,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 import AdminTabs from '../features/admin/components/AdminTabs.vue'
 
 const { t } = useI18n()
@@ -30,20 +31,30 @@ const {
   fetchPage: (page, pageSize) =>
     problemApi
       .trash({ q: keyword.value.trim() || undefined, page, pageSize })
-      .then((result) => { errorMessage.value = ''; return result }).catch((cause) => {
+      .then((result) => {
+        errorMessage.value = ''
+        return result
+      })
+      .catch((cause) => {
         errorMessage.value = getApiErrorMessage(cause)
         throw cause
       }),
 })
-useDebouncedSearch(keyword, 300, () => void loadPage(1))
+const searchDebounce = useDebouncedSearch(keyword, 300, () => void loadPage(1))
 
 function formatDateTime(iso?: string): string {
   return iso ? new Date(iso).toLocaleString() : '—'
 }
 
 function load() {
+  searchDebounce.cancel()
   errorMessage.value = ''
   return loadPage(1)
+}
+
+function goToPage(target: number) {
+  searchDebounce.cancel()
+  go(target)
 }
 
 async function restore(item: DeletedProblemSummary) {
@@ -74,11 +85,7 @@ onMounted(load)
         </p>
         <h1>{{ $t('trash.title') }}</h1>
       </div>
-      <button
-        class="secondary"
-        type="button"
-        @click="load"
-      >
+      <button class="secondary" type="button" @click="load">
         {{ $t('common.retry') }}
       </button>
     </div>
@@ -89,43 +96,30 @@ onMounted(load)
       {{ $t('trash.hint') }}
     </p>
 
-    <form
-      class="filter-bar card"
-      @submit.prevent
-    >
-      <label>
-        {{ $t('common.search') }}
+    <SearchPanel @submit="load">
+      <template #search>
         <input
           v-model="keyword"
           type="search"
           :placeholder="$t('trash.searchPlaceholder')"
-        >
-      </label>
-    </form>
+          :aria-label="$t('common.search')"
+        />
+        <button type="submit" class="primary">
+          {{ $t('common.search') }}
+        </button>
+      </template>
+    </SearchPanel>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
-    <div
-      v-else-if="errorMessage"
-      class="card status-card"
-    >
+    <div v-else-if="errorMessage" class="card status-card">
       {{ errorMessage }}
-      <button
-        class="primary"
-        type="button"
-        @click="load"
-      >
+      <button class="primary" type="button" @click="load">
         {{ $t('common.retry') }}
       </button>
     </div>
-    <div
-      v-else-if="items.length === 0"
-      class="card status-card"
-    >
+    <div v-else-if="items.length === 0" class="card status-card">
       {{ $t('trash.empty') }}
     </div>
     <template v-else>
@@ -137,11 +131,7 @@ onMounted(load)
           <span>{{ $t('problemEditor.reason') }}</span>
           <span>{{ $t('common.actions') }}</span>
         </div>
-        <div
-          v-for="item in items"
-          :key="item.slug"
-          class="data-row trash-grid"
-        >
+        <div v-for="item in items" :key="item.slug" class="data-row trash-grid">
           <span class="mono">{{ item.slug }}</span>
           <span>{{ item.title || '—' }}</span>
           <span>{{ formatDateTime(item.deletedAt) }}</span>
@@ -164,7 +154,7 @@ onMounted(load)
         :page="page"
         :pages="pageCount"
         :total="total"
-        @update:page="go"
+        @update:page="goToPage"
       />
     </template>
   </section>

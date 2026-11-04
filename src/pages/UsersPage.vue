@@ -7,6 +7,7 @@ import type { PublicUserSummary } from '../features/auth/types'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import PaginationBar from '../shared/components/PaginationBar.vue'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 
 /** 用户目录：服务端昵称/签名搜索与分页，只展示公开只读字段。 */
 const errorMessage = useNotificationMessage('error')
@@ -37,7 +38,7 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch(keyword, () => {
   clearTimeout(searchTimer)
   searchTimer = setTimeout(load, 300)
-})
+}, { flush: 'sync' })
 onBeforeUnmount(() => clearTimeout(searchTimer))
 
 function formatTime(iso?: string): string {
@@ -68,11 +69,8 @@ onMounted(load)
       </div>
     </div>
 
-    <form
-      class="filter-bar card user-filters"
-      @submit.prevent="load"
-    >
-      <div class="search-row">
+    <SearchPanel class="user-filters" @submit="load">
+      <template #search>
         <input
           v-model="keyword"
           type="search"
@@ -85,8 +83,8 @@ onMounted(load)
         >
           {{ $t('common.search') }}
         </button>
-      </div>
-    </form>
+      </template>
+    </SearchPanel>
 
     <div
       v-if="isLoading"
@@ -158,41 +156,6 @@ onMounted(load)
 </template>
 
 <style scoped>
-.user-filters {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  margin-top: 0;
-  padding: 14px 16px;
-  border-radius: 6px;
-  box-shadow: none;
-}
-.search-row {
-  display: flex;
-  min-width: 0;
-}
-.search-row input {
-  flex: 1;
-  width: 0;
-  min-width: 0;
-  height: 36px;
-  padding: 7px 12px;
-  border-radius: 4px 0 0 4px;
-  font: inherit;
-  font-size: 0.875rem;
-}
-.search-row input:focus-visible {
-  position: relative;
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
-}
-.search-row button {
-  flex: none;
-  min-width: 80px;
-  height: 36px;
-  padding: 7px 18px;
-  border-radius: 0 4px 4px 0;
-}
 .user-list {
   display: flex;
   flex-direction: column;
@@ -260,9 +223,6 @@ onMounted(load)
   white-space: nowrap;
 }
 @media (max-width: 480px) {
-  .user-filters {
-    padding: 12px;
-  }
   .user-row {
     gap: 10px;
     padding: 12px;

@@ -84,7 +84,14 @@ try {
   await page.locator('.revision-drawer').getByRole('button', { name: '重试', exact: true }).click()
   await page.locator('.history-list > button').nth(1).click()
   await page.locator('.history-preview').getByText('Earlier content', { exact: true }).waitFor()
-  await page.locator('.history-header button').click()
+  const drawer = page.locator('.revision-drawer')
+  const closeDrawer = drawer.locator(
+    '.history-actions > button[aria-label="关闭"]',
+  )
+  assert.equal(await closeDrawer.count(), 1, 'history drawer close control is unique')
+  await closeDrawer.click()
+  await drawer.waitFor({ state: 'hidden' })
+  assert.equal(await drawer.isVisible(), false, 'history drawer should close')
   assert.equal(await title.inputValue(), 'Typed before catalogs finish')
   console.log('History loads only when opened, retries independently and preserves the editing form')
 

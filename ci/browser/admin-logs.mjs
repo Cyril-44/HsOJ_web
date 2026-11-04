@@ -7,6 +7,8 @@ const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 let actor = { id: id(1), email: 'admin@example.com', displayName: 'Administrator', role: 'admin', isActive: true, preferredLocale: 'zh-CN' }
 const token = `header.${Buffer.from(JSON.stringify({ sub: actor.id, exp: 1999999999 })).toString('base64url')}.signature`
 const audit = Array.from({ length: 53 }, (_, index) => ({ id: id(index + 10), source: index % 2 ? 'permissions' : 'problem', action: index % 2 ? 'BatchUpdatePermissions' : index % 4 ? 'DeleteProblem' : 'UpdateProblem', actorId: actor.id, summary: `Audit entry ${index + 1}`, targetId: id(100), reason: 'Compact audit reason', occurredAt: '2026-10-25T00:00:00Z' }))
+audit.push({ id: id(999), source: 'auth', action: 'login_success', actorId: actor.id, summary: 'Login audit entry', detail: { ip: '203.0.113.9', flow: 'login' }, occurredAt: '2026-10-25T00:00:00Z' })
+audit.push({ id: id(998), source: 'auth', action: 'login_failure', actorId: '00000000-0000-0000-0000-000000000000', summary: 'Rejected login', detail: { ip: '2001:db8::20', flow: 'login' }, occurredAt: '2026-10-25T00:00:00Z' })
 const operations = Array.from({ length: 53 }, (_, index) => ({ id: id(index + 100), sources: ['problem'], action: 'UpdateProblem', actorId: actor.id, reason: `Operation reason ${index + 1}`, rows: index + 1, occurredAt: '2026-10-25T00:00:00Z' }))
 let failAudit = false, failOperations = false, conflict = false, rollbackGate
 const reads = [], writes = [], errors = []
@@ -38,7 +40,7 @@ try {
       })
       const page = Number(url.searchParams.get('page') || 1), size = Number(url.searchParams.get('pageSize') || 50)
       const availableActions = [...new Map(all.flatMap(event => (event.sources ?? [event.source]).map(source => [`${source}:${event.action}`, { source, action: event.action }]))).values()]
-      data = { items: items.slice((page - 1) * size, page * size), total: items.length, availableSources: ['problem', 'permissions', 'blog'], availableActions }
+      data = { items: items.slice((page - 1) * size, page * size), total: items.length, availableSources: ['problem', 'permissions', 'blog', 'auth'], availableActions }
     } else if (path === '/admin/users') data = { items: [actor], total: 1 }
     else if (path.endsWith('/rollback') && method === 'POST') {
       const body = request.postDataJSON()
@@ -66,9 +68,25 @@ try {
     await page.keyboard.press('Escape')
   }
   await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 1\b/ }).waitFor()
+  const legacyRow = auditPanel.locator('tbody tr').first()
+  assert.equal((await legacyRow.locator('.log-ip').textContent()).trim(), '—')
   assert.equal(reads.filter(read => read.path.endsWith('/operations')).length, 0, 'history loads when its tab is first opened')
   assert.equal(await page.locator('.admin-log-table:visible').count(), 1)
   const auditPadding = await auditPanel.locator('td').first().evaluate(node => getComputedStyle(node).padding)
+  await auditPanel.getByRole('button', { name: '下一页', exact: true }).click()
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 53\b/ }).waitFor()
+  const authRow = auditPanel.locator('tbody tr').filter({ hasText: 'Login audit entry' })
+  await authRow.waitFor()
+  assert.equal((await authRow.locator('.log-ip').textContent()).trim(), '203.0.113.9')
+  const rejectedLoginRow = auditPanel.locator('tbody tr').filter({ hasText: 'Rejected login' })
+  await rejectedLoginRow.waitFor()
+  assert.equal((await rejectedLoginRow.locator('.log-ip').textContent()).trim(), '2001:db8::20')
+  assert.equal((await rejectedLoginRow.locator('.log-actor').textContent()).trim(), '未认证用户')
+  await Promise.all([page.waitForResponse(response => new URL(response.url()).searchParams.get('sources') === 'auth'), toggleLogOption(auditPanel, '登录与令牌')])
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Login audit entry\s*$/ }).waitFor()
+  assert.equal(reads.at(-1).sources, 'auth')
+  await toggleLogOption(auditPanel, '登录与令牌')
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 1\b/ }).waitFor()
   await auditPanel.getByRole('button', { name: '下一页', exact: true }).click()
   await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 53\b/ }).waitFor()
   await operationsTab.click()

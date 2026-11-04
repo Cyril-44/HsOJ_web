@@ -24,6 +24,7 @@ import UserPicker from '../features/social/UserPicker.vue'
 import { admissionApi } from '../features/social/api'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 import { useDomain } from '../shared/domain/useDomain'
 import { outranks, roleLabelKey } from '../shared/domain/role-catalog'
 import { useAuthStore } from '../features/auth/stores/auth'
@@ -89,14 +90,37 @@ function search() {
   if (page.value !== 1) page.value = 1
   else void load()
 }
-useDebouncedSearch(keyword, 300, search)
-watch(roleFilter, search)
-watch(page, () => void load())
+const searchDebounce = useDebouncedSearch(keyword, 300, search)
+function submitSearch() {
+  searchDebounce.cancel()
+  search()
+}
+function refreshMembers() {
+  searchDebounce.cancel()
+  void load()
+}
+let resettingDomain = false
+watch(
+  roleFilter,
+  () => {
+    if (!resettingDomain) submitSearch()
+  },
+  { flush: 'sync' },
+)
+watch(page, () => {
+  searchDebounce.cancel()
+  void load()
+})
 watch(domainId, () => {
-  page.value = 1
+  resettingDomain = true
+  searchDebounce.cancel()
+  const resetPage = page.value !== 1
+  if (resetPage) page.value = 1
   keyword.value = ''
   roleFilter.value = 'all'
-  void load()
+  searchDebounce.cancel()
+  resettingDomain = false
+  if (!resetPage) void load()
   void loadRequests()
 })
 async function load() {
@@ -271,37 +295,21 @@ onMounted(() => {
   <section class="page team-members">
     <div class="page-heading">
       <h1>{{ $t('team.tabs.members') }}</h1>
-      <NButton
-        v-if="canManage"
-        type="primary"
-        @click="addOpen = true"
-      >
+      <NButton v-if="canManage" type="primary" @click="addOpen = true">
         + {{ $t('team.addMember') }}
       </NButton>
     </div>
     <section class="card team-management-panel">
-      <nav
-        class="management-tabs"
-        :aria-label="$t('team.tabs.members')"
-      >
-        <button
-          :class="{ active: tab === 'members' }"
-          @click="tab = 'members'"
-        >
+      <nav class="management-tabs" :aria-label="$t('team.tabs.members')">
+        <button :class="{ active: tab === 'members' }" @click="tab = 'members'">
           {{ $t('social.membersTab') }}
         </button>
         <button
           :class="{ active: tab === 'requests' }"
           @click="tab = 'requests'"
         >
-          <NBadge
-            :value="pendingCount"
-            :max="99"
-            :show="pendingCount > 0"
-          >
-            {{
-              $t('social.requestsTab')
-            }}
+          <NBadge :value="pendingCount" :max="99" :show="pendingCount > 0">
+            {{ $t('social.requestsTab') }}
           </NBadge>
         </button>
         <button
@@ -324,36 +332,38 @@ onMounted(() => {
         :show-joined-at="false"
         :extra-columns="accountColumns"
         :min-table-width="1000"
-        @search="search"
-        @applied="load"
+        @search="submitSearch"
+        @applied="refreshMembers"
       >
-        <template #filters>
-          <label class="member-search">{{ $t('common.search')
-          }}<input
-            v-model="keyword"
-            type="search"
-            maxlength="128"
-            :placeholder="$t('social.memberSearch')"
-          ></label>
-          <label>{{ $t('permissions.column.role')
-          }}<NSelect
-            v-model:value="roleFilter"
-            :options="[
-              { value: 'all', label: t('permissions.filter.allRoles') },
-              ...roles,
-            ]"
-            size="small"
-            class="role-filter"
-          /></label>
-          <NButton
-            attr-type="submit"
-            size="small"
-            :loading="loading"
-          >
-            {{
-              $t('common.search')
-            }}
-          </NButton>
+        <template #search-panel>
+          <SearchPanel embedded @submit="submitSearch">
+            <template #search>
+              <input
+                v-model="keyword"
+                type="search"
+                maxlength="128"
+                :placeholder="$t('social.memberSearch')"
+                :aria-label="$t('common.search')"
+              />
+              <button type="submit" class="primary">
+                {{ $t('common.search') }}
+              </button>
+            </template>
+            <template #below>
+              <label>
+                <span>{{ $t('permissions.column.role') }}</span>
+                <NSelect
+                  v-model:value="roleFilter"
+                  :options="[
+                    { value: 'all', label: t('permissions.filter.allRoles') },
+                    ...roles,
+                  ]"
+                  size="small"
+                  class="role-filter"
+                />
+              </label>
+            </template>
+          </SearchPanel>
         </template>
         <template #role="{ user }">
           <NSelect
@@ -363,14 +373,8 @@ onMounted(() => {
             size="small"
             :disabled="mutating"
             @update:value="(value) => changeRole(user, value)"
-          /><NTag
-            v-else
-            size="small"
-            :bordered="false"
-          >
-            {{
-              $t(roleLabelKey(user.role))
-            }}
+          /><NTag v-else size="small" :bordered="false">
+            {{ $t(roleLabelKey(user.role)) }}
           </NTag>
         </template>
         <template #actions="{ user }">
@@ -414,10 +418,7 @@ onMounted(() => {
           />
         </template>
       </UserPermissionManagement>
-      <TeamAdmissions
-        v-else-if="tab === 'requests'"
-        @changed="changed"
-      />
+      <TeamAdmissions v-else-if="tab === 'requests'" @changed="changed" />
       <NDataTable
         v-else-if="canManage"
         :columns="blacklistColumns"
@@ -437,29 +438,27 @@ onMounted(() => {
       :close-on-esc="!mutating"
       :closable="!mutating"
     >
-      <form
-        class="member-add-form"
-        @submit.prevent="addMember"
-      >
-        <label>{{ $t('permissions.column.user')
-        }}<UserPicker
-          v-model="addUser"
-          :disabled="mutating"
+      <form class="member-add-form" @submit.prevent="addMember">
+        <label
+          >{{ $t('permissions.column.user')
+          }}<UserPicker v-model="addUser" :disabled="mutating"
         /></label>
-        <label>{{ $t('team.memberRole')
-        }}<NSelect
-          v-model:value="addRole"
-          :options="assignableRoles"
-          :disabled="mutating"
+        <label
+          >{{ $t('team.memberRole')
+          }}<NSelect
+            v-model:value="addRole"
+            :options="assignableRoles"
+            :disabled="mutating"
         /></label>
-        <label>{{ $t('permissions.dialog.reason')
-        }}<textarea
-          v-model="addReason"
-          required
-          maxlength="2048"
-          rows="2"
-          :disabled="mutating"
-        />
+        <label
+          >{{ $t('permissions.dialog.reason')
+          }}<textarea
+            v-model="addReason"
+            required
+            maxlength="2048"
+            rows="2"
+            :disabled="mutating"
+          />
         </label>
         <div class="button-row">
           <NButton
@@ -468,14 +467,9 @@ onMounted(() => {
             :loading="mutating"
             :disabled="!addUser || !addReason.trim()"
           >
-            {{ $t('common.confirm') }}
-          </NButton><NButton
-            :disabled="mutating"
-            @click="addOpen = false"
-          >
-            {{
-              $t('common.cancel')
-            }}
+            {{ $t('common.confirm') }} </NButton
+          ><NButton :disabled="mutating" @click="addOpen = false">
+            {{ $t('common.cancel') }}
           </NButton>
         </div>
       </form>
@@ -520,14 +514,6 @@ onMounted(() => {
   border: 0;
   box-shadow: none;
   background: transparent;
-}
-.member-search {
-  flex: 1 1 240px;
-}
-.member-search input {
-  width: 100%;
-  padding: 6px 10px;
-  box-sizing: border-box;
 }
 .role-filter {
   min-width: 150px;

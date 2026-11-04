@@ -11,6 +11,7 @@ import SubmissionTable from '../features/submission/components/SubmissionTable.v
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 
 /**
  * 题目提交记录页（域感知）：某道题的公开提交记录 + 我的提交切换。
@@ -64,12 +65,17 @@ const {
 
 function switchScope(next: ScopeTab) {
   scope.value = next
+  reloadSearch()
+}
+
+const pendingSearch = useDebouncedSearch(userQuery, 300, () => void load(1))
+
+function reloadSearch() {
+  pendingSearch.cancel()
   void load(1)
 }
 
-useDebouncedSearch(userQuery, 300, () => void load(1))
-
-watch([sorting, slug], () => void load(1))
+watch([sorting, slug], reloadSearch)
 onMounted(() => load(1))
 </script>
 
@@ -96,27 +102,35 @@ onMounted(() => load(1))
       </RouterLink>
     </div>
 
-    <div class="card submission-scope-bar">
-      <button
-        v-for="tab in SCOPE_TABS"
-        :key="tab.value"
-        :class="['submission-scope-tab', { active: scope === tab.value }]"
-        type="button"
-        @click="switchScope(tab.value)"
-      >
-        {{ $t(tab.labelKey) }}
-      </button>
-      <label class="submission-user-search">
-        {{ $t('submission.userSearch') }}
+    <SearchPanel @submit="reloadSearch">
+      <template #above>
+        <div class="submission-scope-options" role="group" :aria-label="$t('nav.submissions')">
+          <button
+            v-for="tab in SCOPE_TABS"
+            :key="tab.value"
+            :class="['submission-scope-tab', { active: scope === tab.value }]"
+            type="button"
+            @click="switchScope(tab.value)"
+          >
+            {{ $t(tab.labelKey) }}
+          </button>
+        </div>
+      </template>
+      <template #search>
         <input
           v-model="userQuery"
           type="search"
+          :aria-label="$t('submission.userSearch')"
           :placeholder="$t('submission.userSearchPlaceholder')"
         >
-      </label>
-    </div>
-
-    <SubmissionSortControls v-model="sortRules" />
+        <button class="primary" type="submit">
+          {{ $t('common.search') }}
+        </button>
+      </template>
+      <template #below>
+        <SubmissionSortControls v-model="sortRules" />
+      </template>
+    </SearchPanel>
     <div
       v-if="hasError"
       class="card status-card"
@@ -158,20 +172,11 @@ onMounted(() => load(1))
 </template>
 
 <style scoped>
-.submission-scope-bar {
+.submission-scope-options {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
   flex-wrap: wrap;
-}
-
-.submission-user-search {
-  margin-left: auto;
-  font-size: 13px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .submission-scope-tab {

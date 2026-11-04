@@ -326,8 +326,12 @@ function onApplied() {
       }}
     </NAlert>
 
+    <!-- Server filters render outside the local native form to avoid nested forms. -->
+    <slot name="search-panel" />
+
     <!-- 多维度筛选 -->
     <form
+      v-if="showRoleFilter || showLocalFilters || slots.filters"
       class="permission-filter-bar"
       @submit.prevent="emit('search')"
     >

@@ -6,6 +6,7 @@ import { isAxiosError } from 'axios'
 import type { ContextMenuItem } from '../shared/components/ContextMenu.vue'
 import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 import { createIdempotencyKey, getApiErrorMessage } from '../shared/api/http'
 import { notify } from '../shared/notifications/notifications'
 import {
@@ -1194,20 +1195,24 @@ onBeforeUnmount(() => {
     </p>
 
     <div class="drive-toolbar">
-      <form class="drive-search" role="search" @submit.prevent="submitSearch">
-        <input
-          v-model="searchText"
-          type="search"
-          :placeholder="$t('drive.search')"
-          :aria-label="$t('drive.search')"
-        />
-        <button type="submit" class="secondary" :disabled="loading">
-          {{ $t('common.search') }}
-        </button>
-      </form>
-      <span class="muted drive-location">{{
-        directory || $t('fileManager.root')
-      }}</span>
+      <SearchPanel class="drive-search-panel" embedded @submit="submitSearch">
+        <template #search>
+          <input
+            v-model="searchText"
+            type="search"
+            :placeholder="$t('drive.search')"
+            :aria-label="$t('drive.search')"
+          />
+          <button type="submit" class="primary">
+            {{ $t('common.search') }}
+          </button>
+        </template>
+        <template #below>
+          <span class="muted drive-location">{{
+            directory || $t('fileManager.root')
+          }}</span>
+        </template>
+      </SearchPanel>
     </div>
 
     <div class="card drive-manager-card">
@@ -1780,7 +1785,6 @@ onBeforeUnmount(() => {
 }
 .drive-heading,
 .drive-heading-actions,
-.drive-toolbar,
 .drive-upload-form-heading,
 .drive-dialog-actions,
 .drive-upload-submit-row,
@@ -1927,19 +1931,14 @@ onBeforeUnmount(() => {
   color: var(--success, #2b8a3e);
 }
 .drive-toolbar {
-  flex-wrap: wrap;
+  width: 100%;
 }
-.drive-search {
-  display: flex;
-  gap: 8px;
-  width: min(460px, 100%);
-}
-.drive-search input {
-  flex: 1;
-  min-width: 0;
+.drive-search-panel {
+  width: 100%;
 }
 .drive-location {
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 .drive-manager-card {
   overflow: hidden;

@@ -11,6 +11,7 @@ import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import { useAuthStore } from '../features/auth/stores/auth'
 import PaginationBar from '../shared/components/PaginationBar.vue'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 
 /** 博客目录：全域与团队复用；搜索、可见性、排序和分页由服务端完成。 */
 const { domainId, domainPath, isGlobal, profile, isPersonalWorkspace } =
@@ -63,16 +64,17 @@ const {
       }),
 })
 function load() {
+  pendingSearch.cancel()
   errorMessage.value = ''
   return loadPage(1)
 }
-useDebouncedSearch(keyword, 300, () => void loadPage(1))
+const pendingSearch = useDebouncedSearch(keyword, 300, () => void loadPage(1))
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleDateString()
 }
 
-watch([sort, order, visibility], () => void loadPage(1))
+watch([sort, order, visibility], () => void load())
 onMounted(load)
 </script>
 
@@ -102,48 +104,52 @@ onMounted(load)
     <!-- 发布博客 -->
 
     <!-- 筛选 -->
-    <form class="filter-bar card" @submit.prevent="load">
-      <label>
-        {{ $t('common.search') }}
+    <SearchPanel @submit="load">
+      <template #above>
+        <label>
+          {{ $t('blog.visibility') }}
+          <select v-model="visibility">
+            <option value="all">{{ $t('problem.all') }}</option>
+            <option value="public">{{ $t('blog.visibilityPublic') }}</option>
+            <option value="domain">{{ $t('blog.visibilityDomain') }}</option>
+            <option value="private">{{ $t('blog.visibilityPrivate') }}</option>
+          </select>
+        </label>
+      </template>
+      <template #search>
         <input
           v-model="keyword"
           type="search"
           maxlength="256"
+          :aria-label="$t('common.search')"
           :placeholder="$t('blog.searchPlaceholder')"
         />
-      </label>
-      <label>
-        {{ $t('common.sort') }}
-        <select v-model="sort">
-          <option value="createdAt">
-            {{ $t('discussion.sortCreatedAt') }}
-          </option>
-          <option value="updatedAt">
-            {{ $t('discussion.sortUpdatedAt') }}
-          </option>
-          <option value="title">{{ $t('blog.sortTitle') }}</option>
-        </select>
-      </label>
-      <label>
-        {{ $t('common.order') }}
-        <select v-model="order">
-          <option value="desc">{{ $t('common.orderDesc') }}</option>
-          <option value="asc">{{ $t('common.orderAsc') }}</option>
-        </select>
-      </label>
-      <label>
-        {{ $t('blog.visibility') }}
-        <select v-model="visibility">
-          <option value="all">{{ $t('problem.all') }}</option>
-          <option value="public">{{ $t('blog.visibilityPublic') }}</option>
-          <option value="domain">{{ $t('blog.visibilityDomain') }}</option>
-          <option value="private">{{ $t('blog.visibilityPrivate') }}</option>
-        </select>
-      </label>
-      <button class="secondary" type="submit">
-        {{ $t('common.search') }}
-      </button>
-    </form>
+        <button class="primary" type="submit">
+          {{ $t('common.search') }}
+        </button>
+      </template>
+      <template #below>
+        <label>
+          {{ $t('common.sort') }}
+          <select v-model="sort">
+            <option value="createdAt">
+              {{ $t('discussion.sortCreatedAt') }}
+            </option>
+            <option value="updatedAt">
+              {{ $t('discussion.sortUpdatedAt') }}
+            </option>
+            <option value="title">{{ $t('blog.sortTitle') }}</option>
+          </select>
+        </label>
+        <label>
+          {{ $t('common.order') }}
+          <select v-model="order">
+            <option value="desc">{{ $t('common.orderDesc') }}</option>
+            <option value="asc">{{ $t('common.orderAsc') }}</option>
+          </select>
+        </label>
+      </template>
+    </SearchPanel>
 
     <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}

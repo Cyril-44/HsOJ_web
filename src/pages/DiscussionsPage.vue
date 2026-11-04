@@ -10,6 +10,7 @@ import { canCreateInDomainKind } from '../shared/domain/role-catalog'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 
 /**
  * 讨论区列表（域感知）：全域 /discussions 与团队 /team/:uuid/discussions
@@ -58,10 +59,11 @@ const {
       }),
 })
 function load() {
+  pendingSearch.cancel()
   errorMessage.value = ''
   return loadPage(1)
 }
-useDebouncedSearch(keyword, 300, () => void loadPage(1))
+const pendingSearch = useDebouncedSearch(keyword, 300, () => void loadPage(1))
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleDateString()
@@ -69,7 +71,7 @@ function formatTime(iso: string): string {
 
 /** 错误可能是 i18n key（表单校验）或后端原文，按前缀区分展示。 */
 
-watch([sort, order], () => void loadPage(1))
+watch([sort, order], () => void load())
 onMounted(load)
 </script>
 
@@ -98,47 +100,43 @@ onMounted(load)
     <!-- 发新帖 -->
 
     <!-- 筛选 -->
-    <form
-      class="filter-bar card"
-      @submit.prevent="load"
-    >
-      <label>
-        {{ $t('common.search') }}
+    <SearchPanel @submit="load">
+      <template #search>
         <input
           v-model="keyword"
           type="search"
           maxlength="256"
+          :aria-label="$t('common.search')"
           :placeholder="$t('discussion.searchPlaceholder')"
         >
-      </label>
-      <label>
-        {{ $t('common.sort') }}
-        <select v-model="sort">
-          <option value="createdAt">
-            {{ $t('discussion.sortCreatedAt') }}
-          </option>
-          <option value="updatedAt">
-            {{ $t('discussion.sortUpdatedAt') }}
-          </option>
-          <option value="floorCount">
-            {{ $t('discussion.sortFloorCount') }}
-          </option>
-        </select>
-      </label>
-      <label>
-        {{ $t('common.order') }}
-        <select v-model="order">
-          <option value="desc">{{ $t('common.orderDesc') }}</option>
-          <option value="asc">{{ $t('common.orderAsc') }}</option>
-        </select>
-      </label>
-      <button
-        class="secondary"
-        type="submit"
-      >
-        {{ $t('common.search') }}
-      </button>
-    </form>
+        <button class="primary" type="submit">
+          {{ $t('common.search') }}
+        </button>
+      </template>
+      <template #below>
+        <label>
+          {{ $t('common.sort') }}
+          <select v-model="sort">
+            <option value="createdAt">
+              {{ $t('discussion.sortCreatedAt') }}
+            </option>
+            <option value="updatedAt">
+              {{ $t('discussion.sortUpdatedAt') }}
+            </option>
+            <option value="floorCount">
+              {{ $t('discussion.sortFloorCount') }}
+            </option>
+          </select>
+        </label>
+        <label>
+          {{ $t('common.order') }}
+          <select v-model="order">
+            <option value="desc">{{ $t('common.orderDesc') }}</option>
+            <option value="asc">{{ $t('common.orderAsc') }}</option>
+          </select>
+        </label>
+      </template>
+    </SearchPanel>
 
     <div
       v-if="isLoading"

@@ -6,6 +6,7 @@ import SubmissionTable from '../features/submission/components/SubmissionTable.v
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 
 /** 提交目录：服务端执行范围、搜索和分页，临时提交仅本人和管理员可见。 */
 type ScopeTab = 'public' | 'mine'
@@ -44,17 +45,25 @@ const {
     }),
 })
 
-async function loadSubmissions() {
-  await load(page.value)
+const pendingSearch = useDebouncedSearch([keyword, userQuery], 300, () => void load(1))
+
+function loadSubmissions() {
+  pendingSearch.cancel()
+  void load(1)
+}
+
+function retrySubmissions() {
+  pendingSearch.cancel()
+  void load(page.value)
 }
 
 function switchScope(next: ScopeTab) {
+  pendingSearch.cancel()
   scope.value = next
   void load(1)
 }
 
 /** 搜索变化防抖回第 1 页；翻页直接拉取。 */
-useDebouncedSearch([keyword, userQuery], 300, () => void load(1))
 
 onMounted(async () => {
   await load(1)
@@ -79,52 +88,49 @@ onMounted(async () => {
       <button
         class="secondary"
         type="button"
-        @click="loadSubmissions"
+        @click="retrySubmissions"
       >
         {{ $t('common.retry') }}
       </button>
     </div>
 
-    <form
-      class="filter-bar card"
-      @submit.prevent="loadSubmissions"
-    >
-      <label>
-        {{ $t('common.search') }}
+    <SearchPanel @submit="loadSubmissions">
+      <template #above>
+        <div class="submission-scope-options" role="group" :aria-label="$t('nav.submissions')">
+          <button
+            v-for="tab in SCOPE_TABS"
+            :key="tab.value"
+            :class="['submission-scope-tab', { active: scope === tab.value }]"
+            type="button"
+            @click="switchScope(tab.value)"
+          >
+            {{ $t(tab.labelKey) }}
+          </button>
+        </div>
+      </template>
+      <template #search>
         <input
           v-model="keyword"
           type="search"
+          :aria-label="$t('common.search')"
           :placeholder="$t('submission.searchPlaceholder')"
         >
-      </label>
-      <label>
-        {{ $t('submission.userSearch') }}
-        <input
-          v-model="userQuery"
-          type="search"
-          :placeholder="$t('submission.userSearchPlaceholder')"
-        >
-      </label>
-      <button
-        class="secondary"
-        type="submit"
-      >
-        {{ $t('common.search') }}
-      </button>
-    </form>
-
-    <!-- 范围：公开广场 / 我的 / 团队 -->
-    <div class="card submission-scope-bar">
-      <button
-        v-for="tab in SCOPE_TABS"
-        :key="tab.value"
-        :class="['submission-scope-tab', { active: scope === tab.value }]"
-        type="button"
-        @click="switchScope(tab.value)"
-      >
-        {{ $t(tab.labelKey) }}
-      </button>
-    </div>
+        <button class="primary" type="submit">
+          {{ $t('common.search') }}
+        </button>
+      </template>
+      <template #below>
+        <label>
+          <span>{{ $t('submission.userSearch') }}</span>
+          <input
+            v-model="userQuery"
+            type="search"
+            :aria-label="$t('submission.userSearch')"
+            :placeholder="$t('submission.userSearchPlaceholder')"
+          >
+        </label>
+      </template>
+    </SearchPanel>
 
     <div
       v-if="isLoading"
@@ -139,7 +145,7 @@ onMounted(async () => {
       <button
         class="primary"
         type="button"
-        @click="loadSubmissions"
+        @click="retrySubmissions"
       >
         {{ $t('common.retry') }}
       </button>
@@ -166,11 +172,10 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.submission-scope-bar {
+.submission-scope-options {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
   flex-wrap: wrap;
 }
 

@@ -69,7 +69,16 @@ try {
   const row = name => panel.getByRole('row').filter({ hasText: name }).last()
   const search = panel.getByRole('searchbox')
   await row('Reader').waitFor()
-  assert.equal(await page.locator('.admin-users .card').count(), 1, 'directory, filters and permissions must share one panel')
+  assert.equal(
+    await page.locator('.admin-users .user-permission-management').count(),
+    1,
+    'directory, filters and permissions must share one panel',
+  )
+  assert.equal(
+    await panel.locator('.search-panel').count(),
+    1,
+    'the server search belongs inside the shared management panel',
+  )
   assert.equal(await page.locator('.admin-user-grid').count(), 0)
   assert(await row('Reader').getByText(reader.email, { exact: true }).isVisible())
   assert(await row(actor.displayName).getByRole('button', { name: '封禁', exact: true }).isDisabled())

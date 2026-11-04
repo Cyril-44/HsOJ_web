@@ -8,16 +8,23 @@ export function useDebouncedSearch(
   sources: Ref<string> | Array<Ref<string>>,
   delay: number,
   onSearch: () => void,
-) {
+): { cancel: () => void } {
   let timer: ReturnType<typeof setTimeout> | undefined
-  watch(sources, () => {
+  const cancel = () => {
     if (timer !== undefined) clearTimeout(timer)
-    timer = setTimeout(() => {
-      timer = undefined
-      onSearch()
-    }, delay)
-  })
-  onScopeDispose(() => {
-    if (timer !== undefined) clearTimeout(timer)
-  })
+    timer = undefined
+  }
+  watch(
+    sources,
+    () => {
+      cancel()
+      timer = setTimeout(() => {
+        timer = undefined
+        onSearch()
+      }, delay)
+    },
+    { flush: 'sync' },
+  )
+  onScopeDispose(cancel)
+  return { cancel }
 }

@@ -9,6 +9,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 
 /** 团队目录：服务端执行名称/简介搜索、成员范围筛选与分页。 */
 
@@ -44,16 +45,17 @@ const {
       }),
 })
 function loadTeams() {
+  pendingSearch.cancel()
   errorMessage.value = ''
   return loadPage(1)
 }
-useDebouncedSearch(keyword, 300, () => void loadPage(1))
+const pendingSearch = useDebouncedSearch(keyword, 300, () => void loadPage(1))
 
 function initials(name: string): string {
   return name.slice(0, 1).toUpperCase()
 }
 
-watch(scope, () => void loadPage(1))
+watch(scope, () => void loadTeams())
 onMounted(loadTeams)
 </script>
 
@@ -77,31 +79,38 @@ onMounted(loadTeams)
     <!-- 创建团队 -->
 
     <!-- 显示范围：一行三块，圆形勾选框 -->
-    <div class="card team-scope-bar">
-      <label
-        v-for="option in SCOPES"
-        :key="option.value"
-        class="team-scope-option"
-      >
-        <input
-          v-model="scope"
-          type="radio"
-          name="team-scope"
-          :value="option.value"
-          class="team-scope-radio"
-        >
-        <span class="team-scope-check" />
-        <span>{{ $t(option.labelKey) }}</span>
-      </label>
-      <label class="team-scope-search">
-        <span class="sr-only">{{ $t('common.search') }}</span>
+    <SearchPanel @submit="loadTeams">
+      <template #above>
+        <div class="team-scope-options" role="group" :aria-label="$t('team.title')">
+          <label
+            v-for="option in SCOPES"
+            :key="option.value"
+            class="team-scope-option"
+          >
+            <input
+              v-model="scope"
+              type="radio"
+              name="team-scope"
+              :value="option.value"
+              class="team-scope-radio"
+            >
+            <span class="team-scope-check" />
+            <span>{{ $t(option.labelKey) }}</span>
+          </label>
+        </div>
+      </template>
+      <template #search>
         <input
           v-model="keyword"
           type="search"
+          :aria-label="$t('common.search')"
           :placeholder="$t('common.search')"
         >
-      </label>
-    </div>
+        <button class="primary" type="submit">
+          {{ $t('common.search') }}
+        </button>
+      </template>
+    </SearchPanel>
 
     <div
       v-if="isLoading"
@@ -195,11 +204,11 @@ onMounted(loadTeams)
   font-size: 14px;
 }
 
-.team-scope-bar {
+.team-scope-options {
   display: flex;
   align-items: center;
   gap: 24px;
-  padding: 12px 20px;
+  flex-wrap: wrap;
 }
 
 .team-scope-option {
@@ -243,14 +252,6 @@ onMounted(loadTeams)
 .team-scope-radio:focus-visible + .team-scope-check {
   outline: 2px solid currentColor;
   outline-offset: 2px;
-}
-
-.team-scope-search input {
-  width: 180px;
-}
-
-.team-scope-search {
-  margin-left: auto;
 }
 
 .team-card-list {
