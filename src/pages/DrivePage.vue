@@ -2068,9 +2068,13 @@ onBeforeUnmount(() => {
   text-align: left;
   cursor: pointer;
 }
-.drive-history-item:hover,
-.drive-history-item.active {
+.drive-history-item.active,
+.drive-history-item:focus-visible {
   background: var(--primary-soft);
+  box-shadow: inset 3px 0 var(--primary);
+}
+.drive-history-item:not(.active):hover:not(:focus-visible) {
+  background: var(--primary-soft-hover);
 }
 .drive-history-item span,
 .drive-history-item small {

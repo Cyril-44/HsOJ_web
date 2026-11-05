@@ -10,6 +10,7 @@
   --markdown-table-border: #b8c5d7;
   --primary: #2563eb;
   --primary-soft: #dbeafe;
+  --primary-soft-hover: color-mix(in srgb, var(--primary-soft) 50%, transparent);
   --radius: 12px;
   --button-radius: 4px;
   --button-hover-overlay: #7aa7ef18;

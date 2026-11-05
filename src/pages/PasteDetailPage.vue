@@ -619,12 +619,14 @@ function closePreview() {
     box-shadow 140ms,
     color 140ms;
 }
-.history-row:hover:not(:disabled),
 .history-row:focus-visible,
 .history-row.active {
   background: var(--primary-soft);
   box-shadow: inset 3px 0 var(--primary);
   color: var(--primary);
+}
+.history-row:hover:not(:disabled):not(.active):not(:focus-visible) {
+  background: var(--primary-soft-hover);
 }
 .history-row:disabled {
   cursor: wait;

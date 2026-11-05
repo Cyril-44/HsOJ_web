@@ -344,10 +344,12 @@ onMounted(() => {
     box-shadow 140ms;
 }
 .conversation-row.active,
-.conversation-row:hover,
 .conversation-row:focus-visible {
   background: var(--primary-soft);
   box-shadow: inset 3px 0 var(--primary);
+}
+.conversation-row:not(.active):hover:not(:focus-visible) {
+  background: var(--primary-soft-hover);
 }
 .empty-conversations {
   color: var(--muted);

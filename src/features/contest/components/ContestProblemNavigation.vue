@@ -54,10 +54,12 @@ defineProps<{
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-.contest-problem-navigation > a:hover,
 .contest-problem-navigation > a.active {
   color: var(--primary);
   background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.contest-problem-navigation > a:not(.active):hover:not(:focus-visible) {
+  background: var(--primary-soft-hover);
 }
 .contest-problem-navigation .contest-return {
   padding: 0;

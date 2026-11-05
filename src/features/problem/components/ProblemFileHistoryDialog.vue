@@ -394,11 +394,13 @@ nav > button {
   background: transparent;
 }
 nav > button.active,
-nav > button:hover,
 nav > button:focus-visible {
   background: var(--primary-soft);
   color: var(--primary);
   box-shadow: inset 3px 0 var(--primary);
+}
+nav > button:not(.active):hover:not(:focus-visible) {
+  background: var(--primary-soft-hover);
 }
 .file-changes {
   max-height: min(110px, 15dvh);

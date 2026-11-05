@@ -226,10 +226,12 @@ nav > button {
     background-color 140ms,
     box-shadow 140ms;
 }
-nav > button:hover,
 nav > button:focus-visible {
   background: var(--primary-soft);
   box-shadow: inset 3px 0 var(--primary);
+}
+nav > button:not(.selected):hover:not(:focus-visible) {
+  background: var(--primary-soft-hover);
 }
 li {
   overflow-wrap: anywhere;
