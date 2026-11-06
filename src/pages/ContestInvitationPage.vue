@@ -57,9 +57,6 @@ onBeforeUnmount(() => {
 <template>
   <section class="page invitation-page">
     <div class="card invitation-card">
-      <p class="eyebrow">
-        {{ t('contest.access.invitations') }}
-      </p>
       <p v-if="loading">
         {{ t('common.loading') }}
       </p>

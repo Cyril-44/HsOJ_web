@@ -498,19 +498,69 @@ try {
   )
   mocks.slowOtherProfile = false
 
-  // Other users remain public, but expose no own Drive or Settings tab.
-  await page.goto(`${base}/users/${otherId}/settings`)
-  await page.waitForURL(`**/users/${otherId}/profile`)
-  await page.goto(`${base}/users/${otherId}/drive`)
-  await page.waitForURL(`**/users/${otherId}/profile`)
-  const otherTabHrefs = await page
+  // Visitor profiles expose only identity and signature. Content routes redirect
+  // before mounting their pages or requesting any content.
+  for (const section of [
+    'problems',
+    'discussions',
+    'contests',
+    'blogs',
+    'drive',
+    'settings',
+  ]) {
+    const before = mocks.trace.length
+    await page.goto(`${base}/users/${otherId}/${section}`)
+    await page.waitForURL(`**/users/${otherId}/profile`)
+    await page.getByRole('heading', { name: 'Alice Fixture' }).waitFor()
+    assert.equal(await page.locator('.profile-tabs').count(), 0)
+    assert.equal(await page.locator('.profile-identity').count(), 0)
+    assert.equal(
+      await page.locator('.profile-signature').innerText(),
+      'Other signature',
+    )
+    assert.equal(await page.getByText('Alice Fixture fixture bio').count(), 0)
+    assert.equal(await page.getByText(/更新于/).count(), 0)
+    assert.equal(await page.getByRole('link', { name: '发送消息' }).count(), 1)
+    assert.deepEqual(
+      mocks.trace
+        .slice(before)
+        .filter(
+          (item) =>
+            !item.endsWith(`/users/${otherId}/profile`) &&
+            item !== 'GET /auth/me',
+        ),
+      [],
+      `${section} must redirect without loading its content`,
+    )
+  }
+  await page.goto(`${base}/users/${otherId}/profile`)
+  await page.getByRole('heading', { name: 'Alice Fixture' }).waitFor()
+  await page.waitForFunction(() => document.title.includes('Alice Fixture'))
+  assert.equal(
+    await page.locator('.profile-signature').innerText(),
+    'Other signature',
+  )
+
+  // Self profile retains all content and account navigation.
+  await page.goto(`${base}/users/${ownId}/profile`)
+  await page.getByRole('heading', { name: 'Ada Lovelace' }).waitFor()
+  await page.waitForFunction(() => document.title.includes('Ada Lovelace'))
+  const ownTabHrefs = await page
     .locator('.profile-tabs a')
     .evaluateAll((links) => links.map((link) => link.getAttribute('href')))
-  assert(
-    !otherTabHrefs.some(
-      (href) => href?.endsWith('/drive') || href?.endsWith('/settings'),
-    ),
-  )
+  assert.deepEqual(ownTabHrefs, [
+    `/users/${ownId}/profile`,
+    `/users/${ownId}/problems`,
+    `/users/${ownId}/discussions`,
+    `/users/${ownId}/contests`,
+    `/users/${ownId}/blogs`,
+    `/users/${ownId}/drive`,
+    `/users/${ownId}/settings`,
+  ])
+  for (const path of ['problems', 'discussions', 'contests', 'blogs']) {
+    await page.goto(`${base}/users/${ownId}/${path}`)
+    await page.waitForURL(`**/users/${ownId}/${path}`)
+  }
 
   // Canonical settings: one page, one profile load, no immutable-history viewer or request.
   await page.goto(`${base}/home`)

@@ -100,10 +100,8 @@ onBeforeUnmount(() => {
     <template v-else>
       <div class="page-heading">
         <div>
-          <p class="eyebrow">
-            {{ problem.slug }}
-          </p>
           <h1>{{ content?.title ?? $t('problem.submitCode') }}</h1>
+          <p class="muted mono">{{ problem.slug }}</p>
         </div>
         <button
           class="primary"

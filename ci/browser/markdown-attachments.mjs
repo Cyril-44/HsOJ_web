@@ -341,7 +341,6 @@ try {
     },
     { key: 'oj.accessToken', value: secondToken },
   )
-  const remountImage = savedImage
   await page.waitForFunction(
     ({ fileId, previous }) => {
       const image = document.querySelector(

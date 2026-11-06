@@ -100,9 +100,6 @@ watch(
   <section class="page">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          {{ $t('nav.admin') }}
-        </p>
         <h1>{{ $t('adminRecaptcha.title') }}</h1>
       </div>
       <button

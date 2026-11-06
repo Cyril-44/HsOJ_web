@@ -798,6 +798,132 @@ try {
       navigator.clipboard.readText().then((value) => value === expected),
     protectedUrl,
   )
+  await page.evaluate(() => {
+    const clipboard = navigator.clipboard
+    const clipboardOwnDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      'clipboard',
+    )
+    const writeTextDescriptor = Object.getOwnPropertyDescriptor(
+      clipboard,
+      'writeText',
+    )
+    const execCommandDescriptor = Object.getOwnPropertyDescriptor(
+      document,
+      'execCommand',
+    )
+    window.__clipboardControls = {
+      writeText: clipboard.writeText.bind(clipboard),
+      readText: clipboard.readText.bind(clipboard),
+      clipboardOwnDescriptor,
+      writeTextDescriptor,
+      execCommandDescriptor,
+      selection: null,
+    }
+    const selectDescriptor = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'select',
+    )
+    window.__clipboardControls.selectDescriptor = selectDescriptor
+    const nativeSelect = HTMLTextAreaElement.prototype.select
+    HTMLTextAreaElement.prototype.select = function () {
+      nativeSelect.call(this)
+      window.__clipboardControls.selection = {
+        selected: this.value.slice(this.selectionStart, this.selectionEnd),
+        inDialog: Boolean(this.closest('.drive-share-dialog[open]')),
+      }
+    }
+  })
+  await page.evaluate(async () => {
+    await window.__clipboardControls.writeText('stale clipboard sentinel')
+    const clipboard = navigator.clipboard
+    Object.defineProperty(clipboard, 'writeText', {
+      configurable: true,
+      value: async () => {
+        throw new Error('clipboard permission denied')
+      },
+    })
+  })
+  await pinnedDeletedSource
+    .getByRole('button', { name: '复制链接', exact: true })
+    .click()
+  await page.waitForFunction(async (expected) => {
+    return (await window.__clipboardControls.readText()) === expected
+  }, protectedUrl)
+  assert.deepEqual(
+    await page.evaluate(() => window.__clipboardControls.selection),
+    {
+      selected: protectedUrl,
+      inDialog: true,
+    },
+  )
+  await page.evaluate(async () => {
+    await window.__clipboardControls.writeText('missing-api sentinel')
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      get: () => undefined,
+    })
+  })
+  await pinnedDeletedSource
+    .getByRole('button', { name: '复制链接', exact: true })
+    .click()
+  await page.waitForFunction(async (expected) => {
+    return (await window.__clipboardControls.readText()) === expected
+  }, protectedUrl)
+  await page.evaluate(() => {
+    document.execCommand = () => false
+  })
+  await pinnedDeletedSource
+    .getByRole('button', { name: '复制链接', exact: true })
+    .click()
+  await shareDialog.getByRole('alert').waitFor()
+  assert.match(
+    await shareDialog.getByRole('alert').textContent(),
+    /无法访问剪贴板/,
+  )
+  await page.evaluate(() => {
+    delete document.execCommand
+  })
+  await page.evaluate(() => {
+    const controls = window.__clipboardControls
+    if (controls.clipboardOwnDescriptor) {
+      Object.defineProperty(
+        navigator,
+        'clipboard',
+        controls.clipboardOwnDescriptor,
+      )
+    } else {
+      delete navigator.clipboard
+    }
+    if (controls.writeTextDescriptor) {
+      Object.defineProperty(
+        navigator.clipboard,
+        'writeText',
+        controls.writeTextDescriptor,
+      )
+    } else {
+      delete navigator.clipboard.writeText
+    }
+    if (controls.execCommandDescriptor) {
+      Object.defineProperty(
+        document,
+        'execCommand',
+        controls.execCommandDescriptor,
+      )
+    }
+    if (controls.selectDescriptor) {
+      Object.defineProperty(
+        HTMLTextAreaElement.prototype,
+        'select',
+        controls.selectDescriptor,
+      )
+    }
+  })
+  await pinnedDeletedSource
+    .getByRole('button', { name: '复制链接', exact: true })
+    .click()
+  await shareDialog.getByRole('alert').waitFor({ state: 'detached' })
+  await page.evaluate(() => delete window.__clipboardControls)
   assert(
     await pinnedDeletedSource.count(),
     'a pinned share remains visible after its source is deleted',

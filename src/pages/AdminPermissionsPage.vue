@@ -100,10 +100,6 @@ function refreshUsers() {
   <section class="page">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          {{ isGlobal ? $t('domain.global') : $t('domain.team')
-          }}{{ profile ? ` · ${profile.name}` : '' }}
-        </p>
         <h1>{{ $t('permissions.panelTitle') }}</h1>
       </div>
       <button class="secondary" type="button" @click="retry">

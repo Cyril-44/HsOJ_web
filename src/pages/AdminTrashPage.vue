@@ -80,9 +80,6 @@ onMounted(load)
   <section class="page">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          {{ $t('nav.admin') }}
-        </p>
         <h1>{{ $t('trash.title') }}</h1>
       </div>
       <button class="secondary" type="button" @click="load">

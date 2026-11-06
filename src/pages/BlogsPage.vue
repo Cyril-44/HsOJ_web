@@ -14,7 +14,7 @@ import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 
 /** 博客目录：全域与团队复用；搜索、可见性、排序和分页由服务端完成。 */
-const { domainId, domainPath, isGlobal, profile, isPersonalWorkspace } =
+const { domainId, domainPath, isPersonalWorkspace } =
   useDomain()
 /** 公开性由归属域推导（全域=public、团队=domain、个人=private），不可选择。 */
 
@@ -82,13 +82,6 @@ onMounted(load)
   <section class="page">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          {{
-            isGlobal
-              ? $t('domain.global')
-              : `${$t('domain.team')} · ${profile?.name ?? ''}`
-          }}
-        </p>
         <h1>{{ $t('blog.title') }}</h1>
       </div>
       <PermissionGuard permission="blog.create">

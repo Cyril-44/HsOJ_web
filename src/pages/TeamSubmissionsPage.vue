@@ -69,9 +69,6 @@ watch(
   <section class="page team-submissions">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          {{ $t('domain.team') }}
-        </p>
         <h1>{{ $t('team.tabs.submissions') }}</h1>
       </div>
       <button

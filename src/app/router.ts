@@ -187,7 +187,7 @@ const routes: RouteRecordRaw[] = [
         component: AdminTrashPage,
         meta: { title: 'trash.title', authRequired: true },
       },
-      // 个人主页：结构对齐团队页（主页/我出的题目/我发布的讨论/我的比赛/我写的博客）。
+      // 个人中心内容仅本人可见；访客主页只显示公开资料。
       {
         path: 'users/:id',
         component: UserProfileLayout,
@@ -204,22 +204,38 @@ const routes: RouteRecordRaw[] = [
           {
             path: 'problems',
             component: UserProfileProblemsPage,
-            meta: { title: 'profile.tabs.problems', authRequired: true },
+            meta: {
+              title: 'profile.tabs.problems',
+              authRequired: true,
+              ownOnly: true,
+            },
           },
           {
             path: 'discussions',
             component: UserProfileDiscussionsPage,
-            meta: { title: 'profile.tabs.discussions', authRequired: true },
+            meta: {
+              title: 'profile.tabs.discussions',
+              authRequired: true,
+              ownOnly: true,
+            },
           },
           {
             path: 'contests',
             component: UserProfileContestsPage,
-            meta: { title: 'profile.tabs.contests', authRequired: true },
+            meta: {
+              title: 'profile.tabs.contests',
+              authRequired: true,
+              ownOnly: true,
+            },
           },
           {
             path: 'blogs',
             component: UserProfileBlogsPage,
-            meta: { title: 'profile.tabs.blogs', authRequired: true },
+            meta: {
+              title: 'profile.tabs.blogs',
+              authRequired: true,
+              ownOnly: true,
+            },
           },
           // 云盘整合为个人主页页签（仅本人可见入口；数据永远只属本人）。
           {

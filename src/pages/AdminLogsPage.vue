@@ -96,9 +96,6 @@ watch(
   <section class="page admin-logs">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          {{ $t('nav.admin') }}
-        </p>
         <h1>{{ $t('adminLogs.title') }}</h1>
       </div>
       <button

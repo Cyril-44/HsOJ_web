@@ -74,9 +74,6 @@ onMounted(async () => {
   <section class="page">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          JUDGE
-        </p>
         <h1>{{ $t('nav.submissions') }}</h1>
       </div>
       <RouterLink

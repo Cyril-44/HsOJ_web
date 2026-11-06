@@ -62,9 +62,6 @@ onMounted(load)
   <section class="page">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          {{ $t('common.appName') }}
-        </p>
         <h1>{{ $t('users.title') }}</h1>
       </div>
     </div>

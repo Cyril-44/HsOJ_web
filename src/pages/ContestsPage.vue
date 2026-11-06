@@ -18,7 +18,7 @@ import SearchPanel from '../shared/components/SearchPanel.vue'
  * + 域种类规则；比赛时间为本地时区展示；游标分页被拉全后转为
  * 客户端数字分页（50 个/页）。
  */
-const { domainId, domainPath, kind, profile, can, isPersonalWorkspace } =
+const { domainId, domainPath, kind, can, isPersonalWorkspace } =
   useDomain()
 
 const errorMessage = useNotificationMessage('error')
@@ -86,15 +86,6 @@ onMounted(load)
   <section class="page contests-page">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          {{
-            kind === 'global'
-              ? $t('domain.global')
-              : isPersonalWorkspace
-                ? $t('domain.personal')
-                : `${$t('domain.team')} · ${profile?.name ?? ''}`
-          }}
-        </p>
         <h1>{{ $t('contest.list') }}</h1>
       </div>
       <RouterLink

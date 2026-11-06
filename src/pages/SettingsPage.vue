@@ -230,9 +230,6 @@ onMounted(loadSettings)
   <section class="page">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          {{ auth.user?.email }}
-        </p>
         <h1>{{ $t('profile.tabs.settings') }}</h1>
       </div>
     </div>

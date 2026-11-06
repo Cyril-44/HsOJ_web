@@ -372,7 +372,6 @@ export default {
   },
   problem: {
     branch: 'Branch',
-    title: 'Problem',
     list: 'Problems',
     detail: 'Problem detail',
     difficulty: 'Difficulty',
@@ -1050,7 +1049,6 @@ export default {
       'The clipboard belongs to another file space and cannot be pasted here.',
   },
   fileShare: {
-    eyebrow: 'HsOJ file share',
     title: 'Download shared files',
     fileCount: '{count} file(s)',
     contentsReady: 'The shared contents are ready to download.',
@@ -1215,7 +1213,6 @@ export default {
     activated: '{name} activated',
   },
   personalProblem: {
-    title: 'Problem authoring',
     new: 'New problem',
     edit: 'Edit problem',
   },
@@ -1997,7 +1994,6 @@ export default {
       drive: 'Drive',
       settings: 'Security / preferences',
       other: {
-        profile: 'Home',
         problems: 'Problems',
         discussions: 'Discussions',
         contests: 'Contests',

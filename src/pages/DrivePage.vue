@@ -8,6 +8,7 @@ import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import { createIdempotencyKey, getApiErrorMessage } from '../shared/api/http'
+import { copyText } from '../shared/clipboard/clipboard'
 import { notify } from '../shared/notifications/notifications'
 import {
   downloadFile,
@@ -975,10 +976,10 @@ function shareExpired(share: DriveShare) {
 }
 
 async function copyShareUrl(url: string) {
-  try {
-    await navigator.clipboard.writeText(frontendShareUrl(url))
+  shareError.value = ''
+  if (await copyText(frontendShareUrl(url))) {
     notify(t('drive.share.copied'), 'success')
-  } catch {
+  } else {
     shareError.value = t('drive.share.copyFailed')
   }
 }
@@ -996,7 +997,6 @@ onBeforeUnmount(() => {
   <section class="page drive-page">
     <header class="drive-heading">
       <div class="drive-title">
-        <p class="eyebrow">{{ $t('nav.workspace') }}</p>
         <h1>{{ drive?.name || $t('drive.title') }}</h1>
       </div>
       <div class="drive-heading-actions">

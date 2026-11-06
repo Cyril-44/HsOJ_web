@@ -109,7 +109,6 @@ onBeforeUnmount(() => {
 <template>
   <main class="page share-download-page">
     <section class="card share-download-card">
-      <p class="eyebrow">{{ $t('fileShare.eyebrow') }}</p>
       <h1>{{ $t('fileShare.title') }}</h1>
       <p v-if="loading" class="muted" role="status">
         {{ $t('common.loading') }}

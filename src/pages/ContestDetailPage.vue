@@ -161,11 +161,11 @@ watch(id, () => {
     <template v-else-if="contest">
       <header class="contest-header">
         <div>
-          <p class="eyebrow">
+          <h1>{{ contest.name }}</h1>
+          <p class="muted">
             {{ $t(`contest.format.${contest.format}`) }} ·
             {{ $t(`contest.state.${state}`) }}
           </p>
-          <h1>{{ contest.name }}</h1>
           <ContestSchedule
             :starts-at="contest.startsAt"
             :ends-at="contest.endsAt"

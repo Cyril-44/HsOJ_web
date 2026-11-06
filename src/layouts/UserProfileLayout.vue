@@ -9,9 +9,8 @@ import { usePageTitle } from '../shared/navigation/usePageTitle'
 /**
  * 个人主页布局：结构对齐团队页——顶栏下方横栏导航
  * （主页 / 我出的题目 / 我发布的讨论 / 我的比赛 / 我写的博客 / 云盘）。
- * 「我的创作」「个人空间」导航项已移除，统一收口到这里；云盘是私密
- * 空间，只在看本人主页时出现；查看他人主页时其余页签同样可用，
- * 数据可见性由后端裁决。
+ * 「我的创作」「个人空间」导航项已移除，统一收口到这里。个人中心导航
+ * 和内容页仅供本人使用；访客只查看公开资料页。
  */
 const route = useRoute()
 const auth = useAuthStore()
@@ -43,13 +42,19 @@ function tabTo(path: string): string {
   return `/users/${userId.value}/${path}`
 }
 
+function onProfileLoaded(nextProfile: PublicProfile) {
+  if (nextProfile.userId !== userId.value) return
+  profile.value = nextProfile
+  profileUserId.value = nextProfile.userId
+}
+
 const isOwnSettingsRoute = computed(
   () => isSelf.value && route.path.endsWith('/settings'),
 )
 
 watch(
-  [userId, isOwnSettingsRoute],
-  async ([id, skipOwnProfileFetch], _previousValues, onCleanup) => {
+  [userId, isSelf, isOwnSettingsRoute],
+  async ([id, ownProfile, skipOwnProfileFetch], _previousValues, onCleanup) => {
     let isCurrentRequest = true
     if (_previousValues?.[0] !== id && profileUserId.value !== id) {
       profile.value = null
@@ -57,6 +62,11 @@ watch(
     onCleanup(() => {
       isCurrentRequest = false
     })
+    if (!ownProfile) {
+      profile.value = null
+      profileUserId.value = ''
+      return
+    }
     if (skipOwnProfileFetch) {
       if (profileUserId.value !== id && auth.user) {
         profile.value = {
@@ -97,7 +107,7 @@ watch(
 
 <template>
   <div class="user-profile-layout">
-    <div class="profile-tabbar card">
+    <div v-if="isSelf" class="profile-tabbar card">
       <nav class="profile-tabs">
         <RouterLink
           v-for="tab in tabs"
@@ -105,7 +115,7 @@ watch(
           class="profile-tab"
           :to="tabTo(tab.path)"
         >
-          {{ isSelf ? $t(tab.labelKey) : $t(`profile.tabs.other.${tab.path}`) }}
+          {{ $t(tab.labelKey) }}
         </RouterLink>
       </nav>
       <div class="profile-identity">
@@ -124,7 +134,7 @@ watch(
         </span>
       </div>
     </div>
-    <RouterView :key="route.fullPath" />
+    <RouterView :key="route.fullPath" @profile-loaded="onProfileLoaded" />
   </div>
 </template>
 

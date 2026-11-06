@@ -14,6 +14,17 @@ export async function copyText(text: string): Promise<boolean> {
   }
   try {
     const area = document.createElement('textarea')
+    const activeElement = document.activeElement
+    const activeDialog = activeElement?.closest('dialog[open]')
+    const dialog =
+      activeDialog instanceof HTMLDialogElement
+        ? activeDialog
+        : Array.from(document.querySelectorAll('dialog[open]')).at(-1)
+    const previousSelection =
+      activeElement instanceof HTMLInputElement ||
+      activeElement instanceof HTMLTextAreaElement
+        ? ([activeElement.selectionStart, activeElement.selectionEnd] as const)
+        : null
     area.value = text
     area.setAttribute('readonly', '')
     // 移出视口但保持可选中，避免页面滚动跳动。
@@ -21,12 +32,31 @@ export async function copyText(text: string): Promise<boolean> {
     area.style.top = '0'
     area.style.left = '-9999px'
     area.style.opacity = '0'
-    document.body.append(area)
-    area.select()
-    area.setSelectionRange(0, text.length)
-    const ok = document.execCommand('copy')
-    area.remove()
-    return ok
+    ;(dialog ?? document.body).append(area)
+    try {
+      area.focus()
+      area.select()
+      area.setSelectionRange(0, text.length)
+      return document.execCommand('copy')
+    } finally {
+      area.remove()
+      try {
+        if (activeElement instanceof HTMLElement && activeElement.isConnected) {
+          activeElement.focus({ preventScroll: true })
+          if (
+            previousSelection &&
+            previousSelection[0] !== null &&
+            previousSelection[1] !== null &&
+            (activeElement instanceof HTMLInputElement ||
+              activeElement instanceof HTMLTextAreaElement)
+          ) {
+            activeElement.setSelectionRange(...previousSelection)
+          }
+        }
+      } catch {
+        // Restoration must not turn a successful copy into a failure.
+      }
+    }
   } catch {
     return false
   }

@@ -241,9 +241,6 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
   <section class="page admin-users">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          {{ $t('nav.admin') }}
-        </p>
         <h1>{{ $t('adminUsers.title') }}</h1>
       </div>
     </div>

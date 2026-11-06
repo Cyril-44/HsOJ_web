@@ -22,7 +22,7 @@ import PaginationBar from '../shared/components/PaginationBar.vue'
 import TagSelectModal from '../features/problem/components/TagSelectModal.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 
-const { domainPath, profile, kind, domainId, isPersonalWorkspace } = useDomain()
+const { domainPath, kind, domainId, isPersonalWorkspace } = useDomain()
 const route = useRoute()
 const router = useRouter()
 const errorMessage = useNotificationMessage('error')
@@ -250,15 +250,6 @@ onMounted(async () => {
   <section class="page problems-page">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          {{
-            kind === 'global'
-              ? $t('problem.title')
-              : isPersonalWorkspace
-                ? $t('domain.personal')
-                : `${$t('domain.team')} · ${profile?.name ?? ''}`
-          }}
-        </p>
         <h1>{{ $t('problem.list') }}</h1>
       </div>
       <RouterLink class="primary" :to="domainPath('/problems/new')">

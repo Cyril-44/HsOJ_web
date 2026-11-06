@@ -89,10 +89,8 @@ onMounted(() => load(1))
     </RouterLink>
     <div class="page-heading">
       <div>
-        <p class="eyebrow mono">
-          {{ slug }}
-        </p>
         <h1>{{ $t('problem.submissions') }}</h1>
+        <p class="muted mono">{{ slug }}</p>
       </div>
       <RouterLink
         class="primary"

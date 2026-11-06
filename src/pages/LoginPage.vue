@@ -66,7 +66,6 @@ async function login() {
 <template>
   <section class="login-card">
     <div>
-      <p class="eyebrow">HsOJ</p>
       <h1>{{ $t('auth.loginTitle') }}</h1>
     </div>
 

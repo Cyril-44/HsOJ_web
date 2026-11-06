@@ -18,7 +18,7 @@ import SearchPanel from '../shared/components/SearchPanel.vue'
  * 置顶帖由服务端浮动到顶部，前端只渲染 📌 标记；游标分页被拉全后
  * 转为客户端数字分页（25 则/页）。
  */
-const { domainId, domainPath, isGlobal, profile, kind, can } = useDomain()
+const { domainId, domainPath, kind, can } = useDomain()
 
 /** 双重门控：权限位 + 域种类规则（个人域禁止讨论）。 */
 const canCreateThread = computed(
@@ -79,13 +79,6 @@ onMounted(load)
   <section class="page">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          {{
-            isGlobal
-              ? $t('domain.global')
-              : `${$t('domain.team')} · ${profile?.name ?? ''}`
-          }}
-        </p>
         <h1>{{ $t('discussion.title') }}</h1>
       </div>
       <RouterLink

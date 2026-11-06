@@ -63,9 +63,6 @@ onMounted(loadTeams)
   <section class="page teams-page">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">
-          {{ $t('domain.team') }}
-        </p>
         <h1>{{ $t('team.title') }}</h1>
       </div>
       <RouterLink

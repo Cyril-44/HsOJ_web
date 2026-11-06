@@ -83,7 +83,6 @@ async function register() {
 <template>
   <section class="login-card">
     <div>
-      <p class="eyebrow">HsOJ</p>
       <h1>{{ $t('auth.registerTitle') }}</h1>
     </div>
 

@@ -1018,9 +1018,6 @@ onBeforeUnmount(() => {
 
     <div class="page-heading editor-heading">
       <div class="editor-heading-title">
-        <p class="eyebrow">
-          {{ $t('personalProblem.title') }}
-        </p>
         <h1>
           {{ isNew ? $t('personalProblem.new') : $t('personalProblem.edit') }}
         </h1>

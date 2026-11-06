@@ -354,7 +354,6 @@ export default {
   },
   problem: {
     branch: '分支',
-    title: '题目',
     list: '题目列表',
     detail: '题目详情',
     difficulty: '难度',
@@ -1003,7 +1002,6 @@ export default {
     clipboardMismatch: '当前剪贴板内容来自其他文件空间，不能粘贴到这里。',
   },
   fileShare: {
-    eyebrow: 'HsOJ 文件分享',
     title: '下载分享文件',
     fileCount: '{count} 个文件',
     contentsReady: '分享内容已准备好下载。',
@@ -1166,7 +1164,6 @@ export default {
     activated: '{name} 已解封',
   },
   personalProblem: {
-    title: '题目创作',
     new: '新建题目',
     edit: '编辑题目',
   },
@@ -1901,7 +1898,6 @@ export default {
       drive: '云盘',
       settings: '安全/偏好设置',
       other: {
-        profile: '主页',
         problems: 'TA 出的题目',
         discussions: 'TA 发布的讨论',
         contests: 'TA 的比赛',
