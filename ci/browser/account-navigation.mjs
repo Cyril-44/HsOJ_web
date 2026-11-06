@@ -37,6 +37,31 @@ const profileOf = (userId, displayName, signature = '') => ({
 const sleep = (milliseconds) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds))
 
+function waitForListResponses(page, endpoint, expectedCount) {
+  return new Promise((resolve, reject) => {
+    const responses = []
+    const timeout = setTimeout(() => {
+      page.off('response', onResponse)
+      reject(new Error(`Timed out waiting for ${endpoint} list responses`))
+    }, 30_000)
+    const onResponse = (response) => {
+      const url = new URL(response.url())
+      if (
+        response.request().method() !== 'GET' ||
+        url.pathname !== `/api${endpoint}`
+      )
+        return
+      responses.push(response)
+      if (responses.length === expectedCount) {
+        clearTimeout(timeout)
+        page.off('response', onResponse)
+        resolve(responses)
+      }
+    }
+    page.on('response', onResponse)
+  })
+}
+
 function envelope(route, data, status = 200) {
   return route.fulfill({
     status,
@@ -200,7 +225,10 @@ function makeContextMocks({ authenticated }) {
             profileOf(otherId, 'Alice Fixture', 'Other signature'),
           )
         }
-        if (path === '/problems')
+        if (
+          method === 'GET' &&
+          ['/problems', '/discussions', '/contests', '/posts'].includes(path)
+        )
           return envelope(route, {
             items: [],
             total: 0,
@@ -558,8 +586,30 @@ try {
     `/users/${ownId}/settings`,
   ])
   for (const path of ['problems', 'discussions', 'contests', 'blogs']) {
+    const endpoint = {
+      problems: '/problems',
+      discussions: '/discussions',
+      contests: '/contests',
+      blogs: '/posts',
+    }[path]
+    const responseCount = path === 'contests' ? 2 : 1
+    const responses = waitForListResponses(page, endpoint, responseCount)
     await page.goto(`${base}/users/${ownId}/${path}`)
     await page.waitForURL(`**/users/${ownId}/${path}`)
+    const listResponses = await responses
+    assert(listResponses.every((response) => response.ok()))
+    await page
+      .locator('.page-heading h1')
+      .filter({
+        hasText: {
+          problems: '我出的题目',
+          discussions: '我发布的讨论',
+          contests: '我的比赛',
+          blogs: '我写的博客',
+        }[path],
+      })
+      .waitFor()
+    await page.getByText('暂无数据', { exact: true }).first().waitFor()
   }
 
   // Canonical settings: one page, one profile load, no immutable-history viewer or request.
