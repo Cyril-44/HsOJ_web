@@ -162,10 +162,14 @@ try {
   const before=requests.filter(r=>r.path===endpoint).length
   await page.goto(base+path);await page.getByText(label,{exact:false}).first().waitFor()
   assert.equal(requests.filter(r=>r.path===endpoint).length-before,1)
-  await page.getByRole('button',{name:'下一页',exact:true}).click()
-  await page.waitForResponse(response=>new URL(response.url()).pathname==='/api'+endpoint&&new URL(response.url()).searchParams.get('page')==='2')
-  await page.locator('input[type=search]').fill('server-query')
-  await page.waitForResponse(response=>new URL(response.url()).searchParams.get('q')==='server-query')
+  await Promise.all([
+   page.waitForResponse(response=>new URL(response.url()).pathname==='/api'+endpoint&&new URL(response.url()).searchParams.get('page')==='2'),
+   page.getByRole('button',{name:'下一页',exact:true}).click(),
+  ])
+  await Promise.all([
+   page.waitForResponse(response=>new URL(response.url()).searchParams.get('q')==='server-query'),
+   page.locator('input[type=search]').fill('server-query'),
+  ])
   const query=requests.filter(r=>r.path===endpoint).at(-1).params
   assert.equal(query.page,'1');assert.equal(query.q,'server-query');assert(query.pageSize)
   if(path==='/users') {
