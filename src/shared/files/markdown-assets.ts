@@ -23,9 +23,66 @@ export function assetId(source: string): string | null {
     return null
   }
 }
+
+const safeRasterImageTypes = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/bmp',
+])
+
+/** Only passive raster formats may be inlined from authenticated file blobs. */
+export function isSafeRasterImageType(contentType: string | undefined) {
+  if (!contentType) return false
+  return safeRasterImageTypes.has(
+    contentType.trim().toLowerCase().split(';')[0]!,
+  )
+}
+
+/** Escape a filename for Markdown link text without changing the UUID target. */
+export function markdownAttachmentLabel(label: string, fallback: string) {
+  const safe = label
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/([\\[\]])/g, '\\$1')
+    .trim()
+  return safe || fallback
+}
+
 export function sanitizedResourceHtml(html: string): string {
   const template = document.createElement('template')
   template.innerHTML = DOMPurify.sanitize(html)
+
+  // These attributes drive authenticated attachment hydration. Clear every
+  // occurrence from untrusted source HTML before creating trusted placeholders.
+  for (const element of template.content.querySelectorAll('*')) {
+    for (const attribute of [...element.attributes]) {
+      const name = attribute.name.toLowerCase()
+      if (
+        name.startsWith('data-file-') ||
+        name === 'data-attachment-state' ||
+        name === 'data-resource-url'
+      ) {
+        element.removeAttribute(attribute.name)
+      }
+    }
+  }
+
+  // Normalize original links first. The image pass below creates internal
+  // placeholders with href="#", which deliberately must not be interpreted as
+  // their original source URL by this loop.
+  for (const link of template.content.querySelectorAll<HTMLAnchorElement>(
+    'a[href]',
+  )) {
+    const id = assetId(link.getAttribute('href') || '')
+    if (id) {
+      link.dataset.fileId = id
+      link.dataset.fileName = link.textContent || id
+      link.href = '#'
+    }
+  }
+
   for (const img of template.content.querySelectorAll('img')) {
     const src = img.getAttribute('src') || ''
     const id = assetId(src)
@@ -43,16 +100,6 @@ export function sanitizedResourceHtml(html: string): string {
       link.target = '_blank'
     }
     img.replaceWith(link)
-  }
-  for (const link of template.content.querySelectorAll<HTMLAnchorElement>(
-    'a[href]',
-  )) {
-    const id = assetId(link.getAttribute('href') || '')
-    if (id) {
-      link.dataset.fileId = id
-      link.dataset.fileName = link.textContent || id
-      link.href = '#'
-    }
   }
   return DOMPurify.sanitize(template.innerHTML)
 }

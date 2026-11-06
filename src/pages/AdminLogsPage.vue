@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { adminLogApi } from '../features/admin/api'
 import type {
@@ -14,8 +15,13 @@ import AdminTabs from '../features/admin/components/AdminTabs.vue'
 import AdminLogFilters from '../features/admin/components/AdminLogFilters.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
+import {
+  auditIpLine,
+  auditLogTypeLabel,
+} from '../features/admin/log-presentation'
 
 const auth = useAuthStore()
+const { t, locale } = useI18n()
 const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
 const activeTab = ref<'audit' | 'operations'>('audit')
 const operationsVisited = ref(false)
@@ -26,7 +32,7 @@ const tabId = useId()
 const availableSources = ref<string[]>([])
 const filters = ref<LogFilters>({})
 const availableActions = ref<LogActionOption[]>([])
-const sourceLabelKey = (source: string) => `adminLogs.source.${source}`
+const availableGroups = ref<string[]>([])
 const anonymousActorID = '00000000-0000-0000-0000-000000000000'
 const { resolve: resolveUserName } = useUserNames()
 
@@ -51,6 +57,7 @@ const {
       .then((result) => {
         availableSources.value = result.availableSources ?? []
         availableActions.value = result.availableActions ?? []
+        availableGroups.value = result.availableGroups ?? []
         return result
       }),
 })
@@ -104,16 +111,10 @@ watch(
       </button>
     </div>
     <AdminTabs />
-    <div
-      v-if="!isPlatformAdmin"
-      class="card status-card"
-    >
+    <div v-if="!isPlatformAdmin" class="card status-card">
       {{ $t('adminLogs.adminOnly') }}
     </div>
-    <section
-      v-else
-      class="card admin-logs-panel"
-    >
+    <section v-else class="card admin-logs-panel">
       <div
         class="tabs log-tabs"
         role="tablist"
@@ -150,40 +151,24 @@ watch(
       >
         <AdminLogFilters
           v-model="filters"
+          mode="audit"
           :sources="availableSources"
           :actions="availableActions"
+          :groups="availableGroups"
         />
-        <div
-          v-if="isLoading"
-          class="log-state"
-          role="status"
-        >
+        <div v-if="isLoading" class="log-state" role="status">
           {{ $t('common.loading') }}
         </div>
-        <div
-          v-else-if="hasError"
-          class="log-state"
-          role="alert"
-        >
+        <div v-else-if="hasError" class="log-state" role="alert">
           {{ $t('errors.requestFailed') }}
-          <button
-            class="secondary small-button"
-            type="button"
-            @click="load()"
-          >
+          <button class="secondary small-button" type="button" @click="load()">
             {{ $t('common.retry') }}
           </button>
         </div>
-        <div
-          v-else-if="events.length === 0"
-          class="log-state"
-        >
+        <div v-else-if="events.length === 0" class="log-state">
           {{ $t('common.empty') }}
         </div>
-        <AdminLogTable
-          v-else
-          :label="$t('adminLogs.auditTab')"
-        >
+        <AdminLogTable v-else :label="$t('adminLogs.auditTab')">
           <template #head>
             <th scope="col">
               {{ $t('adminLogs.col.time') }}
@@ -195,48 +180,46 @@ watch(
               {{ $t('adminLogs.col.actor') }}
             </th>
             <th scope="col">
-              {{ $t('adminLogs.col.ip') }}
-            </th>
-            <th scope="col">
               {{ $t('adminLogs.col.summary') }}
             </th>
             <th scope="col">
               {{ $t('problemEditor.reason') }}
             </th>
           </template>
-          <tr
-            v-for="event in events"
-            :key="event.id"
-          >
+          <tr v-for="event in events" :key="event.id">
             <td class="mono log-time">
               {{ new Date(event.occurredAt).toLocaleString() }}
             </td>
             <td class="log-type">
-              {{ $t(sourceLabelKey(event.source)) }}
+              {{ auditLogTypeLabel(event, t) }}
               <div class="mono">
                 {{ event.action }}
               </div>
             </td>
-            <td
-              class="log-actor"
-              :title="event.actorId"
-            >
+            <td class="log-actor" :title="event.actorId">
               {{
                 event.actorId === anonymousActorID
                   ? $t('adminLogs.unauthenticated')
-                  : resolveUserName(event.actorId) ?? event.actorId.slice(0, 8)
+                  : (resolveUserName(event.actorId) ??
+                    event.actorId.slice(0, 8))
               }}
             </td>
-            <td class="mono log-ip">
-              {{ typeof event.detail?.ip === 'string' ? event.detail.ip : '—' }}
-            </td>
             <td class="log-summary">
-              {{ event.summary }}
-              <span
-                v-if="event.targetId"
-                class="muted mono log-target"
-                :title="event.targetId"
-              >{{ event.targetId.slice(0, 12) }}</span>
+              <div class="log-summary-main">
+                {{ event.summary }}
+                <span
+                  v-if="event.targetId"
+                  class="muted mono log-target"
+                  :title="event.targetId"
+                  >{{ event.targetId.slice(0, 12) }}</span
+                >
+              </div>
+              <div
+                v-if="auditIpLine(event, t, locale)"
+                class="muted mono log-meta"
+              >
+                {{ auditIpLine(event, t, locale) }}
+              </div>
             </td>
             <td class="log-reason">
               {{ event.reason || '—' }}

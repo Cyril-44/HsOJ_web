@@ -36,7 +36,6 @@ import UserProfileContestsPage from '../pages/UserProfileContestsPage.vue'
 import UserProfileDiscussionsPage from '../pages/UserProfileDiscussionsPage.vue'
 import UserProfileProblemsPage from '../pages/UserProfileProblemsPage.vue'
 import UserProfileLayout from '../layouts/UserProfileLayout.vue'
-import WorkspacePage from '../pages/WorkspacePage.vue'
 import PublicProfilePage from '../pages/PublicProfilePage.vue'
 import TeamLayout from '../layouts/TeamLayout.vue'
 import { createDomainRoutes, createIdeRoutes } from './domain-routes'
@@ -126,17 +125,29 @@ const routes: RouteRecordRaw[] = [
       },
       {
         path: 'workspace',
-        component: WorkspacePage,
+        component: DrivePage,
+        beforeEnter: () => {
+          const auth = useAuthStore()
+          return auth.user ? `/users/${auth.user.id}/drive` : '/login'
+        },
         meta: { title: 'nav.workspace', authRequired: true },
       },
       {
         path: 'drive',
         component: DrivePage,
+        beforeEnter: () => {
+          const auth = useAuthStore()
+          return auth.user ? `/users/${auth.user.id}/drive` : '/login'
+        },
         meta: { title: 'drive.title', authRequired: true },
       },
       {
         path: 'settings',
         component: SettingsPage,
+        beforeEnter: () => {
+          const auth = useAuthStore()
+          return auth.user ? `/users/${auth.user.id}/settings` : '/login'
+        },
         meta: { title: 'nav.settings', authRequired: true },
       },
       {
@@ -214,7 +225,16 @@ const routes: RouteRecordRaw[] = [
           {
             path: 'drive',
             component: DrivePage,
-            meta: { title: 'drive.title', authRequired: true },
+            meta: { title: 'drive.title', authRequired: true, ownOnly: true },
+          },
+          {
+            path: 'settings',
+            component: SettingsPage,
+            meta: {
+              title: 'profile.tabs.settings',
+              authRequired: true,
+              ownOnly: true,
+            },
           },
         ],
       },
@@ -285,6 +305,14 @@ router.beforeEach(async (to) => {
   }
   if (to.meta.authRequired && !auth.isAuthenticated) {
     return { path: '/login', query: { redirect: to.fullPath } }
+  }
+  if (to.meta.ownOnly) {
+    const routeUserId = Array.isArray(to.params.id)
+      ? to.params.id[0]
+      : to.params.id
+    if (typeof routeUserId === 'string' && routeUserId !== auth.user?.id) {
+      return { path: `/users/${routeUserId}/profile` }
+    }
   }
   return true
 })

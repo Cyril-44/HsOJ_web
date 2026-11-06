@@ -32,6 +32,7 @@ vi.mock('./components/OperationHistoryPanel.vue', () => ({ default: {} }))
 vi.mock('../../shared/components/PaginationBar.vue', () => ({ default: {} }))
 vi.mock('../../shared/components/ReasonAction.vue', () => ({ default: {} }))
 import AdminLogsPage from '../../pages/AdminLogsPage.vue'
+import AdminLogFilters from './components/AdminLogFilters.vue'
 
 type Paged<T> = {
   load: (page?: number) => Promise<void>
@@ -51,17 +52,32 @@ type Page = Paged<AuditEvent> & {
 type History = Paged<AdminOperation> & {
   restore: (id: string, reason: string) => Promise<void>
 }
+type FilterOption = {
+  kind: 'group' | 'source' | 'action'
+  value: string
+  label: string
+}
+type FilterControls = {
+  updateSelection: (option: FilterOption, checked: boolean) => void
+  actionOptions: Ref<
+    Array<{ kind: 'action'; value: string; label: string; detail: string }>
+  >
+}
 const scopes: ReturnType<typeof effectScope>[] = []
 afterEach(() => {
   scopes.splice(0).forEach((scope) => scope.stop())
 })
-function setup<T>(component: unknown) {
+function setup<T>(
+  component: unknown,
+  props: object = {},
+  context: object = { expose: vi.fn(), emit: vi.fn() },
+) {
   const scope = effectScope()
   scopes.push(scope)
   return scope.run(() =>
     (component as { setup: (props: object, context: object) => T }).setup(
-      {},
-      { expose: vi.fn(), emit: vi.fn() },
+      props,
+      context,
     ),
   )!
 }
@@ -202,5 +218,80 @@ describe('log tabs and history', () => {
     await history.load()
     expect(history.hasError.value).toBe(false)
     expect(history.items.value).toEqual([operation])
+  })
+
+  it('enables audit groups while operation filters remain raw only', () => {
+    const auditEmit = vi.fn()
+    const auditFilters = setup<FilterControls>(
+      AdminLogFilters,
+      {
+        modelValue: { sources: 'problem' },
+        mode: 'audit',
+        sources: ['problem'],
+        actions: [{ source: 'user', action: 'drive_read' }],
+        groups: ['account_security', 'drive_operations'],
+      },
+      { expose: vi.fn(), emit: auditEmit },
+    )
+    auditFilters.updateSelection(
+      { kind: 'group', value: 'account_security', label: 'Account security' },
+      true,
+    )
+    expect(auditEmit).toHaveBeenLastCalledWith('update:modelValue', {
+      sources: 'problem',
+      actions: undefined,
+      groups: 'account_security',
+    })
+
+    const operationEmit = vi.fn()
+    const operationFilters = setup<FilterControls>(
+      AdminLogFilters,
+      {
+        modelValue: { groups: 'account_security' },
+        mode: 'operations',
+        sources: ['problem', 'auth', 'user'],
+        actions: [],
+      },
+      { expose: vi.fn(), emit: operationEmit },
+    )
+    operationFilters.updateSelection(
+      { kind: 'source', value: 'source:auth', label: 'Login and tokens' },
+      true,
+    )
+    expect(operationEmit).toHaveBeenLastCalledWith('update:modelValue', {
+      groups: undefined,
+      sources: 'auth',
+      actions: undefined,
+    })
+  })
+
+  it('classifies audit action details without changing operation labels', () => {
+    const auditFilters = setup<FilterControls>(AdminLogFilters, {
+      modelValue: {},
+      mode: 'audit',
+      sources: [],
+      actions: [
+        { source: 'auth', action: 'login_success' },
+        { source: 'user', action: 'drive_upload' },
+      ],
+      groups: ['account_security', 'drive_operations'],
+    })
+    expect(
+      auditFilters.actionOptions.value.map(({ detail }) => detail),
+    ).toEqual([
+      'adminLogs.groups.account_security',
+      'adminLogs.groups.drive_operations',
+    ])
+
+    const operationFilters = setup<FilterControls>(AdminLogFilters, {
+      modelValue: {},
+      mode: 'operations',
+      sources: ['user'],
+      actions: [{ source: 'user', action: 'profile_update' }],
+    })
+    expect(operationFilters.actionOptions.value).toHaveLength(1)
+    expect(operationFilters.actionOptions.value[0]?.detail).toBe(
+      'adminLogs.source.user',
+    )
   })
 })

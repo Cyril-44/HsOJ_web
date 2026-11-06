@@ -81,6 +81,16 @@ export type AuditEvent = {
     flow?: string
     rotation?: string
   }
+  ipLocation?:
+    | {
+        kind: 'location'
+        country?: string
+        countryCode?: string
+        region?: string
+        city?: string
+        isp?: string
+      }
+    | { kind: 'private' | 'unknown' }
   occurredAt: string
 }
 
@@ -88,6 +98,7 @@ export type LogActionOption = { source: string; action: string }
 export type LogFilters = {
   sources?: string
   actions?: string
+  groups?: string
   actorIds?: string
   from?: string
   to?: string

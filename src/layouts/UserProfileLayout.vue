@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { authApi } from '../features/auth/api'
 import type { PublicProfile } from '../features/auth/types'
@@ -20,6 +20,7 @@ const userId = computed(() => String(route.params.id ?? ''))
 const isSelf = computed(() => auth.user?.id === userId.value)
 
 const profile = ref<PublicProfile | null>(null)
+const profileUserId = ref('')
 usePageTitle(() => profile.value?.displayName)
 
 const tabs = computed(() => {
@@ -30,7 +31,11 @@ const tabs = computed(() => {
     { labelKey: 'profile.tabs.contests', path: 'contests' },
     { labelKey: 'profile.tabs.blogs', path: 'blogs' },
   ]
-  if (isSelf.value) list.push({ labelKey: 'profile.tabs.drive', path: 'drive' })
+  if (isSelf.value)
+    list.push(
+      { labelKey: 'profile.tabs.drive', path: 'drive' },
+      { labelKey: 'profile.tabs.settings', path: 'settings' },
+    )
   return list
 })
 
@@ -38,9 +43,56 @@ function tabTo(path: string): string {
   return `/users/${userId.value}/${path}`
 }
 
-onMounted(async () => {
-  profile.value = await authApi.publicProfile(userId.value).catch(() => null)
-})
+const isOwnSettingsRoute = computed(
+  () => isSelf.value && route.path.endsWith('/settings'),
+)
+
+watch(
+  [userId, isOwnSettingsRoute],
+  async ([id, skipOwnProfileFetch], _previousValues, onCleanup) => {
+    let isCurrentRequest = true
+    if (_previousValues?.[0] !== id && profileUserId.value !== id) {
+      profile.value = null
+    }
+    onCleanup(() => {
+      isCurrentRequest = false
+    })
+    if (skipOwnProfileFetch) {
+      if (profileUserId.value !== id && auth.user) {
+        profile.value = {
+          userId: id,
+          displayName: auth.user.displayName,
+          bio: '',
+          signature: '',
+          avatarUrl: '',
+          updatedAt: new Date().toISOString(),
+        }
+        profileUserId.value = id
+      }
+      return
+    }
+    const nextProfile = await authApi.publicProfile(id).catch(() => null)
+    if (isCurrentRequest && nextProfile) {
+      profile.value = nextProfile
+      profileUserId.value = id
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => auth.user?.displayName,
+  (displayName) => {
+    if (
+      !displayName ||
+      !isOwnSettingsRoute.value ||
+      profileUserId.value !== userId.value ||
+      profile.value?.userId !== userId.value
+    )
+      return
+    profile.value = { ...profile.value, displayName }
+  },
+)
 </script>
 
 <template>
@@ -58,7 +110,11 @@ onMounted(async () => {
       </nav>
       <div class="profile-identity">
         <span class="profile-identity-avatar">
-          {{ (profile?.displayName ?? userId.slice(0, 1)).slice(0, 1).toUpperCase() }}
+          {{
+            (profile?.displayName ?? userId.slice(0, 1))
+              .slice(0, 1)
+              .toUpperCase()
+          }}
         </span>
         <span class="profile-identity-text">
           <strong>{{ profile?.displayName ?? userId.slice(0, 8) }}</strong>

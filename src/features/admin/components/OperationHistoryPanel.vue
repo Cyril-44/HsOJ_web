@@ -60,6 +60,7 @@ onMounted(() => void load())
   <section class="operation-history">
     <AdminLogFilters
       v-model="filters"
+      mode="operations"
       :sources="availableSources"
       :actions="availableActions"
     />

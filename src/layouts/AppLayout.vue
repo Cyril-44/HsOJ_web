@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import {
+  NDropdown,
+  type DropdownMenuProps,
+  type DropdownOption,
+} from 'naive-ui'
+import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
 import LanguageSwitcher from '../shared/components/LanguageSwitcher.vue'
 import IconButton from '../shared/components/IconButton.vue'
@@ -26,6 +32,7 @@ interface NavItem {
 }
 
 const auth = useAuthStore()
+const { t } = useI18n()
 const navigationLinks = computed<NavItem[]>(() => {
   const base: NavItem[] = [
     { label: 'nav.home', path: '/home', icon: 'home' },
@@ -35,11 +42,8 @@ const navigationLinks = computed<NavItem[]>(() => {
     { label: 'nav.discussions', path: '/discussions', icon: 'discussions' },
     { label: 'nav.blogs', path: '/blogs', icon: 'blogs' },
     { label: 'nav.pastebin', path: '/pastebin', icon: 'blogs' },
-    { label: 'nav.chat', path: '/chat', icon: 'discussions' },
     { label: 'nav.users', path: '/users', icon: 'personal' },
     { label: 'nav.teams', path: '/teams', icon: 'teams' },
-    { label: 'nav.workspace', path: '/workspace', icon: 'workspace' },
-    { label: 'nav.settings', path: '/settings', icon: 'settings' },
   ]
   return auth.user?.role === 'admin'
     ? [...base, { label: 'nav.admin', path: '/admin', icon: 'admin' }]
@@ -47,14 +51,67 @@ const navigationLinks = computed<NavItem[]>(() => {
 })
 
 const router = useRouter()
-const {
-  mode,
-  drawerOpen,
-  setMode,
-  toggleDrawer,
-} = useNavigation()
+const route = useRoute()
+const accountMenuShow = ref(false)
+const { mode, drawerOpen, setMode, toggleDrawer } = useNavigation()
 const breadcrumbs = useBreadcrumbs()
 const { isDark, cycleTheme } = useTheme()
+
+const accountMenuProps: DropdownMenuProps = () => ({ role: 'menu' })
+
+const accountMenuOptions = computed<DropdownOption[]>(() => [
+  {
+    key: 'profile',
+    label: t('nav.personalCenter'),
+    props: { role: 'menuitem' },
+  },
+  {
+    key: 'problems',
+    label: t('nav.authoredProblems'),
+    props: { role: 'menuitem' },
+  },
+  {
+    key: 'drive',
+    label: t('profile.tabs.drive'),
+    props: { role: 'menuitem' },
+  },
+  {
+    key: 'settings',
+    label: t('nav.securityPreferences'),
+    props: { role: 'menuitem' },
+  },
+  { type: 'divider', key: 'account-actions' },
+  {
+    key: 'logout',
+    label: t('common.logout'),
+    props: { role: 'menuitem' },
+  },
+])
+
+function selectAccountAction(key: string | number) {
+  accountMenuShow.value = false
+  const userId = auth.user?.id
+  if (!userId) return
+  if (key === 'logout') {
+    void logout()
+    return
+  }
+  if (
+    key === 'profile' ||
+    key === 'problems' ||
+    key === 'drive' ||
+    key === 'settings'
+  ) {
+    void router.push(`/users/${userId}/${key}`)
+  }
+}
+
+watch(
+  () => route.fullPath,
+  () => {
+    accountMenuShow.value = false
+  },
+)
 
 // 侧栏三种模式：'hidden' (完全隐藏) | 'icon' (只显示图标) | 'expanded' (展开)
 type SideSubMode = 'hidden' | 'icon' | 'expanded'
@@ -132,10 +189,7 @@ async function logout() {
         </button>
 
         <!-- HsOJ 品牌 Logo -->
-        <RouterLink
-          class="brand"
-          to="/home"
-        >
+        <RouterLink class="brand" to="/home">
           {{ $t('common.appName') }}
         </RouterLink>
 
@@ -145,15 +199,13 @@ async function logout() {
           class="topbar-breadcrumbs"
           :aria-label="$t('nav.breadcrumb')"
         >
-          <template
-            v-for="(crumb, index) in breadcrumbs"
-            :key="crumb.key"
-          >
+          <template v-for="(crumb, index) in breadcrumbs" :key="crumb.key">
             <span
               v-if="index > 0"
               class="breadcrumb-separator"
               aria-hidden="true"
-            >/</span>
+              >/</span
+            >
             <RouterLink
               v-if="crumb.to && index < breadcrumbs.length - 1"
               class="breadcrumb-link"
@@ -161,11 +213,9 @@ async function logout() {
             >
               {{ crumb.label }}
             </RouterLink>
-            <span
-              v-else
-              class="breadcrumb-current"
-              :aria-current="'page'"
-            >{{ crumb.label }}</span>
+            <span v-else class="breadcrumb-current" :aria-current="'page'">{{
+              crumb.label
+            }}</span>
           </template>
         </nav>
 
@@ -201,32 +251,45 @@ async function logout() {
         <LanguageSwitcher />
 
         <RouterLink
-          v-if="!auth.isAuthenticated"
-          class="login-link"
-          to="/login"
+          v-if="auth.isAuthenticated"
+          class="icon-button chat-link"
+          to="/chat"
+          :title="$t('nav.chat')"
+          :aria-label="$t('nav.chat')"
         >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2.75" y="4.75" width="18.5" height="14.5" rx="3" />
+            <path d="m4.5 7.5 6.42 4.74a2 2 0 0 0 2.16 0L19.5 7.5" />
+          </svg>
+        </RouterLink>
+
+        <RouterLink v-if="!auth.isAuthenticated" class="login-link" to="/login">
           {{ $t('common.login') }}
         </RouterLink>
 
-        <div
-          v-else
-          class="user-menu"
-        >
-          <RouterLink
-            class="user-avatar"
-            :to="`/users/${auth.user?.id ?? ''}/profile`"
-            :aria-label="auth.user?.displayName"
+        <div v-else class="user-menu">
+          <NDropdown
+            v-model:show="accountMenuShow"
+            trigger="click"
+            placement="bottom-end"
+            :options="accountMenuOptions"
+            :menu-props="accountMenuProps"
+            :show-arrow="true"
+            @select="selectAccountAction"
           >
-            {{ (auth.user?.displayName ?? '?').slice(0, 1).toUpperCase() }}
-          </RouterLink>
+            <button
+              class="user-avatar"
+              type="button"
+              :aria-label="
+                $t('nav.accountMenu', { name: auth.user?.displayName ?? '' })
+              "
+              aria-haspopup="menu"
+              :aria-expanded="accountMenuShow"
+            >
+              {{ (auth.user?.displayName ?? '?').slice(0, 1).toUpperCase() }}
+            </button>
+          </NDropdown>
           <span class="user-name">{{ auth.user?.displayName }}</span>
-          <button
-            class="logout-button"
-            type="button"
-            @click="logout"
-          >
-            {{ $t('common.logout') }}
-          </button>
         </div>
       </div>
     </header>
@@ -244,10 +307,7 @@ async function logout() {
 
     <!-- 侧栏 Sidebar -->
     <Transition name="sidebar-slide">
-      <aside
-        v-if="isSidebarVisible"
-        class="side-navigation"
-      >
+      <aside v-if="isSidebarVisible" class="side-navigation">
         <!-- 侧栏顶部控制区 -->
         <div class="sidebar-header">
           <!-- 情况 1：完全隐藏模式下拉出侧栏的顶部控制按钮 -->
@@ -295,20 +355,8 @@ async function logout() {
                 stroke="currentColor"
                 stroke-width="2"
               >
-                <rect
-                  x="3"
-                  y="3"
-                  width="18"
-                  height="18"
-                  rx="2"
-                  ry="2"
-                />
-                <line
-                  x1="9"
-                  y1="3"
-                  x2="9"
-                  y2="21"
-                />
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                <line x1="9" y1="3" x2="9" y2="21" />
               </svg>
             </button>
           </template>
@@ -350,10 +398,7 @@ async function logout() {
         </div>
 
         <!-- 导航菜单 -->
-        <nav
-          class="side-nav-list"
-          :aria-label="$t('nav.primary')"
-        >
+        <nav class="side-nav-list" :aria-label="$t('nav.primary')">
           <RouterLink
             v-for="item in navigationLinks"
             :key="item.path"
@@ -440,7 +485,9 @@ async function logout() {
                 stroke-linecap="round"
                 stroke-linejoin="round"
               >
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                <path
+                  d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+                />
               </svg>
 
               <!-- 5. 博客图标 -->
@@ -456,7 +503,9 @@ async function logout() {
                 stroke-linejoin="round"
               >
                 <path d="M12 20h9" />
-                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                <path
+                  d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"
+                />
               </svg>
 
               <!-- 6. 我的创作（个人域）图标 -->
@@ -472,11 +521,7 @@ async function logout() {
                 stroke-linejoin="round"
               >
                 <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                <circle
-                  cx="12"
-                  cy="7"
-                  r="4"
-                />
+                <circle cx="12" cy="7" r="4" />
               </svg>
 
               <!-- 7. 团队图标 -->
@@ -492,11 +537,7 @@ async function logout() {
                 stroke-linejoin="round"
               >
                 <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                <circle
-                  cx="9"
-                  cy="7"
-                  r="4"
-                />
+                <circle cx="9" cy="7" r="4" />
                 <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
                 <path d="M16 3.13a4 4 0 0 1 0 7.75" />
               </svg>
@@ -513,26 +554,9 @@ async function logout() {
                 stroke-linecap="round"
                 stroke-linejoin="round"
               >
-                <rect
-                  x="2"
-                  y="3"
-                  width="20"
-                  height="14"
-                  rx="2"
-                  ry="2"
-                />
-                <line
-                  x1="8"
-                  y1="21"
-                  x2="16"
-                  y2="21"
-                />
-                <line
-                  x1="12"
-                  y1="17"
-                  x2="12"
-                  y2="21"
-                />
+                <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
+                <line x1="8" y1="21" x2="16" y2="21" />
+                <line x1="12" y1="17" x2="12" y2="21" />
               </svg>
 
               <!-- 6. 设置图标 -->
@@ -547,12 +571,10 @@ async function logout() {
                 stroke-linecap="round"
                 stroke-linejoin="round"
               >
-                <circle
-                  cx="12"
-                  cy="12"
-                  r="3"
+                <circle cx="12" cy="12" r="3" />
+                <path
+                  d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
                 />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
               </svg>
 
               <!-- 7. 管理后台图标 -->
@@ -580,10 +602,7 @@ async function logout() {
             </span>
 
             <!-- 悬浮弹出提示框：在情况 2（只显示图标）下向右弹出 -->
-            <span
-              v-if="sideSubMode === 'icon'"
-              class="nav-tooltip"
-            >
+            <span v-if="sideSubMode === 'icon'" class="nav-tooltip">
               {{ $t(item.label) }}
             </span>
           </RouterLink>
@@ -612,7 +631,7 @@ async function logout() {
   --color-text-primary: var(--text-primary, #111827);
   --color-text-secondary: var(--text-secondary, #4b5563);
   --color-hover-bg: var(--hover-bg, rgba(0, 0, 0, 0.05));
-  --color-active-bg: var(--active-bg, rgba(0, 0, 0, 0.10));
+  --color-active-bg: var(--active-bg, rgba(0, 0, 0, 0.1));
 
   /* 悬浮提示框颜色规范 */
   --color-tooltip-bg: #1e293b;
@@ -622,7 +641,9 @@ async function logout() {
   display: block;
   background-color: var(--color-bg-main);
   color: var(--color-text-primary);
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
 }
 
 /* 2. 深色模式变量覆写 */
@@ -670,7 +691,10 @@ async function logout() {
   border-bottom: 1px solid var(--color-border);
   color: var(--color-text-primary);
   z-index: 90;
-  transition: left 0.2s ease-in-out, background-color 0.2s ease, border-color 0.2s ease;
+  transition:
+    left 0.2s ease-in-out,
+    background-color 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .topbar-left {
@@ -703,7 +727,9 @@ async function logout() {
   color: var(--color-text-secondary);
   text-decoration: none;
   font-size: 0.875rem;
-  transition: color 0.15s, background-color 0.15s;
+  transition:
+    color 0.15s,
+    background-color 0.15s;
 }
 
 .top-navigation .nav-item:hover {
@@ -738,11 +764,38 @@ async function logout() {
   background: transparent;
   color: var(--color-text-primary);
   cursor: pointer;
-  transition: background-color 0.15s, color 0.15s;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
 }
 
 .icon-button:hover {
   background-color: var(--color-hover-bg);
+}
+
+.icon-button:focus-visible,
+.user-avatar:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.chat-link {
+  flex: 0 0 auto;
+}
+
+.chat-link svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chat-link.router-link-active {
+  background-color: var(--color-active-bg);
+  color: var(--color-text-primary);
 }
 
 .login-link {
@@ -757,7 +810,9 @@ async function logout() {
   color: var(--color-text-primary);
   text-decoration: none;
   font-size: 0.875rem;
-  transition: background-color 0.15s, border-color 0.15s;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
 }
 
 .login-link:hover {
@@ -782,7 +837,18 @@ async function logout() {
   color: var(--color-text-primary);
   font-weight: 600;
   text-decoration: none;
+  border: 1px solid transparent;
+  cursor: pointer;
   font-size: 0.875rem;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.user-avatar:hover,
+.user-avatar[aria-expanded='true'] {
+  border-color: var(--color-border);
+  background-color: var(--color-hover-bg);
 }
 
 .user-name {
@@ -799,21 +865,6 @@ async function logout() {
   white-space: nowrap;
 }
 
-.logout-button {
-  padding: 0.3rem 0.6rem;
-  border-radius: var(--button-radius);
-  border: 1px solid var(--color-border);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 0.8125rem;
-  cursor: pointer;
-}
-
-.logout-button:hover {
-  color: var(--color-text-primary);
-  background-color: var(--color-hover-bg);
-}
-
 /* 5. 侧栏 Sidebar 样式 */
 .side-navigation {
   position: fixed;
@@ -825,7 +876,11 @@ async function logout() {
   border-right: 1px solid var(--color-border);
   color: var(--color-text-primary);
   z-index: 100;
-  transition: width 0.2s ease-in-out, transform 0.2s ease-in-out, background-color 0.2s ease, border-color 0.2s ease;
+  transition:
+    width 0.2s ease-in-out,
+    transform 0.2s ease-in-out,
+    background-color 0.2s ease,
+    border-color 0.2s ease;
   display: flex;
   flex-direction: column;
 }
@@ -891,7 +946,11 @@ async function logout() {
   text-decoration: none;
   font-size: 0.875rem;
   white-space: nowrap;
-  transition: color 0.15s, background-color 0.15s, border-radius 0.15s, width 0.15s;
+  transition:
+    color 0.15s,
+    background-color 0.15s,
+    border-radius 0.15s,
+    width 0.15s;
 }
 
 /* 情况 2（只显示图标）下的更宽、更方正矩形阴影托衬 */
@@ -945,7 +1004,10 @@ async function logout() {
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease,
+    visibility 0.15s ease;
   z-index: 120;
 }
 
@@ -975,7 +1037,9 @@ async function logout() {
   padding-left: 1.25rem;
   padding-right: 1.25rem;
   /* 动态计算 margin-left：侧栏宽度 + 排除侧栏后的剩余左右空白的一半 */
-  margin-left: calc(var(--sidebar-width) + max(0px, (100% - var(--sidebar-width) - 1280px) / 2));
+  margin-left: calc(
+    var(--sidebar-width) + max(0px, (100% - var(--sidebar-width) - 1280px) / 2)
+  );
   margin-right: auto;
   flex: 1;
   transition: margin-left 0.2s ease-in-out;

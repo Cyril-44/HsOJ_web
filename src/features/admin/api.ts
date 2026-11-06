@@ -18,14 +18,22 @@ export const adminLogApi = {
       total: number
       availableSources: string[]
       availableActions: LogActionOption[]
+      availableGroups?: string[]
     }>(http.get('/admin/logs', { params: query })),
-  operations: (query: LogFilters & { page: number; pageSize: number }) =>
-    unwrapResponse<{
+  operations: (
+    query: Omit<LogFilters, 'groups'> & { page: number; pageSize: number },
+  ) => {
+    return unwrapResponse<{
       items: AdminOperation[]
       total: number
       availableSources: string[]
       availableActions: LogActionOption[]
-    }>(http.get('/admin/operations', { params: query })),
+    }>(
+      http.get('/admin/operations', {
+        params: { ...query, groups: undefined },
+      }),
+    )
+  },
   rollback: (id: string, reason: string) =>
     unwrapResponse(http.post(`/admin/operations/${id}/rollback`, { reason })),
 }

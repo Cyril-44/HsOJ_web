@@ -25,9 +25,17 @@ import { createIdempotencyKey, getApiErrorMessage } from '../../shared/api/http'
  *   path?(文件空间相对位置), name? }，source 为原始 File（宿主需要
  *   本地内容/相对路径时使用）。
  */
-export type UploadedFile = { id: string; path?: string; name?: string }
+export type UploadedFile = {
+  id: string
+  path?: string
+  name?: string
+  contentType?: string
+}
 export type UploadTarget = 'assets' | 'testdata' | 'problem-files' | 'local'
 export type UploadVia = 'direct' | 'link'
+type UploadedStoredFile = Pick<StoredFile, 'id' | 'contentType'> & {
+  name?: string
+}
 
 const editingSession = inject(editorSessionKey, null)
 const problemFilesApi = editingSession
@@ -125,13 +133,17 @@ async function uploadOne(
   onProgress: (percent: number) => void,
 ): Promise<UploadedFile> {
   if (props.target === 'local') return { id: '', name: file.name }
-  const stored = await fileApi.uploadMultipart(
+  const stored: UploadedStoredFile = await fileApi.uploadMultipart(
     props.target === 'testdata'
       ? { category: 'testdata', problemSlug: props.problemSlug, file }
       : { category: 'assets', file },
     onProgress,
   )
-  return { id: stored.id, name: file.name }
+  return {
+    id: stored.id,
+    name: stored.name || file.name,
+    contentType: stored.contentType,
+  }
 }
 
 async function transferLink(link: string): Promise<boolean> {
@@ -155,7 +167,7 @@ async function transferLink(link: string): Promise<boolean> {
       emit('completed', [entry])
       return true
     }
-    let stored: Pick<StoredFile, 'id'>
+    let stored: UploadedStoredFile
     if (props.target === 'testdata')
       stored = await fileApi.importFile({
         category: 'testdata',
@@ -174,8 +186,13 @@ async function transferLink(link: string): Promise<boolean> {
     notify(t('fileImport.imported', { id: stored.id }), 'success')
     url.value = ''
     queue.value = []
-    emit('uploaded', { id: stored.id }, 'link')
-    emit('completed', [{ id: stored.id }])
+    const uploaded = {
+      id: stored.id,
+      name: stored.name,
+      contentType: stored.contentType,
+    }
+    emit('uploaded', uploaded, 'link')
+    emit('completed', [uploaded])
     return true
   } catch (error) {
     notify(getApiErrorMessage(error), 'error')

@@ -871,7 +871,7 @@ async function loadSharePage() {
       page: sharePage.value,
       pageSize: sharePageSize,
     })
-    shareItems.value = result.items
+    shareItems.value = result.items.map(normalizeShare)
     shareTotal.value = result.total
     sharePage.value = result.page
   } catch (cause) {
@@ -879,6 +879,18 @@ async function loadSharePage() {
   } finally {
     shareLoading.value = false
   }
+}
+
+function frontendShareUrl(url: string) {
+  const parsed = new URL(url, window.location.origin)
+  return new URL(
+    `${parsed.pathname}${parsed.search}${parsed.hash}`,
+    window.location.origin,
+  ).toString()
+}
+
+function normalizeShare(share: DriveShare) {
+  return { ...share, url: frontendShareUrl(share.url) }
 }
 
 async function openShareDialog(items: FileManagerEntry[] = []) {
@@ -916,9 +928,10 @@ async function createShare() {
         : {}),
     })
     sharePage.value = 1
-    shareItems.value = [result, ...shareItems.value].slice(0, sharePageSize)
+    const created = normalizeShare(result)
+    shareItems.value = [created, ...shareItems.value].slice(0, sharePageSize)
     shareTotal.value += 1
-    shareNewUrl.value = result.url
+    shareNewUrl.value = created.url
     sharePassword.value = ''
     shareExpiry.value = ''
   } catch (cause) {
@@ -963,7 +976,7 @@ function shareExpired(share: DriveShare) {
 
 async function copyShareUrl(url: string) {
   try {
-    await navigator.clipboard.writeText(url)
+    await navigator.clipboard.writeText(frontendShareUrl(url))
     notify(t('drive.share.copied'), 'success')
   } catch {
     shareError.value = t('drive.share.copyFailed')
@@ -1476,6 +1489,7 @@ onBeforeUnmount(() => {
                 date: new Date(share.createdAt).toLocaleString(),
               })
             }}</small>
+            <small class="drive-share-url">{{ share.url }}</small>
             <small v-if="share.expiresAt">{{
               $t('drive.share.expiresAt', {
                 date: new Date(share.expiresAt).toLocaleString(),
@@ -1855,6 +1869,9 @@ onBeforeUnmount(() => {
 .drive-upload-queue small,
 .drive-share-list small {
   color: var(--text-muted);
+}
+.drive-share-url {
+  overflow-wrap: anywhere;
 }
 .drive-upload-form-heading {
   align-items: center;

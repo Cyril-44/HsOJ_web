@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, useId } from 'vue'
+import { computed, defineAsyncComponent, ref, useId } from 'vue'
 import 'md-editor-v3/lib/style.css'
 import FileUploadField from '../../features/file/FileUploadField.vue'
-import { sanitizedResourceHtml } from '../files/markdown-assets'
+import {
+  isSafeRasterImageType,
+  markdownAttachmentLabel,
+  sanitizedResourceHtml,
+} from '../files/markdown-assets'
+import { useMarkdownAttachments } from '../files/markdown-attachments'
 import { useI18n } from 'vue-i18n'
 import { useTheme } from '../theme/useTheme'
 import { useLocale } from '../i18n/useLocale'
@@ -40,6 +45,8 @@ const autoId = useId()
 
 const editorTheme = computed(() => (isDark.value ? 'dark' : 'light'))
 const editorLanguage = computed(() => locale.value)
+const root = ref<HTMLElement | null>(null)
+const attachments = useMarkdownAttachments(root)
 
 /**
  * md-editor-v3 会把 id 拼进 CSS 选择器（如 `#{id} .cm-scroller`）：
@@ -59,27 +66,24 @@ function sanitizePreview(html: string): string {
 const { t } = useI18n()
 /** 插入 markdown 引用：栅格图加 ! 前缀，label 交给调用方决定。 */
 function insertAttachment(id: string, contentType: string, label: string) {
-  const raster = [
-    'image/png',
-    'image/jpeg',
-    'image/gif',
-    'image/webp',
-    'image/avif',
-    'image/bmp',
-  ].includes(contentType)
-  const safe = label.replace(/[\[\]\\]/g, '_')
+  const raster = isSafeRasterImageType(contentType)
+  const safe = markdownAttachmentLabel(label, id)
   emit(
     'update:modelValue',
     `${props.modelValue}\n${raster ? '!' : ''}[${safe}](/files/${id}/raw)\n`,
   )
 }
-function insertAttachmentByUrl(id: string, contentType: string) {
-  insertAttachment(id, contentType, id)
+function handlePreviewHtml(html: string) {
+  attachments.sync(html)
 }
 </script>
 
 <template>
-  <div class="markdown-editor-shell">
+  <div
+    ref="root"
+    class="markdown-editor-shell"
+    @click="attachments.handleClick"
+  >
     <FileUploadField
       compact
       :button-label="t('files.uploadAsset')"
@@ -88,10 +92,14 @@ function insertAttachmentByUrl(id: string, contentType: string) {
           via === 'direct'
             ? insertAttachment(
                 file.id,
-                source?.type || 'application/octet-stream',
+                file.contentType || source?.type || 'application/octet-stream',
                 file.name ?? file.id,
               )
-            : insertAttachmentByUrl(file.id, 'application/octet-stream')
+            : insertAttachment(
+                file.id,
+                file.contentType || 'application/octet-stream',
+                file.name ?? file.id,
+              )
       "
     />
     <!-- 预览使用插件原生分屏（左编辑右预览）：工具栏眼睛按钮切换，本组件不再自绘预览。 -->
@@ -106,6 +114,7 @@ function insertAttachmentByUrl(id: string, contentType: string) {
       :no-mermaid="true"
       :placeholder="placeholder"
       :style="{ height, width: '100%' }"
+      @on-html-changed="handlePreviewHtml"
       @update:model-value="(value: string) => emit('update:modelValue', value)"
     />
   </div>

@@ -178,6 +178,9 @@ try {
     colorScheme: 'light',
     acceptDownloads: true,
   })
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+    origin: base,
+  })
   await context.addInitScript((value) => {
     localStorage.setItem('oj.accessToken', value)
     localStorage.setItem('oj.locale', 'zh-CN')
@@ -360,7 +363,7 @@ try {
         .filter(Boolean)
       const item = {
         id: id(nextId++),
-        url: `${base}/file-shares/share-${nextId}`,
+        url: `/file-shares/share-${nextId}`,
         passwordRequired: Boolean(payload.password),
         expiresAt: payload.expiresAt ?? null,
         revoked: false,
@@ -742,7 +745,22 @@ try {
     undefined,
     'password create avoids request body replay middleware',
   )
-  const protectedUrl = shares[0].url
+  const storedProtectedUrl = shares[0].url
+  const protectedUrl = `${base}${storedProtectedUrl}`
+  assert.equal(
+    await shareDialog.getByLabel('Share URL').inputValue(),
+    protectedUrl,
+    'new share display uses the browser origin',
+  )
+  await shareDialog
+    .locator('.drive-share-created')
+    .getByRole('button', { name: '复制链接', exact: true })
+    .click()
+  await page.waitForFunction(
+    (expected) =>
+      navigator.clipboard.readText().then((value) => value === expected),
+    protectedUrl,
+  )
   assert(!protectedUrl.includes('secret123'))
   assert(
     await shareDialog.getByText('密码不会保存或再次显示，请妥善保管。').count(),
@@ -767,6 +785,19 @@ try {
     .locator('.drive-share-list li')
     .filter({ hasText: 'victim.txt' })
   await pinnedDeletedSource.waitFor()
+  assert(
+    (await pinnedDeletedSource.locator('.drive-share-url').textContent()) ===
+      protectedUrl,
+    'existing share display uses the browser origin',
+  )
+  await pinnedDeletedSource
+    .getByRole('button', { name: '复制链接', exact: true })
+    .click()
+  await page.waitForFunction(
+    (expected) =>
+      navigator.clipboard.readText().then((value) => value === expected),
+    protectedUrl,
+  )
   assert(
     await pinnedDeletedSource.count(),
     'a pinned share remains visible after its source is deleted',
@@ -866,7 +897,7 @@ try {
     .click()
   await shareResponse
   assert.equal(shareCreates.length, 2)
-  const openUrl = shares.find((item) => !item.passwordRequired).url
+  const openUrl = `${base}${shares.find((item) => !item.passwordRequired).url}`
   assert.deepEqual(shareCreates[1].payload, { entryIds: [id(13)] })
   await page.evaluate(() => localStorage.removeItem('oj.accessToken'))
   await page.goto(openUrl)

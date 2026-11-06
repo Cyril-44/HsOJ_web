@@ -3,12 +3,7 @@ defineProps<{ label: string }>()
 </script>
 
 <template>
-  <div
-    class="admin-log-scroll"
-    role="region"
-    :aria-label="label"
-    tabindex="0"
-  >
+  <div class="admin-log-scroll" role="region" :aria-label="label" tabindex="0">
     <table class="admin-log-table">
       <thead>
         <tr>
@@ -67,6 +62,15 @@ defineProps<{ label: string }>()
 }
 .admin-log-table :deep(.log-summary) {
   min-width: 12rem;
+  overflow-wrap: anywhere;
+}
+.admin-log-table :deep(.log-summary-main) {
+  min-width: 0;
+}
+.admin-log-table :deep(.log-meta) {
+  margin-top: 2px;
+  font-size: 0.72rem;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 .admin-log-table :deep(.log-target) {
