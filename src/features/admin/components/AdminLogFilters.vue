@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
   computed,
+  onMounted,
+  onScopeDispose,
   nextTick,
   ref,
   useId,
@@ -13,6 +15,7 @@ import UserPicker, { type PickedUser } from '../../user/UserPicker.vue'
 import type { LogActionOption, LogFilters } from '../types'
 import { logDateRange } from '../log-filters'
 import {
+  auditLogGroup,
   auditLogTypeLabel,
   SUPPORTED_AUDIT_LOG_GROUPS,
   isAuditLogGroupId,
@@ -33,11 +36,13 @@ const to = ref<string | null>(null)
 const actors = ref<PickedUser[]>([])
 const search = ref('')
 const open = ref(false)
+const menuViewportWidth = ref(1000)
 const menuId = useId()
 const menuRef = ref<HTMLElement | null>(null)
 const triggerRef = ref<ComponentPublicInstance | null>(null)
 let restoreFocusAfterLeave = false
 const range = computed(() => logDateRange(from.value ?? '', to.value ?? ''))
+const menuWidth = computed(() => Math.min(1000, menuViewportWidth.value))
 const auditMode = computed(() => props.mode === 'audit')
 const selectedGroups = computed(() =>
   (props.modelValue.groups?.split(',') ?? []).filter(isAuditLogGroupId),
@@ -48,25 +53,24 @@ const selectedSources = computed(
 const selectedActions = computed(
   () => props.modelValue.actions?.split(',') ?? [],
 )
-const sourceKey = (source: string) => `source:${source}`
 const actionKey = (source: string, action: string) =>
   `action:${source}:${action}`
 
-type GroupOption = {
-  kind: 'group'
-  value: AuditLogGroupId
-  label: string
-  detail?: string
-}
-
-type ListOption = {
-  kind: 'source' | 'action'
+type ActionOption = {
+  kind: 'action'
   value: string
   label: string
+  source: string
+  action: string
   detail?: string
 }
-
-type LogTypeOption = GroupOption | ListOption
+type CategoryOption = {
+  kind: 'group' | 'source'
+  value: AuditLogGroupId | string
+  label: string
+  children: ActionOption[]
+}
+type LogTypeOption = CategoryOption | ActionOption
 
 const supportedGroups = computed(() =>
   props.groups?.length
@@ -75,50 +79,74 @@ const supportedGroups = computed(() =>
       )
     : [...SUPPORTED_AUDIT_LOG_GROUPS],
 )
-const groupOptions = computed<LogTypeOption[]>(() =>
-  auditMode.value
-    ? supportedGroups.value.map((group) => ({
-        kind: 'group',
-        value: group,
-        label: t(`adminLogs.groups.${group}`),
-      }))
-    : [],
-)
-const sourceOptions = computed<LogTypeOption[]>(() =>
-  props.sources
-    .filter(
-      (source) => !auditMode.value || (source !== 'auth' && source !== 'user'),
-    )
-    .map((source) => ({
-      kind: 'source',
-      value: sourceKey(source),
-      label: t(`adminLogs.source.${source}`),
-    })),
-)
-const actionOptions = computed<LogTypeOption[]>(() =>
+const actionOptions = computed<ActionOption[]>(() =>
   props.actions.map((item) => ({
     kind: 'action',
     value: actionKey(item.source, item.action),
     label: item.action,
+    source: item.source,
+    action: item.action,
     detail: auditMode.value
       ? auditLogTypeLabel(item, t)
       : t(`adminLogs.source.${item.source}`),
   })),
 )
 const normalizedSearch = computed(() => search.value.trim().toLowerCase())
-const filteredLogTypes = computed(() =>
-  [
-    ...groupOptions.value,
-    ...sourceOptions.value,
-    ...actionOptions.value,
-  ].filter(
-    (option) =>
-      !normalizedSearch.value ||
-      [option.label, option.detail, option.value]
-        .filter((part): part is string => Boolean(part))
-        .some((part) => part.toLowerCase().includes(normalizedSearch.value)),
-  ),
-)
+const categories = computed<CategoryOption[]>(() => {
+  const actionsByCategory = new Map<string, ActionOption[]>()
+  const keyForAction = (action: ActionOption) => {
+    const group = auditMode.value ? auditLogGroup(action) : null
+    if (group) return `group:${group}`
+    return `source:${action.source}`
+  }
+  for (const action of actionOptions.value) {
+    const key = keyForAction(action)
+    actionsByCategory.set(key, [...(actionsByCategory.get(key) ?? []), action])
+  }
+  const result: CategoryOption[] = []
+  if (auditMode.value) {
+    for (const group of supportedGroups.value) {
+      result.push({
+        kind: 'group',
+        value: group,
+        label: t(`adminLogs.groups.${group}`),
+        children: actionsByCategory.get(`group:${group}`) ?? [],
+      })
+    }
+  }
+  const sources = new Set(props.sources)
+  for (const action of actionOptions.value) sources.add(action.source)
+  for (const source of sources) {
+    if (auditMode.value && (source === 'auth' || source === 'user')) continue
+    result.push({
+      kind: 'source',
+      value: source,
+      label: t(`adminLogs.source.${source}`),
+      children: actionsByCategory.get(`source:${source}`) ?? [],
+    })
+  }
+  return result
+})
+const filteredCategories = computed(() => {
+  const query = normalizedSearch.value
+  if (!query) return categories.value
+  return categories.value.flatMap((category) => {
+    const categoryMatch = category.label.toLowerCase().includes(query)
+    const children = category.children.filter((child) =>
+      [child.label, child.source, child.action].some((part) =>
+        part.toLowerCase().includes(query),
+      ),
+    )
+    return categoryMatch || children.length
+      ? [
+          {
+            ...category,
+            children: categoryMatch ? category.children : children,
+          },
+        ]
+      : []
+  })
+})
 const selectedLabels = computed(() => [
   ...selectedGroups.value.map((group) => t(`adminLogs.groups.${group}`)),
   ...selectedSources.value.map((source) => t(`adminLogs.source.${source}`)),
@@ -143,37 +171,80 @@ function emitFilters(next: LogFilters) {
   })
 }
 
+function broadSelected(category: CategoryOption) {
+  return category.kind === 'group'
+    ? selectedGroups.value.includes(category.value as AuditLogGroupId)
+    : selectedSources.value.includes(category.value)
+}
+
+function fullCategory(category: CategoryOption) {
+  return (
+    categories.value.find(
+      (item) => item.kind === category.kind && item.value === category.value,
+    ) ?? category
+  )
+}
+
+function isActionSelected(option: ActionOption) {
+  const group = auditMode.value ? auditLogGroup(option) : null
+  return (
+    selectedActions.value.includes(`${option.source}:${option.action}`) ||
+    (group !== null && selectedGroups.value.includes(group)) ||
+    selectedSources.value.includes(option.source)
+  )
+}
+
+function isSelected(option: LogTypeOption) {
+  if (option.kind === 'action') return isActionSelected(option)
+  const category = fullCategory(option)
+  const broad = broadSelected(category)
+  const children = category.children
+  return broad || (children.length > 0 && children.every(isActionSelected))
+}
+
+function isIndeterminate(category: CategoryOption) {
+  const full = fullCategory(category)
+  if (broadSelected(full)) return false
+  const children = full.children
+  const count = children.filter(isActionSelected).length
+  return count > 0 && count < children.length
+}
+
 function updateSelection(option: LogTypeOption, checked: boolean) {
   const groups = new Set(selectedGroups.value)
   const sources = new Set(selectedSources.value)
   const actions = new Set(selectedActions.value)
-  if (option.kind === 'group') {
-    if (checked) groups.add(option.value)
-    else groups.delete(option.value)
-  } else if (option.kind === 'source') {
-    const source = option.value.slice('source:'.length)
-    if (checked) sources.add(source)
-    else sources.delete(source)
+  if (option.kind !== 'action') {
+    const category = fullCategory(option)
+    const broadKey = category.value
+    if (option.kind === 'group') {
+      if (checked) groups.add(broadKey as AuditLogGroupId)
+      else groups.delete(broadKey as AuditLogGroupId)
+    } else if (checked) sources.add(broadKey)
+    else sources.delete(broadKey)
+    for (const child of category.children)
+      actions.delete(`${child.source}:${child.action}`)
   } else {
-    const action = option.value.slice('action:'.length)
-    if (checked) actions.add(action)
-    else actions.delete(action)
+    const category = categories.value.find((item) =>
+      item.children.some((child) => child.value === option.value),
+    )
+    if (checked) actions.add(`${option.source}:${option.action}`)
+    else if (category && broadSelected(category)) {
+      if (category.kind === 'group')
+        groups.delete(category.value as AuditLogGroupId)
+      else sources.delete(category.value)
+      for (const child of category.children) {
+        if (child.value !== option.value)
+          actions.add(`${child.source}:${child.action}`)
+      }
+      actions.delete(`${option.source}:${option.action}`)
+    } else actions.delete(`${option.source}:${option.action}`)
   }
   emitFilters({
     groups: [...groups].join(','),
     sources: sources.size ? [...sources].join(',') : undefined,
     actions: actions.size ? [...actions].join(',') : undefined,
   })
-}
-
-function isSelected(option: LogTypeOption) {
-  if (option.kind === 'group') {
-    return selectedGroups.value.includes(option.value)
-  }
-  if (option.kind === 'source') {
-    return selectedSources.value.includes(option.value.slice('source:'.length))
-  }
-  return selectedActions.value.includes(option.value.slice('action:'.length))
 }
 
 function closeMenu(returnFocus: boolean) {
@@ -191,9 +262,29 @@ function handleMenuAfterLeave() {
 watch(open, async (opened) => {
   if (!opened) return
   await nextTick()
+  updateMenuViewportWidth()
   menuRef.value
     ?.querySelector<HTMLInputElement>('.log-type-search input')
     ?.focus()
+})
+function updateMenuViewportWidth() {
+  const triggerElement = triggerRef.value?.$el
+  const triggerLeft =
+    triggerElement instanceof HTMLElement
+      ? triggerElement.getBoundingClientRect().left
+      : 0
+  menuViewportWidth.value = Math.max(
+    1,
+    Math.min(1000, window.innerWidth - triggerLeft - 24),
+  )
+}
+onMounted(() => {
+  updateMenuViewportWidth()
+  window.addEventListener('resize', updateMenuViewportWidth)
+})
+onScopeDispose(() => {
+  if (typeof window !== 'undefined')
+    window.removeEventListener('resize', updateMenuViewportWidth)
 })
 watch(
   [from, to, actors],
@@ -230,7 +321,7 @@ function reset() {
             trigger="click"
             placement="bottom-start"
             :show-arrow="false"
-            :width="320"
+            :width="menuWidth"
             :internal-on-after-leave="handleMenuAfterLeave"
             @clickoutside="closeMenu(false)"
           >
@@ -264,22 +355,36 @@ function reset() {
                 :placeholder="$t('adminLogs.typeSearch')"
               />
               <div class="log-type-list">
-                <NCheckbox
-                  v-for="option in filteredLogTypes"
-                  :key="option.value"
-                  class="log-type-option"
-                  :checked="isSelected(option)"
-                  :data-selected="isSelected(option)"
-                  @update:checked="updateSelection(option, $event)"
+                <section
+                  v-for="category in filteredCategories"
+                  :key="`${category.kind}:${category.value}`"
+                  class="log-type-category"
+                  role="group"
+                  :aria-label="category.label"
                 >
-                  <span class="log-option-text">
-                    <span class="log-option-label">{{ option.label }}</span>
-                    <span v-if="option.detail" class="log-option-detail">{{
-                      option.detail
-                    }}</span>
-                  </span>
-                </NCheckbox>
-                <p v-if="!filteredLogTypes.length" class="log-option-empty">
+                  <NCheckbox
+                    class="log-type-option log-type-heading"
+                    :checked="isSelected(category)"
+                    :indeterminate="isIndeterminate(category)"
+                    :data-selected="isSelected(category)"
+                    @update:checked="updateSelection(category, $event)"
+                  >
+                    <span class="log-option-label">{{ category.label }}</span>
+                  </NCheckbox>
+                  <div class="log-type-children">
+                    <NCheckbox
+                      v-for="option in category.children"
+                      :key="option.value"
+                      class="log-type-option log-type-child"
+                      :checked="isSelected(option)"
+                      :data-selected="isSelected(option)"
+                      @update:checked="updateSelection(option, $event)"
+                    >
+                      <span class="log-option-label">{{ option.label }}</span>
+                    </NCheckbox>
+                  </div>
+                </section>
+                <p v-if="!filteredCategories.length" class="log-option-empty">
                   {{ $t('common.empty') }}
                 </p>
               </div>
@@ -375,25 +480,49 @@ function reset() {
   transform: rotate(180deg);
 }
 .log-type-menu {
-  max-width: min(320px, calc(100vw - 24px));
+  width: 100%;
+  max-width: 100%;
 }
 .log-type-search {
   margin-bottom: 8px;
 }
 .log-type-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  max-height: 260px;
+  display: flex;
+  gap: 0;
+  max-height: 360px;
   overflow: auto;
   padding: 2px;
+}
+.log-type-category {
+  flex: 0 0 178px;
+  min-width: 0;
+  padding: 0 10px;
+  border-right: 1px solid var(--border);
+}
+.log-type-category:first-child {
+  padding-left: 2px;
+}
+.log-type-category:last-of-type {
+  border-right: 0;
+}
+.log-type-children {
+  display: grid;
+  gap: 2px;
+  padding-left: 18px;
 }
 .log-type-option {
   min-width: 0;
   align-items: flex-start;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 7px 8px;
+  border-radius: 6px;
+  padding: 5px 6px;
+}
+.log-type-heading {
+  width: 100%;
+  margin-bottom: 5px;
+  font-weight: 600;
+}
+.log-type-child {
+  width: 100%;
 }
 .log-type-option[data-selected='true'] {
   border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
@@ -448,7 +577,10 @@ function reset() {
     max-width: calc(100vw - 118px);
   }
   .log-type-list {
-    grid-template-columns: 1fr;
+    max-height: min(58vh, 360px);
+  }
+  .log-type-category {
+    flex-basis: 165px;
   }
   .date-filter {
     display: grid;

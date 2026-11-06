@@ -308,17 +308,78 @@ try {
     }
     await menu.waitFor()
   }
+  const waitForPopoverEntered = async () => {
+    await page.waitForFunction(() => {
+      const popover = document
+        .querySelector('.log-type-menu')
+        ?.closest('.n-popover-shared')
+      return (
+        popover &&
+        Number(getComputedStyle(popover).opacity) >= 0.99 &&
+        popover.getBoundingClientRect().width > 0
+      )
+    })
+  }
+  const assertPopoverContained = async (maxWidth) => {
+    const bounds = await menu.evaluate((node) => {
+      const popover = node.closest('.n-popover-shared')
+      const rect = popover.getBoundingClientRect()
+      return {
+        left: rect.left,
+        right: rect.right,
+        width: rect.width,
+        opacity: Number(getComputedStyle(popover).opacity),
+        trigger: document
+          .querySelector('.log-type-trigger')
+          .getBoundingClientRect()
+          .toJSON(),
+      }
+    })
+    assert(bounds.opacity >= 0.99, 'popover enter transition has completed')
+    assert(
+      bounds.left >= 0,
+      `popover starts inside the viewport: ${JSON.stringify(bounds)}`,
+    )
+    assert(
+      bounds.right <= page.viewportSize().width,
+      `popover ends inside the viewport: ${bounds.right}`,
+    )
+    assert(
+      bounds.width <= maxWidth,
+      `popover width is bounded: ${bounds.width}`,
+    )
+  }
   const selectOption = async (label) => {
     if ((await trigger.getAttribute('aria-expanded')) !== 'true')
       await openTypes()
     await option(label).click()
   }
   await openTypes()
-  assert.equal(
-    (await menu.getByRole('checkbox').count()) > 2,
-    true,
-    'tiles are flat and visible together',
+  await waitForPopoverEntered()
+  await assertPopoverContained(1000)
+  const categoryColumns = menu.locator('.log-type-category')
+  assert(
+    (await categoryColumns.count()) >= 3,
+    'major categories and other sources appear as separate columns',
   )
+  const accountColumn = categoryColumns.filter({ hasText: '账号安全' }).first()
+  const groupHeading = accountColumn.locator('.log-type-heading')
+  const firstChild = accountColumn.locator('.log-type-child').first()
+  const secondChild = accountColumn.locator('.log-type-child').nth(1)
+  const [headingBox, firstChildBox, secondChildBox, driveBox] =
+    await Promise.all([
+      groupHeading.boundingBox(),
+      firstChild.boundingBox(),
+      secondChild.boundingBox(),
+      categoryColumns.filter({ hasText: '云盘操作' }).first().boundingBox(),
+    ])
+  assert(headingBox && firstChildBox && secondChildBox && driveBox)
+  assert(firstChildBox.y > headingBox.y && secondChildBox.y > firstChildBox.y)
+  assert(driveBox.x > headingBox.x, 'categories lay out horizontally')
+  await menu.screenshot({
+    path: '/tmp/hsoj-logs-columns-desktop.png',
+    animations: 'disabled',
+  })
   await page.keyboard.press('Escape')
   await menu.waitFor({ state: 'hidden' })
   assert.equal(await trigger.getAttribute('aria-expanded'), 'false')
@@ -386,6 +447,39 @@ try {
       .count(),
     0,
   )
+  await openTypes()
+  const accountMenuColumn = menu
+    .locator('.log-type-category')
+    .filter({ has: page.locator('.log-option-label', { hasText: '账号安全' }) })
+    .first()
+  await Promise.all([
+    page.waitForResponse((response) => {
+      const params = new URL(response.url()).searchParams
+      return (
+        params.has('actions') &&
+        params.get('actions')?.includes('user:email_change') === true &&
+        !params.has('groups')
+      )
+    }),
+    accountMenuColumn
+      .locator('.log-type-child')
+      .filter({
+        has: page.locator('.log-option-label', { hasText: 'profile_update' }),
+      })
+      .click(),
+  ])
+  assert(
+    await accountMenuColumn
+      .locator('.log-type-heading')
+      .evaluate((node) => node.classList.contains('n-checkbox--indeterminate')),
+    'parent becomes indeterminate when one child is excluded from a broad group',
+  )
+  assert.equal(reads.at(-1).actions.includes('user:profile_update'), false)
+  assert.equal(reads.at(-1).actions.includes('user:email_change'), true)
+  await auditPanel
+    .getByRole('button', { name: '清除筛选', exact: true })
+    .click()
+  await summary('Problem file event 1').waitFor()
   assert.equal(
     await page.evaluate(
       () => document.body.textContent?.includes('secret-value') ?? false,
@@ -511,6 +605,8 @@ try {
     .click()
   await summary('Problem file event 1').waitFor()
   await openTypes()
+  await waitForPopoverEntered()
+  await assertPopoverContained(366)
   assert.equal(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -518,6 +614,10 @@ try {
     true,
     'phone layout overflows',
   )
+  await menu.screenshot({
+    path: '/tmp/hsoj-logs-columns-mobile.png',
+    animations: 'disabled',
+  })
   await page.locator('.page-heading').click()
   await menu.waitFor({ state: 'hidden' })
   assert.equal(await trigger.getAttribute('aria-expanded'), 'false')
@@ -527,7 +627,7 @@ try {
   })
   assert.deepEqual(errors, [])
   console.log(
-    'Audit log groups: flat closed filter; account/Drive OR union; exact action and actor/date paging; summary locations; raw operations; keyboard/themes/mobile',
+    'Audit log groups: grouped closed filter; account/Drive OR union; exact action and actor/date paging; summary locations; raw operations; keyboard/themes/mobile',
   )
 } finally {
   await browser.close()

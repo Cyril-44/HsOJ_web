@@ -59,9 +59,42 @@ type FilterOption = {
 }
 type FilterControls = {
   updateSelection: (option: FilterOption, checked: boolean) => void
+  isSelected: (option: FilterOption) => boolean
+  search: Ref<string>
+  filteredCategories: Ref<
+    Array<{
+      kind: 'group' | 'source'
+      value: string
+      label: string
+      children: Array<{
+        kind: 'action'
+        value: string
+        label: string
+        source: string
+        action: string
+      }>
+    }>
+  >
   actionOptions: Ref<
     Array<{ kind: 'action'; value: string; label: string; detail: string }>
   >
+  categories: Ref<
+    Array<{
+      kind: 'group' | 'source'
+      value: string
+      label: string
+      children: Array<{
+        kind: 'action'
+        value: string
+        label: string
+        source: string
+        action: string
+      }>
+    }>
+  >
+  isIndeterminate: (
+    category: FilterControls['categories']['value'][number],
+  ) => boolean
 }
 const scopes: ReturnType<typeof effectScope>[] = []
 afterEach(() => {
@@ -255,7 +288,7 @@ describe('log tabs and history', () => {
       { expose: vi.fn(), emit: operationEmit },
     )
     operationFilters.updateSelection(
-      { kind: 'source', value: 'source:auth', label: 'Login and tokens' },
+      { kind: 'source', value: 'auth', label: 'Login and tokens' },
       true,
     )
     expect(operationEmit).toHaveBeenLastCalledWith('update:modelValue', {
@@ -293,5 +326,138 @@ describe('log tabs and history', () => {
     expect(operationFilters.actionOptions.value[0]?.detail).toBe(
       'adminLogs.source.user',
     )
+  })
+
+  it('groups children under major audit categories and preserves exact action selection', () => {
+    const emit = vi.fn()
+    const filters = setup<FilterControls>(
+      AdminLogFilters,
+      {
+        modelValue: {},
+        mode: 'audit',
+        sources: ['auth', 'user', 'problem'],
+        actions: [
+          { source: 'auth', action: 'login_success' },
+          { source: 'user', action: 'profile_update' },
+          { source: 'user', action: 'drive_upload' },
+          { source: 'problem', action: 'file_upload' },
+        ],
+        groups: ['account_security', 'drive_operations'],
+      },
+      { expose: vi.fn(), emit },
+    )
+    expect(
+      filters.categories.value.map((category) => [
+        category.value,
+        category.children.map((child) => child.action),
+      ]),
+    ).toEqual([
+      ['account_security', ['login_success', 'profile_update']],
+      ['drive_operations', ['drive_upload']],
+      ['problem', ['file_upload']],
+    ])
+    const partialSelection = setup<FilterControls>(AdminLogFilters, {
+      modelValue: { actions: 'user:profile_update' },
+      mode: 'audit',
+      sources: ['auth', 'user', 'problem'],
+      actions: [
+        { source: 'auth', action: 'login_success' },
+        { source: 'user', action: 'profile_update' },
+        { source: 'user', action: 'drive_upload' },
+        { source: 'problem', action: 'file_upload' },
+      ],
+      groups: ['account_security', 'drive_operations'],
+    })
+    expect(
+      partialSelection.isIndeterminate(partialSelection.categories.value[0]!),
+    ).toBe(true)
+    const account = filters.categories.value[0]!
+    filters.updateSelection(account, true)
+    expect(emit).toHaveBeenLastCalledWith('update:modelValue', {
+      groups: 'account_security',
+      sources: undefined,
+      actions: undefined,
+    })
+    const selectedParent = setup<FilterControls>(
+      AdminLogFilters,
+      {
+        modelValue: { groups: 'account_security' },
+        mode: 'audit',
+        sources: ['auth', 'user', 'problem'],
+        actions: [
+          { source: 'auth', action: 'login_success' },
+          { source: 'user', action: 'profile_update' },
+          { source: 'user', action: 'drive_upload' },
+          { source: 'problem', action: 'file_upload' },
+        ],
+        groups: ['account_security', 'drive_operations'],
+      },
+      { expose: vi.fn(), emit },
+    )
+    selectedParent.updateSelection(
+      selectedParent.categories.value[0]!.children[0]!,
+      false,
+    )
+    expect(emit).toHaveBeenLastCalledWith('update:modelValue', {
+      groups: undefined,
+      sources: undefined,
+      actions: 'user:profile_update',
+    })
+  })
+
+  it('keeps header state and clearing scoped to the full category while search narrows children', () => {
+    const emit = vi.fn()
+    const props = {
+      mode: 'audit',
+      sources: ['auth', 'user', 'problem'],
+      actions: [
+        { source: 'auth', action: 'login_success' },
+        { source: 'user', action: 'profile_update' },
+        { source: 'problem', action: 'file_upload' },
+      ],
+      groups: ['account_security', 'drive_operations'],
+    }
+    const partial = setup<FilterControls>(
+      AdminLogFilters,
+      {
+        ...props,
+        modelValue: { actions: 'auth:login_success' },
+      },
+      { expose: vi.fn(), emit },
+    )
+    partial.search.value = 'login_success'
+    const filteredAccount = partial.filteredCategories.value[0]!
+    expect(filteredAccount.children.map((child) => child.action)).toEqual([
+      'login_success',
+    ])
+    expect(partial.isSelected(filteredAccount)).toBe(false)
+    expect(partial.isIndeterminate(filteredAccount)).toBe(true)
+    partial.updateSelection(filteredAccount, false)
+    expect(emit).toHaveBeenLastCalledWith('update:modelValue', {
+      groups: undefined,
+      sources: undefined,
+      actions: undefined,
+    })
+
+    const broad = setup<FilterControls>(
+      AdminLogFilters,
+      {
+        ...props,
+        modelValue: {
+          groups: 'account_security',
+          actions: 'auth:login_success,problem:file_upload',
+        },
+      },
+      { expose: vi.fn(), emit },
+    )
+    broad.search.value = 'login_success'
+    const searchedAccount = broad.filteredCategories.value[0]!
+    expect(broad.isSelected(searchedAccount)).toBe(true)
+    broad.updateSelection(searchedAccount.children[0]!, false)
+    expect(emit).toHaveBeenLastCalledWith('update:modelValue', {
+      groups: undefined,
+      sources: undefined,
+      actions: 'problem:file_upload,user:profile_update',
+    })
   })
 })

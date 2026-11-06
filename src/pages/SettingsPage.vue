@@ -280,7 +280,7 @@ onMounted(loadSettings)
             {{ $t('settings.bio') }}
             <textarea
               v-model="bio"
-              rows="4"
+              rows="3"
               maxlength="4096"
               @input="markProfileEdited('bio')"
             />
@@ -438,28 +438,63 @@ onMounted(loadSettings)
 <style scoped>
 .settings-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(280px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
   align-items: start;
-  margin-top: 18px;
+  max-width: 960px;
+  margin-top: 16px;
 }
 
 .settings-card {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   min-width: 0;
+  padding: 20px;
 }
 
-.profile-card {
-  grid-column: 1 / -1;
+.settings-card.profile-card {
+  align-items: stretch;
+  text-align: left;
+}
+
+.settings-card :deep(label:not(.checkbox-label)) {
+  max-width: 100%;
+}
+
+.settings-card input:not([type='checkbox']),
+.settings-card select {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 320px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 9px;
+}
+
+.settings-card textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 6px 9px;
+  resize: vertical;
+}
+
+.settings-card .form-grid label.span-2 {
+  grid-column: auto;
+}
+
+.settings-card .checkbox-label input {
+  margin: 0;
 }
 
 .settings-card__heading {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-bottom: 12px;
+  gap: 4px;
+  width: 100%;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -469,7 +504,10 @@ onMounted(loadSettings)
 }
 
 .settings-card .form-grid {
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
 }
 
 .settings-submit {
@@ -480,6 +518,11 @@ onMounted(loadSettings)
 @media (max-width: 760px) {
   .settings-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-card input:not([type='checkbox']),
+  .settings-card select {
+    max-width: 100%;
   }
 }
 </style>
