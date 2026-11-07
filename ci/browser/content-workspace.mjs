@@ -17,6 +17,12 @@ const viewer = {
   role: 'user',
   isActive: true,
 }
+const moderator = {
+  id: id(4),
+  displayName: 'Content Moderator',
+  role: 'admin',
+  isActive: true,
+}
 const now = '2026-11-06T10:00:00Z'
 const post = {
   id: id(10),
@@ -131,6 +137,7 @@ const revisionMeta = ({
 })
 const calls = []
 const restoreWrites = []
+let moderatorLockWrites = 0
 const deferred = () => {
   let resolve
   const promise = new Promise((done) => {
@@ -139,7 +146,7 @@ const deferred = () => {
   return { promise, resolve }
 }
 const tokens = Object.fromEntries(
-  [owner, viewer].map((user) => [
+  [owner, viewer, moderator].map((user) => [
     user.id,
     `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`,
   ]),
@@ -150,10 +157,10 @@ const actorFor = (request) => {
     .authorization?.replace(/^Bearer\s+/i, '')
     ?.split('.')[1]
   try {
-    return JSON.parse(Buffer.from(payload, 'base64url').toString()).sub ===
-      viewer.id
-      ? viewer
-      : owner
+    const subject = JSON.parse(Buffer.from(payload, 'base64url').toString()).sub
+    return (
+      [owner, viewer, moderator].find((user) => user.id === subject) ?? owner
+    )
   } catch {
     return owner
   }
@@ -357,6 +364,16 @@ try {
     'blog viewer must not get history controls',
   )
   assert.equal(
+    await viewerPage.locator('.content-actions button').count(),
+    0,
+    'blog viewer must not get page management controls',
+  )
+  assert.equal(
+    await viewerPage.locator('.blog-moderation').count(),
+    0,
+    'moderation is not shown in a separate card',
+  )
+  assert.equal(
     calls.filter((call) => call.path === `/posts/${post.slug}/revisions`)
       .length,
     0,
@@ -398,11 +415,58 @@ try {
     'viewer cannot restore reply history',
   )
   const search = viewerPage.getByRole('search').getByRole('searchbox')
-  await search.fill('nested response')
-  await viewerPage
+  const searchButton = viewerPage
     .getByRole('search')
     .getByRole('button', { name: 'Search', exact: true })
-    .click()
+  const connectedSearch = await search.evaluate((input) => {
+    const button = input.parentElement?.querySelector('button')
+    const inputRect = input.getBoundingClientRect()
+    const buttonRect = button?.getBoundingClientRect()
+    return {
+      inputWidth: inputRect.width,
+      buttonWidth: buttonRect?.width ?? 0,
+      gap: buttonRect ? buttonRect.left - inputRect.right : Infinity,
+    }
+  })
+  assert(connectedSearch.inputWidth > 200, 'reply search fills the workspace')
+  assert(
+    connectedSearch.buttonWidth >= 80,
+    'reply search button keeps its target width',
+  )
+  assert(
+    Math.abs(connectedSearch.gap) <= 1,
+    'reply search field and button are joined',
+  )
+  await viewerPage.setViewportSize({ width: 390, height: 844 })
+  const mobileLayout = await viewerPage.evaluate(() => {
+    const input = document.querySelector('.reply-search input[type="search"]')
+    const button = document.querySelector('.reply-search button')
+    const list = document.querySelector('.reply-workspace')
+    const composer = document.querySelector('.reply-composer')
+    if (!input || !button || !list || !composer) return null
+    const inputRect = input.getBoundingClientRect()
+    const buttonRect = button.getBoundingClientRect()
+    return {
+      inputWidth: inputRect.width,
+      joinedGap: buttonRect.left - inputRect.right,
+      composerGap:
+        composer.getBoundingClientRect().top -
+        list.getBoundingClientRect().bottom,
+    }
+  })
+  assert(mobileLayout, 'mobile reply workspace controls are present')
+  assert(mobileLayout.inputWidth > 100, 'mobile reply search remains usable')
+  assert(
+    Math.abs(mobileLayout.joinedGap) <= 1,
+    'mobile reply search controls remain joined',
+  )
+  assert(
+    mobileLayout.composerGap >= 15,
+    'mobile composer remains separated from replies',
+  )
+  await viewerPage.setViewportSize({ width: 1400, height: 950 })
+  await search.fill('nested response')
+  await searchButton.click()
   await viewerPage.waitForFunction(() =>
     new URL(location.href).pathname.includes('/blogs/'),
   )
@@ -430,6 +494,26 @@ try {
   await viewerPage
     .getByText('Latest discussion body', { exact: true })
     .waitFor()
+  const discussionActions = viewerPage.locator('.content-actions')
+  assert.equal(
+    await discussionActions
+      .getByRole('button', { name: 'Edit', exact: true })
+      .count(),
+    0,
+    'discussion viewer must not get author editing controls',
+  )
+  assert.equal(
+    await discussionActions
+      .getByRole('button', { name: 'Lock', exact: true })
+      .count(),
+    0,
+    'discussion viewer must not get moderation controls',
+  )
+  assert.equal(
+    await viewerPage.locator('.discussion-moderation').count(),
+    0,
+    'discussion moderation is not shown in a separate card',
+  )
   await viewerPage
     .getByRole('button', { name: 'Revision history', exact: true })
     .click()
@@ -469,6 +553,16 @@ try {
     .getByRole('button', { name: 'Reply', exact: true })
     .first()
     .click()
+  const replyListBottom = await viewerPage
+    .locator('.reply-workspace')
+    .evaluate((element) => element.getBoundingClientRect().bottom)
+  const composerTop = await viewerPage
+    .locator('.reply-composer')
+    .evaluate((element) => element.getBoundingClientRect().top)
+  assert(
+    composerTop - replyListBottom >= 15,
+    'composer has visible separation from reply list',
+  )
   await viewerPage.getByText('Replying to floor #2').waitFor()
   const floor = viewerPage
     .locator('.reply-item')
@@ -484,6 +578,92 @@ try {
     ),
     'authorized discussion viewers can read floor history',
   )
+
+  const moderatorContext = await browser.newContext({
+    viewport: { width: 1400, height: 950 },
+  })
+  await moderatorContext.addInitScript(
+    ({ token }) => {
+      localStorage.setItem('oj.accessToken', token)
+      localStorage.setItem('oj.locale', 'en-US')
+      localStorage.setItem('oj.theme', 'dark')
+    },
+    { token: tokens[moderator.id] },
+  )
+  await moderatorContext.route(/\/api\//, async (route) => {
+    const url = new URL(route.request().url())
+    if (!url.pathname.startsWith('/api/')) return route.continue()
+    const path = url.pathname.slice(4)
+    if (path === '/auth/me') return route.fulfill(json(moderator))
+    if (path === '/security/recaptcha-policy')
+      return route.fulfill(
+        json({
+          deploymentEnabled: false,
+          groups: [],
+          revision: { revisionNo: 1, enabled: {} },
+          catalog: [],
+        }),
+      )
+    if (path === '/domains/0')
+      return route.fulfill(json({ id: '0', kind: 'global', name: 'HsOJ' }))
+    if (path === `/discussions/${discussion.id}`)
+      return route.fulfill(json({ discussion, revisions: [] }))
+    if (path === `/discussions/${discussion.id}/posts`)
+      return route.fulfill(json({ items: [], total: 0, page: 1, pageSize: 20 }))
+    if (
+      path === `/discussions/${discussion.id}/lock` &&
+      route.request().method() === 'POST'
+    ) {
+      moderatorLockWrites++
+      discussion.isLocked = true
+      return route.fulfill(json({ discussion }))
+    }
+    return route.fulfill(json({ items: [], total: 0, page: 1, pageSize: 20 }))
+  })
+  const moderatorPage = await moderatorContext.newPage()
+  await moderatorPage.goto(`${base}/discussions/${discussion.id}`)
+  await moderatorPage
+    .getByText('Latest discussion body', { exact: true })
+    .waitFor()
+  const moderatorActions = moderatorPage.locator('.content-actions')
+  assert.equal(
+    await moderatorActions
+      .getByRole('button', { name: 'Lock', exact: true })
+      .count(),
+    1,
+    'moderator lock action is in the header',
+  )
+  assert.equal(
+    await moderatorPage.locator('.discussion-moderation').count(),
+    0,
+    'moderator does not get a separate moderation card',
+  )
+  await moderatorPage.screenshot({
+    path: '/tmp/hsoj-content-toolbar-desktop.png',
+  })
+  const lockResponse = moderatorPage.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname ===
+        `/api/discussions/${discussion.id}/lock`,
+  )
+  await moderatorActions
+    .getByRole('button', { name: 'Lock', exact: true })
+    .click()
+  await lockResponse
+  assert.equal(
+    moderatorLockWrites,
+    1,
+    'moderator lock sends exactly one mutation',
+  )
+  assert.equal(discussion.isLocked, true, 'moderator lock mutation is applied')
+  await moderatorActions
+    .getByRole('button', { name: 'Unlock', exact: true })
+    .waitFor()
+  await moderatorPage.setViewportSize({ width: 390, height: 844 })
+  await moderatorPage.screenshot({
+    path: '/tmp/hsoj-content-toolbar-mobile.png',
+  })
 
   const latestRevisionGate = deferred()
   const latestRevisionStarted = deferred()
@@ -662,6 +842,24 @@ try {
     1,
     'blog owner keeps editing control',
   )
+  const ownerActions = ownerPage.locator('.content-actions')
+  await ownerActions.getByRole('button', { name: 'Edit', exact: true }).click()
+  assert.equal(
+    await ownerActions
+      .getByRole('button', { name: 'Save', exact: true })
+      .count(),
+    1,
+    'blog owner gets save action in the header while editing',
+  )
+  assert.equal(
+    await ownerActions
+      .getByRole('button', { name: 'Cancel', exact: true })
+      .count(),
+    1,
+    'blog owner gets cancel action in the header while editing',
+  )
+  const titleField = ownerPage.locator('.blog-edit-form input').first()
+  await titleField.fill('Unsaved draft title')
   const historyButton = ownerPage.getByRole('button', {
     name: 'Revision history',
     exact: true,
@@ -669,6 +867,11 @@ try {
   await historyButton.click()
   const drawer = ownerPage.getByRole('dialog', { name: 'Revision history' })
   await latestRevisionStarted.promise
+  assert.equal(
+    await ownerPage.locator('.blog-edit-form input').first().inputValue(),
+    'Unsaved draft title',
+    'opening history while editing preserves the unsaved draft',
+  )
   const initialMask = drawer.locator('.history-viewport-mask')
   await initialMask.waitFor({ state: 'visible' })
   assert(
@@ -723,6 +926,9 @@ try {
     'confirmed OP restore performs one append',
   )
   await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+  await ownerActions
+    .getByRole('button', { name: 'Cancel', exact: true })
+    .click()
   const ownerReply = ownerPage.locator(`#reply-${id(30)}`)
   await ownerReply
     .getByRole('button', { name: 'Revisions', exact: true })

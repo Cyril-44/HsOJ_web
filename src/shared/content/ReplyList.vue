@@ -13,6 +13,7 @@ import MarkdownRenderer from '../components/MarkdownRenderer.vue'
 import MarkdownEditor from '../components/MarkdownEditor.vue'
 import ReasonAction from '../components/ReasonAction.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import SearchPanel from '../components/SearchPanel.vue'
 import { useAuthStore } from '../../features/auth/stores/auth'
 import { getApiErrorMessage } from '../api/http'
 import type { Reply, ReplyRevision, ReplyRevisionMeta } from './types'
@@ -440,37 +441,46 @@ defineExpose({ reload: () => load(1) })
 <template>
   <section class="reply-workspace">
     <div class="reply-controls">
-      <form class="reply-search" role="search" @submit.prevent="applySearch">
-        <input
-          v-model="queryText"
-          type="search"
-          :placeholder="$t('reply.searchPlaceholder')"
-          :aria-label="$t('reply.searchPlaceholder')"
-        />
-        <button type="submit" class="secondary">
-          {{ $t('common.search') }}
-        </button>
-      </form>
-      <div
-        class="reply-view-switch"
-        role="group"
-        :aria-label="$t('reply.viewMode')"
+      <SearchPanel
+        embedded
+        class="reply-search"
+        role="search"
+        @submit="applySearch"
       >
-        <button
-          type="button"
-          :aria-pressed="view === 'linear'"
-          @click="view = 'linear'"
-        >
-          {{ $t('reply.linear') }}
-        </button>
-        <button
-          type="button"
-          :aria-pressed="view === 'tree'"
-          @click="view = 'tree'"
-        >
-          {{ $t('reply.threaded') }}
-        </button>
-      </div>
+        <template #search>
+          <input
+            v-model="queryText"
+            type="search"
+            :placeholder="$t('reply.searchPlaceholder')"
+            :aria-label="$t('reply.searchPlaceholder')"
+          />
+          <button type="submit" class="primary">
+            {{ $t('common.search') }}
+          </button>
+        </template>
+        <template #below>
+          <div
+            class="reply-view-switch"
+            role="group"
+            :aria-label="$t('reply.viewMode')"
+          >
+            <button
+              type="button"
+              :aria-pressed="view === 'linear'"
+              @click="view = 'linear'"
+            >
+              {{ $t('reply.linear') }}
+            </button>
+            <button
+              type="button"
+              :aria-pressed="view === 'tree'"
+              @click="view = 'tree'"
+            >
+              {{ $t('reply.threaded') }}
+            </button>
+          </div>
+        </template>
+      </SearchPanel>
     </div>
     <p v-if="errorMessage" class="error-message" role="alert">
       {{ errorMessage }}
@@ -760,14 +770,8 @@ defineExpose({ reload: () => load(1) })
   flex-wrap: wrap;
 }
 .reply-search {
-  display: flex;
-  gap: 8px;
   flex: 1;
   min-width: min(100%, 260px);
-}
-.reply-search input {
-  flex: 1;
-  min-width: 0;
 }
 .reply-view-switch {
   display: flex;

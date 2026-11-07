@@ -182,6 +182,7 @@ async function submit() {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  margin-top: 16px;
 }
 
 .reply-target-banner {
@@ -192,6 +193,7 @@ async function submit() {
   border-radius: 8px;
   font-size: 13px;
   background: color-mix(in srgb, #4c6ef5 10%, transparent);
+  margin-bottom: 8px;
 }
 
 .reply-actions {

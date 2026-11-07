@@ -238,7 +238,7 @@ function formatTime(iso: string): string {
           <button
             v-if="isAuthor"
             type="button"
-            class="secondary"
+            class="secondary editor-action editor-action--neutral"
             @click="historyOpen = true"
           >
             {{ $t('contentHistory.title') }}
@@ -246,11 +246,65 @@ function formatTime(iso: string): string {
           <button
             v-if="isAuthor && !isEditing"
             type="button"
-            class="secondary"
+            class="secondary editor-action editor-action--neutral"
             @click="beginEdit"
           >
             {{ $t('common.edit') }}
           </button>
+          <ReasonAction
+            v-if="isAuthor && !isEditing && !post.deletedAt"
+            :action-label="$t('blog.retract')"
+            :auto-reason="$t('blog.reasons.retract')"
+            button-class="secondary editor-action editor-action--danger"
+            @run="retractPost"
+          />
+          <ReasonAction
+            v-if="isAuthor && !isEditing && post.deletedAt"
+            :action-label="$t('common.restore')"
+            :auto-reason="$t('blog.reasons.restore')"
+            button-class="secondary editor-action editor-action--restore"
+            @run="restorePost"
+          />
+          <PermissionGuard v-if="!isEditing" permission="blog.moderate">
+            <ReasonAction
+              v-if="post.moderationState !== 'hidden'"
+              :action-label="$t('moderation.hide')"
+              :auto-reason="$t('blog.reasons.hide')"
+              button-class="secondary editor-action editor-action--danger"
+              @run="(reason) => moderate('hidden', reason)"
+            />
+            <ReasonAction
+              v-if="post.moderationState !== 'removed'"
+              :action-label="$t('moderation.remove')"
+              :auto-reason="$t('blog.reasons.remove')"
+              button-class="secondary editor-action editor-action--danger"
+              @run="(reason) => moderate('removed', reason)"
+            />
+            <ReasonAction
+              v-if="post.moderationState !== 'published'"
+              :action-label="$t('moderation.publish')"
+              :auto-reason="$t('blog.reasons.publish')"
+              button-class="secondary editor-action editor-action--publish"
+              @run="(reason) => moderate('published', reason)"
+            />
+            <template #fallback><span /></template>
+          </PermissionGuard>
+          <template v-if="isEditing">
+            <ReasonAction
+              :action-label="$t('common.save')"
+              :auto-reason="$t('blog.reasons.edit')"
+              button-class="primary editor-action editor-action--publish"
+              :disabled="isSaving"
+              @run="saveEdit"
+            />
+            <button
+              class="secondary editor-action editor-action--neutral"
+              type="button"
+              @click="isEditing = false"
+            >
+              {{ $t('common.cancel') }}
+            </button>
+          </template>
         </div>
       </div>
       <div class="card blog-post">
@@ -275,23 +329,6 @@ function formatTime(iso: string): string {
 
         <MarkdownRenderer :source="post.body" />
 
-        <div v-if="isAuthor && !isEditing" class="blog-toolbar">
-          <ReasonAction
-            v-if="!post.deletedAt"
-            :action-label="$t('blog.retract')"
-            :auto-reason="$t('blog.reasons.retract')"
-            button-class="secondary"
-            @run="retractPost"
-          />
-          <ReasonAction
-            v-else
-            :action-label="$t('common.restore')"
-            :auto-reason="$t('blog.reasons.restore')"
-            button-class="secondary"
-            @run="restorePost"
-          />
-        </div>
-
         <form v-if="isEditing" class="blog-edit-form" @submit.prevent>
           <label>
             {{ $t('blog.postTitle') }}
@@ -303,54 +340,8 @@ function formatTime(iso: string): string {
             </div>
             <MarkdownEditor v-model="editBody" />
           </div>
-
-          <div class="button-row">
-            <ReasonAction
-              :action-label="$t('common.save')"
-              :auto-reason="$t('blog.reasons.edit')"
-              button-class="primary"
-              :disabled="isSaving"
-              @run="saveEdit"
-            />
-            <button class="secondary" type="button" @click="isEditing = false">
-              {{ $t('common.cancel') }}
-            </button>
-          </div>
         </form>
       </div>
-
-      <!-- 版主审核 -->
-      <PermissionGuard permission="blog.moderate">
-        <div class="card blog-moderation">
-          <h2>{{ $t('blog.moderation') }}</h2>
-          <div class="blog-moderation-actions">
-            <ReasonAction
-              v-if="post.moderationState !== 'hidden'"
-              :action-label="$t('moderation.hide')"
-              :auto-reason="$t('blog.reasons.hide')"
-              button-class="secondary"
-              @run="(reason) => moderate('hidden', reason)"
-            />
-            <ReasonAction
-              v-if="post.moderationState !== 'removed'"
-              :action-label="$t('moderation.remove')"
-              :auto-reason="$t('blog.reasons.remove')"
-              button-class="secondary"
-              @run="(reason) => moderate('removed', reason)"
-            />
-            <ReasonAction
-              v-if="post.moderationState !== 'published'"
-              :action-label="$t('moderation.publish')"
-              :auto-reason="$t('blog.reasons.publish')"
-              button-class="secondary"
-              @run="(reason) => moderate('published', reason)"
-            />
-          </div>
-        </div>
-        <template #fallback>
-          <span />
-        </template>
-      </PermissionGuard>
 
       <!-- 评论楼层 -->
       <h2 class="blog-comments-title">
@@ -397,6 +388,7 @@ function formatTime(iso: string): string {
 
 .content-actionbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -408,6 +400,54 @@ function formatTime(iso: string): string {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.content-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-left: auto;
+  max-width: 100%;
+}
+.content-actions :deep(.editor-action) {
+  --action-color: light-dark(#0369a1, #7dd3fc);
+  --action-background: color-mix(
+    in srgb,
+    var(--action-color) 10%,
+    var(--surface)
+  );
+  --action-border: color-mix(in srgb, var(--action-color) 30%, var(--surface));
+  --button-hover-overlay: #38bdf81a;
+  min-height: 34px;
+  padding: 7px 12px;
+  border: 1px solid var(--action-border);
+  color: var(--action-color);
+  background: var(--action-background);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.content-actions :deep(.editor-action--danger) {
+  --action-color: light-dark(#be123c, #fda4af);
+  --button-hover-overlay: #f43f5e1a;
+}
+.content-actions :deep(.editor-action--restore) {
+  --action-color: light-dark(#15803d, #86efac);
+  --button-hover-overlay: #22c55e1a;
+}
+.content-actions :deep(.editor-action--neutral) {
+  --action-color: var(--text);
+  --action-background: var(--surface);
+  --action-border: var(--border);
+}
+.content-actions :deep(.editor-action--publish) {
+  --action-color: #fff;
+  --action-background: light-dark(#0284c7, #0369a1);
+  --action-border: var(--action-background);
+  --button-hover-overlay: #ffffff24;
+}
+.content-actions :deep(.reason-caret) {
+  padding-inline: 6px;
+  border-left: 0;
 }
 .content-tabs {
   color: var(--muted);
@@ -428,14 +468,6 @@ function formatTime(iso: string): string {
   font-size: 13px;
 }
 
-.blog-toolbar {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
-  padding-top: 10px;
-}
-
 .blog-edit-form {
   display: flex;
   flex-direction: column;
@@ -447,12 +479,6 @@ function formatTime(iso: string): string {
   flex-direction: column;
   gap: 6px;
   font-size: 14px;
-}
-
-.blog-moderation-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 .blog-comments-title {

@@ -118,6 +118,7 @@ function resumeIfOutside(event: FocusEvent, id: number) {
   border: 0;
   background: transparent;
   position: fixed;
+  inset: auto;
   top: max(20px, env(safe-area-inset-top));
   right: max(20px, env(safe-area-inset-right));
   z-index: 100000;
