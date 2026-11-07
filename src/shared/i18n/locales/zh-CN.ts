@@ -701,7 +701,6 @@ export default {
     unlock: '解锁',
     op: '楼主',
     floors: '楼层',
-    moderation: '版主操作',
     updated: '讨论已更新为新修订',
     retracted: '讨论已撤回',
     retract: '撤回讨论',
@@ -747,7 +746,6 @@ export default {
     revisionRestored: '已恢复历史修订并创建为新版本',
     moderated: '已执行审核操作',
     comments: '评论',
-    moderation: '内容审核',
     reasons: {
       edit: '编辑博客内容',
       retract: '撤回博客并保留历史',

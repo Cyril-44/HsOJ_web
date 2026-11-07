@@ -730,7 +730,6 @@ export default {
     unlock: 'Unlock',
     op: 'OP',
     floors: 'Floors',
-    moderation: 'Moderation',
     updated: 'Thread updated as a new revision',
     retracted: 'Thread retracted',
     retract: 'Retract thread',
@@ -776,7 +775,6 @@ export default {
     revisionRestored: 'Historical revision restored as a new version',
     moderated: 'Moderation applied',
     comments: 'Comments',
-    moderation: 'Moderation',
     reasons: {
       edit: 'Edit post content',
       retract: 'Retract post while retaining history',
