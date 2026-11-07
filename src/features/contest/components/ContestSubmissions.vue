@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { contestApi } from '../api'
 import type { SubmissionView } from '../../submission/types'
 import SubmissionTable from '../../submission/components/SubmissionTable.vue'
@@ -12,11 +13,14 @@ const props = defineProps<{
   contestId: string
   problemLinks?: Record<string, string>
 }>()
+const route = useRoute()
+const router = useRouter()
 const keyword = ref(''),
   user = ref('')
 const { page, items, total, pageCount, isLoading, hasError, load, go } =
   useServerPagination<SubmissionView>({
     kind: 'submissions',
+    urlSync: { route, router },
     fetchPage: (page, pageSize) =>
       contestApi.submissions(props.contestId, {
         page,
@@ -34,7 +38,7 @@ watch(
   () => props.contestId,
   search,
 )
-onMounted(() => void load(1))
+onMounted(() => void load())
 </script>
 
 <template>

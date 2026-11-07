@@ -7,6 +7,10 @@ const api = vi.hoisted(() => ({
   operations: vi.fn(),
   rollback: vi.fn(),
 }))
+const routerMocks = vi.hoisted(() => ({
+  route: { path: '/admin/logs', query: {}, hash: '' },
+  router: { push: vi.fn(), replace: vi.fn() },
+}))
 vi.mock('./api', () => ({ adminLogApi: api }))
 vi.mock('vue', async (original) => ({
   ...(await original<typeof import('vue')>()),
@@ -17,6 +21,10 @@ vi.mock('vue', async (original) => ({
 vi.mock('vue-i18n', async (original) => ({
   ...(await original<typeof import('vue-i18n')>()),
   useI18n: () => ({ t: (key: string) => key }),
+}))
+vi.mock('vue-router', () => ({
+  useRoute: () => routerMocks.route,
+  useRouter: () => routerMocks.router,
 }))
 const auth = reactive({ user: { role: 'admin' } })
 vi.mock('../auth/stores/auth', () => ({ useAuthStore: () => auth }))

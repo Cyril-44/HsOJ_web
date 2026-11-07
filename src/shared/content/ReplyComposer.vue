@@ -27,12 +27,14 @@ const props = withDefaults(
     placeholder?: string
     locked?: boolean
     isSubmitting?: boolean
+    resetKey?: number
   }>(),
   {
     replyTarget: null,
     placeholder: '',
     locked: false,
     isSubmitting: false,
+    resetKey: 0,
   },
 )
 
@@ -93,6 +95,14 @@ watch(
   },
 )
 
+watch(
+  () => props.resetKey,
+  () => {
+    body.value = ''
+    lastScaffold = ''
+  },
+)
+
 async function submit() {
   const text = body.value.trim()
   if (!text) {
@@ -101,29 +111,19 @@ async function submit() {
   }
   localError.value = ''
   emit('submitted', { body: text, parentId: props.replyTarget?.id })
-  body.value = ''
-  lastScaffold = ''
 }
 </script>
 
 <template>
   <div class="reply-composer">
     <!-- 讨论被锁定 -->
-    <div
-      v-if="locked"
-      class="card status-card"
-    >
-      <p class="muted">
-        🔒 {{ $t('reply.locked') }}
-      </p>
+    <div v-if="locked" class="card status-card">
+      <p class="muted">🔒 {{ $t('reply.locked') }}</p>
     </div>
 
     <!-- 权限通过：Markdown 编辑 + 引用横幅 -->
     <template v-else-if="permissionVerdict.granted">
-      <div
-        v-if="replyTarget"
-        class="reply-target-banner"
-      >
+      <div v-if="replyTarget" class="reply-target-banner">
         <span>{{ $t('reply.replyingTo', { floor: replyTarget.floor }) }}</span>
         <button
           class="secondary-action"
@@ -162,10 +162,7 @@ async function submit() {
     </template>
 
     <!-- 角色不足（团队域访客） -->
-    <div
-      v-else-if="needJoinOrLogin"
-      class="card status-card"
-    >
+    <div v-else-if="needJoinOrLogin" class="card status-card">
       <p class="muted">
         {{ $t('reply.needMembership') }}
       </p>

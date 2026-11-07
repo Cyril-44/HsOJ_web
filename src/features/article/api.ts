@@ -7,6 +7,7 @@ import type {
   PostListQuery,
   PostListResult,
   PostRevision,
+  PostRevisionPage,
   PostUpdateRequest,
 } from './types'
 
@@ -40,8 +41,20 @@ export const postApi = {
     ),
 
   revisions: (slug: string) =>
-    unwrapResponse<{ items: PostRevision[] }>(
-      http.get(`/posts/${slug}/revisions`),
+    unwrapResponse<PostRevisionPage>(
+      http.get(`/posts/${slug}/revisions`, {
+        params: { page: 1, pageSize: 20 },
+      }),
+    ),
+
+  revisionsPage: (slug: string, page: number) =>
+    unwrapResponse<PostRevisionPage>(
+      http.get(`/posts/${slug}/revisions`, { params: { page, pageSize: 20 } }),
+    ),
+
+  revision: (slug: string, revisionNo: number) =>
+    unwrapResponse<{ revision: PostRevision }>(
+      http.get(`/posts/${slug}/revisions/${revisionNo}`),
     ),
 
   restoreRevision: (slug: string, revisionId: string, reason: string) =>

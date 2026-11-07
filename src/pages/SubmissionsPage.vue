@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
 import SubmissionTable from '../features/submission/components/SubmissionTable.vue'
@@ -11,6 +12,8 @@ import SearchPanel from '../shared/components/SearchPanel.vue'
 /** 提交目录：服务端执行范围、搜索和分页，临时提交仅本人和管理员可见。 */
 type ScopeTab = 'public' | 'mine'
 const scope = ref<ScopeTab>('public')
+const route = useRoute()
+const router = useRouter()
 
 const keyword = ref('')
 const userQuery = ref('')
@@ -35,6 +38,7 @@ const {
   go,
 } = useServerPagination<SubmissionView>({
   kind: 'submissions',
+  urlSync: { route, router },
   fetchPage: (target, size) =>
     submissionApi.listPaged({
       ...(scope.value === 'public' ? { scope: 'public' } : {}),
@@ -66,7 +70,7 @@ function switchScope(next: ScopeTab) {
 /** 搜索变化防抖回第 1 页；翻页直接拉取。 */
 
 onMounted(async () => {
-  await load(1)
+  await load()
 })
 </script>
 

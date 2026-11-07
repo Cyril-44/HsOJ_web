@@ -73,16 +73,18 @@ try {
  await page.locator('.submission-tabs button').nth(1).click()
  await page.locator('.source-code').getByText('int main() { return 0; }',{exact:true}).waitFor()
  assert.equal(await compilation.count(),0,'compilation has its own tab')
+ const returnedToContest=page.waitForURL(url=>url.pathname===`/contests/${contest.id}`&&url.searchParams.get('tab')==='submissions'&&url.searchParams.get('page')==='1')
  await page.locator('.back-link').click()
- await page.waitForURL(`${base}/contests/${contest.id}?tab=submissions`)
+ await returnedToContest
  await page.locator('.contest-submissions .submission-result-link').first().waitFor()
  assert.equal(await page.getByRole('tab',{name:'提交记录',exact:true}).getAttribute('aria-selected'),'true')
  // Direct entry has no in-app predecessor, so use this contest's records.
  const direct=await context.newPage();direct.on('pageerror',e=>errors.push(e.message))
  await direct.goto(`${base}/submissions/${first.id}`)
  await direct.locator('.compile-output').waitFor()
+ const directReturn=direct.waitForURL(url=>url.pathname===`/contests/${contest.id}`&&url.searchParams.get('tab')==='submissions'&&url.searchParams.get('page')==='1')
  await direct.locator('.back-link').click()
- await direct.waitForURL(`${base}/contests/${contest.id}?tab=submissions`)
+ await directReturn
  await direct.close()
  // Active compilation has one event connection, which closes at compilation.
  second=view(7,{...current,status:'running',compilationStatus:'compiling',compilationFinishedAt:undefined})

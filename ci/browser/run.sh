@@ -5,7 +5,7 @@ if [[ $# -eq 0 ]]; then
   set -- ci/browser/homepage.mjs ci/browser/login-persistence.mjs ci/browser/registration.mjs ci/browser/problem-statement.mjs ci/browser/statement-autosave.mjs ci/browser/problem-info.mjs ci/browser/editor-permissions.mjs ci/browser/problem-grants.mjs ci/browser/communication.mjs ci/browser/admin-users.mjs ci/browser/admin-logs.mjs ci/browser/problem-submission.mjs ci/browser/ide-workspace.mjs ci/browser/problem-read-performance.mjs ci/browser/contest-workflow.mjs ci/browser/csp-submission-history.mjs ci/browser/output-answers.mjs ci/browser/file-upload.mjs ci/browser/file-delete.mjs ci/browser/personal-drive.mjs ci/browser/problem-file-history.mjs ci/browser/submission-progress.mjs ci/browser/submission-artifacts.mjs ci/browser/submission-case-grid.mjs ci/browser/temporary-submissions.mjs ci/browser/forks.mjs ci/browser/testdata-workspace.mjs
   set -- "$@" ci/browser/submission-sharing.mjs
   set -- "$@" ci/browser/social.mjs ci/browser/team-members.mjs
-  set -- "$@" ci/browser/paste-history.mjs ci/browser/search-panels.mjs ci/browser/management-search-panels.mjs
+  set -- "$@" ci/browser/paste-history.mjs ci/browser/content-workspace.mjs ci/browser/submission-url-pagination.mjs ci/browser/search-panels.mjs ci/browser/management-search-panels.mjs
   set -- "$@" ci/browser/account-navigation.mjs ci/browser/markdown-attachments.mjs ci/browser/audit-log-groups.mjs
 fi
 preview_port="$(node --input-type=module -e 'import net from "node:net";const s=net.createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"

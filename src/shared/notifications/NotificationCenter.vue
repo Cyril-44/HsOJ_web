@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import IconButton from '../components/IconButton.vue'
 import {
   notifications,
@@ -11,6 +12,45 @@ function resumeAfterHover(event: MouseEvent, id: number) {
     resumeNotification(id)
 }
 const icons = { success: '✓', error: '!', info: 'i', warning: '!' }
+const center = ref<HTMLElement | null>(null)
+let dialogObserver: MutationObserver | undefined
+function isPopoverOpen(element: HTMLElement) {
+  try {
+    return element.matches(':popover-open')
+  } catch {
+    return false
+  }
+}
+function raiseCenter() {
+  const element = center.value as (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | null
+  if (!element?.showPopover || !('popover' in element)) return
+  try {
+    if (isPopoverOpen(element)) element.hidePopover?.()
+    element.showPopover()
+  } catch {
+    // Older browsers keep the fixed-position fallback below.
+  }
+}
+onMounted(() => {
+  syncHost()
+  dialogObserver = new MutationObserver(syncHost)
+  dialogObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] })
+})
+onBeforeUnmount(() => dialogObserver?.disconnect())
+function syncHost() {
+  const element = center.value as (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | null
+  if (!element) return
+  const dialogs = document.querySelectorAll('dialog[open]')
+  const target = dialogs.length ? dialogs[dialogs.length - 1] : document.body
+  if (element.parentElement !== target) target.append(element)
+  if (target !== document.body) {
+    if (isPopoverOpen(element)) element.hidePopover?.()
+    element.removeAttribute('popover')
+  } else {
+    element.setAttribute('popover', 'manual')
+    raiseCenter()
+  }
+}
 function resumeIfOutside(event: FocusEvent, id: number) {
   if (
     !(event.currentTarget as HTMLElement).matches(':hover') &&
@@ -25,7 +65,9 @@ function resumeIfOutside(event: FocusEvent, id: number) {
 <template>
   <Teleport to="body">
     <div
+      ref="center"
       class="notification-center"
+      popover="manual"
       :aria-label="$t('toast.region')"
       aria-live="polite"
       aria-relevant="additions"
@@ -71,10 +113,14 @@ function resumeIfOutside(event: FocusEvent, id: number) {
 
 <style scoped>
 .notification-center {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   position: fixed;
   top: max(20px, env(safe-area-inset-top));
   right: max(20px, env(safe-area-inset-right));
-  z-index: 10000;
+  z-index: 100000;
   width: min(380px, calc(100vw - 32px));
   pointer-events: none;
 }
@@ -88,12 +134,12 @@ function resumeIfOutside(event: FocusEvent, id: number) {
   --notice-color: var(--primary);
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 17px 14px 17px 17px;
+  gap: 9px;
+  padding: 9px 11px 9px 12px;
   width: 100%;
   border: 1px solid var(--border);
   border-left: 3px solid var(--notice-color);
-  border-radius: 14px;
+  border-radius: 7px;
   background: var(--surface-raised);
   color: var(--text);
   box-shadow:
@@ -114,8 +160,8 @@ function resumeIfOutside(event: FocusEvent, id: number) {
   display: grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--notice-color) 12%, transparent);
   color: var(--notice-color);
@@ -126,13 +172,13 @@ function resumeIfOutside(event: FocusEvent, id: number) {
   min-width: 0;
 }
 .notification-copy strong {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 650;
 }
 .notification-copy p {
-  margin: 5px 0 0;
+  margin: 2px 0 0;
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.4;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   max-height: 35vh;

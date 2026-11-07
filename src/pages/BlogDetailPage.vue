@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { postApi, commentsApi } from '../features/article/api'
-import type { Post, PostRevision } from '../features/article/types'
+import type { Post } from '../features/article/types'
 import type { Reply } from '../shared/content/types'
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
 import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
@@ -11,6 +11,7 @@ import ReasonAction from '../shared/components/ReasonAction.vue'
 import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import ReplyList from '../shared/content/ReplyList.vue'
 import ReplyComposer from '../shared/content/ReplyComposer.vue'
+import ContentHistoryDrawer from '../shared/content/ContentHistoryDrawer.vue'
 import { useDomain } from '../shared/domain/useDomain'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { useAuthStore } from '../features/auth/stores/auth'
@@ -29,7 +30,9 @@ const comments = computed(() => commentsApi(slug.value))
 
 const post = ref<Post | null>(null)
 usePageTitle(() => post.value?.title)
-const revisions = ref<PostRevision[]>([])
+const historyOpen = ref(false)
+const isRestoringHistory = ref(false)
+const replyResetKey = ref(0)
 const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
 const actionMessage = useNotificationMessage('success', true)
@@ -47,20 +50,42 @@ const commentListRef = ref<InstanceType<typeof ReplyList> | null>(null)
 
 const canModerate = computed(() => can('blog.moderate'))
 const isAuthor = computed(() => post.value?.authorId === auth.user?.id)
+const historyPage = (page: number) => postApi.revisionsPage(slug.value, page)
+const historyRevision = async (revisionNo: number) =>
+  (await postApi.revision(slug.value, revisionNo)).revision
+let loadGeneration = 0
 
-async function load() {
+async function load(resource = slug.value) {
+  const request = ++loadGeneration
   isLoading.value = true
   errorMessage.value = ''
+  post.value = null
+  isEditing.value = false
+  editTitle.value = ''
+  editBody.value = ''
+  isSaving.value = false
+  editError.value = ''
+  commentError.value = ''
+  actionMessage.value = ''
+  historyOpen.value = false
+  isRestoringHistory.value = false
+  commentTarget.value = null
+  isCommenting.value = false
   try {
-    const result = await postApi.detail(slug.value)
+    const result = await postApi.detail(resource)
+    if (request !== loadGeneration || resource !== slug.value) return
     post.value = result.post
-    revisions.value = result.revisions
   } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
+    if (request === loadGeneration)
+      errorMessage.value = getApiErrorMessage(error)
   } finally {
-    isLoading.value = false
+    if (request === loadGeneration) isLoading.value = false
   }
 }
+watch(slug, (resource) => void load(resource), {
+  immediate: true,
+  flush: 'sync',
+})
 
 function beginEdit() {
   if (!post.value) return
@@ -76,146 +101,181 @@ async function saveEdit(reason: string) {
     return
   }
   isSaving.value = true
+  const resource = slug.value
+  const request = loadGeneration
   try {
-    const result = await postApi.update(slug.value, {
+    const result = await postApi.update(resource, {
       title: editTitle.value.trim(),
       body: editBody.value,
       reason: reason.trim() || undefined,
     })
+    if (request !== loadGeneration || resource !== slug.value) return
     post.value = result.post
-    revisions.value = result.revisions
     isEditing.value = false
     actionMessage.value = 'blog.updated'
   } catch (error: unknown) {
-    editError.value = getApiErrorMessage(error)
+    if (request === loadGeneration) editError.value = getApiErrorMessage(error)
   } finally {
-    isSaving.value = false
+    if (request === loadGeneration) isSaving.value = false
   }
 }
 
-async function run(action: () => Promise<unknown>, apply?: (result: never) => void) {
+async function run(
+  action: () => Promise<unknown>,
+  apply?: (result: never) => void,
+) {
+  const resource = slug.value
+  const request = loadGeneration
   actionMessage.value = ''
   errorMessage.value = ''
   try {
     const result = await action()
+    if (request !== loadGeneration || resource !== slug.value) return
     if (apply) apply(result as never)
   } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
+    if (request === loadGeneration)
+      errorMessage.value = getApiErrorMessage(error)
   }
 }
 
 function retractPost(reason: string) {
-  void run(() => postApi.retract(slug.value, reason), () => {
-    if (post.value) post.value.deletedAt = new Date().toISOString()
-    actionMessage.value = 'blog.retracted'
-  })
-}
-
-function restorePost(reason: string) {
-  void run(() => postApi.restore(slug.value, reason), (result) => {
-    const detail = result as { post: Post; revisions: PostRevision[] }
-    post.value = detail.post
-    revisions.value = detail.revisions
-    actionMessage.value = 'blog.restored'
-  })
-}
-
-function restoreRevision(revisionId: string, reason: string) {
   void run(
-    () => postApi.restoreRevision(slug.value, revisionId, reason),
-    (result) => {
-      const detail = result as { post: Post; revisions: PostRevision[] }
-      post.value = detail.post
-      revisions.value = detail.revisions
-      actionMessage.value = 'blog.revisionRestored'
+    () => postApi.retract(slug.value, reason),
+    () => {
+      if (post.value) post.value.deletedAt = new Date().toISOString()
+      actionMessage.value = 'blog.retracted'
     },
   )
 }
 
+function restorePost(reason: string) {
+  void run(
+    () => postApi.restore(slug.value, reason),
+    (result) => {
+      const detail = result as { post: Post }
+      post.value = detail.post
+      actionMessage.value = 'blog.restored'
+    },
+  )
+}
+
+async function restoreRevision(revisionId: string, reason: string) {
+  if (isRestoringHistory.value) return
+  isRestoringHistory.value = true
+  try {
+    await run(
+      () => postApi.restoreRevision(slug.value, revisionId, reason),
+      (result) => {
+        const detail = result as { post: Post }
+        post.value = detail.post
+        actionMessage.value = 'blog.revisionRestored'
+      },
+    )
+  } finally {
+    isRestoringHistory.value = false
+  }
+}
+
 function moderate(state: 'published' | 'hidden' | 'removed', reason: string) {
-  void run(() => postApi.moderate(slug.value, { state, reason }), (result) => {
-    const detail = result as { post: Post }
-    if (post.value) post.value.moderationState = detail.post.moderationState
-    actionMessage.value = 'blog.moderated'
-  })
+  void run(
+    () => postApi.moderate(slug.value, { state, reason }),
+    (result) => {
+      const detail = result as { post: Post }
+      if (post.value) post.value.moderationState = detail.post.moderationState
+      actionMessage.value = 'blog.moderated'
+    },
+  )
 }
 
 async function submitComment(payload: { body: string; parentId?: string }) {
+  const resource = slug.value
+  const request = loadGeneration
+  const api = commentsApi(resource)
   isCommenting.value = true
   commentError.value = ''
   try {
-    await comments.value.create({
+    await api.create({
       parentId: payload.parentId,
       body: payload.body,
     })
+    if (request !== loadGeneration || resource !== slug.value) return
     commentTarget.value = null
     await commentListRef.value?.reload()
+    replyResetKey.value++
   } catch (error: unknown) {
-    commentError.value = getApiErrorMessage(error)
+    if (request === loadGeneration)
+      commentError.value = getApiErrorMessage(error)
   } finally {
-    isCommenting.value = false
+    if (request === loadGeneration) isCommenting.value = false
   }
 }
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString()
 }
-
-onMounted(load)
 </script>
 
 <template>
   <section class="page">
-    <RouterLink
-      class="back-link"
-      :to="domainPath('/blogs')"
-    >
+    <RouterLink class="back-link" :to="domainPath('/blogs')">
       ← {{ $t('blog.title') }}
     </RouterLink>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
+    <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
 
     <template v-else-if="post">
+      <div class="content-actionbar">
+        <span class="content-tabs"
+          ><RouterLink :to="domainPath('/blogs')">{{
+            $t('blog.title')
+          }}</RouterLink
+          ><span aria-hidden="true">/</span
+          ><strong>{{ $t('blog.postTitle') }}</strong></span
+        >
+        <div class="content-actions">
+          <button
+            v-if="isAuthor"
+            type="button"
+            class="secondary"
+            @click="historyOpen = true"
+          >
+            {{ $t('contentHistory.title') }}
+          </button>
+          <button
+            v-if="isAuthor && !isEditing"
+            type="button"
+            class="secondary"
+            @click="beginEdit"
+          >
+            {{ $t('common.edit') }}
+          </button>
+        </div>
+      </div>
       <div class="card blog-post">
         <div class="blog-post-head">
           <h1>{{ post.title }}</h1>
           <span
             v-if="post.moderationState !== 'published'"
             class="blog-state-badge"
-          >{{ $t(`moderation.${post.moderationState}`) }}</span>
+            >{{ $t(`moderation.${post.moderationState}`) }}</span
+          >
         </div>
         <p class="muted blog-post-meta">
           <RouterLink :to="`/users/${post.authorId}/profile`">
             {{ $t('blog.author') }}
-          </RouterLink> ·
-          {{ formatTime(post.createdAt) }} ·
+          </RouterLink>
+          · {{ formatTime(post.createdAt) }} ·
           {{ $t('blog.revisionNo', { n: post.revisionNo }) }}
         </p>
-        <p
-          v-if="post.deletedAt"
-          class="error-message"
-        >
+        <p v-if="post.deletedAt" class="error-message">
           {{ $t('blog.retractedNote') }}
         </p>
 
         <MarkdownRenderer :source="post.body" />
 
-        <div
-          v-if="isAuthor && !isEditing"
-          class="blog-toolbar"
-        >
-          <button
-            class="secondary"
-            type="button"
-            @click="beginEdit"
-          >
-            {{ $t('common.edit') }}
-          </button>
+        <div v-if="isAuthor && !isEditing" class="blog-toolbar">
           <ReasonAction
             v-if="!post.deletedAt"
             :action-label="$t('blog.retract')"
@@ -232,17 +292,10 @@ onMounted(load)
           />
         </div>
 
-        <form
-          v-if="isEditing"
-          class="blog-edit-form"
-          @submit.prevent
-        >
+        <form v-if="isEditing" class="blog-edit-form" @submit.prevent>
           <label>
             {{ $t('blog.postTitle') }}
-            <input
-              v-model="editTitle"
-              maxlength="200"
-            >
+            <input v-model="editTitle" maxlength="200" />
           </label>
           <div class="editor-field">
             <div class="field-label">
@@ -259,11 +312,7 @@ onMounted(load)
               :disabled="isSaving"
               @run="saveEdit"
             />
-            <button
-              class="secondary"
-              type="button"
-              @click="isEditing = false"
-            >
+            <button class="secondary" type="button" @click="isEditing = false">
               {{ $t('common.cancel') }}
             </button>
           </div>
@@ -303,27 +352,6 @@ onMounted(load)
         </template>
       </PermissionGuard>
 
-      <!-- 修订历史 -->
-      <details class="card blog-revisions">
-        <summary>{{ $t('blog.revisionHistory') }}（{{ revisions.length }}）</summary>
-        <div
-          v-for="revision in revisions"
-          :key="revision.id"
-          class="blog-revision-row"
-        >
-          <span class="mono">r{{ revision.revisionNo }}</span>
-          <span class="muted">{{ formatTime(revision.createdAt) }}</span>
-          <span class="muted blog-revision-reason">{{ revision.reason || '—' }}</span>
-          <ReasonAction
-            v-if="revision.state !== 'active'"
-            :action-label="$t('common.restore')"
-            :auto-reason="$t('blog.reasons.restoreRevision')"
-            button-class="secondary"
-            @run="(reason) => restoreRevision(revision.id, reason)"
-          />
-        </div>
-      </details>
-
       <!-- 评论楼层 -->
       <h2 class="blog-comments-title">
         {{ $t('blog.comments') }}
@@ -339,9 +367,22 @@ onMounted(load)
       <ReplyComposer
         permission="blog.comment"
         :reply-target="commentTarget"
+        :reset-key="replyResetKey"
         :is-submitting="isCommenting"
         @cancel-reply="commentTarget = null"
         @submitted="submitComment"
+      />
+      <ContentHistoryDrawer
+        :resource-key="slug"
+        :open="historyOpen && isAuthor"
+        :title="$t('contentHistory.title')"
+        :current-version="post.revisionNo"
+        :load-page="historyPage"
+        :load-revision="historyRevision"
+        :can-restore="isAuthor"
+        :restoring="isRestoringHistory"
+        @close="historyOpen = false"
+        @restore="(revision, reason) => restoreRevision(revision.id, reason)"
       />
     </template>
   </section>
@@ -352,6 +393,24 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.content-actionbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.content-tabs,
+.content-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.content-tabs {
+  color: var(--muted);
 }
 
 .blog-post-head {
@@ -396,22 +455,7 @@ onMounted(load)
   flex-wrap: wrap;
 }
 
-.blog-revisions summary {
-  cursor: pointer;
-}
-
-.blog-revision-row {
-  display: grid;
-  grid-template-columns: 48px 170px 1fr auto;
-  gap: 8px;
-  align-items: center;
-  padding: 6px 0;
-  font-size: 13px;
-  border-top: 1px dashed color-mix(in srgb, currentColor 15%, transparent);
-}
-
 .blog-comments-title {
   margin-top: 8px;
 }
-
 </style>

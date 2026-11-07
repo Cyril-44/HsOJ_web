@@ -462,8 +462,8 @@ try {
   })
   await treeResponsePending
   await replaceDialog.waitFor()
-  await replaceDialog.getByRole('button', { name: '确定', exact: true }).click()
   treeResponsePending = treeResponse(200)
+  await replaceDialog.getByRole('button', { name: '确定', exact: true }).click()
   await treeResponsePending
   assert.equal(treeOperations.at(-1).replace, true)
 

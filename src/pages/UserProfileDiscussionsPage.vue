@@ -12,7 +12,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 
 /** 个人主页讨论：服务端按作者筛选并分页。 */
 const route = useRoute()
-const userId = computed(() => String(route.params.id ?? ''))
+const userId = computed(() => route.params.id === 'mine' ? auth.user?.id ?? '' : String(route.params.id ?? ''))
 const isSelf = computed(() => auth.user?.id === userId.value)
 
 const errorMessage = useNotificationMessage('error')

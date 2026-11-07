@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
 import { useDomain } from '../shared/domain/useDomain'
@@ -11,6 +12,8 @@ import SubmissionTable from '../features/submission/components/SubmissionTable.v
 
 /** 团队提交：服务端按团队成员流、个人/团队主体筛选并分页。 */
 const { domainId, role } = useDomain()
+const route = useRoute()
+const router = useRouter()
 
 const errorMessage = useNotificationMessage('error')
 const subjectFilter = ref<'all' | 'personal' | 'team'>('all')
@@ -32,6 +35,7 @@ const {
   load: loadPage,
 } = useServerPagination<SubmissionView>({
   kind: 'submissions',
+  urlSync: { route, router },
   fetchPage: (page, pageSize) =>
     submissionApi
       .listPaged({
@@ -59,7 +63,7 @@ const canView = computed(() => role.value !== 'guest')
 watch(
   canView,
   (allowed) => {
-    if (allowed) void loadPage(1)
+    if (allowed) void loadPage()
   },
   { immediate: true },
 )

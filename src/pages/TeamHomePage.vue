@@ -15,7 +15,7 @@ import TeamJoin from '../features/social/TeamJoin.vue'
  * 团队主页：档案（图标/名称/签名/加入策略）、我的角色、快捷入口。
  * 档案编辑（owner/super_admin）走 PATCH /teams/{id}（designed 契约）。
  */
-const { domainId, profile, role, domainPath } = useDomain()
+const { domainId, profile, role } = useDomain()
 const domainStore = useDomainStore()
 
 const isEditing = ref(false)
@@ -74,13 +74,6 @@ async function saveProfile() {
     isSaving.value = false
   }
 }
-
-const quickLinks = [
-  { labelKey: 'team.tabs.problems', path: '/problems' },
-  { labelKey: 'team.tabs.contests', path: '/contests' },
-  { labelKey: 'team.tabs.discussions', path: '/discussions' },
-  { labelKey: 'team.tabs.blogs', path: '/blogs' },
-]
 
 onMounted(loadCount)
 </script>
@@ -180,17 +173,6 @@ onMounted(loadCount)
       </form>
     </div>
 
-    <div class="team-home-links">
-      <RouterLink
-        v-for="link in quickLinks"
-        :key="link.path"
-        class="card team-home-link"
-        :to="domainPath(link.path)"
-      >
-        {{ $t(link.labelKey) }}
-        <span aria-hidden="true">→</span>
-      </RouterLink>
-    </div>
     <TeamJoin />
   </section>
 </template>
@@ -273,22 +255,5 @@ onMounted(loadCount)
   font-size: 14px;
 }
 
-.team-home-links {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 10px;
-}
 
-.team-home-link {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 18px;
-  text-decoration: none;
-  font-weight: 550;
-}
-
-.team-home-link:hover {
-  background: color-mix(in srgb, currentColor 4%, transparent);
-}
 </style>

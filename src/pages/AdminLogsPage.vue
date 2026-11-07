@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { adminLogApi } from '../features/admin/api'
@@ -21,6 +22,8 @@ import {
 } from '../features/admin/log-presentation'
 
 const auth = useAuthStore()
+const route = useRoute()
+const router = useRouter()
 const { t, locale } = useI18n()
 const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
 const activeTab = ref<'audit' | 'operations'>('audit')
@@ -47,6 +50,7 @@ const {
   go,
 } = useServerPagination<AuditEvent>({
   kind: 'users',
+  urlSync: { route, router },
   fetchPage: (page, pageSize) =>
     adminLogApi
       .events({
@@ -86,7 +90,7 @@ watch(
 watch(
   isPlatformAdmin,
   (allowed) => {
-    if (allowed) void load(1)
+    if (allowed) void load()
   },
   { immediate: true },
 )

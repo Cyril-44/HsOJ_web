@@ -38,25 +38,20 @@ async function createThread() {
 </script>
 <template>
   <section class="page">
-    <RouterLink
-      class="back-link"
-      :to="domainPath('/discussions')"
-    >
-      ← {{ $t('discussion.title') }}
-    </RouterLink>
-    <h1>{{ $t('discussion.newThread') }}</h1>
-    <PermissionGuard permission="discussion.create">
-      <form
-        class="card discussion-new-form"
-        @submit.prevent="createThread"
+    <div class="content-actionbar">
+      <span class="content-tabs"
+        ><RouterLink :to="domainPath('/discussions')">{{
+          $t('discussion.title')
+        }}</RouterLink
+        ><span aria-hidden="true">/</span
+        ><strong>{{ $t('discussion.newThread') }}</strong></span
       >
+    </div>
+    <PermissionGuard permission="discussion.create">
+      <form class="card discussion-new-form" @submit.prevent="createThread">
         <label>
           {{ $t('discussion.threadTitle') }}
-          <input
-            v-model="newTitle"
-            maxlength="200"
-            required
-          >
+          <input v-model="newTitle" maxlength="200" required />
         </label>
         <div class="editor-field">
           <div class="field-label">
@@ -66,11 +61,7 @@ async function createThread() {
         </div>
 
         <div class="button-row">
-          <button
-            class="primary"
-            type="submit"
-            :disabled="isCreating"
-          >
+          <button class="primary" type="submit" :disabled="isCreating">
             {{ $t('discussion.publishThread') }}
           </button>
         </div>
@@ -83,6 +74,20 @@ form {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.content-actionbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+.content-tabs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
 }
 label {
   display: flex;

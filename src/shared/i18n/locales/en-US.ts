@@ -1,4 +1,12 @@
 export default {
+  contentHistory: {
+    current: 'Current',
+    title: 'Revision history',
+    previous: 'Previous version',
+    next: 'Next version',
+    restoreReason: 'Restore revision #{revisionNo}',
+    restoreConfirm: 'Restore revision #{revisionNo} as a new current version?',
+  },
   social: {
     noConversations:
       'No conversations yet. Search for a user to start chatting.',
@@ -684,7 +692,16 @@ export default {
     retract: 'Retract',
     retractedNote: 'This reply has been retracted',
     revisions: 'Revisions',
-    revisionHistory: 'Revision history',
+    searchPlaceholder: 'Search replies',
+    viewMode: 'Reply layout',
+    linear: 'Linear',
+    threaded: 'Threaded',
+    revisionNumber: 'Revision number',
+    revisionReadOnly: 'Historical preview · read only',
+    latestPreview: 'Current version',
+    invalidRevision: 'Enter a revision between 1 and the latest version',
+    restoreConfirm:
+      'Restore reply revision #{revisionNo} as a new version? Existing history will be preserved.',
     reasons: {
       edit: 'Edit reply content',
       retract: 'Retract reply while retaining history',
@@ -721,12 +738,10 @@ export default {
     retractedNote: 'This thread was retracted by its author or a moderator',
     revisionRestored: 'Historical revision restored as a new version',
     moderated: 'Moderation applied',
-    revisionHistory: 'Revision history',
     reasons: {
       edit: 'Edit thread content',
       retract: 'Retract thread while retaining history',
       restore: 'Restore the retracted thread',
-      restoreRevision: 'Restore a historical thread revision',
       lock: 'Lock the thread',
       unlock: 'Unlock the thread',
       pin: 'Pin the thread',
@@ -760,14 +775,12 @@ export default {
     retractedNote: 'This post was retracted by its author or a moderator',
     revisionRestored: 'Historical revision restored as a new version',
     moderated: 'Moderation applied',
-    revisionHistory: 'Revision history',
     comments: 'Comments',
     moderation: 'Moderation',
     reasons: {
       edit: 'Edit post content',
       retract: 'Retract post while retaining history',
       restore: 'Restore the retracted post',
-      restoreRevision: 'Restore a historical post revision',
       hide: 'Moderator hide',
       remove: 'Moderator remove',
       publish: 'Moderator publish',

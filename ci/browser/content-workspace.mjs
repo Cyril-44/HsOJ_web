@@ -1,0 +1,793 @@
+// Local API fixture for content revision drawers, reply search and threaded context.
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+
+const base = process.env.SMOKE_URL
+assert(base)
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const owner = {
+  id: id(1),
+  displayName: 'Content Owner',
+  role: 'user',
+  isActive: true,
+}
+const viewer = {
+  id: id(2),
+  displayName: 'Content Viewer',
+  role: 'user',
+  isActive: true,
+}
+const now = '2026-11-06T10:00:00Z'
+const post = {
+  id: id(10),
+  domainId: '0',
+  authorId: owner.id,
+  slug: 'content-fixture',
+  title: 'Revision workspace',
+  body: 'Latest blog body',
+  visibility: 'public',
+  moderationState: 'published',
+  revisionNo: 2,
+  commentCount: 3,
+  createdAt: now,
+  updatedAt: now,
+}
+const discussion = {
+  id: id(20),
+  domainId: '0',
+  authorId: owner.id,
+  title: 'Discussion workspace',
+  body: 'Latest discussion body',
+  revisionNo: 2,
+  floorCount: 3,
+  isLocked: false,
+  isPinned: false,
+  moderationState: 'published',
+  createdAt: now,
+  updatedAt: now,
+}
+const replies = [
+  {
+    id: id(30),
+    floor: 1,
+    authorId: id(3),
+    authorDisplayName: 'Other Author',
+    body: 'Root reply with searchable phrase',
+    revisionNo: 2,
+    state: 'active',
+    createdAt: now,
+    updatedAt: now,
+    childCount: 1,
+  },
+  {
+    id: id(31),
+    floor: 2,
+    parentId: id(30),
+    parent: {
+      id: id(30),
+      floor: 1,
+      authorId: id(3),
+      authorDisplayName: 'Other Author',
+    },
+    authorId: owner.id,
+    authorDisplayName: 'Content Owner',
+    body: 'Nested response',
+    revisionNo: 1,
+    state: 'active',
+    createdAt: now,
+    updatedAt: now,
+    childCount: 1,
+  },
+  {
+    id: id(32),
+    floor: 3,
+    parentId: id(31),
+    parent: {
+      id: id(31),
+      floor: 2,
+      authorId: owner.id,
+      authorDisplayName: 'Content Owner',
+    },
+    authorId: viewer.id,
+    authorDisplayName: 'Content Viewer',
+    body: 'Deepest response',
+    revisionNo: 1,
+    state: 'active',
+    createdAt: now,
+    updatedAt: now,
+    childCount: 0,
+  },
+]
+replies[0].authorId = owner.id
+replies[0].authorDisplayName = owner.displayName
+const revision = (n, body, title = undefined) => ({
+  id: id(100 + n),
+  revisionNo: n,
+  title,
+  body,
+  state: n === 2 ? 'active' : 'superseded',
+  changedBy: owner.id,
+  reason: `revision ${n}`,
+  createdAt: now,
+})
+const revisionMeta = ({
+  id: revisionId,
+  revisionNo,
+  state,
+  changedBy,
+  reason,
+  createdAt,
+  title,
+  visibility,
+}) => ({
+  id: revisionId,
+  revisionNo,
+  state,
+  changedBy,
+  reason,
+  createdAt,
+  ...(title === undefined ? {} : { title }),
+  ...(visibility === undefined ? {} : { visibility }),
+})
+const calls = []
+const restoreWrites = []
+const deferred = () => {
+  let resolve
+  const promise = new Promise((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+const tokens = Object.fromEntries(
+  [owner, viewer].map((user) => [
+    user.id,
+    `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`,
+  ]),
+)
+const actorFor = (request) => {
+  const payload = request
+    .headers()
+    .authorization?.replace(/^Bearer\s+/i, '')
+    ?.split('.')[1]
+  try {
+    return JSON.parse(Buffer.from(payload, 'base64url').toString()).sub ===
+      viewer.id
+      ? viewer
+      : owner
+  } catch {
+    return owner
+  }
+}
+const json = (data) => ({
+  contentType: 'application/json',
+  body: JSON.stringify({ data }),
+})
+const failure = (status, code) => ({
+  status,
+  contentType: 'application/json',
+  body: JSON.stringify({ error: { code, message: code } }),
+})
+const browser = await chromium.launch({ headless: true })
+try {
+  const context = await browser.newContext({
+    viewport: { width: 1400, height: 950 },
+  })
+  await context.addInitScript(
+    ({ token }) => {
+      localStorage.setItem('oj.accessToken', token)
+      localStorage.setItem('oj.locale', 'en-US')
+      localStorage.setItem('oj.theme', 'dark')
+    },
+    { token: tokens[viewer.id] },
+  )
+  await context.route(/\/api\//, async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (!url.pathname.startsWith('/api/')) return route.continue()
+    const path = url.pathname.slice(4)
+    const method = request.method()
+    const actor = actorFor(request)
+    calls.push({
+      path,
+      method,
+      actor: actor.id,
+      query: Object.fromEntries(url.searchParams),
+    })
+    let data = { items: [], total: 0, page: 1, pageSize: 20 }
+    if (path === '/auth/me') data = actor
+    else if (path === '/security/recaptcha-policy')
+      data = {
+        deploymentEnabled: false,
+        groups: [],
+        revision: { revisionNo: 1, enabled: {} },
+        catalog: [],
+      }
+    else if (path === '/domains/0')
+      data = { id: '0', kind: 'global', name: 'HsOJ' }
+    else if (path === '/domains/0/me')
+      data = {
+        domainId: '0',
+        isMember: true,
+        role: 'member',
+        allowPermissions: [],
+        denyPermissions: [],
+      }
+    else if (path === `/posts/${post.slug}` && method === 'GET')
+      data = { post, revisions: [] }
+    else if (
+      path.startsWith(`/posts/${post.slug}/revisions/`) &&
+      path.endsWith('/restore') &&
+      method === 'POST'
+    ) {
+      restoreWrites.push(path)
+      Object.assign(post, { revisionNo: 3, body: 'Earlier blog body' })
+      data = { post }
+    } else if (path === `/posts/${post.slug}/revisions` && method === 'GET') {
+      if (actor.id !== owner.id) return route.fulfill(failure(403, 'forbidden'))
+      data = {
+        items: [
+          revision(2, post.body, post.title),
+          revision(1, 'Earlier blog body', 'Earlier title'),
+        ].map(revisionMeta),
+        total: 2,
+        page: Number(url.searchParams.get('page') || 1),
+        pageSize: 20,
+      }
+    } else if (
+      path.startsWith(`/posts/${post.slug}/revisions/`) &&
+      method === 'GET'
+    ) {
+      if (actor.id !== owner.id) return route.fulfill(failure(403, 'forbidden'))
+      const n = Number(path.split('/').at(-1))
+      data = {
+        revision: revision(
+          n,
+          n === 1 ? 'Earlier blog body' : post.body,
+          n === 1 ? 'Earlier title' : post.title,
+        ),
+      }
+    } else if (path === `/discussions/${discussion.id}` && method === 'GET')
+      data = { discussion, revisions: [] }
+    else if (
+      path === `/discussions/${discussion.id}/revisions` &&
+      method === 'GET'
+    )
+      data = {
+        items: [
+          revision(2, discussion.body, discussion.title),
+          revision(1, 'Earlier discussion body', 'Earlier discussion'),
+        ].map(revisionMeta),
+        total: 2,
+        page: Number(url.searchParams.get('page') || 1),
+        pageSize: 20,
+      }
+    else if (
+      path.startsWith(`/discussions/${discussion.id}/revisions/`) &&
+      method === 'GET'
+    ) {
+      const n = Number(path.split('/').at(-1))
+      data = {
+        revision: revision(
+          n,
+          n === 1 ? 'Earlier discussion body' : discussion.body,
+          n === 1 ? 'Earlier discussion' : discussion.title,
+        ),
+      }
+    } else if (
+      path === `/posts/${post.slug}/comments` ||
+      path === `/discussions/${discussion.id}/posts`
+    ) {
+      const q = (url.searchParams.get('q') || '').toLowerCase()
+      const parentId = url.searchParams.get('parentId')
+      const view = url.searchParams.get('view') || 'linear'
+      let selected = replies.filter(
+        (reply) => !q || reply.body.toLowerCase().includes(q),
+      )
+      if (parentId)
+        selected = replies.filter((reply) => reply.parentId === parentId)
+      else if (view === 'tree' && !q)
+        selected = replies.filter((reply) => !reply.parentId)
+      const page = Number(url.searchParams.get('page') || 1)
+      const pageSize = Number(url.searchParams.get('pageSize') || 20)
+      data = {
+        items: selected.slice((page - 1) * pageSize, page * pageSize),
+        total: selected.length,
+        page,
+        pageSize,
+      }
+    } else if (
+      path.startsWith('/comments/') ||
+      path.startsWith('/discussion-posts/')
+    ) {
+      const floorId = path.split('/')[2]
+      if (path.endsWith('/revisions') && method === 'GET')
+        data = {
+          items: [
+            {
+              id: id(201),
+              revisionNo: 2,
+              state: 'active',
+              changedBy: replies[0].authorId,
+              createdAt: now,
+            },
+            {
+              id: id(200),
+              revisionNo: 1,
+              state: 'superseded',
+              changedBy: replies[0].authorId,
+              createdAt: now,
+            },
+          ],
+          total: 2,
+          page: 1,
+          pageSize: 20,
+        }
+      else if (/\/revisions\/\d+$/.test(path) && method === 'GET') {
+        const n = Number(path.split('/').at(-1))
+        data = {
+          revision: {
+            id: id(200 + n - 1),
+            revisionNo: n,
+            body:
+              n === 1
+                ? 'Earlier reply body'
+                : 'Root reply with searchable phrase',
+            state: n === 2 ? 'active' : 'superseded',
+            changedBy: replies[0].authorId,
+            createdAt: now,
+          },
+        }
+      } else data = replies.find((item) => item.id === floorId) ?? replies[0]
+    } else if (
+      path.startsWith(`/posts/${post.slug}/revisions/`) &&
+      method === 'POST'
+    )
+      data = { post }
+    await route.fulfill(json(data))
+  })
+
+  const viewerPage = await context.newPage()
+  await viewerPage.goto(`${base}/blogs/${post.slug}`)
+  await viewerPage.getByText('Latest blog body', { exact: true }).waitFor()
+  assert.equal(
+    await viewerPage
+      .getByRole('button', { name: 'Revision history', exact: true })
+      .count(),
+    0,
+    'blog viewer must not get history controls',
+  )
+  assert.equal(
+    calls.filter((call) => call.path === `/posts/${post.slug}/revisions`)
+      .length,
+    0,
+    'blog viewer must not request private history',
+  )
+  const reply = viewerPage.locator(`#reply-${id(30)}`)
+  await reply.getByRole('button', { name: 'Revisions', exact: true }).click()
+  await reply.getByText('Current version', { exact: true }).waitFor()
+  assert.equal(
+    await reply.locator('.markdown-body').count(),
+    1,
+    'reply history renders one body, not latest plus preview',
+  )
+  await reply
+    .getByText('Root reply with searchable phrase', { exact: true })
+    .last()
+    .waitFor()
+  assert(
+    calls.some(
+      (call) =>
+        call.path === `/comments/${id(30)}/revisions` &&
+        call.actor === viewer.id,
+    ),
+    'authorized parent viewers can read comment history',
+  )
+  await reply
+    .getByRole('button', { name: 'Previous version', exact: true })
+    .click()
+  await reply.getByText('Historical preview · read only').waitFor()
+  await reply.getByText('Earlier reply body', { exact: true }).waitFor()
+  assert.equal(
+    await reply.locator('.markdown-body').count(),
+    1,
+    'switching reply versions keeps a single displayed body',
+  )
+  assert.equal(
+    await reply.getByRole('button', { name: 'Restore', exact: true }).count(),
+    0,
+    'viewer cannot restore reply history',
+  )
+  const search = viewerPage.getByRole('search').getByRole('searchbox')
+  await search.fill('nested response')
+  await viewerPage
+    .getByRole('search')
+    .getByRole('button', { name: 'Search', exact: true })
+    .click()
+  await viewerPage.waitForFunction(() =>
+    new URL(location.href).pathname.includes('/blogs/'),
+  )
+  assert(
+    calls.some(
+      (call) =>
+        call.path === `/posts/${post.slug}/comments` &&
+        call.query.q === 'nested response',
+    ),
+    'reply search must be sent to the server',
+  )
+  const searched = viewerPage
+    .locator('.reply-item')
+    .filter({ hasText: 'Nested response' })
+    .first()
+  await searched.locator('.reply-parent').click()
+  assert(
+    calls.some(
+      (call) => call.path === `/comments/${id(30)}` && call.method === 'GET',
+    ),
+    'an off-page parent target must be loaded directly',
+  )
+
+  await viewerPage.goto(`${base}/discussions/${discussion.id}`)
+  await viewerPage
+    .getByText('Latest discussion body', { exact: true })
+    .waitFor()
+  await viewerPage
+    .getByRole('button', { name: 'Revision history', exact: true })
+    .click()
+  await viewerPage
+    .getByRole('dialog', { name: 'Revision history' })
+    .getByText('Latest discussion body', { exact: true })
+    .waitFor()
+  assert(
+    calls.some(
+      (call) =>
+        call.path === `/discussions/${discussion.id}/revisions` &&
+        call.actor === viewer.id,
+    ),
+    'authorized discussion viewer can read OP history',
+  )
+  await viewerPage.keyboard.press('Escape')
+  await viewerPage
+    .getByRole('button', { name: 'Threaded', exact: true })
+    .click()
+  await viewerPage
+    .locator('.reply-item')
+    .filter({ hasText: 'Root reply with searchable phrase' })
+    .getByRole('button', { name: /1/ })
+    .click()
+  await viewerPage.getByText('Nested response', { exact: true }).waitFor()
+  assert(
+    calls.some(
+      (call) =>
+        call.path === `/discussions/${discussion.id}/posts` &&
+        call.query.parentId === id(30),
+    ),
+    'thread expansion loads immediate children server-side',
+  )
+  await viewerPage
+    .locator('.reply-item')
+    .filter({ hasText: 'Nested response' })
+    .getByRole('button', { name: 'Reply', exact: true })
+    .first()
+    .click()
+  await viewerPage.getByText('Replying to floor #2').waitFor()
+  const floor = viewerPage
+    .locator('.reply-item')
+    .filter({ hasText: 'Root reply with searchable phrase' })
+    .first()
+  await floor.getByRole('button', { name: 'Revisions', exact: true }).click()
+  await floor.getByText('Historical preview · read only').waitFor()
+  assert(
+    calls.some(
+      (call) =>
+        call.path === `/discussion-posts/${id(30)}/revisions` &&
+        call.actor === viewer.id,
+    ),
+    'authorized discussion viewers can read floor history',
+  )
+
+  const latestRevisionGate = deferred()
+  const latestRevisionStarted = deferred()
+  const oldRevisionGate = deferred()
+  let holdLatestRevision = true
+  let holdOldRevision = true
+  const nextPost = {
+    ...post,
+    id: id(11),
+    slug: 'content-next',
+    title: 'Second resource',
+    body: 'Second resource body',
+    revisionNo: 1,
+    commentCount: 0,
+  }
+  const ownerContext = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+  })
+  await ownerContext.addInitScript(
+    ({ token }) => {
+      localStorage.setItem('oj.accessToken', token)
+      localStorage.setItem('oj.locale', 'en-US')
+      localStorage.setItem('oj.theme', 'dark')
+    },
+    { token: tokens[owner.id] },
+  )
+  await ownerContext.route(/\/api\//, async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (!url.pathname.startsWith('/api/')) return route.continue()
+    const path = url.pathname.slice(4)
+    const method = request.method()
+    if (path === '/auth/me') return route.fulfill(json(owner))
+    if (path === '/security/recaptcha-policy')
+      return route.fulfill(
+        json({
+          deploymentEnabled: false,
+          groups: [],
+          revision: { revisionNo: 1, enabled: {} },
+          catalog: [],
+        }),
+      )
+    if (path === '/domains/0')
+      return route.fulfill(json({ id: '0', kind: 'global', name: 'HsOJ' }))
+    if (path === '/domains/0/me')
+      return route.fulfill(
+        json({
+          domainId: '0',
+          isMember: true,
+          role: 'member',
+          allowPermissions: [],
+          denyPermissions: [],
+        }),
+      )
+    if (
+      path.startsWith(`/posts/${post.slug}/revisions/`) &&
+      path.endsWith('/restore') &&
+      method === 'POST'
+    ) {
+      restoreWrites.push(path)
+      Object.assign(post, { revisionNo: 3, body: 'Earlier blog body' })
+      return route.fulfill(json({ post }))
+    }
+    if (path === `/posts/${post.slug}` && method === 'GET')
+      return route.fulfill(json({ post, revisions: [] }))
+    if (path === `/posts/${nextPost.slug}` && method === 'GET')
+      return route.fulfill(json({ post: nextPost, revisions: [] }))
+    if (path === `/posts/${nextPost.slug}/revisions`)
+      return route.fulfill(
+        json({
+          items: [
+            {
+              id: id(111),
+              revisionNo: 1,
+              title: nextPost.title,
+              state: 'active',
+              changedBy: owner.id,
+              createdAt: now,
+            },
+          ],
+          total: 1,
+          page: 1,
+          pageSize: 20,
+        }),
+      )
+    if (path === `/posts/${post.slug}/revisions`)
+      return route.fulfill(
+        json({
+          items: [
+            {
+              id: id(102),
+              revisionNo: 2,
+              title: post.title,
+              state: 'active',
+              changedBy: owner.id,
+              createdAt: now,
+            },
+            {
+              id: id(101),
+              revisionNo: 1,
+              title: 'Earlier title',
+              state: 'superseded',
+              changedBy: owner.id,
+              createdAt: now,
+            },
+          ],
+          total: 2,
+          page: 1,
+          pageSize: 20,
+        }),
+      )
+    if (path === `/posts/${post.slug}/comments`)
+      return route.fulfill(
+        json({ items: [replies[0]], total: 1, page: 1, pageSize: 20 }),
+      )
+    if (path === `/comments/${id(30)}/revisions`)
+      return route.fulfill(
+        json({
+          items: [
+            revisionMeta(revision(2, replies[0].body)),
+            revisionMeta(revision(1, 'Earlier reply body')),
+          ],
+          total: 2,
+          page: 1,
+          pageSize: 20,
+        }),
+      )
+    if (path === `/comments/${id(30)}/revisions/1`)
+      return route.fulfill(
+        json({ revision: revision(1, 'Earlier reply body') }),
+      )
+    if (
+      path.startsWith(`/comments/${id(30)}/revisions/`) &&
+      path.endsWith('/restore') &&
+      method === 'POST'
+    ) {
+      restoreWrites.push(path)
+      Object.assign(replies[0], {
+        revisionNo: 3,
+        body: 'Earlier reply body',
+      })
+      return route.fulfill(json(replies[0]))
+    }
+    if (path.startsWith(`/posts/${post.slug}/revisions/`)) {
+      const n = Number(path.split('/').at(-1))
+      if (n === 2 && holdLatestRevision) {
+        holdLatestRevision = false
+        latestRevisionStarted.resolve()
+        await latestRevisionGate.promise
+      }
+      if (n === 1 && holdOldRevision) await oldRevisionGate.promise
+      return route.fulfill(
+        json({
+          revision: revision(
+            n,
+            n === 1 ? 'Earlier blog body' : post.body,
+            n === 1 ? 'Earlier title' : post.title,
+          ),
+        }),
+      )
+    }
+    if (path === `/posts/${post.slug}/comments`)
+      return route.fulfill(
+        json({ items: [replies[0]], total: 1, page: 1, pageSize: 20 }),
+      )
+    return route.fulfill(json({ items: [], total: 0, page: 1, pageSize: 20 }))
+  })
+  const ownerPage = await ownerContext.newPage()
+  await ownerPage.goto(`${base}/blogs/${post.slug}`)
+  await ownerPage.getByText('Latest blog body', { exact: true }).waitFor()
+  assert.equal(
+    await ownerPage
+      .locator('.content-actions')
+      .getByRole('button', { name: 'Edit', exact: true })
+      .count(),
+    1,
+    'blog owner keeps editing control',
+  )
+  const historyButton = ownerPage.getByRole('button', {
+    name: 'Revision history',
+    exact: true,
+  })
+  await historyButton.click()
+  const drawer = ownerPage.getByRole('dialog', { name: 'Revision history' })
+  await latestRevisionStarted.promise
+  const initialMask = drawer.locator('.history-viewport-mask')
+  await initialMask.waitFor({ state: 'visible' })
+  assert(
+    (await drawer.locator('.history-list').getAttribute('inert')) !== null,
+    'revision controls become keyboard inert under the global mask',
+  )
+  await ownerPage.keyboard.press('Tab')
+  assert(
+    await ownerPage.evaluate(() =>
+      Boolean(document.activeElement?.closest('dialog')),
+    ),
+    'keyboard focus stays inside the open drawer',
+  )
+  await ownerPage.keyboard.press('Escape')
+  await drawer.waitFor({ state: 'hidden' })
+  holdLatestRevision = false
+  await historyButton.click()
+  await drawer.getByText('Latest blog body', { exact: true }).waitFor()
+  latestRevisionGate.resolve()
+  await ownerPage.waitForTimeout(50)
+  await drawer.getByText('Latest blog body', { exact: true }).waitFor()
+  holdOldRevision = false
+  await drawer.locator('.history-list button').nth(1).click()
+  await drawer.getByText('Earlier blog body', { exact: true }).waitFor()
+  await drawer.getByRole('button', { name: 'Restore', exact: true }).click()
+  const restoreDialog = ownerPage.locator('.content-history-confirm')
+  await restoreDialog.waitFor({ state: 'visible' })
+  await restoreDialog
+    .getByRole('button', { name: 'Cancel', exact: true })
+    .click()
+  assert.equal(
+    restoreWrites.length,
+    0,
+    'canceling OP restore performs no write',
+  )
+  await drawer.getByRole('button', { name: 'Restore', exact: true }).click()
+  const blogRestoreResponse = ownerPage.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname ===
+        `/api/posts/${post.slug}/revisions/${id(101)}/restore`,
+  )
+  await ownerPage
+    .locator('.content-history-confirm')
+    .getByRole('button', { name: 'Confirm', exact: true })
+    .click()
+  await blogRestoreResponse
+  assert.equal(post.body, 'Earlier blog body')
+  assert.equal(
+    restoreWrites.length,
+    1,
+    'confirmed OP restore performs one append',
+  )
+  await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+  const ownerReply = ownerPage.locator(`#reply-${id(30)}`)
+  await ownerReply
+    .getByRole('button', { name: 'Revisions', exact: true })
+    .click()
+  await ownerReply
+    .getByRole('button', { name: 'Previous version', exact: true })
+    .click()
+  await ownerReply.getByText('Earlier reply body', { exact: true }).waitFor()
+  await ownerReply.getByRole('button', { name: 'Restore', exact: true }).click()
+  const replyConfirm = ownerPage.locator('dialog.confirm-dialog')
+  await replyConfirm.waitFor({ state: 'visible' })
+  await replyConfirm
+    .getByRole('button', { name: 'Cancel', exact: true })
+    .click()
+  assert.equal(
+    restoreWrites.length,
+    1,
+    'canceling reply restore performs no write',
+  )
+  await ownerReply.getByRole('button', { name: 'Restore', exact: true }).click()
+  const replyRestoreResponse = ownerPage.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname ===
+        `/api/comments/${id(30)}/revisions/${id(101)}/restore`,
+  )
+  await ownerPage
+    .locator('dialog.confirm-dialog')
+    .getByRole('button', { name: 'Confirm', exact: true })
+    .click()
+  await replyRestoreResponse
+  assert.equal(restoreWrites.length, 2, 'confirmed reply restore appends once')
+  await historyButton.click()
+  await drawer.locator('.history-list button').nth(1).waitFor()
+  await drawer.locator('.history-viewport-mask').waitFor({ state: 'hidden' })
+  assert.equal(
+    await drawer.locator('.history-viewport-mask').count(),
+    0,
+    'revision loading mask clears after preview',
+  )
+  holdOldRevision = true
+  await drawer.locator('.history-list button').nth(1).click()
+  await drawer.locator('.history-viewport-mask').waitFor({ state: 'visible' })
+  await ownerPage.evaluate((path) => {
+    history.pushState({}, '', path)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, `/blogs/${nextPost.slug}`)
+  await ownerPage.getByText('Second resource body', { exact: true }).waitFor()
+  await oldRevisionGate.resolve()
+  await ownerPage.waitForTimeout(50)
+  assert.equal(
+    await ownerPage.getByRole('dialog', { name: 'Revision history' }).count(),
+    0,
+    'resource changes close the drawer',
+  )
+  assert.equal(
+    await ownerPage.getByText('Latest blog body', { exact: true }).count(),
+    0,
+    'old resource content cannot return after a delayed history response',
+  )
+  console.log(
+    'PASS content workspace: blog privacy, discussion history, reply revisions/search/thread expansion and owner drawer preview',
+  )
+  await browser.close()
+} catch (error) {
+  await browser.close()
+  throw error
+}

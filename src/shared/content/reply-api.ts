@@ -5,6 +5,7 @@ import type {
   ReplyListQuery,
   ReplyListResult,
   ReplyRevision,
+  ReplyRevisionMeta,
   ReplyUpdateRequest,
 } from './types'
 
@@ -19,8 +20,25 @@ export type ReplyApi = {
   update: (id: string, payload: ReplyUpdateRequest) => Promise<Reply>
   remove: (id: string, reason: string) => Promise<void>
   restore: (id: string, reason: string) => Promise<Reply>
-  revisions: (id: string) => Promise<{ items: ReplyRevision[] }>
-  restoreRevision: (id: string, revisionId: string, reason: string) => Promise<Reply>
+  revisions: (
+    id: string,
+    page?: number,
+  ) => Promise<{
+    items: ReplyRevisionMeta[]
+    total: number
+    page: number
+    pageSize: number
+  }>
+  revision: (
+    id: string,
+    revisionNo: number,
+  ) => Promise<{ revision: ReplyRevision }>
+  get: (id: string) => Promise<Reply>
+  restoreRevision: (
+    id: string,
+    revisionId: string,
+    reason: string,
+  ) => Promise<Reply>
 }
 
 export function createReplyApi(config: {
@@ -30,7 +48,9 @@ export function createReplyApi(config: {
   const { collectionUrl, itemBase } = config
   return {
     list: (query = {}) =>
-      unwrapResponse<ReplyListResult>(http.get(collectionUrl, { params: query })),
+      unwrapResponse<ReplyListResult>(
+        http.get(collectionUrl, { params: query }),
+      ),
     create: (payload) =>
       unwrapResponse<Reply>(http.post(collectionUrl, payload)),
     update: (id, payload) =>
@@ -41,10 +61,22 @@ export function createReplyApi(config: {
       ).then(() => undefined),
     restore: (id, reason) =>
       unwrapResponse<Reply>(http.post(`${itemBase}/${id}/restore`, { reason })),
-    revisions: (id) =>
-      unwrapResponse<{ items: ReplyRevision[] }>(
-        http.get(`${itemBase}/${id}/revisions`),
+    revisions: (id, page = 1) =>
+      unwrapResponse<{
+        items: ReplyRevisionMeta[]
+        total: number
+        page: number
+        pageSize: number
+      }>(
+        http.get(`${itemBase}/${id}/revisions`, {
+          params: { page, pageSize: 20 },
+        }),
       ),
+    revision: (id, revisionNo) =>
+      unwrapResponse<{ revision: ReplyRevision }>(
+        http.get(`${itemBase}/${id}/revisions/${revisionNo}`),
+      ),
+    get: (id) => unwrapResponse<Reply>(http.get(`${itemBase}/${id}`)),
     restoreRevision: (id, revisionId, reason) =>
       unwrapResponse<Reply>(
         http.post(`${itemBase}/${id}/revisions/${revisionId}/restore`, {

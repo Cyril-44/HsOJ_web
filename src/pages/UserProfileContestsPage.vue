@@ -11,7 +11,7 @@ import VerdictBadge from '../shared/components/VerdictBadge.vue'
 
 /** 个人主页比赛：服务端分别查询创建和参加的比赛并分页。 */
 const route = useRoute()
-const userId = computed(() => String(route.params.id ?? ''))
+const userId = computed(() => route.params.id === 'mine' ? auth.user?.id ?? '' : String(route.params.id ?? ''))
 const isSelf = computed(() => auth.user?.id === userId.value)
 
 const createdPager = useServerPagination<ContestRules>({

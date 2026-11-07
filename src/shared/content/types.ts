@@ -28,6 +28,8 @@ export type Reply = {
   createdAt: string
   updatedAt: string
   deletedAt?: string | null
+  childCount: number
+  parent?: Pick<Reply, 'id' | 'floor' | 'authorId' | 'authorDisplayName'>
 }
 
 export type ReplyRevision = {
@@ -40,6 +42,8 @@ export type ReplyRevision = {
   createdAt: string
 }
 
+export type ReplyRevisionMeta = Omit<ReplyRevision, 'body'>
+
 export type ReplyCreateRequest = {
   parentId?: string
   body: string
@@ -51,6 +55,7 @@ export type ReplyUpdateRequest = {
 }
 
 export type ReplyListQuery = {
+  view?: 'linear' | 'tree'
   q?: string
   sort?: 'floor' | 'createdAt'
   order?: 'asc' | 'desc'
@@ -58,9 +63,21 @@ export type ReplyListQuery = {
   parentId?: string
   limit?: number
   cursor?: string
+  page?: number
+  pageSize?: number
 }
 
 export type ReplyListResult = {
   items: Reply[]
   nextCursor?: string
+  total?: number
+  page?: number
+  pageSize?: number
+}
+
+export type ContentRevisionPage<T> = {
+  items: T[]
+  total: number
+  page: number
+  pageSize: number
 }

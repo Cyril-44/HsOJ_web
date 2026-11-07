@@ -367,6 +367,14 @@ try {
       loginUrl.searchParams.get('redirect') === '/settings'
     )
   })
+  await anonymousPage.goto(`${base}/workspace?path=folder#entry`)
+  await anonymousPage.waitForURL((url) => {
+    const loginUrl = new URL(url)
+    return (
+      loginUrl.pathname === '/login' &&
+      loginUrl.searchParams.get('redirect') === '/workspace?path=folder#entry'
+    )
+  })
   assert.equal(
     anonymousMocks.trace.filter((item) =>
       item.includes('/auth/profile/revisions'),
@@ -377,8 +385,9 @@ try {
 
   // A persisted token must hydrate before legacy personal aliases resolve.
   for (const [legacy, expected] of [
-    ['/settings', `/users/${ownId}/settings`],
-    ['/drive', `/users/${ownId}/drive`],
+    ['/settings', '/user/mine/settings'],
+    ['/drive', '/user/mine/drive'],
+    ['/workspace', '/user/mine/drive'],
   ]) {
     const directMocks = makeContextMocks({ authenticated: true })
     const directContext = await browser.newContext({
@@ -476,7 +485,7 @@ try {
   await accountButton.click()
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
-  await page.waitForURL(`**/users/${ownId}/profile`)
+  await page.waitForURL('**/user/mine/profile')
   assert.equal(
     await accountButton.getAttribute('aria-expanded'),
     'false',
@@ -484,10 +493,10 @@ try {
   )
 
   const destinations = [
-    ['个人中心', `/users/${ownId}/profile`],
-    ['我出的题目', `/users/${ownId}/problems`],
-    ['云盘', `/users/${ownId}/drive`],
-    ['安全/偏好设置', `/users/${ownId}/settings`],
+    ['个人中心', '/user/mine/profile'],
+    ['我出的题目', '/user/mine/problems'],
+    ['云盘', '/user/mine/drive'],
+    ['安全/偏好设置', '/user/mine/settings'],
   ]
   for (const [label, expected] of destinations) {
     await page.goto(`${base}/home`)
@@ -501,10 +510,16 @@ try {
     await page.goto(`${base}${legacy}`)
     await page.waitForURL(
       legacy === '/settings'
-        ? `**/users/${ownId}/settings`
-        : `**/users/${ownId}/drive`,
+        ? '**/user/mine/settings'
+        : '**/user/mine/drive',
     )
   }
+  await page.goto(
+    `${base}/users/${ownId}/settings?section=security#email`,
+  )
+  await page.waitForURL(
+    `**/user/mine/settings?section=security#email`,
+  )
 
   // A slow old profile response cannot overwrite a newer param-only user navigation.
   mocks.slowOtherProfile = true
@@ -513,7 +528,7 @@ try {
   await page.waitForURL(`**/users/${otherId}/profile`)
   await accountButton.click()
   await page.getByRole('menuitem', { name: '个人中心', exact: true }).click()
-  await page.waitForURL(`**/users/${ownId}/profile`)
+  await page.waitForURL('**/user/mine/profile')
   await page.waitForFunction(
     () =>
       document.querySelector('.profile-identity strong')?.textContent ===
@@ -570,20 +585,20 @@ try {
   )
 
   // Self profile retains all content and account navigation.
-  await page.goto(`${base}/users/${ownId}/profile`)
+  await page.goto(`${base}/user/mine/profile`)
   await page.getByRole('heading', { name: 'Ada Lovelace' }).waitFor()
   await page.waitForFunction(() => document.title.includes('Ada Lovelace'))
   const ownTabHrefs = await page
     .locator('.profile-tabs a')
     .evaluateAll((links) => links.map((link) => link.getAttribute('href')))
   assert.deepEqual(ownTabHrefs, [
-    `/users/${ownId}/profile`,
-    `/users/${ownId}/problems`,
-    `/users/${ownId}/discussions`,
-    `/users/${ownId}/contests`,
-    `/users/${ownId}/blogs`,
-    `/users/${ownId}/drive`,
-    `/users/${ownId}/settings`,
+    '/user/mine/profile',
+    '/user/mine/problems',
+    '/user/mine/discussions',
+    '/user/mine/contests',
+    '/user/mine/blogs',
+    '/user/mine/drive',
+    '/user/mine/settings',
   ])
   for (const path of ['problems', 'discussions', 'contests', 'blogs']) {
     const endpoint = {
@@ -594,8 +609,8 @@ try {
     }[path]
     const responseCount = path === 'contests' ? 2 : 1
     const responses = waitForListResponses(page, endpoint, responseCount)
-    await page.goto(`${base}/users/${ownId}/${path}`)
-    await page.waitForURL(`**/users/${ownId}/${path}`)
+    await page.goto(`${base}/user/mine/${path}`)
+    await page.waitForURL(`**/user/mine/${path}`)
     const listResponses = await responses
     assert(listResponses.every((response) => response.ok()))
     await page
@@ -619,7 +634,7 @@ try {
   ).length
   mocks.failProfileRead = true
   await page.goto(`${base}/settings`)
-  await page.waitForURL(`**/users/${ownId}/settings`)
+  await page.waitForURL('**/user/mine/settings')
   await page
     .getByRole('heading', { name: '安全/偏好设置', exact: true })
     .waitFor()

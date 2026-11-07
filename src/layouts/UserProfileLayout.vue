@@ -15,7 +15,7 @@ import { usePageTitle } from '../shared/navigation/usePageTitle'
 const route = useRoute()
 const auth = useAuthStore()
 
-const userId = computed(() => String(route.params.id ?? ''))
+const userId = computed(() => route.params.id === 'mine' ? auth.user?.id ?? '' : String(route.params.id ?? ''))
 const isSelf = computed(() => auth.user?.id === userId.value)
 
 const profile = ref<PublicProfile | null>(null)
@@ -39,7 +39,7 @@ const tabs = computed(() => {
 })
 
 function tabTo(path: string): string {
-  return `/users/${userId.value}/${path}`
+  return isSelf.value ? `/user/mine/${path}` : `/users/${userId.value}/${path}`
 }
 
 function onProfileLoaded(nextProfile: PublicProfile) {

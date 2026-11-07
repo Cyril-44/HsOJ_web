@@ -14,7 +14,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 const route = useRoute()
 const auth = useAuthStore()
 
-const userId = computed(() => String(route.params.id ?? ''))
+const userId = computed(() => route.params.id === 'mine' ? auth.user?.id ?? '' : String(route.params.id ?? ''))
 const isSelf = computed(() => auth.user?.id === userId.value)
 
 const errorMessage = useNotificationMessage('error')

@@ -51,6 +51,14 @@ export type DiscussionRevision = {
   createdAt: string
 }
 
+export type DiscussionRevisionMeta = Omit<DiscussionRevision, 'body'>
+export type DiscussionRevisionPage = {
+  items: DiscussionRevisionMeta[]
+  total: number
+  page: number
+  pageSize: number
+}
+
 export type DiscussionListQuery = {
   page?: number
   pageSize?: number

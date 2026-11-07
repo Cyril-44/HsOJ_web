@@ -14,7 +14,7 @@ const auth = useAuthStore()
 const emit = defineEmits<{
   (event: 'profile-loaded', profile: PublicProfile): void
 }>()
-const userId = computed(() => String(route.params.id ?? ''))
+const userId = computed(() => route.params.id === 'mine' ? auth.user?.id ?? '' : String(route.params.id ?? ''))
 const isSelf = computed(() => userId.value === auth.user?.id)
 const profile = ref<PublicProfile | null>(null)
 const isLoading = ref(true)

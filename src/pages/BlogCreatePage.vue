@@ -53,10 +53,15 @@ async function createPost() {
 </script>
 <template>
   <section class="page">
-    <RouterLink class="back-link" :to="domainPath('/blogs')">
-      ← {{ $t('blog.title') }}
-    </RouterLink>
-    <h1>{{ $t('blog.newPost') }}</h1>
+    <div class="content-actionbar">
+      <span class="content-tabs"
+        ><RouterLink :to="domainPath('/blogs')">{{
+          $t('blog.title')
+        }}</RouterLink
+        ><span aria-hidden="true">/</span
+        ><strong>{{ $t('blog.newPost') }}</strong></span
+      >
+    </div>
     <PermissionGuard permission="blog.create">
       <form class="card blog-new-form" @submit.prevent="createPost">
         <!-- 归属说明：可见性由创建上下文的域决定，不可选择 -->
@@ -100,6 +105,20 @@ form {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.content-actionbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+.content-tabs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
 }
 label {
   display: flex;

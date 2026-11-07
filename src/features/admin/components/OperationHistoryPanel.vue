@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import ReasonAction from '../../../shared/components/ReasonAction.vue'
 import PaginationBar from '../../../shared/components/PaginationBar.vue'
@@ -13,6 +14,8 @@ import AdminLogFilters from './AdminLogFilters.vue'
 import AdminLogTable from './AdminLogTable.vue'
 
 const emit = defineEmits<{ restored: [] }>()
+const route = useRoute()
+const router = useRouter()
 const { t } = useI18n()
 const restoring = ref(false)
 const error = useNotificationMessage('error')
@@ -23,6 +26,7 @@ const availableActions = ref<LogActionOption[]>([])
 const { page, total, items, isLoading, hasError, pageCount, load, go } =
   useServerPagination<AdminOperation>({
     kind: 'users',
+    urlSync: { route, router, key: 'operationsPage' },
     fetchPage: (page, pageSize) =>
       adminLogApi
         .operations({ ...filters.value, page, pageSize })

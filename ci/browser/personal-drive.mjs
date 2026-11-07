@@ -766,9 +766,9 @@ try {
     await shareDialog.getByText('密码不会保存或再次显示，请妥善保管。').count(),
   )
   await shareDialog
-    .getByRole('button', { name: '关闭' })
+    .getByRole('button', { name: '关闭', exact: true })
     .click()
-    .catch(() => {})
+  await shareDialog.waitFor({ state: 'detached' })
   await row('victim.txt').click({ button: 'right' })
   await page.getByRole('menuitem', { name: '删除', exact: true }).click()
   listing = waitForListing()
@@ -990,7 +990,54 @@ try {
   const pinnedRow = shareDialog
     .locator('.drive-share-list li')
     .filter({ hasText: 'victim.txt' })
+  await pinnedRow
+    .getByRole('button', { name: '复制链接', exact: true })
+    .click()
+  const toast = page
+    .locator('.notification-success')
+    .filter({ hasText: '分享链接已复制' })
+    .last()
+  await toast.waitFor()
+  const waitForSettledToast = () => page.waitForFunction(() => {
+    const toast = document.querySelector('.notification-success')
+    if (!toast) return false
+    const style = getComputedStyle(toast)
+    const settledTransform = style.transform === 'none' || style.transform === 'matrix(1, 0, 0, 1, 0, 0)'
+    return style.opacity === '1' && settledTransform && !toast.classList.contains('notice-enter-active')
+  })
+  const assertToastForeground = async (label) => {
+    const hit = await toast.evaluate((element) => {
+      const rect = element.getBoundingClientRect()
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      const ancestors = []
+      for (let node = element; node instanceof HTMLElement; node = node.parentElement) {
+        const style = getComputedStyle(node)
+        ancestors.push({ tag: node.tagName, className: node.className, opacity: Number(style.opacity), filter: style.filter })
+      }
+      return {
+        contains: Boolean(hit && element.contains(hit)),
+        hit: hit?.outerHTML.slice(0, 300),
+        ancestors,
+        dialogs: [...document.querySelectorAll('dialog[open]')].map((item) => item.className),
+      }
+    })
+    assert.equal(
+      hit.contains,
+      true,
+      `notification should receive pointer hits ${label}: ${JSON.stringify(hit)}`,
+    )
+    assert(hit.ancestors.every((item) => item.opacity >= 0.999), `notification should not be dimmed ${label}: ${JSON.stringify(hit.ancestors)}`)
+    assert(hit.ancestors.every((item) => !/blur\(/i.test(item.filter)), `notification should not be blurred ${label}: ${JSON.stringify(hit.ancestors)}`)
+  }
+  await waitForSettledToast()
+  await assertToastForeground('above the share dialog')
+  await page.screenshot({ path: '/tmp/hsoj-toast-share-viewport.png', animations: 'disabled' })
   await pinnedRow.getByRole('button', { name: '撤销', exact: true }).click()
+  await page.locator('.confirm-dialog[open]').waitFor()
+  await waitForSettledToast()
+  await assertToastForeground('above a nested confirmation dialog')
+  await page.screenshot({ path: '/tmp/hsoj-toast-confirm-viewport.png', animations: 'disabled' })
+  await toast.getByRole('button', { name: '关闭消息', exact: true }).click()
   await page
     .locator('.confirm-dialog[open]')
     .getByRole('button', { name: '撤销', exact: true })
@@ -1007,7 +1054,7 @@ try {
     .click()
   assert.equal(shares[0].revoked, false, 'share state can be re-enabled')
   await shareDialog
-    .getByRole('button', { name: '关闭' })
+    .getByRole('button', { name: '关闭', exact: true })
     .click()
     .catch(() => {})
 

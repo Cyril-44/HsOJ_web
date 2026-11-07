@@ -8,6 +8,7 @@ import type {
   DiscussionLockRequest,
   DiscussionPinRequest,
   DiscussionRevision,
+  DiscussionRevisionPage,
   DiscussionUpdateRequest,
 } from './types'
 import type { ModerationRequest } from '../../shared/content/types'
@@ -44,8 +45,22 @@ export const discussionApi = {
     ),
 
   revisions: (id: string) =>
-    unwrapResponse<{ items: DiscussionRevision[] }>(
-      http.get(`/discussions/${id}/revisions`),
+    unwrapResponse<DiscussionRevisionPage>(
+      http.get(`/discussions/${id}/revisions`, {
+        params: { page: 1, pageSize: 20 },
+      }),
+    ),
+
+  revisionsPage: (id: string, page: number) =>
+    unwrapResponse<DiscussionRevisionPage>(
+      http.get(`/discussions/${id}/revisions`, {
+        params: { page, pageSize: 20 },
+      }),
+    ),
+
+  revision: (id: string, revisionNo: number) =>
+    unwrapResponse<{ revision: DiscussionRevision }>(
+      http.get(`/discussions/${id}/revisions/${revisionNo}`),
     ),
 
   restoreRevision: (id: string, revisionId: string, reason: string) =>

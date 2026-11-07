@@ -54,6 +54,14 @@ export type PostRevision = {
   createdAt: string
 }
 
+export type PostRevisionMeta = Omit<PostRevision, 'body'>
+export type PostRevisionPage = {
+  items: PostRevisionMeta[]
+  total: number
+  page: number
+  pageSize: number
+}
+
 export type PostListQuery = {
   page?: number
   pageSize?: number

@@ -124,30 +124,32 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'users.title', authRequired: true },
       },
       {
+        path: 'user/:id(mine)',
+        component: UserProfileLayout,
+        children: [
+          { path: '', redirect: '/user/mine/profile' },
+          { path: 'profile', component: PublicProfilePage, meta: { title: 'profile.public', authRequired: true } },
+          { path: 'problems', component: UserProfileProblemsPage, meta: { title: 'profile.tabs.problems', authRequired: true, ownOnly: true } },
+          { path: 'discussions', component: UserProfileDiscussionsPage, meta: { title: 'profile.tabs.discussions', authRequired: true, ownOnly: true } },
+          { path: 'contests', component: UserProfileContestsPage, meta: { title: 'profile.tabs.contests', authRequired: true, ownOnly: true } },
+          { path: 'blogs', component: UserProfileBlogsPage, meta: { title: 'profile.tabs.blogs', authRequired: true, ownOnly: true } },
+          { path: 'drive', component: DrivePage, meta: { title: 'drive.title', authRequired: true, ownOnly: true } },
+          { path: 'settings', component: SettingsPage, meta: { title: 'profile.tabs.settings', authRequired: true, ownOnly: true } },
+        ],
+      },
+      {
         path: 'workspace',
         component: DrivePage,
-        beforeEnter: () => {
-          const auth = useAuthStore()
-          return auth.user ? `/users/${auth.user.id}/drive` : '/login'
-        },
         meta: { title: 'nav.workspace', authRequired: true },
       },
       {
         path: 'drive',
         component: DrivePage,
-        beforeEnter: () => {
-          const auth = useAuthStore()
-          return auth.user ? `/users/${auth.user.id}/drive` : '/login'
-        },
         meta: { title: 'drive.title', authRequired: true },
       },
       {
         path: 'settings',
         component: SettingsPage,
-        beforeEnter: () => {
-          const auth = useAuthStore()
-          return auth.user ? `/users/${auth.user.id}/settings` : '/login'
-        },
         meta: { title: 'nav.settings', authRequired: true },
       },
       {
@@ -326,9 +328,17 @@ router.beforeEach(async (to) => {
     const routeUserId = Array.isArray(to.params.id)
       ? to.params.id[0]
       : to.params.id
+    if (routeUserId === 'mine') return true
     if (typeof routeUserId === 'string' && routeUserId !== auth.user?.id) {
       return { path: `/users/${routeUserId}/profile` }
     }
+  }
+  const legacyOwnMatch = to.path.match(/^\/users\/([^/]+)\/(profile|problems|discussions|contests|blogs|drive|settings)$/)
+  if (legacyOwnMatch && legacyOwnMatch[1] === auth.user?.id) {
+    return { path: `/user/mine/${legacyOwnMatch[2]}`, query: to.query, hash: to.hash, replace: true }
+  }
+  if (to.path === '/workspace' || to.path === '/drive' || to.path === '/settings') {
+    return { path: to.path === '/settings' ? '/user/mine/settings' : '/user/mine/drive', query: to.query, hash: to.hash, replace: true }
   }
   return true
 })

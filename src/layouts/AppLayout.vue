@@ -29,6 +29,7 @@ interface NavItem {
     | 'workspace'
     | 'settings'
     | 'admin'
+    | 'pastebin'
 }
 
 const auth = useAuthStore()
@@ -41,7 +42,7 @@ const navigationLinks = computed<NavItem[]>(() => {
     { label: 'nav.contests', path: '/contests', icon: 'contests' },
     { label: 'nav.discussions', path: '/discussions', icon: 'discussions' },
     { label: 'nav.blogs', path: '/blogs', icon: 'blogs' },
-    { label: 'nav.pastebin', path: '/pastebin', icon: 'blogs' },
+    { label: 'nav.pastebin', path: '/pastebin', icon: 'pastebin' },
     { label: 'nav.users', path: '/users', icon: 'personal' },
     { label: 'nav.teams', path: '/teams', icon: 'teams' },
   ]
@@ -102,7 +103,7 @@ function selectAccountAction(key: string | number) {
     key === 'drive' ||
     key === 'settings'
   ) {
-    void router.push(`/users/${userId}/${key}`)
+    void router.push(`/user/mine/${key}`)
   }
 }
 
@@ -509,6 +510,21 @@ async function logout() {
               </svg>
 
               <!-- 6. 我的创作（个人域）图标 -->
+              <svg
+                v-else-if="item.icon === 'pastebin'"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="8" y="8" width="13" height="13" rx="2" />
+                <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" />
+              </svg>
+
               <svg
                 v-else-if="item.icon === 'personal'"
                 width="18"

@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import SubmissionSortControls, {
   type SortRule,
 } from '../features/submission/components/SubmissionSortControls.vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
 import { useDomain } from '../shared/domain/useDomain'
@@ -18,6 +18,7 @@ import SearchPanel from '../shared/components/SearchPanel.vue'
  * 团队域下额外提供「本团队」过滤（teamId）。
  */
 const route = useRoute()
+const router = useRouter()
 const { domainPath, domainId, kind } = useDomain()
 
 const slug = computed(() => String(route.params.slug ?? ''))
@@ -51,6 +52,7 @@ const {
   go,
 } = useServerPagination<SubmissionView>({
   kind: 'submissions',
+  urlSync: { route, router },
   fetchPage: (target, size) =>
     submissionApi.listPaged({
       problemSlug: slug.value,
@@ -76,7 +78,7 @@ function reloadSearch() {
 }
 
 watch([sorting, slug], reloadSearch)
-onMounted(() => load(1))
+onMounted(() => load())
 </script>
 
 <template>
