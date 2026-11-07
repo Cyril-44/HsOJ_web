@@ -192,7 +192,13 @@ try {
     if (!url.pathname.startsWith('/api/')) return route.continue()
     const path = url.pathname.replace(/^\/api/, '')
     const method = request.method()
-    apiTrace.push({ path, method })
+    apiTrace.push({ path, method, query: url.searchParams.toString() })
+    if (path.startsWith('/uploads/') && path.endsWith('/events'))
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: 'event: stream.open\ndata: {}\n\n',
+      })
     if (path === '/auth/me') return envelope(route, user)
     if (path === '/auth/refresh')
       return envelope(route, { user, accessToken: token })
@@ -696,13 +702,18 @@ try {
   holdLinkImport = true
   await popover.getByRole('button', { name: '提交', exact: true }).click()
   await linkStarted
-  await popover.locator('progress:not([value])').waitFor()
-  assert.equal(
-    await popover
-      .getByRole('button', { name: '正在从链接导入…', exact: true })
-      .count(),
-    1,
+  const streamIndex = apiTrace.findIndex(
+    (item) => item.path.startsWith('/uploads/') && item.path.endsWith('/events'),
   )
+  const linkPostIndex = apiTrace.findIndex(
+    (item) =>
+      item.path === '/drives/me/entries' &&
+      item.method === 'POST' &&
+      item.query.startsWith('uploadId='),
+  )
+  assert(streamIndex >= 0 && streamIndex < linkPostIndex)
+  await popover.waitFor({ state: 'detached' })
+  await page.getByRole('complementary', { name: '后台上传' }).waitFor()
   listing = waitForListing()
   resolveLinkImport()
   await listing

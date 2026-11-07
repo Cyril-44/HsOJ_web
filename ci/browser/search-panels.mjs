@@ -166,6 +166,7 @@ const browser = await chromium.launch({ headless: true })
 try {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
+    timezoneId: 'Asia/Shanghai',
   })
   await context.addInitScript((token) => {
     localStorage.setItem('oj.accessToken', token)
@@ -247,10 +248,13 @@ try {
       .getByText('我的剪贴板', { exact: true })
       .click()
   }
-  const assertGeometry = async (panel, { checkAboveControl = false } = {}) => {
+  const assertGeometry = async (
+    panel,
+    { checkAboveControl = false, dualFields = false } = {},
+  ) => {
     const input = panel.locator('.search-row input[type="search"]')
     const button = panel.locator('.search-row button[type="submit"]')
-    const inputBox = await input.boundingBox()
+    const inputBox = await input.first().boundingBox()
     const buttonBox = await button.boundingBox()
     const rowBox = await panel.locator('.search-row').boundingBox()
     const panelBox = await panel.boundingBox()
@@ -259,10 +263,20 @@ try {
       inputBox.height <= 38 && Math.abs(inputBox.y - buttonBox.y) < 1,
       'search controls should share a compact row',
     )
-    assert(
-      Math.abs(inputBox.x + inputBox.width - buttonBox.x) < 1,
-      'search input and button should be joined',
-    )
+    if (dualFields) {
+      const fields = panel.locator('.submission-search-fields input')
+      assert.equal(await fields.count(), 2)
+      const first = await fields.nth(0).boundingBox()
+      const second = await fields.nth(1).boundingBox()
+      assert(first && second)
+      assert(Math.abs(first.width - second.width) < 2, 'submission search inputs should have equal width')
+      assert(await panel.locator('.submission-search-divider').count() === 1, 'submission fields have a visible separator')
+    } else {
+      assert(
+        Math.abs(inputBox.x + inputBox.width - buttonBox.x) < 1,
+        'search input and button should be joined',
+      )
+    }
     assert(
       rowBox.width >= panelBox.width - 36,
       'main search row should span the panel',
@@ -302,18 +316,27 @@ try {
     mainValue,
     mainParam = 'q',
     extraValue,
+    dates,
     expected,
   }) => {
-    const input = panel.locator('.search-row input[type="search"]')
+    const input = panel.locator('.search-row input[type="search"]').first()
     const before = reads.filter(
       (item) => item.path === path && item.params[mainParam] === mainValue,
     ).length
     const response = waitForQuery(path, expected)
     await input.fill(mainValue)
-    if (extraValue)
-      await panel
-        .locator('.additional-filters input[type="search"]')
-        .fill(extraValue)
+    if (extraValue) {
+      const submissionFields = panel.locator('.submission-search-fields input[type="search"]')
+      if (await submissionFields.count())
+        await submissionFields.nth(1).fill(extraValue)
+      else
+        await panel.locator('.additional-filters input[type="search"]').fill(extraValue)
+    }
+    if (dates) {
+      const dateInputs = panel.locator('.additional-filters input[type="date"]')
+      await dateInputs.nth(0).fill(dates.from)
+      await dateInputs.nth(1).fill(dates.through)
+    }
     await panel.locator('.search-row button[type="submit"]').click()
     await response
     await page.waitForTimeout(400)
@@ -352,6 +375,18 @@ try {
     const panel = page.locator('form.search-panel')
     await panel.waitFor()
     if (rowSelector) await page.locator(rowSelector).first().waitFor()
+    const directoryPanels = page.locator('.directory-panel')
+    if (await directoryPanels.count()) {
+      assert.equal(await directoryPanels.count(), 1, 'directory page has one joined panel')
+    }
+    if (rowSelector && await directoryPanels.count()) {
+      assert(
+        await page.locator(rowSelector).first().evaluate((element) =>
+          Boolean(element.closest('.directory-panel__body')),
+        ),
+        'directory results belong to the shared panel body',
+      )
+    }
     return panel
   }
 
@@ -397,8 +432,27 @@ try {
     path: '/posts',
     panel,
     mainValue: 'blog-query',
-    expected: { q: 'blog-query', visibility: 'private', page: '1' },
+    dates: { from: '2026-11-01', through: '2026-11-03' },
+    expected: {
+      q: 'blog-query',
+      visibility: 'private',
+      createdFrom: '2026-10-31T16:00:00.000Z',
+      createdBefore: '2026-11-03T16:00:00.000Z',
+      page: '1',
+    },
   })
+  const blogDateInputs = panel.locator('.additional-filters input[type="date"]')
+  const blogReadsBeforeInvalid = reads.filter((item) => item.path === '/posts').length
+  await blogDateInputs.nth(0).fill('2026-11-05')
+  await blogDateInputs.nth(1).fill('2026-11-04')
+  await panel.locator('.search-row button[type="submit"]').click()
+  await page.getByRole('alert').getByText('开始日期不能晚于结束日期。').waitFor()
+  await page.waitForTimeout(350)
+  assert.equal(
+    reads.filter((item) => item.path === '/posts').length,
+    blogReadsBeforeInvalid,
+    'invalid blog date range does not issue a request',
+  )
   await assertMobileFit()
 
   panel = await open('/discussions', '/discussions', '.discussion-row')
@@ -420,8 +474,23 @@ try {
       sort: 'updatedAt',
       order: 'asc',
       page: '1',
+      createdFrom: '2026-10-31T16:00:00.000Z',
+      createdBefore: '2026-11-02T16:00:00.000Z',
     },
+    dates: { from: '2026-11-01', through: '2026-11-02' },
   })
+  const discussionDateInputs = panel.locator('.additional-filters input[type="date"]')
+  const discussionReadsBeforeInvalid = reads.filter((item) => item.path === '/discussions').length
+  await discussionDateInputs.nth(0).fill('2026-11-05')
+  await discussionDateInputs.nth(1).fill('2026-11-04')
+  await panel.locator('.search-row button[type="submit"]').click()
+  await page.getByRole('alert').getByText('开始日期不能晚于结束日期。').waitFor()
+  await page.waitForTimeout(350)
+  assert.equal(
+    reads.filter((item) => item.path === '/discussions').length,
+    discussionReadsBeforeInvalid,
+    'invalid discussion date range does not issue a request',
+  )
   await assertMobileFit()
 
   panel = await open('/contests', '/contests', '.contest-card')
@@ -476,6 +545,7 @@ try {
   await assertMobileFit()
 
   panel = await open('/submissions', '/submissions', '.submission-row')
+  await assertGeometry(panel, { dualFields: true })
   await goToSecondPage('/submissions')
   await submitSearch({
     path: '/submissions',

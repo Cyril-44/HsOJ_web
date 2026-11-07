@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ProblemEditorSession } from './editor-session'
-const requests = vi.hoisted(() => ({ patch: vi.fn(), post: vi.fn() }))
+const requests = vi.hoisted(() => ({
+  patch: vi.fn(),
+  post: vi.fn(),
+  get: vi.fn(),
+}))
 vi.mock('../../shared/api/http', () => ({
   http: requests,
   unwrapResponse: (value: unknown) => value,
@@ -136,5 +140,38 @@ describe('one whole-problem save queue', () => {
     expect(session.version.value).toBe(20)
     expect(accept).not.toHaveBeenCalled()
     session.dispose()
+  })
+  it('pins queued file writes to their slug after navigation without acknowledging a detached editor', async () => {
+    const session = new ProblemEditorSession()
+    session.reset('old-problem', 4)
+    session.reset('new-problem', 12)
+    requests.get.mockResolvedValueOnce({
+      currentRevision: { revisionNo: 21 },
+    })
+    let headers: Record<string, string> | undefined
+    await session.fileWriteFor('old-problem', async (value, acknowledge) => {
+      headers = value
+      acknowledge(22)
+      return 'saved'
+    })
+    expect(requests.get).toHaveBeenCalledWith('/problems/old-problem/editor')
+    expect(headers?.['If-Match']).toBe('"21"')
+    expect(session.version.value).toBe(12)
+    session.dispose()
+  })
+  it('continues an accepted file write after the editor detaches', async () => {
+    const session = new ProblemEditorSession()
+    session.reset('task', 4)
+    session.dispose()
+    requests.get.mockResolvedValueOnce({
+      currentRevision: { revisionNo: 9 },
+    })
+    let headers: Record<string, string> | undefined
+    await session.fileWriteFor('task', async (value) => {
+      headers = value
+      return 'saved'
+    })
+    expect(headers?.['If-Match']).toBe('"9"')
+    expect(session.version.value).toBe(4)
   })
 })

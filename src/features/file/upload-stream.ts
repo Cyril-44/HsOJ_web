@@ -1,0 +1,113 @@
+import { apiBaseUrl, getValidAccessToken } from '../../shared/api/http'
+export type UploadProgressEvent = {
+  phase: 'downloading' | 'saving' | 'committing'
+  fileIndex?: number
+  fileCount?: number
+  bytes?: number
+  totalBytes?: number
+}
+export type UploadClientProgressEvent =
+  | UploadProgressEvent
+  | {
+      phase: 'uploading'
+      fileIndex?: number
+      fileCount?: number
+      bytes?: number
+      totalBytes?: number
+    }
+export async function openUploadStream(
+  uploadId: string,
+  onProgress: (event: UploadProgressEvent) => void,
+  signal?: AbortSignal,
+  onDisconnect?: () => void,
+) {
+  signal?.throwIfAborted()
+  const token = await getValidAccessToken()
+  if (!token) throw new Error('Login is required')
+  signal?.throwIfAborted()
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  signal?.addEventListener('abort', abort, { once: true })
+  if (signal?.aborted) abort()
+  const timer = setTimeout(abort, 10_000)
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  try {
+    const response = await fetch(
+      `${apiBaseUrl}/uploads/${encodeURIComponent(uploadId)}/events`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'text/event-stream',
+        },
+        credentials: 'include',
+        cache: 'no-store',
+        signal: controller.signal,
+      },
+    )
+    if (
+      !response.ok ||
+      !response.body ||
+      !response.headers
+        .get('content-type')
+        ?.toLowerCase()
+        .includes('text/event-stream')
+    )
+      throw new Error(`Upload progress stream failed (${response.status})`)
+    reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let opened = false
+    await new Promise<void>((resolve, reject) => {
+      const consume = async () => {
+        try {
+          while (!controller.signal.aborted) {
+            const { value, done } = await reader!.read()
+            if (done)
+              throw new Error(
+                'Upload progress stream closed before subscription',
+              )
+            buffer += decoder.decode(value, { stream: true })
+            buffer = buffer.replace(/\r\n/g, '\n')
+            let boundary = buffer.indexOf('\n\n')
+            while (boundary >= 0) {
+              const block = buffer.slice(0, boundary)
+              buffer = buffer.slice(boundary + 2)
+              const event = block.match(/^event:\s*(.+)$/m)?.[1]
+              const data = block.match(/^data:\s*(.*)$/m)?.[1] ?? '{}'
+              if (event === 'stream.open') {
+                opened = true
+                clearTimeout(timer)
+                resolve()
+              }
+              if (event === 'upload.progress') {
+                try {
+                  onProgress(JSON.parse(data) as UploadProgressEvent)
+                } catch {
+                  /* Ignore malformed events. */
+                }
+              }
+              boundary = buffer.indexOf('\n\n')
+            }
+          }
+          if (!controller.signal.aborted)
+            reject(new Error('Upload progress stream closed'))
+        } catch (error) {
+          if (opened && !signal?.aborted) onDisconnect?.()
+          else reject(error)
+        }
+      }
+      void consume()
+    })
+    return () => {
+      controller.abort()
+      signal?.removeEventListener('abort', abort)
+      if (reader) void reader.cancel().catch(() => undefined)
+    }
+  } catch (error) {
+    clearTimeout(timer)
+    controller.abort()
+    if (reader) void reader.cancel().catch(() => undefined)
+    signal?.removeEventListener('abort', abort)
+    throw error
+  }
+}

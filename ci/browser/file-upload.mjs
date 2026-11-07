@@ -249,24 +249,33 @@ try {
   assert.equal(uploads.length, 0, 'selection must wait for submit')
   const initialLists = fileLists
   await control.locator('.upload-submit').click()
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.upload-queue [data-state=failed]').length ===
-      3,
-  )
-  assert.equal(await control.locator('[data-state=uploaded]').count(), 0)
+  await page
+    .locator('aside.upload-queue li')
+    .filter({ hasText: 'one.in' })
+    .getByText(/存储服务异常/)
+    .waitFor()
+  assert.equal(await control.locator('.upload-queue li').count(), 0)
+  assert.equal(await control.locator('.upload-method').isEnabled(), true)
   assert.deepEqual(uploads, [['one.in', 'two.in', 'three.in']])
   assert.equal(
     fileLists,
     initialLists,
     'an atomic failure publishes nothing and needs no refresh',
   )
-  await control.locator('.upload-submit').click()
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.upload-queue [data-state=uploaded]')
-        .length === 3,
+  await input.setInputFiles(
+    ['one.in', 'two.in', 'three.in'].map((name) => ({
+      name,
+      mimeType: 'text/plain',
+      buffer: Buffer.from('x'),
+    })),
   )
+  await control.locator('.upload-submit').click()
+  await panel.locator('[data-file-path="one.in"]').waitFor()
+  await page
+    .locator('aside.upload-queue li')
+    .filter({ hasText: 'one.in' })
+    .getByText('已完成', { exact: true })
+    .waitFor()
   assert.deepEqual(
     uploads[1],
     ['one.in', 'two.in', 'three.in'],
@@ -277,10 +286,10 @@ try {
     initialLists + 1,
     'one refresh after the complete batch',
   )
-  assert.equal(
+  assert.notEqual(
     operationIds[0],
     operationIds[1],
-    'retries keep the logical upload operation',
+    'a manually reselected upload gets a fresh operation key',
   )
   assert(await control.locator('.upload-submit').isDisabled())
 
@@ -291,10 +300,19 @@ try {
     buffer: Buffer.from('x'),
   })
   await control.locator('.upload-submit').click()
-  await control.locator('[data-state=failed]').waitFor()
+  await page
+    .locator('aside.upload-queue li')
+    .filter({ hasText: 'retry.in' })
+    .getByText(/Request too large|请求体过大|文件过大/)
+    .waitFor()
   assert(!(await control.innerText()).includes('Unexpected token'))
+  await input.setInputFiles({
+    name: 'retry.in',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('x'),
+  })
   await control.locator('.upload-submit').click()
-  await control.locator('[data-state=uploaded]').waitFor()
+  await panel.locator('[data-file-path="retry.in"]').waitFor()
   assert.equal(files.filter((file) => file.path === 'retry.in').length, 1)
 
   // The shared table preserves modifier selection, clipboard intent and the
@@ -530,11 +548,11 @@ try {
     })),
   )
   await control.locator('.upload-submit').click()
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.upload-queue [data-state=uploaded]')
-        .length === 501,
-  )
+  await page
+    .locator('aside.upload-queue li')
+    .filter({ hasText: 'bulk-0.in' })
+    .getByText('已完成', { exact: true })
+    .waitFor()
   assert.equal(uploads.length, batchStart + 2)
   assert.deepEqual(
     uploads.slice(batchStart).map((batch) => batch.length),

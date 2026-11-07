@@ -9,6 +9,11 @@ import { recaptchaHeaders } from '../../shared/api/recaptcha'
 import { resolveRecaptchaPolicy } from '../../shared/domain/recaptcha-settings'
 import { responseData } from '../../shared/api/response'
 import {
+  openUploadStream,
+  type UploadClientProgressEvent,
+  type UploadProgressEvent,
+} from '../file/upload-stream'
+import {
   FileRequestError,
   fileJson,
   fileRequest,
@@ -32,6 +37,7 @@ const DRIVE_HISTORY = '/drives/me/history'
 const DRIVE_SHARES = '/drives/me/shares'
 
 export type DriveUploadPayload = {
+  uploadId?: string
   expectedRevision: number
   directory: string
   operationId?: string
@@ -76,7 +82,11 @@ export const driveApi = {
     unwrapResponse<DriveListResult>(http.get(DRIVE_ENTRIES, { params: query })),
 
   /** One JSON request for links and plaintext files; the server commits it atomically. */
-  upload: (payload: DriveUploadPayload) => {
+  upload: async (
+    payload: DriveUploadPayload,
+    onProgress: (event: UploadClientProgressEvent) => void = () => undefined,
+    signal?: AbortSignal,
+  ) => {
     validateUpload(payload)
     const operationId = payload.operationId ?? createIdempotencyKey()
     const files = [
@@ -93,23 +103,51 @@ export const driveApi = {
     }
     if (files.length) json.files = files
     if (payload.urls?.length) json.urls = payload.urls
-    return fileJson<DriveUploadResult>(DRIVE_ENTRIES, {
-      method: 'POST',
-      payload: json,
-      action: 'file_write',
-      timeoutMs: payload.urls?.length ? 330_000 : undefined,
-    })
+    let closeStream: (() => void) | undefined
+    let streamPhase: UploadProgressEvent['phase'] = 'downloading'
+    if (payload.urls?.length && payload.uploadId) {
+      try {
+        closeStream = await openUploadStream(
+          payload.uploadId,
+          (event) => {
+            streamPhase = event.phase
+            onProgress(event)
+          },
+          signal,
+          () => onProgress({ phase: streamPhase }),
+        )
+      } catch {
+        signal?.throwIfAborted()
+        onProgress({ phase: 'downloading' })
+      }
+    } else if (!payload.urls?.length) onProgress({ phase: 'saving' })
+    try {
+      signal?.throwIfAborted()
+      return await fileJson<DriveUploadResult>(
+        `${DRIVE_ENTRIES}${payload.urls?.length && payload.uploadId ? `?uploadId=${encodeURIComponent(payload.uploadId)}` : ''}`,
+        {
+          method: 'POST',
+          payload: json,
+          action: 'file_write',
+          timeoutMs: payload.urls?.length ? 330_000 : undefined,
+        },
+      )
+    } finally {
+      closeStream?.()
+    }
   },
 
   /** A direct multi-file/folder batch uses one CAPTCHA and one operation id. */
-  uploadMultipart: (
+  uploadMultipart: async (
     payload: {
       expectedRevision: number
       directory: string
       operationId?: string
+      uploadId?: string
       files: Array<{ file: File; relativePath?: string }>
     },
-    onProgress?: (percent: number) => void,
+    onProgress?: (percent: number | UploadClientProgressEvent) => void,
+    signal?: AbortSignal,
   ) => {
     const operationId = payload.operationId ?? createIdempotencyKey()
     const form = new FormData()
@@ -125,11 +163,16 @@ export const driveApi = {
       )
       form.append('files', file, file.name)
     }
+    signal?.throwIfAborted()
     return multipartJson<DriveUploadResult>(
       DRIVE_ENTRIES,
       form,
-      onProgress,
+      (percent) => onProgress?.(percent),
       'file_write',
+      {
+        onProgressDetails: (bytes, totalBytes) =>
+          onProgress?.({ phase: 'uploading', bytes, totalBytes }),
+      },
     )
   },
 

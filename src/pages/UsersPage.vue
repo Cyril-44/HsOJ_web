@@ -8,6 +8,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
+import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
 
 /** 用户目录：服务端昵称/签名搜索与分页，只展示公开只读字段。 */
 const errorMessage = useNotificationMessage('error')
@@ -66,7 +67,9 @@ onMounted(load)
       </div>
     </div>
 
-    <SearchPanel class="user-filters" @submit="load">
+    <DirectoryPanel>
+      <template #filters>
+        <SearchPanel embedded class="user-filters" @submit="load">
       <template #search>
         <input
           v-model="keyword"
@@ -82,6 +85,7 @@ onMounted(load)
         </button>
       </template>
     </SearchPanel>
+      </template>
 
     <div
       v-if="isLoading"
@@ -149,6 +153,7 @@ onMounted(load)
         @update:page="go"
       />
     </template>
+      </DirectoryPanel>
   </section>
 </template>
 

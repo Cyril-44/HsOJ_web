@@ -66,10 +66,23 @@ const entries = Array.from({ length: 25 }, (_, n) => ({
   reason: `Batch ${n + 1}`,
   createdAt: new Date().toISOString(),
 }))
-const head = 4
+let head = 4
+let serial = 2000
+let currentFiles = []
+let historyItems = entries
+let holdUpload = false
+let startUploadResolve
+const uploadStarted = new Promise((resolve) => {
+  startUploadResolve = resolve
+})
+let releaseUpload
+const uploadGate = new Promise((resolve) => {
+  releaseUpload = resolve
+})
 const writes = []
 const reads = []
 const errors = []
+const apiTrace = []
 const browser = await chromium.launch({ headless: true })
 try {
   const context = await browser.newContext({
@@ -86,6 +99,13 @@ try {
     if (!url.pathname.startsWith('/api/')) return route.continue()
     const path = url.pathname.slice(4)
     const method = request.method()
+    apiTrace.push({ path, method, query: url.searchParams.toString() })
+    if (path.startsWith('/uploads/') && path.endsWith('/events'))
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: 'event: stream.open\ndata: {}\n\n',
+      })
     if (method === 'GET')
       reads.push({ path, source: url.searchParams.get('source') })
     let data = { items: [] }
@@ -129,13 +149,90 @@ try {
         subtaskMode: false,
         groups: [],
       }
-    else if (path === '/problems/history-fixture/files') data = { items: [] }
+    else if (path === '/problems/history-fixture/files' && method === 'POST') {
+      assert.equal(request.headers()['if-match'], `"${head}"`)
+      const form = await new Response(request.postDataBuffer(), {
+        headers: { 'Content-Type': request.headers()['content-type'] },
+      }).formData()
+      const operationId = String(form.get('operationId'))
+      const uploaded = await Promise.all(
+        form.getAll('file').map(async (file) => ({
+          id: id(serial++),
+          path: file.name,
+          size: Buffer.byteLength(await file.text()),
+          checksum: '',
+          contentType: file.type || 'application/octet-stream',
+          createdAt: new Date().toISOString(),
+        })),
+      )
+      writes.push({ path, operationId, count: uploaded.length })
+      if (holdUpload) {
+        holdUpload = false
+        startUploadResolve()
+        await uploadGate
+      }
+      currentFiles.push(...uploaded)
+      head++
+      historyItems = [
+        {
+          ...entries[0],
+          id: id(serial++),
+          operationId,
+          revisionNo: head,
+          action: 'files_upload',
+          fileCount: uploaded.length,
+          reason: 'Queued testdata upload',
+        },
+        ...historyItems,
+      ]
+      return route.fulfill({
+        status: 201,
+        headers: { 'X-HsOJ-Revision': String(head) },
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { items: uploaded } }),
+      })
+    } else if (
+      path === '/problems/history-fixture/files/import' &&
+      method === 'POST'
+    ) {
+      assert.equal(request.headers()['if-match'], `"${head}"`)
+      const body = request.postDataJSON()
+      const file = {
+        id: id(serial++),
+        path: `${body.dir ? `${body.dir}/` : ''}${body.name || 'linked.zip'}`,
+        size: 12,
+        checksum: '',
+        contentType: 'application/zip',
+        createdAt: new Date().toISOString(),
+      }
+      currentFiles.push(file)
+      head++
+      historyItems = [
+        {
+          ...entries[0],
+          id: id(serial++),
+          operationId: body.operationId,
+          revisionNo: head,
+          action: 'files_upload',
+          fileCount: 1,
+          reason: 'Queued testdata link import',
+        },
+        ...historyItems,
+      ]
+      return route.fulfill({
+        status: 201,
+        headers: { 'X-HsOJ-Revision': String(head) },
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { items: [file] } }),
+      })
+    } else if (path === '/problems/history-fixture/files')
+      data = { items: currentFiles }
     else if (path === '/problems/history-fixture/history') {
       const page = Number(url.searchParams.get('page') || 1)
       assert.equal(url.searchParams.get('kind'), 'files')
       data = {
-        items: entries.slice((page - 1) * 20, page * 20),
-        total: entries.length,
+        items: historyItems.slice((page - 1) * 20, page * 20),
+        total: historyItems.length,
         page,
         pageSize: 20,
       }
@@ -167,6 +264,7 @@ try {
       assert.match(body.reason, /快照/)
       assert.equal(request.headers()['if-match'], '"4"')
       writes.push({ path, body })
+      head = 5
       return route.fulfill({
         status: 200,
         headers: { 'X-HsOJ-Revision': '5' },
@@ -335,6 +433,73 @@ try {
         /\/files\/[0-9a-f-]+\/history$/.test(item.path),
     ),
   )
+
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  const filesPanel = page.locator('.problem-files-panel')
+  await filesPanel.locator('input[type="file"]').setInputFiles({
+    name: 'queued.in',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('test input'),
+  })
+  holdUpload = true
+  await filesPanel
+    .getByRole('button', { name: '上传文件', exact: true })
+    .click()
+  await uploadStarted
+  assert.equal(await filesPanel.locator('.upload-method').isEnabled(), true)
+  await page
+    .locator('aside.upload-queue li')
+    .filter({ hasText: 'queued.in' })
+    .getByText('正在上传', { exact: true })
+    .waitFor()
+  const liveHistory = await openHistory()
+  await liveHistory.getByRole('button', { name: '关闭', exact: true }).click()
+  await liveHistory.waitFor({ state: 'hidden' })
+  releaseUpload()
+  await filesPanel
+    .locator('.file-manager-row[data-entry-path="queued.in"]')
+    .waitFor()
+  await page
+    .locator('aside.upload-queue')
+    .getByText('已完成', { exact: true })
+    .last()
+    .waitFor()
+  assert.equal(writes.at(-1).operationId.length, 36)
+  const completedHistory = await openHistory()
+  await completedHistory
+    .getByRole('button', { name: /Queued testdata upload/ })
+    .waitFor()
+  await completedHistory
+    .getByRole('button', { name: '关闭', exact: true })
+    .click()
+  await completedHistory.waitFor({ state: 'hidden' })
+
+  await filesPanel.locator('.upload-method').selectOption('link')
+  await filesPanel
+    .locator('input[type="url"]')
+    .fill('https://0x0.st/linked.zip')
+  await filesPanel
+    .getByRole('button', { name: '上传文件', exact: true })
+    .click()
+  await filesPanel
+    .locator('.file-manager-row[data-entry-path="linked.zip"]')
+    .waitFor()
+  await page
+    .locator('aside.upload-queue')
+    .getByText('已完成', { exact: true })
+    .last()
+    .waitFor()
+  const streamIndex = apiTrace.findIndex(
+    (item) =>
+      item.path.startsWith('/uploads/') && item.path.endsWith('/events'),
+  )
+  const importIndex = apiTrace.findIndex(
+    (item) =>
+      item.path === '/problems/history-fixture/files/import' &&
+      item.method === 'POST' &&
+      item.query.startsWith('uploadId='),
+  )
+  assert(streamIndex >= 0 && streamIndex < importIndex)
   assert.deepEqual(errors, [])
   console.log(
     'Paged whole-problem history, before/after browsing, selected restore and mobile modal passed',

@@ -6,6 +6,9 @@ import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 import type { ContextMenuItem } from '../../../shared/components/ContextMenu.vue'
 import FileUploadField from '../../file/FileUploadField.vue'
 import { uploadBatches } from '../../file/upload-queue'
+import type { ProblemFilesUploadRequest } from '../../file/FileUploadField.vue'
+import { uploadQueue, uploadAccountKey } from '../../file/upload-jobs'
+import type { UploadProgressEvent } from '../../file/upload-stream'
 import { downloadFile, fileApi } from '../../file/api'
 import FileManager from '../../file-manager/FileManager.vue'
 import type { FileManagerEntry } from '../../file-manager/types'
@@ -31,10 +34,12 @@ import {
   selectedProblemFileRecords,
 } from '../problem-file-tree'
 import { useProblemEditorSession } from '../editor-session'
+import { useAuthStore } from '../../auth/stores/auth'
 import { buildImportPlan, type ImportPlan } from '../problem-package'
 import ProblemFileHistoryDialog from './ProblemFileHistoryDialog.vue'
 
-const problemFilesApi = createProblemFilesApi(useProblemEditorSession())
+const editorSession = useProblemEditorSession()
+const problemFilesApi = createProblemFilesApi(editorSession)
 const props = defineProps<{
   slug: string
   problemType?: string
@@ -52,18 +57,19 @@ const emit = defineEmits<{
   ]
 }>()
 const { t } = useI18n()
+const auth = useAuthStore()
 
 const historyOpen = ref(false)
 const files = ref<ProblemFileEntry[]>([])
 const loading = ref(false)
-const uploading = ref(false)
 const operating = ref(false)
 const importing = ref(false)
 const selectedIds = ref<string[]>([])
 const currentDir = ref('')
 const errorMessage = ref('')
 const problemSpace = computed(() => `problem:${props.slug}`)
-const busy = computed(() => uploading.value || operating.value)
+const busy = computed(() => operating.value)
+let filesLoadGeneration = 0
 
 function parentPath(value: string) {
   const index = value.lastIndexOf('/')
@@ -101,10 +107,14 @@ const referenceCounts = computed(() => {
 })
 
 async function load() {
+  const run = ++filesLoadGeneration
+  const slug = props.slug
   loading.value = true
   errorMessage.value = ''
   try {
-    files.value = (await problemFilesApi.list(props.slug)).items
+    const result = await problemFilesApi.list(slug)
+    if (run !== filesLoadGeneration || slug !== props.slug) return
+    files.value = result.items
     const liveIds = new Set(entries.value.map((entry) => entry.id))
     selectedIds.value = selectedIds.value.filter((id) => liveIds.has(id))
     if (
@@ -113,10 +123,18 @@ async function load() {
     )
       currentDir.value = parentPath(currentDir.value)
   } catch (error) {
-    errorMessage.value = getApiErrorMessage(error)
+    if (run === filesLoadGeneration)
+      errorMessage.value = getApiErrorMessage(error)
   } finally {
-    loading.value = false
+    if (run === filesLoadGeneration) loading.value = false
   }
+}
+
+function onBackgroundUploadFinished(event: Event) {
+  const detail = (event as CustomEvent<{ slug: string; account: string }>)
+    .detail
+  if (detail?.slug === props.slug && detail.account === accountKey())
+    void load()
 }
 
 function navigate(directory: string) {
@@ -258,22 +276,168 @@ function openUpload() {
   uploadPicker.value?.openPicker()
 }
 
-async function onUploaded() {
-  await load()
+function accountKey() {
+  return uploadAccountKey(auth.user?.id)
+}
+
+function enqueueProblemFiles(
+  request: ProblemFilesUploadRequest,
+  targetSlug = props.slug,
+  capturedAccount = accountKey(),
+) {
+  if (
+    !targetSlug ||
+    capturedAccount !== accountKey() ||
+    (request.kind === 'files' && request.files.length === 0)
+  )
+    return false
+  if (!uploadQueue.canEnqueue()) {
+    notify(t('uploadQueue.capacity'), 'error')
+    return false
+  }
+  const uploadId = createIdempotencyKey()
+  const operationId = request.operationId
+  const task =
+    request.kind === 'files'
+      ? {
+          kind: 'files' as const,
+          files: request.files.map((item) => ({ ...item })),
+        }
+      : { ...request }
+  const destination =
+    task.kind === 'files' ? task.files[0]?.dir || '' : task.dir
+  const label =
+    task.kind === 'link'
+      ? `${task.name || t('problemFiles.upload')} → ${[targetSlug, destination].filter(Boolean).join('/')}`
+      : `${task.files
+          .slice(0, 3)
+          .map(({ file }) => file.name)
+          .join(
+            ', ',
+          )}${task.files.length > 3 ? ` +${task.files.length - 3}` : ''} (${task.files.length}) → ${[targetSlug, destination].filter(Boolean).join('/')}`
+  return uploadQueue.enqueue({
+    id: uploadId,
+    label,
+    account: capturedAccount,
+    run: async (progress, signal) => {
+      const entries: ProblemFileEntry[] = []
+      try {
+        if (task.kind === 'link') {
+          const result = await problemFilesApi.importUrlQueued(
+            targetSlug,
+            task.url,
+            task.dir,
+            task.name,
+            operationId,
+            uploadId,
+            (event: UploadProgressEvent) => {
+              progress({
+                phase: event.phase,
+                ...(event.bytes !== undefined && event.totalBytes
+                  ? {
+                      percent: Math.min(
+                        99,
+                        Math.floor((event.bytes * 100) / event.totalBytes),
+                      ),
+                    }
+                  : {}),
+                fileIndex: event.fileIndex,
+                fileCount: event.fileCount,
+                bytes: event.bytes,
+                totalBytes: event.totalBytes,
+              })
+            },
+            signal,
+          )
+          signal.throwIfAborted()
+          entries.push(...result.items)
+        } else {
+          const batches = uploadBatches(task.files, (item) => item.file)
+          for (let index = 0; index < batches.length; index++) {
+            signal.throwIfAborted()
+            const batch = batches[index]!
+            const saved = await problemFilesApi.upload(
+              targetSlug,
+              batch,
+              (percent) => {
+                progress({
+                  phase: percent >= 100 ? 'saving' : 'uploading',
+                  ...(percent < 100
+                    ? {
+                        percent: Math.floor(
+                          ((index + percent / 100) / batches.length) * 100,
+                        ),
+                      }
+                    : {}),
+                  batchIndex: index + 1,
+                  batchCount: batches.length,
+                })
+              },
+              operationId,
+              signal,
+              (loaded, total) => {
+                progress({
+                  phase: 'uploading',
+                  batchIndex: index + 1,
+                  batchCount: batches.length,
+                  bytes: loaded,
+                  totalBytes: total,
+                  ...(total !== undefined
+                    ? {
+                        percent: Math.min(
+                          99,
+                          Math.floor(
+                            ((index + loaded / total) / batches.length) * 100,
+                          ),
+                        ),
+                      }
+                    : {}),
+                })
+              },
+            )
+            signal.throwIfAborted()
+            if (saved.length !== batch.length)
+              throw new Error(t('files.unexpectedResponse'))
+            entries.push(...saved)
+          }
+        }
+        notify(t('problemFiles.uploaded', { count: entries.length }), 'success')
+      } finally {
+        if (entries.length && !signal.aborted)
+          window.dispatchEvent(
+            new CustomEvent('hsoj:problem-files-uploaded', {
+              detail: {
+                slug: targetSlug,
+                account: capturedAccount,
+                count: entries.length,
+              },
+            }),
+          )
+      }
+    },
+  })
 }
 
 async function onDrop(event: DragEvent) {
+  const targetSlug = props.slug
+  const capturedAccount = accountKey()
   const items = [...(event.dataTransfer?.items ?? [])]
   const payload: Array<{ file: File; dir: string }> = []
-  const prefix = currentDir.value ? `${currentDir.value}/` : ''
+  const targetDirectory = currentDir.value
+  const prefix = targetDirectory ? `${targetDirectory}/` : ''
   const fsEntries = items
     .map((item) => item.webkitGetAsEntry?.())
     .filter((entry): entry is FileSystemEntry => Boolean(entry))
   for (const entry of fsEntries) await walkEntry(entry, prefix, payload)
   if (fsEntries.length === 0)
     for (const file of event.dataTransfer?.files ?? [])
-      payload.push({ file, dir: currentDir.value })
-  await uploadFiles(payload)
+      payload.push({ file, dir: targetDirectory })
+  if (capturedAccount !== accountKey()) return
+  enqueueProblemFiles(
+    { kind: 'files', files: payload, operationId: createIdempotencyKey() },
+    targetSlug,
+    capturedAccount,
+  )
 }
 
 async function walkEntry(
@@ -302,31 +466,6 @@ async function walkEntry(
     if (batch.length === 0) break
     for (const child of batch)
       await walkEntry(child, `${prefix}${entry.name}/`, payload)
-  }
-}
-
-async function uploadFiles(payload: Array<{ file: File; dir: string }>) {
-  if (!payload.length || uploading.value) return
-  uploading.value = true
-  errorMessage.value = ''
-  try {
-    const operationId = createIdempotencyKey()
-    let count = 0
-    for (const batch of uploadBatches(payload, (item) => item.file)) {
-      const saved = await problemFilesApi.upload(
-        props.slug,
-        batch,
-        undefined,
-        operationId,
-      )
-      count += saved.length
-    }
-    notify(t('problemFiles.uploaded', { count }), 'success')
-  } catch (error) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    await load()
-    uploading.value = false
   }
 }
 
@@ -731,8 +870,21 @@ watch(
     void load()
   },
 )
-onMounted(load)
-onBeforeUnmount(onPointerUp)
+onMounted(() => {
+  window.addEventListener(
+    'hsoj:problem-files-uploaded',
+    onBackgroundUploadFinished,
+  )
+  void load()
+})
+onBeforeUnmount(() => {
+  filesLoadGeneration++
+  window.removeEventListener(
+    'hsoj:problem-files-uploaded',
+    onBackgroundUploadFinished,
+  )
+  onPointerUp()
+})
 defineExpose({ isDragging, selectedFiles, files, reload })
 </script>
 
@@ -774,9 +926,9 @@ defineExpose({ isDragging, selectedFiles, files, reload })
             target="problem-files"
             :problem-slug="slug"
             :upload-dir="currentDir"
+            :enqueue-problem-files="enqueueProblemFiles"
             multiple
             :button-label="t('problemFiles.upload')"
-            @completed="onUploaded"
           />
           <button
             type="button"

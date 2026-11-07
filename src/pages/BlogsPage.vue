@@ -12,6 +12,8 @@ import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import { useAuthStore } from '../features/auth/stores/auth'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
+import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
+import { localDateRange } from '../shared/utils/date-range'
 
 /** 博客目录：全域与团队复用；搜索、可见性、排序和分页由服务端完成。 */
 const { domainId, domainPath, isPersonalWorkspace } =
@@ -25,6 +27,9 @@ const keyword = ref('')
 const sort = ref<'createdAt' | 'updatedAt' | 'title'>('createdAt')
 const order = ref<'asc' | 'desc'>('desc')
 const visibility = ref<PostVisibility | 'all'>('all')
+const dateFrom = ref('')
+const dateThrough = ref('')
+const invalidDateRange = ref(false)
 
 const visibilityLabels: Record<PostVisibility, string> = {
   public: 'blog.visibilityPublic',
@@ -51,6 +56,7 @@ const {
         domainId: isPersonalWorkspace.value ? undefined : domainId.value,
         authorId: isPersonalWorkspace.value ? auth.user?.id : undefined,
         visibility: visibility.value === 'all' ? undefined : visibility.value,
+        ...localDateRange(dateFrom.value, dateThrough.value),
         page,
         pageSize,
       })
@@ -64,11 +70,23 @@ const {
       }),
 })
 function load() {
+  if (!dateRangeIsValid()) return
   pendingSearch.cancel()
   errorMessage.value = ''
   return loadPage(1)
 }
-const pendingSearch = useDebouncedSearch(keyword, 300, () => void loadPage(1))
+function dateRangeIsValid() {
+  invalidDateRange.value =
+    Boolean(dateFrom.value && dateThrough.value) &&
+    dateFrom.value > dateThrough.value
+  return !invalidDateRange.value
+}
+const pendingSearch = useDebouncedSearch(keyword, 300, () => {
+  if (dateRangeIsValid()) void loadPage(1)
+})
+function goToPage(target: number) {
+  if (dateRangeIsValid()) void go(target)
+}
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleDateString()
@@ -97,7 +115,9 @@ onMounted(load)
     <!-- 发布博客 -->
 
     <!-- 筛选 -->
-    <SearchPanel @submit="load">
+    <DirectoryPanel>
+      <template #filters>
+        <SearchPanel embedded @submit="load">
       <template #above>
         <label>
           {{ $t('blog.visibility') }}
@@ -141,8 +161,20 @@ onMounted(load)
             <option value="asc">{{ $t('common.orderAsc') }}</option>
           </select>
         </label>
+        <label>
+          <span>{{ $t('directoryFilters.from') }}</span>
+          <input v-model="dateFrom" type="date">
+        </label>
+        <label>
+          <span>{{ $t('directoryFilters.through') }}</span>
+          <input v-model="dateThrough" type="date">
+        </label>
+        <p v-if="invalidDateRange" class="directory-filter-error" role="alert">
+          {{ $t('directoryFilters.invalidDateRange') }}
+        </p>
       </template>
     </SearchPanel>
+      </template>
 
     <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
@@ -187,12 +219,19 @@ onMounted(load)
       :page="page"
       :pages="pageCount"
       :total="total"
-      @update:page="go"
+      @update:page="goToPage"
     />
+      </DirectoryPanel>
   </section>
 </template>
 
 <style scoped>
+.directory-filter-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.8125rem;
+}
 .blog-ownership-notice {
   font-size: 13px;
   padding: 10px 14px;

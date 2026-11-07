@@ -23,6 +23,10 @@ import {
 } from '../features/file-manager/clipboard'
 import type { FileManagerEntry } from '../features/file-manager/types'
 import { driveApi } from '../features/drive/api'
+import {
+  uploadQueue as backgroundUploads,
+  uploadAccountKey,
+} from '../features/file/upload-jobs'
 import type {
   Drive,
   DriveEntry,
@@ -71,7 +75,7 @@ const errorMessage = ref('')
 const conflictVisible = ref(false)
 const successMessage = ref('')
 const loadGeneration = ref(0)
-const uploadGeneration = ref(0)
+const pageGeneration = ref(0)
 const historyListGeneration = ref(0)
 const historyDetailGeneration = ref(0)
 const manager = ref<InstanceType<typeof FileManager>>()
@@ -232,15 +236,10 @@ async function confirmReplace() {
 
 const uploadPopoverOpen = ref(false)
 const uploadMode = ref<UploadMode | null>(null)
-const uploadQueue = ref<File[]>([])
+const uploadFiles = ref<File[]>([])
 const uploadUrlText = ref('')
 const uploadTextName = ref('')
 const uploadTextContent = ref('')
-const uploadProgress = ref(0)
-const isUploading = ref(false)
-const linkImporting = computed(
-  () => isUploading.value && uploadMode.value === 'link',
-)
 const uploadError = ref('')
 const uploadInput = ref<HTMLInputElement>()
 const folderInput = ref<HTMLInputElement>()
@@ -258,20 +257,18 @@ const invalidLink = computed(() =>
 function chooseUploadMode(mode: UploadMode) {
   uploadMode.value = mode
   uploadError.value = ''
-  uploadQueue.value = []
+  uploadFiles.value = []
   uploadUrlText.value = ''
   uploadTextName.value = ''
   uploadTextContent.value = ''
-  uploadProgress.value = 0
 }
 
 function resetUpload() {
   uploadMode.value = null
-  uploadQueue.value = []
+  uploadFiles.value = []
   uploadUrlText.value = ''
   uploadTextName.value = ''
   uploadTextContent.value = ''
-  uploadProgress.value = 0
   uploadError.value = ''
 }
 
@@ -279,26 +276,26 @@ function addUploadFiles(event: Event) {
   const input = event.target as HTMLInputElement
   const incoming = [...(input.files ?? [])]
   const seen = new Set(
-    uploadQueue.value.map((file) => file.webkitRelativePath || file.name),
+    uploadFiles.value.map((file) => file.webkitRelativePath || file.name),
   )
   for (const file of incoming) {
     const path = file.webkitRelativePath || file.name
-    if (!seen.has(path)) uploadQueue.value.push(file)
+    if (!seen.has(path)) uploadFiles.value.push(file)
     seen.add(path)
   }
-  uploadQueue.value = [...uploadQueue.value]
+  uploadFiles.value = [...uploadFiles.value]
   input.value = ''
 }
 
 function removeUploadFile(index: number) {
-  uploadQueue.value = uploadQueue.value.filter(
+  uploadFiles.value = uploadFiles.value.filter(
     (_, itemIndex) => itemIndex !== index,
   )
 }
 
 async function submitUpload() {
-  if (isUploading.value || working.value) return
-  if (uploadMode.value === 'direct' && uploadQueue.value.length === 0) return
+  if (working.value) return
+  if (uploadMode.value === 'direct' && uploadFiles.value.length === 0) return
   if (uploadMode.value === 'link') {
     if (linkUrls.value.length === 0 || invalidLink.value) {
       uploadError.value = t('fileImport.invalidUrl')
@@ -309,69 +306,139 @@ async function submitUpload() {
     uploadError.value = t('drive.uploadNameRequired')
     return
   }
-  isUploading.value = true
-  const run = ++uploadGeneration.value
-  working.value = true
-  uploadError.value = ''
-  uploadProgress.value = 0
-  errorMessage.value = ''
-  try {
-    const operationId = createIdempotencyKey()
-    const result =
-      uploadMode.value === 'direct'
-        ? await driveApi.uploadMultipart(
-            {
-              expectedRevision: revision.value,
-              directory: uploadDirectory.value,
-              operationId,
-              files: uploadQueue.value.map((file) => ({
-                file,
-                relativePath: file.webkitRelativePath || file.name,
-              })),
-            },
-            (percent) => {
-              uploadProgress.value = percent
-            },
-          )
-        : await driveApi.upload({
-            expectedRevision: revision.value,
-            directory: uploadDirectory.value,
-            operationId,
-            ...(uploadMode.value === 'link'
-              ? { urls: linkUrls.value.map((url) => ({ url })) }
-              : {
-                  textFiles: [
-                    {
-                      name: uploadTextName.value.trim(),
-                      content: uploadTextContent.value,
-                      contentType: 'text/plain; charset=utf-8',
-                    },
-                  ],
-                }),
-          })
-    if (run !== uploadGeneration.value) return
-    revision.value = result.revision
-    uploadPopoverOpen.value = false
-    resetUpload()
-    successMessage.value = t('drive.uploaded')
-    await loadEntries()
-  } catch (cause) {
-    if (run !== uploadGeneration.value) return
-    uploadError.value = getApiErrorMessage(cause)
-    handleWriteError(cause)
-  } finally {
-    if (run === uploadGeneration.value) {
-      isUploading.value = false
-      working.value = false
-    }
+  if (!backgroundUploads.canEnqueue()) {
+    uploadError.value = t('uploadQueue.capacity')
+    return
   }
+  const mode = uploadMode.value!
+  const files = uploadFiles.value.map((file) => ({
+    file,
+    relativePath: file.webkitRelativePath || file.name,
+  }))
+  const urls = linkUrls.value.map((url) => ({ url }))
+  const textFiles = [
+    {
+      name: uploadTextName.value.trim(),
+      content: uploadTextContent.value,
+      contentType: 'text/plain; charset=utf-8',
+    },
+  ]
+  const targetDirectory = uploadDirectory.value
+  const ownerId = drive.value?.ownerId ?? ''
+  const pageAtEnqueue = pageGeneration.value
+  const session = uploadAccountKey(ownerId)
+  const uploadId = createIdempotencyKey()
+  const operationId = createIdempotencyKey()
+  uploadPopoverOpen.value = false
+  resetUpload()
+  backgroundUploads.enqueue({
+    id: uploadId,
+    label:
+      mode === 'direct'
+        ? `${files
+            .slice(0, 3)
+            .map(({ file }) => file.name)
+            .join(
+              ', ',
+            )}${files.length > 3 ? ` +${files.length - 3}` : ''} (${files.length}) → ${targetDirectory || '/'}`
+        : mode === 'link'
+          ? `${urls.length} link(s) → ${targetDirectory || '/'}`
+          : `${textFiles[0]!.name} → ${targetDirectory || '/'}`,
+    account: session,
+    run: async (progress, signal) => {
+      const fresh = await driveApi.drive()
+      if (signal.aborted)
+        throw new Error('Upload cancelled because the account changed')
+      const onEvent = (event: {
+        phase: string
+        fileIndex?: number
+        fileCount?: number
+        bytes?: number
+        totalBytes?: number
+      }) => {
+        progress({
+          phase: event.phase,
+          ...(mode === 'direct' ? { batchIndex: 1, batchCount: 1 } : {}),
+          ...(event.bytes !== undefined && event.totalBytes
+            ? {
+                percent: Math.min(
+                  99,
+                  Math.floor((event.bytes * 100) / event.totalBytes),
+                ),
+              }
+            : {}),
+          fileIndex: event.fileIndex,
+          fileCount: event.fileCount,
+          bytes: event.bytes,
+          totalBytes: event.totalBytes,
+        })
+      }
+      const result =
+        mode === 'direct'
+          ? await driveApi.uploadMultipart(
+              {
+                expectedRevision: fresh.revision,
+                directory: targetDirectory,
+                operationId,
+                files,
+              },
+              (value) =>
+                typeof value === 'number'
+                  ? progress({
+                      phase: value >= 100 ? 'saving' : 'uploading',
+                      ...(value < 100 ? { percent: value } : {}),
+                    })
+                  : onEvent(value),
+              signal,
+            )
+          : await driveApi.upload(
+              {
+                expectedRevision: fresh.revision,
+                directory: targetDirectory,
+                operationId,
+                uploadId,
+                ...(mode === 'link' ? { urls } : { textFiles }),
+              },
+              onEvent,
+              signal,
+            )
+      signal.throwIfAborted()
+      progress({ phase: 'completed' })
+      const sameAccount = uploadAccountKey(drive.value?.ownerId) === session
+      if (sameAccount)
+        window.dispatchEvent(
+          new CustomEvent('hsoj:drive-uploaded', {
+            detail: { account: session, directory: targetDirectory },
+          }),
+        )
+      if (
+        sameAccount &&
+        pageGeneration.value === pageAtEnqueue &&
+        directory.value === targetDirectory
+      ) {
+        revision.value = result.revision
+        successMessage.value = t('drive.uploaded')
+        await loadEntries()
+      }
+    },
+  })
+}
+
+function onBackgroundDriveUpload(event: Event) {
+  const detail = (event as CustomEvent<{ account: string; directory: string }>)
+    .detail
+  if (
+    detail?.account === uploadAccountKey(drive.value?.ownerId) &&
+    detail.directory === directory.value
+  )
+    void loadEntries()
 }
 
 function handleUploadDrop(event: DragEvent) {
   if (working.value) return
   const files = [...(event.dataTransfer?.files ?? [])]
   if (files.length === 0) return
-  uploadQueue.value = files
+  uploadFiles.value = files
   uploadMode.value = 'direct'
   uploadPopoverOpen.value = true
   uploadError.value = ''
@@ -984,10 +1051,15 @@ async function copyShareUrl(url: string) {
   }
 }
 
-onMounted(() => void initialize())
+onMounted(() => {
+  pageGeneration.value++
+  window.addEventListener('hsoj:drive-uploaded', onBackgroundDriveUpload)
+  void initialize()
+})
 onBeforeUnmount(() => {
+  window.removeEventListener('hsoj:drive-uploaded', onBackgroundDriveUpload)
+  pageGeneration.value++
   loadGeneration.value += 1
-  uploadGeneration.value += 1
   historyListGeneration.value += 1
   historyDetailGeneration.value += 1
 })
@@ -1053,7 +1125,6 @@ onBeforeUnmount(() => {
                   class="sr-only"
                   type="file"
                   multiple
-                  :disabled="isUploading"
                   @change="addUploadFiles"
                 />
                 <input
@@ -1063,7 +1134,6 @@ onBeforeUnmount(() => {
                   multiple
                   webkitdirectory
                   directory
-                  :disabled="isUploading"
                   @change="addUploadFiles"
                 />
                 <div class="drive-upload-pickers">
@@ -1082,9 +1152,9 @@ onBeforeUnmount(() => {
                     {{ $t('drive.uploadModes.chooseFolder') }}
                   </button>
                 </div>
-                <ul v-if="uploadQueue.length" class="drive-upload-queue">
+                <ul v-if="uploadFiles.length" class="drive-upload-queue">
                   <li
-                    v-for="(file, index) in uploadQueue"
+                    v-for="(file, index) in uploadFiles"
                     :key="`${file.name}:${index}`"
                   >
                     <span>{{ file.webkitRelativePath || file.name }}</span>
@@ -1094,19 +1164,12 @@ onBeforeUnmount(() => {
                       :aria-label="
                         $t('drive.uploadModes.removeFile', { name: file.name })
                       "
-                      :disabled="isUploading"
                       @click="removeUploadFile(index)"
                     >
                       ×
                     </button>
                   </li>
                 </ul>
-                <progress
-                  v-if="isUploading"
-                  :value="uploadProgress"
-                  max="100"
-                  :aria-label="$t('drive.upload')"
-                />
               </template>
               <template v-else-if="uploadMode === 'link'">
                 <label>
@@ -1115,7 +1178,6 @@ onBeforeUnmount(() => {
                     v-model="uploadUrlText"
                     rows="3"
                     :placeholder="$t('drive.uploadModes.linkPlaceholder')"
-                    :disabled="isUploading"
                   />
                 </label>
                 <div class="drive-host-guidance">
@@ -1129,29 +1191,15 @@ onBeforeUnmount(() => {
                     >{{ $t(host.labelKey) }}</a
                   >
                 </div>
-                <progress
-                  v-if="linkImporting"
-                  max="100"
-                  :aria-label="$t('drive.uploadModes.importing')"
-                />
               </template>
               <template v-else>
                 <label>
                   {{ $t('drive.fileName') }}
-                  <input
-                    v-model="uploadTextName"
-                    maxlength="255"
-                    :disabled="isUploading"
-                  />
+                  <input v-model="uploadTextName" maxlength="255" />
                 </label>
                 <label>
                   {{ $t('drive.uploadModes.plaintext') }}
-                  <textarea
-                    v-model="uploadTextContent"
-                    rows="5"
-                    class="mono"
-                    :disabled="isUploading"
-                  />
+                  <textarea v-model="uploadTextContent" rows="5" class="mono" />
                 </label>
               </template>
               <p v-if="uploadError" class="drive-form-error" role="alert">
@@ -1162,25 +1210,17 @@ onBeforeUnmount(() => {
                   class="primary"
                   type="submit"
                   :disabled="
-                    isUploading ||
-                    (uploadMode === 'direct' && uploadQueue.length === 0) ||
+                    (uploadMode === 'direct' && uploadFiles.length === 0) ||
                     (uploadMode === 'link' &&
                       (!linkUrls.length || invalidLink)) ||
                     (uploadMode === 'plaintext' && !uploadTextName.trim())
                   "
                 >
-                  {{
-                    linkImporting
-                      ? $t('drive.uploadModes.importing')
-                      : isUploading
-                        ? `${$t('common.loading')} ${uploadProgress}%`
-                        : $t('common.submit')
-                  }}
+                  {{ $t('common.submit') }}
                 </button>
                 <button
                   type="button"
                   class="secondary"
-                  :disabled="isUploading"
                   @click="uploadPopoverOpen = false"
                 >
                   {{ $t('common.cancel') }}

@@ -68,6 +68,8 @@ export type DiscussionListQuery = {
   domainId?: string
   authorId?: string
   pinned?: boolean
+  createdFrom?: string
+  createdBefore?: string
   limit?: number
   cursor?: string
 }

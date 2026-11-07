@@ -8,6 +8,7 @@ import { useNotificationMessage } from '../shared/notifications/notifications'
 import { getApiErrorMessage } from '../shared/api/http'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
+import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
 const { t } = useI18n()
 const scope = ref('public'),
   query = ref('')
@@ -36,7 +37,9 @@ onMounted(() => load(1))
         {{ $t('social.newPaste') }}
       </RouterLink>
     </div>
-    <SearchPanel @submit="load(1)">
+    <DirectoryPanel>
+      <template #filters>
+        <SearchPanel embedded @submit="load(1)">
       <template #above>
         <label class="paste-scope-filter">
           <span>{{ $t('social.scope') }}</span>
@@ -63,6 +66,7 @@ onMounted(() => load(1))
         </button>
       </template>
     </SearchPanel>
+      </template>
     <div
       v-if="isLoading"
       class="card"
@@ -99,6 +103,7 @@ onMounted(() => load(1))
         @update:page="go"
       />
     </div>
+      </DirectoryPanel>
   </section>
 </template>
 <style scoped>

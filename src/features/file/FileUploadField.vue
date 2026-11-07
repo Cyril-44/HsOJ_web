@@ -36,6 +36,19 @@ export type UploadVia = 'direct' | 'link'
 type UploadedStoredFile = Pick<StoredFile, 'id' | 'contentType'> & {
   name?: string
 }
+export type ProblemFilesUploadRequest =
+  | {
+      kind: 'files'
+      files: Array<{ file: File; dir: string }>
+      operationId: string
+    }
+  | {
+      kind: 'link'
+      url: string
+      dir: string
+      name: string
+      operationId: string
+    }
 
 const editingSession = inject(editorSessionKey, null)
 const problemFilesApi = editingSession
@@ -58,6 +71,8 @@ const props = withDefaults(
     multiple?: boolean
     /** 允许选择文件夹（webkitdirectory，相对路径随 File 携带）。 */
     directory?: boolean
+    /** Problem file manager handles accepted testdata writes in its background queue. */
+    enqueueProblemFiles?: (request: ProblemFilesUploadRequest) => boolean
   }>(),
   {
     target: 'assets',
@@ -70,6 +85,7 @@ const props = withDefaults(
     compact: false,
     multiple: false,
     directory: false,
+    enqueueProblemFiles: undefined,
   },
 )
 const emit = defineEmits<{
@@ -211,6 +227,19 @@ async function submit() {
       notify(t('fileImport.invalidUrl'), 'error')
       return
     }
+    if (props.target === 'problem-files' && props.enqueueProblemFiles) {
+      const accepted = props.enqueueProblemFiles({
+        kind: 'link',
+        url: link,
+        dir: props.uploadDir,
+        name: props.name,
+        operationId: uploadOperationId.value,
+      })
+      if (!accepted) return
+      url.value = ''
+      uploadOperationId.value = createIdempotencyKey()
+      return
+    }
     await transferLink(link)
     return
   }
@@ -222,6 +251,20 @@ async function submit() {
     selection.some((item) => item.file.size > IMPORT_MAX_BYTES)
   ) {
     notify(t('fileImport.tooLarge'), 'error')
+    return
+  }
+  if (props.target === 'problem-files' && props.enqueueProblemFiles) {
+    const accepted = props.enqueueProblemFiles({
+      kind: 'files',
+      files: selection.map((item) => ({
+        file: item.file,
+        dir: relativeDir(item.file),
+      })),
+      operationId: uploadOperationId.value,
+    })
+    if (!accepted) return
+    queue.value = []
+    uploadOperationId.value = createIdempotencyKey()
     return
   }
   phase.value = 'uploading'

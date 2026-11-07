@@ -43,7 +43,10 @@ function pagedResult(path, page, pageSize) {
 }
 
 try {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    timezoneId: 'Asia/Shanghai',
+  })
   await context.addInitScript((value) => {
     localStorage.setItem('oj.accessToken', value)
     localStorage.setItem('oj.locale', 'zh-CN')
@@ -56,10 +59,23 @@ try {
     const path = url.pathname.slice(4)
     const page = Number(url.searchParams.get('page') ?? 1)
     const pageSize = Number(url.searchParams.get('pageSize') ?? 50)
-    requests.push({ path, page, params: Object.fromEntries(url.searchParams) })
+    requests.push({
+      path,
+      page,
+      params: Object.fromEntries(url.searchParams),
+      statuses: url.searchParams.getAll('status'),
+      languages: url.searchParams.getAll('language'),
+    })
     if (path === '/auth/me') return envelope(route, user)
     if (path === '/auth/refresh') return envelope(route, { user, accessToken: token })
     if (path === '/auth/capabilities') return envelope(route, { registrationEnabled: true })
+    if (path === '/languages')
+      return envelope(route, {
+        items: [
+          { language: 'cpp', version: '17', displayName: 'C++ 17' },
+          { language: 'go', version: '', displayName: 'Go' },
+        ],
+      })
     if (path === '/domains/0') return envelope(route, { id: '0', name: 'HsOJ', kind: 'global', countdowns: [] })
     if (path === '/domains/0/me') return envelope(route, { domainId: '0', userId: user.id, role: 'owner', allowPermissions: [], denyPermissions: [] })
     if (path === `/domains/${teamId}`) return envelope(route, { id: teamId, kind: 'team', name: 'URL Paging Team' })
@@ -140,6 +156,90 @@ try {
   assert.equal(new URL(page.url()).searchParams.has('scope'), false, 'filters are not serialized')
   assert.equal(new URL(page.url()).searchParams.get('keep'), 'preserved')
 
+  await page.getByRole('button', { name: '第 2 页', exact: true }).click()
+  await page.locator('.record-id').filter({ hasText: '#p2-submi' }).waitFor()
+  const queryBeforeFilter = requests.filter((item) => item.path === '/submissions').length
+  const searchBoxes = page.locator('.submission-search-fields input')
+  assert.equal(await searchBoxes.count(), 2, 'problem and submitter have separate inputs')
+  await searchBoxes.nth(0).fill('P001')
+  await searchBoxes.nth(1).fill('Ada')
+  await page.locator('.submission-status-select').click()
+  await page
+    .locator('.n-base-select-option')
+    .filter({ hasText: 'AC — 通过' })
+    .click()
+  await page
+    .locator('.n-base-select-option')
+    .filter({ hasText: 'WA — 答案错误' })
+    .click()
+  await page.locator('.submission-language-select').click()
+  await page
+    .locator('.n-base-select-option')
+    .filter({ hasText: 'C++ 17' })
+    .click()
+  await page.locator('.n-base-select-option').filter({ hasText: 'Go' }).click()
+  await page
+    .locator('.n-base-select-option')
+    .filter({ hasText: '提交答案文件' })
+    .click()
+  await page.keyboard.press('Escape')
+  await page.locator('.page-heading h1').click()
+  await page.getByLabel('开始日期').fill('2026-11-01')
+  await page.getByLabel('结束日期').fill('2026-11-03')
+  await page.getByRole('button', { name: '搜索', exact: true }).click()
+  await page.locator('.record-id').filter({ hasText: '#p1-submi' }).waitFor()
+  const filteredRequest = requests.slice(queryBeforeFilter).find(
+    (item) => item.path === '/submissions' && item.params.q === 'P001',
+  )
+  assert.equal(filteredRequest?.page, 1, 'filter submit resets the URL synced page')
+  assert.deepEqual(filteredRequest?.statuses, ['accepted', 'wrong_answer'])
+  assert.deepEqual(filteredRequest?.languages, ['cpp/17', 'go', 'output_only'])
+  assert.equal(filteredRequest?.params.q, 'P001')
+  assert.equal(filteredRequest?.params.user, 'Ada')
+  assert.equal(filteredRequest?.params.createdFrom, '2026-10-31T16:00:00.000Z')
+  assert.equal(filteredRequest?.params.createdBefore, '2026-11-03T16:00:00.000Z')
+
+  const requestsBeforeInvalidRange = requests.filter(
+    (item) => item.path === '/submissions',
+  ).length
+  await page.getByLabel('开始日期').fill('2026-11-05')
+  await page.getByLabel('结束日期').fill('2026-11-04')
+  await page.getByRole('button', { name: '搜索', exact: true }).click()
+  await page
+    .getByRole('alert')
+    .getByText('开始日期不能晚于结束日期。')
+    .waitFor()
+  assert.equal(
+    requests.filter((item) => item.path === '/submissions').length,
+    requestsBeforeInvalidRange,
+    'invalid date range does not issue a request',
+  )
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(300)
+  const mobileLayout = await page.evaluate(() => ({
+    documentWidth: document.documentElement.scrollWidth,
+    viewportWidth: document.documentElement.clientWidth,
+    filterRights: [...document.querySelectorAll('.submission-multi-filter')].map(
+      (item) => item.getBoundingClientRect().right,
+    ),
+    searchButtonTop: document.querySelector('.submission-filter-panel .search-row > button').getBoundingClientRect().top,
+    inputBottom: document.querySelector('.submission-search-fields').getBoundingClientRect().bottom,
+  }))
+  assert(
+    mobileLayout.documentWidth <= mobileLayout.viewportWidth,
+    'mobile directory has no horizontal overflow',
+  )
+  assert(
+    mobileLayout.filterRights.every(
+      (right) => right <= mobileLayout.viewportWidth,
+    ),
+    'multi-select filters fit mobile width',
+  )
+  assert(
+    mobileLayout.searchButtonTop >= mobileLayout.inputBottom,
+    'search button wraps below the two inputs',
+  )
+
   await page.goto(`${base}/submissions?page=-2&q=keep#malformed`)
   await page.locator('.record-id').filter({ hasText: '#p1-submi' }).waitFor()
   assert.equal(new URL(page.url()).searchParams.get('page'), '1', 'invalid page normalizes to one')
@@ -209,7 +309,10 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('operationsPage'), '3')
   assert.deepEqual(requestsFor('/admin/operations', 3).map((item) => item.page), [3, 3])
 
-  assert.deepEqual(requests.filter((item) => item.path === '/submissions').map((item) => item.page).slice(0, 9), [3, 3, 4, 3, 4, 1, 1, 9, 6])
+  assert.deepEqual(
+    requests.filter((item) => item.path === '/submissions').map((item) => item.page).slice(0, 11),
+    [3, 3, 4, 3, 4, 1, 2, 1, 1, 9, 6],
+  )
   assert.equal(requests.some((item) => item.path === '/submissions' && ('keep' in item.params || 'hash' in item.params)), false)
   console.log('URL pagination: deep links, refresh, back/forward, filters, normalization, clamp and independent audit pages passed')
   await context.close()

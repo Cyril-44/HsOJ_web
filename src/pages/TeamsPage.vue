@@ -10,6 +10,7 @@ import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
+import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
 
 /** 团队目录：服务端执行名称/简介搜索、成员范围筛选与分页。 */
 
@@ -76,7 +77,9 @@ onMounted(loadTeams)
     <!-- 创建团队 -->
 
     <!-- 显示范围：一行三块，圆形勾选框 -->
-    <SearchPanel @submit="loadTeams">
+    <DirectoryPanel>
+      <template #filters>
+        <SearchPanel embedded @submit="loadTeams">
       <template #above>
         <div class="team-scope-options" role="group" :aria-label="$t('team.title')">
           <label
@@ -108,6 +111,7 @@ onMounted(loadTeams)
         </button>
       </template>
     </SearchPanel>
+      </template>
 
     <div
       v-if="isLoading"
@@ -178,6 +182,7 @@ onMounted(loadTeams)
       :total="total"
       @update:page="go"
     />
+      </DirectoryPanel>
   </section>
 </template>
 

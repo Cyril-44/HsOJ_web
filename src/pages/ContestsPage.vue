@@ -11,6 +11,7 @@ import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import { useAuthStore } from '../features/auth/stores/auth'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
+import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
 
 /**
  * 比赛列表（域感知）：全域 /contests、团队 /team/:uuid/contests、
@@ -100,7 +101,9 @@ onMounted(load)
     <!-- 创建比赛 -->
 
     <!-- 筛选 -->
-    <SearchPanel @submit="load">
+    <DirectoryPanel>
+      <template #filters>
+        <SearchPanel embedded @submit="load">
       <template #search>
         <input
           v-model="keyword"
@@ -132,6 +135,7 @@ onMounted(load)
         </label>
       </template>
     </SearchPanel>
+      </template>
 
     <div
       v-if="isLoading"
@@ -187,6 +191,7 @@ onMounted(load)
       :total="total"
       @update:page="go"
     />
+      </DirectoryPanel>
   </section>
 </template>
 

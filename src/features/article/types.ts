@@ -71,6 +71,8 @@ export type PostListQuery = {
   domainId?: string
   authorId?: string
   visibility?: PostVisibility
+  createdFrom?: string
+  createdBefore?: string
   limit?: number
   cursor?: string
 }

@@ -30,6 +30,10 @@ export type SubmissionListQuery = {
   /** 服务端搜索：q=题号/提交 ID 子串；user=提交人姓名子串或 UUID。 */
   q?: string
   user?: string
+  status?: string[]
+  language?: string[]
+  createdFrom?: string
+  createdBefore?: string
   /** 偏移分页（给出 page/pageSize 时后端返回单页 + total）。 */
   page?: number
   pageSize?: number
@@ -115,7 +119,12 @@ export const submissionApi = {
     ),
   /** 单页拉取（服务端分页 + 搜索）。 */
   listPaged: (query: SubmissionListQuery = {}) =>
-    unwrapResponse<SubmissionPage>(http.get('/submissions', { params: query })),
+    unwrapResponse<SubmissionPage>(
+      http.get('/submissions', {
+        params: query,
+        paramsSerializer: { indexes: null },
+      }),
+    ),
   uploadTemporaryFiles: (
     files: File[],
     urls: { url: string; name?: string }[] = [],

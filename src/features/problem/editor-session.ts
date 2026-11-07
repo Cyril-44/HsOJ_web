@@ -30,9 +30,12 @@ export class ProblemEditorSession {
   private queue: Promise<unknown> = Promise.resolve()
   private providers = new Set<Provider>()
   private timer: ReturnType<typeof setTimeout> | undefined
+  private attached = false
 
   reset(slug: string, version: number) {
     this.epoch++
+    this.attached = true
+    this.saving.value = false
     this.slug = slug
     this.version.value = version
     this.reload.value++
@@ -56,14 +59,20 @@ export class ProblemEditorSession {
 
   private enqueue<T>(
     work: (epoch: number, slug: string) => Promise<T>,
+    runDetached?: () => Promise<T>,
+    showSaving: () => boolean = () => true,
   ): Promise<T> {
     const epoch = this.epoch,
       slug = this.slug
     const job = this.queue
       .catch(() => undefined)
       .then(async () => {
-        if (epoch !== this.epoch) throw new Error('Editor session changed')
-        this.saving.value = true
+        if (epoch !== this.epoch || slug !== this.slug) {
+          if (runDetached) return runDetached()
+          throw new Error('Editor session changed')
+        }
+        const ownsSavingIndicator = showSaving()
+        if (ownsSavingIndicator) this.saving.value = true
         try {
           const result = await work(epoch, slug)
           if (epoch === this.epoch) this.failed.value = false
@@ -72,7 +81,8 @@ export class ProblemEditorSession {
           if (epoch === this.epoch) this.failed.value = true
           throw error
         } finally {
-          if (epoch === this.epoch) this.saving.value = false
+          if (ownsSavingIndicator && epoch === this.epoch)
+            this.saving.value = false
         }
       })
     this.queue = job
@@ -172,6 +182,53 @@ export class ProblemEditorSession {
     })
   }
 
+  /**
+   * File uploads pin their problem slug when accepted. While that editor is
+   * live they share its serialized draft queue; after navigation they fetch a
+   * fresh editor revision and write without touching detached editor state.
+   */
+  fileWriteFor<T>(
+    targetSlug: string,
+    write: (
+      headers: Record<string, string>,
+      acknowledge: (version: number) => void,
+    ) => Promise<T>,
+  ) {
+    const detachedWrite = async () => {
+      const snapshot = await unwrapResponse<
+        import('./types').ProblemEditorSnapshot
+      >(http.get(`/problems/${encodeURIComponent(targetSlug)}/editor`))
+      const version = snapshot.currentRevision.revisionNo
+      return write({ 'If-Match': `"${version}"` }, () => undefined)
+    }
+    return this.enqueue(
+      async (epoch, sessionSlug) => {
+        if (!this.attached || sessionSlug !== targetSlug) return detachedWrite()
+        await this.saveCaptured(
+          epoch,
+          sessionSlug,
+          '保存文件操作前的草稿',
+          false,
+        )
+        if (epoch !== this.epoch || !this.attached || this.slug !== targetSlug)
+          return detachedWrite()
+        const acknowledge = (version: number) => {
+          if (
+            epoch === this.epoch &&
+            this.attached &&
+            this.slug === targetSlug &&
+            Number.isInteger(version) &&
+            version >= this.version.value
+          )
+            this.version.value = version
+        }
+        return write({ 'If-Match': `"${this.version.value}"` }, acknowledge)
+      },
+      detachedWrite,
+      () => false,
+    )
+  }
+
   async idle() {
     clearTimeout(this.timer)
     await this.queue.catch(() => undefined)
@@ -179,6 +236,8 @@ export class ProblemEditorSession {
 
   dispose() {
     this.epoch++
+    this.attached = false
+    this.saving.value = false
     clearTimeout(this.timer)
     this.providers.clear()
   }

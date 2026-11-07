@@ -6,6 +6,10 @@ import {
 } from '../../shared/api/http'
 import type { ProblemEditorSession } from './editor-session'
 import { problemApi } from './api'
+import {
+  openUploadStream,
+  type UploadProgressEvent,
+} from '../file/upload-stream'
 
 export type ProblemFileEntry = {
   id: string
@@ -68,8 +72,12 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
       files: Array<{ file: File; dir: string }>,
       onProgress: (percent: number) => void = () => undefined,
       operationId = createIdempotencyKey(),
+      signal?: AbortSignal,
+      onProgressDetails: (loaded: number, total?: number) => void = () =>
+        undefined,
     ) =>
-      session.fileWrite(async (headers, acknowledge) => {
+      session.fileWriteFor(slug, async (headers, acknowledge) => {
+        signal?.throwIfAborted()
         const form = new FormData()
         form.append('operationId', operationId)
         let lastDir: string | null = null
@@ -85,7 +93,7 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
           form,
           onProgress,
           'problem_write',
-          { headers, onRevision: acknowledge },
+          { headers, onRevision: acknowledge, onProgressDetails },
         )
         return result.items
       }),
@@ -142,6 +150,54 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
         { url, dir, ...(name ? { name } : {}) },
         330_000,
       ),
+    importUrlQueued: (
+      slug: string,
+      url: string,
+      dir: string,
+      name: string,
+      operationId: string,
+      uploadId: string,
+      onProgress: (event: UploadProgressEvent) => void,
+      signal: AbortSignal,
+    ) =>
+      session.fileWriteFor(slug, async (headers, acknowledge) => {
+        let closeStream: (() => void) | undefined
+        let streamPhase: UploadProgressEvent['phase'] = 'downloading'
+        try {
+          closeStream = await openUploadStream(
+            uploadId,
+            (event) => {
+              streamPhase = event.phase
+              onProgress(event)
+            },
+            signal,
+            () => onProgress({ phase: streamPhase }),
+          )
+        } catch {
+          signal.throwIfAborted()
+          onProgress({ phase: 'downloading' })
+        }
+        try {
+          signal.throwIfAborted()
+          const path = `${base(slug)}/files/import?uploadId=${encodeURIComponent(uploadId)}`
+          const response = await http.request({
+            method: 'post',
+            url: path,
+            data: { url, dir, ...(name ? { name } : {}), operationId },
+            headers,
+            timeout: 330_000,
+            signal,
+          })
+          signal.throwIfAborted()
+          const version = Number(response.headers['x-hsoj-revision'])
+          if (version) acknowledge(version)
+          return unwrapResponse<{ items: ProblemFileEntry[] }>(
+            Promise.resolve(response),
+          )
+        } finally {
+          closeStream?.()
+        }
+      }),
     extract: (slug: string, fileId: string) =>
       write<{ items: ProblemFileEntry[]; skipped: number }>(
         'post',

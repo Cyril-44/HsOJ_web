@@ -201,6 +201,7 @@ export async function multipartJson<T>(
   options: {
     headers?: Record<string, string>
     onRevision?: (revision: number) => void
+    onProgressDetails?: (loaded: number, total?: number) => void
   } = {},
 ): Promise<T> {
   const generation = resourceGeneration.value
@@ -255,6 +256,10 @@ export async function multipartJson<T>(
         for (const [name, value] of Object.entries(captcha))
           xhr.setRequestHeader(name, value)
         xhr.upload.onprogress = (event) => {
+          options.onProgressDetails?.(
+            event.loaded,
+            event.lengthComputable ? event.total : undefined,
+          )
           if (event.lengthComputable)
             onProgress(Math.round((event.loaded / event.total) * 100))
         }

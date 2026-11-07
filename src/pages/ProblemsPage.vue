@@ -21,6 +21,7 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import TagSelectModal from '../features/problem/components/TagSelectModal.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
+import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
 
 const { domainPath, kind, domainId, isPersonalWorkspace } = useDomain()
 const route = useRoute()
@@ -257,7 +258,9 @@ onMounted(async () => {
       </RouterLink>
     </div>
 
-    <SearchPanel class="problem-filters" @submit="search">
+    <DirectoryPanel>
+      <template #filters>
+        <SearchPanel embedded class="problem-filters" @submit="search">
       <template #above>
         <div
           class="bank-filter"
@@ -363,6 +366,7 @@ onMounted(async () => {
         </div>
       </template>
     </SearchPanel>
+      </template>
 
     <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
@@ -460,6 +464,7 @@ onMounted(async () => {
       :selected="selectedTags"
       @apply="applyTagSelection"
     />
+      </DirectoryPanel>
   </section>
 </template>
 
