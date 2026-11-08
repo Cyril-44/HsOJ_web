@@ -1,0 +1,17 @@
+.markdown-editor-shell .md-editor-echarts[data-hsoj-chart-fallback='true'],
+.markdown-body .md-editor-echarts[data-hsoj-chart-fallback='true'] {
+  min-width: 0;
+  min-height: 0;
+  height: auto !important;
+  aspect-ratio: auto !important;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

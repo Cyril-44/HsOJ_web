@@ -1,11 +1,17 @@
 import katex from 'katex'
 import origins from '../assets/cdn-origins.json'
-import { markdownHighlightInstance } from './createMarkdownRenderer'
+import { markdownHighlightInstance } from './highlight'
 import {
   getAssetCdn,
   isAssetCdnSelectionEnabled,
   type CdnProvider,
 } from '../assets/cdn'
+import { installRawHtmlPolicy } from './raw-html-policy'
+import {
+  echartsExtension,
+  mermaidExtension,
+  safeMermaidConfig,
+} from './diagram-assets'
 
 const highlightVersion = '11.11.1'
 const katexVersion = '0.16.33'
@@ -57,9 +63,17 @@ function assetUrls(provider: CdnProvider) {
 }
 
 /** Configure plugin loaders before its async component is first mounted. */
-export async function configureMarkdownEditorAssets(module: {
+let configurationPromise: Promise<void> | undefined
+
+export function configureMarkdownEditorAssets(module: {
   config: (options: Record<string, unknown>) => void
 }) {
+  if (configurationPromise) return configurationPromise
+  configurationPromise = configure(module)
+  return configurationPromise
+}
+
+async function configure(module: { config: (options: Record<string, unknown>) => void }) {
   const provider = isAssetCdnSelectionEnabled() ? getAssetCdn() : undefined
   const urls = provider ? assetUrls(provider) : undefined
   const useRemoteKatex = Boolean(urls?.katexJs && urls.katexCss)
@@ -71,7 +85,12 @@ export async function configureMarkdownEditorAssets(module: {
   if (!useRemoteKatex) await import('katex/dist/katex.min.css')
 
   module.config({
+    markdownItConfig: (md: Parameters<typeof installRawHtmlPolicy>[0]) => {
+      installRawHtmlPolicy(md)
+    },
     editorExtensions: {
+      mermaid: mermaidExtension,
+      echarts: echartsExtension,
       highlight: useRemoteHighlight
         ? { js: urls!.highlightJs, css: { atom: { light: urls!.highlightCss('light'), dark: urls!.highlightCss('dark') } } }
         : { instance: markdownHighlightInstance },
@@ -80,6 +99,8 @@ export async function configureMarkdownEditorAssets(module: {
         : { instance: katex },
       screenfull: { instance: screenfullAdapter },
     },
+    mermaidConfig: safeMermaidConfig,
+    echartsConfig: (base: Record<string, unknown>) => base,
   })
 
 }

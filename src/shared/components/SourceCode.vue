@@ -2,7 +2,7 @@
 import { ref, computed, onBeforeUnmount } from 'vue'
 import DOMPurify from 'dompurify'
 import 'highlight.js/styles/github.min.css'
-import { highlightCode } from '../markdown/createMarkdownRenderer'
+import { highlightCode } from '../markdown/highlight'
 import { useI18n } from 'vue-i18n'
 import { copyText } from '../clipboard/clipboard'
 import { notify } from '../notifications/notifications'
