@@ -326,7 +326,13 @@ try {
   )
   await row('4.in').click({ button: 'right' })
   await page.getByRole('menuitem', { name: '删除', exact: true }).click()
+  const finalFileList = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' &&
+      new URL(response.url()).pathname === '/api/problems/delete-fixture/files',
+  )
   await confirm()
+  await finalFileList
   await row('4.in').waitFor({ state: 'detached' })
   assert.equal(
     operations.length,
