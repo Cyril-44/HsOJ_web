@@ -71,7 +71,11 @@ try {
  await page.locator('[role=alert]').filter({ hasText: '草稿保存失败' }).waitFor(); assert.equal(await title.inputValue(), 'Keep failed input')
  const retry = page.waitForResponse(response => response.request().method() === 'PATCH'); await page.locator('[role=alert]').getByRole('button', { name: '重试', exact: true }).click(); await (await retry).finished(); assert.equal(await title.inputValue(), 'Keep failed input')
  await title.fill('Before publication'); const publishGate = hold(); await page.clock.fastForward(2100); await publishGate.ready
- await title.fill('Latest publication input'); const publishedResponse = page.waitForResponse(response => response.url().endsWith('/publish')); await page.getByRole('button', { name: '发布', exact: true }).click(); publishGate.release()
+ await title.fill('Latest publication input'); const publishedResponse = page.waitForResponse(response => response.url().endsWith('/publish')); await page.getByRole('button', { name: '发布', exact: true }).click()
+ const publishReason = page.locator('.reason-panel:visible .reason-submit')
+ await publishReason.waitFor()
+ await publishReason.click()
+ publishGate.release()
  try { await (await publishedResponse).finished() } catch (error) { console.error({ writes, errors, body: (await page.locator('body').innerText()).slice(-3000) }); throw error }
  const publishedIndex = writes.findIndex(write => write.path.endsWith('/publish')); assert(publishedIndex > 0); assert.equal(writes[publishedIndex - 1].body.branches[0].title, 'Latest publication input')
  assert.equal(await title.inputValue(), 'Latest publication input'); assert.deepEqual(errors, [])
