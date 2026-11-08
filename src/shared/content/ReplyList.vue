@@ -631,7 +631,7 @@ defineExpose({ reload: () => load(1) })
               v-if="canManage(reply)"
               :action-label="$t('reply.retract')"
               :auto-reason="$t('reply.reasons.retract')"
-              button-class="secondary compact-action"
+              button-class="secondary-action compact-action compact-action--danger"
               @run="(reason) => retract(reply, reason)"
             />
           </span>
@@ -670,7 +670,7 @@ defineExpose({ reload: () => load(1) })
               "
               :action-label="$t('common.restore')"
               :auto-reason="$t('reply.reasons.restoreRevision')"
-              button-class="secondary compact-action"
+              button-class="secondary-action compact-action"
               :disabled="
                 restoringIds.has(reply.id) || revisionState[reply.id].loading
               "
@@ -833,7 +833,8 @@ defineExpose({ reload: () => load(1) })
   align-items: center;
   flex-wrap: wrap;
 }
-.reply-actions-bar .secondary-action {
+.reply-actions-bar :deep(.compact-action),
+.revision-controls :deep(.compact-action) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -851,11 +852,13 @@ defineExpose({ reload: () => load(1) })
     background-color 0.15s ease,
     border-color 0.15s ease;
 }
-.reply-actions-bar .secondary-action:hover {
+.reply-actions-bar :deep(.compact-action:hover),
+.revision-controls :deep(.compact-action:hover) {
   border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
   background: color-mix(in srgb, var(--surface-raised) 88%, var(--primary));
 }
-.reply-actions-bar .secondary-action:focus-visible {
+.reply-actions-bar :deep(.compact-action:focus-visible),
+.revision-controls :deep(.compact-action:focus-visible) {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -895,10 +898,26 @@ defineExpose({ reload: () => load(1) })
 .revision-step[aria-disabled='true']:hover {
   background: transparent;
 }
-.compact-action {
-  min-height: 25px;
-  padding: 3px 7px;
-  font-size: 12px;
+.reply-actions-bar :deep(.compact-action--danger) {
+  border-color: color-mix(
+    in srgb,
+    light-dark(#be123c, #fda4af) 40%,
+    var(--border)
+  );
+  background: color-mix(
+    in srgb,
+    light-dark(#be123c, #fda4af) 9%,
+    var(--surface-raised)
+  );
+  color: light-dark(#be123c, #fda4af);
+}
+.reply-actions-bar :deep(.compact-action--danger:hover) {
+  border-color: light-dark(#be123c, #fda4af);
+  background: color-mix(
+    in srgb,
+    light-dark(#be123c, #fda4af) 16%,
+    var(--surface-raised)
+  );
 }
 .reply-edit,
 .reply-version {

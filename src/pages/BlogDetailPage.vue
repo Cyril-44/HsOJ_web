@@ -309,7 +309,7 @@ function formatTime(iso: string): string {
       </div>
       <div class="card blog-post">
         <div class="blog-post-head">
-          <h1>{{ post.title }}</h1>
+          <h1 v-show="!isEditing">{{ post.title }}</h1>
           <span
             v-if="post.moderationState !== 'published'"
             class="blog-state-badge"
@@ -327,7 +327,7 @@ function formatTime(iso: string): string {
           {{ $t('blog.retractedNote') }}
         </p>
 
-        <MarkdownRenderer :source="post.body" />
+        <MarkdownRenderer v-show="!isEditing" :source="post.body" />
 
         <form v-if="isEditing" class="blog-edit-form" @submit.prevent>
           <label>
@@ -343,26 +343,28 @@ function formatTime(iso: string): string {
         </form>
       </div>
 
-      <!-- 评论楼层 -->
-      <h2 class="blog-comments-title">
-        {{ $t('blog.comments') }}
-      </h2>
-      <ReplyList
-        ref="commentListRef"
-        :api="comments"
-        :can-moderate="canModerate"
-        :query="{ sort: 'floor', order: 'asc' }"
-        @reply-to="(reply) => (commentTarget = reply)"
-      />
+      <div v-show="!isEditing" class="blog-comments-workspace">
+        <!-- 评论楼层 -->
+        <h2 class="blog-comments-title">
+          {{ $t('blog.comments') }}
+        </h2>
+        <ReplyList
+          ref="commentListRef"
+          :api="comments"
+          :can-moderate="canModerate"
+          :query="{ sort: 'floor', order: 'asc' }"
+          @reply-to="(reply) => (commentTarget = reply)"
+        />
 
-      <ReplyComposer
-        permission="blog.comment"
-        :reply-target="commentTarget"
-        :reset-key="replyResetKey"
-        :is-submitting="isCommenting"
-        @cancel-reply="commentTarget = null"
-        @submitted="submitComment"
-      />
+        <ReplyComposer
+          permission="blog.comment"
+          :reply-target="commentTarget"
+          :reset-key="replyResetKey"
+          :is-submitting="isCommenting"
+          @cancel-reply="commentTarget = null"
+          @submitted="submitComment"
+        />
+      </div>
       <ContentHistoryDrawer
         :resource-key="slug"
         :open="historyOpen && isAuthor"

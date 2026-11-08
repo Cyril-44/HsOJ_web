@@ -370,7 +370,7 @@ function formatTime(iso: string): string {
       <!-- OP -->
       <div class="card discussion-op">
         <div class="discussion-op-head">
-          <h1>{{ discussion.title }}</h1>
+          <h1 v-show="!isEditing">{{ discussion.title }}</h1>
           <span class="discussion-op-badges">
             <span v-if="discussion.isPinned" :title="$t('discussion.pinned')"
               >📌</span
@@ -396,7 +396,7 @@ function formatTime(iso: string): string {
           {{ $t('discussion.retractedNote') }}
         </p>
 
-        <MarkdownRenderer :source="discussion.body" />
+        <MarkdownRenderer v-show="!isEditing" :source="discussion.body" />
 
         <!-- OP 编辑表单 -->
         <form v-if="isEditing" class="discussion-edit-form" @submit.prevent>
@@ -413,29 +413,30 @@ function formatTime(iso: string): string {
         </form>
       </div>
 
-      <!-- 楼层 -->
-      <h2 class="discussion-floors-title">
-        {{ $t('discussion.floors') }}
-      </h2>
-      <ReplyList
-        ref="floorListRef"
-        :api="floors"
-        :can-moderate="canModerate"
-        :query="{ sort: 'floor', order: 'asc' }"
-        @reply-to="(reply) => (replyTarget = reply)"
-      />
+      <div v-show="!isEditing" class="discussion-replies-workspace">
+        <!-- 楼层 -->
+        <h2 class="discussion-floors-title">
+          {{ $t('discussion.floors') }}
+        </h2>
+        <ReplyList
+          ref="floorListRef"
+          :api="floors"
+          :can-moderate="canModerate"
+          :query="{ sort: 'floor', order: 'asc' }"
+          @reply-to="(reply) => (replyTarget = reply)"
+        />
 
-      <!-- 回帖框（被锁定/被暂停权限时自动降级；回复某楼自动带引用与 parentId） -->
-
-      <ReplyComposer
-        permission="discussion.reply"
-        :reply-target="replyTarget"
-        :locked="isLocked"
-        :reset-key="replyResetKey"
-        :is-submitting="isReplying"
-        @cancel-reply="replyTarget = null"
-        @submitted="submitReply"
-      />
+        <!-- 回帖框（被锁定/被暂停权限时自动降级；回复某楼自动带引用与 parentId） -->
+        <ReplyComposer
+          permission="discussion.reply"
+          :reply-target="replyTarget"
+          :locked="isLocked"
+          :reset-key="replyResetKey"
+          :is-submitting="isReplying"
+          @cancel-reply="replyTarget = null"
+          @submitted="submitReply"
+        />
+      </div>
       <ContentHistoryDrawer
         :resource-key="discussionId"
         :open="historyOpen"
