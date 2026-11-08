@@ -450,7 +450,6 @@ export default {
       title: '权限与邀请',
       rules: '权限规则',
       invitations: '邀请参赛',
-      withdrawPublic: '撤回全站公开',
       saved: '邀请已保存',
       inviteHint:
         '通过链接和密码参加比赛，无需加入团队。禁用或到期后，此邀请提供的访问权限立即失效；已有的个人、团队授权不受影响。',
@@ -1618,7 +1617,6 @@ export default {
     },
   },
   problemAccess: {
-    sitewide: '全站公开',
     owner: '题目主体',
     immutable: '不可更改',
     scope: '当前作用域',
