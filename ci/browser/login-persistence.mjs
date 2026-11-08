@@ -82,7 +82,11 @@ try {
   assert((await panel.getByRole('spinbutton').boundingBox()).width <= 100, 'persistence days input is still needlessly wide')
   await panel.getByRole('spinbutton').fill('7')
   await panel.getByRole('checkbox', { name: '允许新用户注册' }).uncheck()
+  const saveResponse = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/admin/auth/settings') && request.method() === 'PATCH')
   await loginSettings.getByRole('button', { name: '保存', exact: true }).click()
+  const reasonPanel = page.getByRole('dialog', { name: '操作原因' })
+  await reasonPanel.getByRole('button', { name: '确认操作', exact: true }).click()
+  await saveResponse
   await page.waitForFunction(() => document.querySelector('input[type="number"]')?.value === '7' && !document.querySelector('input[type="number"]')?.disabled)
   assert.deepEqual(revisions.map((item) => item.persistenceDays), [30, 7])
   assert.equal(revisions.at(-1).registrationEnabled, false)

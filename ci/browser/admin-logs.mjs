@@ -401,13 +401,23 @@ try {
   rollbackGate = new Promise((resolve) => {
     releaseRollback = resolve
   })
+  const rollbackButton = operationPanel
+    .getByRole('button', { name: '回滚此操作', exact: true })
+    .first()
+  await rollbackButton.click()
+  const reasonPanel = page.getByRole('dialog', { name: '操作原因' })
+  await reasonPanel.waitFor()
+  assert.equal(writes.length, 0, 'first activation must only open reason entry')
+  await page.keyboard.press('Escape')
+  await reasonPanel.waitFor({ state: 'hidden' })
+  assert.equal(writes.length, 0, 'Escape must cancel without running the action')
+  await rollbackButton.click()
+  const reasonEntry = page.getByRole('dialog', { name: '操作原因' })
+  await reasonEntry.locator('input').fill('Fixture rollback reason')
   const rollbackStarted = page.waitForRequest((request) =>
     request.url().endsWith('/rollback'),
   )
-  await operationPanel
-    .getByRole('button', { name: '回滚此操作', exact: true })
-    .first()
-    .click()
+  await page.keyboard.press('Enter')
   await rollbackStarted
   assert(
     await operationPanel
@@ -430,6 +440,8 @@ try {
     .getByRole('button', { name: '回滚此操作', exact: true })
     .first()
     .click()
+  await page.getByRole('dialog', { name: '操作原因' }).locator('input').fill('Fixture conflict reason')
+  await page.keyboard.press('Enter')
   await page
     .locator('.notification-error')
     .filter({ hasText: /后续|历史|Data changed/ })
