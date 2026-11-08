@@ -41,18 +41,15 @@ watch(
       <h2>{{ t('contest.access.title') }}</h2>
       <IconButton @click="emit('close')" />
     </header>
-    <nav
-      role="tablist"
-      :aria-label="t('contest.access.title')"
-    >
+    <nav role="tablist" :aria-label="t('contest.access.title')">
       <button
         role="tab"
         :aria-selected="tab === 'acl'"
         :class="{ active: tab === 'acl' }"
         @click="tab = 'acl'"
       >
-        {{ t('contest.access.rules') }}
-      </button><button
+        {{ t('contest.access.rules') }}</button
+      ><button
         role="tab"
         :aria-selected="tab === 'invitations'"
         :class="{ active: tab === 'invitations' }"

@@ -176,11 +176,11 @@ const historyLoadRevision = async (
       <span v-if="current && canEdit && editing" class="muted"
         >v{{ current.version }}</span
       >
-      <div class="paste-actions-right">
+      <div class="paste-actions-right editor-save-actions">
         <button
           v-if="id && canEdit && !editing"
           type="button"
-          class="paste-action-button"
+          class="secondary editor-action editor-action--neutral"
           :disabled="saving"
           @click="beginEdit"
         >
@@ -189,7 +189,7 @@ const historyLoadRevision = async (
         <button
           v-if="id && canEdit"
           type="button"
-          class="paste-action-button"
+          class="secondary editor-action editor-action--neutral"
           :class="{ active: historyOpen }"
           :disabled="saving"
           :aria-pressed="historyOpen"
@@ -201,12 +201,12 @@ const historyLoadRevision = async (
     </div>
     <div class="paste-detail-surface" :aria-busy="loading">
       <template v-if="current || !id">
-        <div class="card paste-options paste-actions">
+        <div v-if="editing && canEdit" class="paste-options paste-actions">
           <label v-if="canEdit && editing" class="paste-public-toggle"
             >{{ $t('social.public')
             }}<NSwitch v-model:value="isPublic" :disabled="saving"
           /></label>
-          <div v-if="editing && canEdit" class="paste-edit-actions">
+          <div class="paste-edit-actions">
             <button
               type="button"
               class="primary"
@@ -290,22 +290,40 @@ const historyLoadRevision = async (
 }
 .paste-actions-right {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  max-width: 100%;
   margin-left: auto;
 }
-.paste-action-button {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-raised);
-  padding: 8px 12px;
-  color: var(--muted);
-  font: inherit;
+.paste-actions-right :deep(.editor-action) {
+  --action-color: light-dark(#0369a1, #7dd3fc);
+  --action-background: color-mix(
+    in srgb,
+    var(--action-color) 10%,
+    var(--surface)
+  );
+  --action-border: color-mix(in srgb, var(--action-color) 30%, var(--surface));
+  --button-hover-overlay: #38bdf81a;
+  min-height: 34px;
+  padding: 7px 12px;
+  border: 1px solid var(--action-border);
+  color: var(--action-color);
+  background: var(--action-background);
+  font-size: 0.8125rem;
   font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
 }
-.paste-action-button:hover,
-.paste-action-button.active {
-  background: var(--primary-soft);
-  color: var(--primary);
+.paste-actions-right :deep(.editor-action--danger) {
+  --action-color: light-dark(#be123c, #fda4af);
+  --button-hover-overlay: #f43f5e1a;
+}
+.paste-actions-right :deep(.editor-action--neutral) {
+  --action-color: var(--text);
+  --action-background: var(--surface);
+  --action-border: var(--border);
 }
 .paste-detail-surface {
   position: relative;
@@ -380,7 +398,7 @@ const historyLoadRevision = async (
     width: 100%;
     margin: 0;
   }
-  .paste-action-button {
+  .paste-actions-right :deep(.editor-action) {
     flex: 1;
   }
 }

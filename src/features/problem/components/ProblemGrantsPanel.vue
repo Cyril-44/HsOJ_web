@@ -408,9 +408,11 @@ defineExpose({ reload: load, changeScope })
         <span class="summary-label">{{ t('problemAccess.scope') }}</span><strong>{{ loaded ? scopeLabel : '—' }}</strong>
       </div>
       <ReasonAction
-        :action-label="t('problemAccess.sitewide')"
+        v-if="resource !== 'contest'"
+        :action-label="t(sitewide ? 'problemAccess.disableSitewide' : 'problemAccess.enableSitewide')"
         :auto-reason="t(sitewide ? 'problemAccess.disablePublic' : 'problemAccess.enablePublic')"
         :button-class="sitewide ? 'sitewide-button sitewide-enabled' : 'sitewide-button'"
+        :aria-pressed="sitewide"
         :disabled="canStartAction"
         @run="requestScope"
       />
@@ -434,38 +436,6 @@ defineExpose({ reload: load, changeScope })
     <p v-if="globalViewDenied" class="denial-note">
       {{ t('problemAccess.replaceGlobalDeny') }}
     </p>
-    <div
-      v-if="globalRules.length"
-      class="global-rules"
-    >
-      <span>{{ t('problemAccess.siteRules') }}</span><span
-        v-for="item in globalRules"
-        :key="item.id"
-        class="global-rule"
-        :title="
-          item.expiresAt
-            ? new Date(item.expiresAt).toLocaleString()
-            : t('problemAccess.permanent')
-        "
-        :class="{ 'expired-rule': !active(item) }"
-      >{{
-        t(
-          item.permission === 'edit'
-            ? 'workspaceUpdates.edit'
-            : 'workspaceUpdates.view',
-        )
-      }}
-        ·
-        {{
-          t(item.effect === 'allow' ? 'permissions.allow' : 'permissions.deny')
-        }}<small v-if="!active(item)">{{ t('problemAccess.expired') }}</small><ReasonAction
-          :action-label="t('problemAccess.revokeSiteRule')"
-          :auto-reason="t('problemAccess.revokeSiteRule')"
-          button-class="global-rule-revoke"
-          :disabled="canStartAction"
-          @run="requestRevoke([item.id], $event)"
-        /></span>
-    </div>
     <p
       v-if="error"
       role="alert"
@@ -759,7 +729,7 @@ defineExpose({ reload: load, changeScope })
   min-height: 48px;
   padding: 12px 24px;
   border: 1px solid var(--primary);
-  border-radius: 8px;
+  border-radius: 999px;
   background: var(--primary-soft);
   color: var(--primary);
   font-size: 15px;
@@ -806,48 +776,6 @@ input[type='checkbox'] {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.6;
-}
-.global-rules {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.global-rule {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 6px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-}
-.global-rule-revoke {
-  flex: none;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-  color: inherit;
-  font: inherit;
-  font-size: 0;
-}
-.global-rule-revoke::before {
-  content: '×';
-  font-size: 14px;
-}
-.global-rule-revoke:hover {
-  color: light-dark(#be123c, #fda4af);
-}
-.global-rule button {
-  border: 0;
-  background: none;
-  cursor: pointer;
-  color: inherit;
-}
-.expired-rule {
-  opacity: 0.65;
 }
 .grants-toolbar {
   display: flex;

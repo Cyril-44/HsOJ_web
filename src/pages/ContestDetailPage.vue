@@ -220,9 +220,10 @@ watch(id, () => {
                 <path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>{{ $t('contest.access.title') }}
             </button>
             <ReasonAction
-              :action-label="$t(contest.permissions.sitewide ? 'contest.access.withdrawPublic' : 'problemAccess.enablePublic')"
-              :auto-reason="$t(contest.permissions.sitewide ? 'contest.access.withdrawPublic' : 'problemAccess.enablePublic')"
+              :action-label="$t(contest.permissions.sitewide ? 'problemAccess.disableSitewide' : 'problemAccess.enableSitewide')"
+              :auto-reason="$t(contest.permissions.sitewide ? 'problemAccess.disablePublic' : 'problemAccess.enablePublic')"
               :button-class="contest.permissions.sitewide ? 'management-button scope-button scope-enabled' : 'management-button scope-button'"
+              :aria-pressed="contest.permissions.sitewide"
               @run="openAccess(true, $event)"
             />
           </template>
@@ -408,6 +409,23 @@ watch(id, () => {
 .contest-actions :deep(.management-button:hover) {
   background: color-mix(in srgb, var(--primary) 14%, var(--surface));
   border-color: var(--primary);
+}
+.contest-actions :deep(.scope-button) {
+  border-radius: 999px;
+}
+.contest-actions :deep(.scope-button.scope-enabled) {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+}
+.contest-actions :deep(.scope-button::before) {
+  content: '＋';
+  display: inline-block;
+  font-size: 15px;
+  line-height: 1;
+}
+.contest-actions :deep(.scope-button.scope-enabled::before) {
+  content: '✓';
 }
 .contest-actions svg {
   width: 15px;

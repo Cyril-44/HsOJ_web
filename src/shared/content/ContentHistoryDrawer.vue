@@ -293,7 +293,6 @@ function invalidate() {
               revisionNo: selected.revisionNo,
             })
           "
-          button-class="secondary"
           :disabled="
             loading ||
             listLoading ||
@@ -346,23 +345,19 @@ function invalidate() {
           {{ $t('common.empty') }}
         </p>
         <div class="history-pages">
-          <button
-            class="secondary"
-            type="button"
+          <IconButton
+            icon="previous"
+            :label="$t('contentHistory.previous')"
             :disabled="page <= 1 || listLoading"
             @click="load(page - 1)"
-          >
-            {{ $t('contentHistory.previous') }}
-          </button>
+          />
           <span>{{ page }} / {{ pages }}</span>
-          <button
-            class="secondary"
-            type="button"
+          <IconButton
+            icon="next"
+            :label="$t('contentHistory.next')"
             :disabled="page >= pages || listLoading"
             @click="load(page + 1)"
-          >
-            {{ $t('contentHistory.next') }}
-          </button>
+          />
         </div>
       </nav>
       <section
@@ -413,12 +408,12 @@ function invalidate() {
 .content-history-drawer {
   position: fixed;
   inset: 0 0 0 auto;
-  width: min(1050px, 96vw);
+  width: min(1100px, 96vw);
   height: 100dvh;
   max-width: 100vw;
   max-height: 100dvh;
   margin: 0;
-  padding: 18px;
+  padding: 20px;
   border: 0;
   background: var(--surface);
   color: var(--text);
@@ -428,7 +423,7 @@ function invalidate() {
 .content-history-drawer[open] {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 .content-history-drawer::backdrop {
   background: #0009;
@@ -438,7 +433,7 @@ function invalidate() {
 .history-pages {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .history-header {
   justify-content: space-between;
@@ -453,8 +448,9 @@ function invalidate() {
 }
 .history-columns {
   display: grid;
-  grid-template-columns: minmax(210px, 27%) minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: minmax(200px, 27%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 20px;
   flex: 1;
   min-height: 0;
 }
@@ -469,22 +465,32 @@ function invalidate() {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  scrollbar-gutter: stable;
 }
 .history-list > button {
   display: grid;
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
   gap: 4px;
   text-align: left;
   padding: 10px;
   border: 0;
-  border-radius: 6px;
   background: transparent;
   color: inherit;
-  overflow-wrap: anywhere;
+  transition:
+    background-color 140ms,
+    box-shadow 140ms;
 }
 .history-list > button.active {
   background: var(--primary-soft);
   color: var(--primary);
+}
+.history-list > button:focus-visible {
+  background: var(--primary-soft);
   box-shadow: inset 3px 0 var(--primary);
+}
+.history-list > button:not(.active):hover:not(:focus-visible) {
+  background: var(--primary-soft-hover);
 }
 .history-list small {
   color: var(--muted);
@@ -547,7 +553,7 @@ function invalidate() {
   }
   .history-columns {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 36%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 30%) minmax(0, 1fr);
     gap: 8px;
   }
   .history-preview {

@@ -112,7 +112,7 @@ watch(
       </button>
     </p>
     <div class="history-columns">
-      <nav>
+      <nav class="history-list">
         <button
           v-for="entry in entries"
           :key="entry.id"
@@ -122,6 +122,17 @@ watch(
         >
           <strong>#{{ entry.revision }} · {{ entry.reason }}</strong><small>{{ new Date(entry.createdAt).toLocaleString() }}</small>
         </button>
+        <div class="history-pages">
+          <IconButton
+            icon="previous"
+            :disabled="page <= 1 || busy"
+            @click="turn(-1)"
+          /><span>{{ page }} / {{ Math.max(1, Math.ceil(total / 20)) }}</span><IconButton
+            icon="next"
+            :disabled="page * 20 >= total || busy"
+            @click="turn(1)"
+          />
+        </div>
       </nav>
       <section v-if="selected">
         <ul>
@@ -168,36 +179,33 @@ watch(
         </ul>
       </section>
     </div>
-    <footer>
-      <IconButton
-        icon="previous"
-        :disabled="page <= 1 || busy"
-        @click="turn(-1)"
-      /><span>{{ page }} / {{ Math.max(1, Math.ceil(total / 20)) }}</span><IconButton
-        icon="next"
-        :disabled="page * 20 >= total || busy"
-        @click="turn(1)"
-      />
-    </footer>
   </dialog>
 </template>
 <style scoped>
 .acl-history {
-  width: min(1000px, 95vw);
-  max-height: 90dvh;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(1100px, 96vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 100vw;
+  margin: 0;
+  padding: 20px;
+  border: 0;
   background: var(--surface);
   color: var(--text);
-  padding: 20px;
-  box-shadow: 0 20px 80px #0007;
+  box-shadow: -8px 0 30px #0004;
+  overflow: hidden;
+}
+.acl-history[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 .acl-history::backdrop {
   background: #0009;
 }
-header,
-footer {
+header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -205,41 +213,74 @@ footer {
 }
 .history-columns {
   display: grid;
-  grid-template-columns: minmax(160px, 30%) minmax(0, 1fr);
+  grid-template-columns: minmax(200px, 27%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
   gap: 20px;
+  flex: 1;
 }
-nav > button {
+.history-list {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.history-list > button {
   display: grid;
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
   gap: 5px;
   width: 100%;
   padding: 10px;
   text-align: left;
   border: 0;
   background: transparent;
-}
-nav > button.selected {
-  background: var(--primary-soft);
-  color: var(--primary);
-}
-nav > button {
+  color: inherit;
   transition:
     background-color 140ms,
     box-shadow 140ms;
 }
-nav > button:focus-visible {
+.history-list > button.selected {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.history-list > button:focus-visible {
   background: var(--primary-soft);
   box-shadow: inset 3px 0 var(--primary);
 }
-nav > button:not(.selected):hover:not(:focus-visible) {
+.history-list > button:not(.selected):hover:not(:focus-visible) {
   background: var(--primary-soft-hover);
+}
+.history-list small {
+  opacity: 0.65;
+}
+.history-pages {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  margin-top: auto;
+  padding: 8px 0;
+  background: var(--surface);
 }
 li {
   overflow-wrap: anywhere;
   margin-block: 8px;
 }
 @media (max-width: 700px) {
+  .acl-history {
+    width: 100vw;
+    padding: 12px;
+  }
   .history-columns {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 30%) minmax(0, 1fr);
   }
 }
 </style>

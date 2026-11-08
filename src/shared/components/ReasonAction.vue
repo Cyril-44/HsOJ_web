@@ -9,6 +9,7 @@ const props = withDefaults(
     /** CSS class for the action trigger (primary/secondary/danger/etc.). */
     buttonClass?: string
     disabled?: boolean
+    ariaPressed?: boolean
   }>(),
   { buttonClass: 'primary', disabled: false },
 )
@@ -65,6 +66,7 @@ function submit() {
         type="button"
         :disabled="disabled"
         :aria-expanded="open"
+        :aria-pressed="ariaPressed"
         aria-haspopup="dialog"
         @click="reason = autoReason"
       >
