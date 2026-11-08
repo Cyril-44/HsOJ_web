@@ -254,6 +254,7 @@ const historyLoadRevision = async (
           :load-revision="historyLoadRevision"
           :can-restore="canEdit"
           :restoring="saving"
+          loading-mask-scope="preview"
           @close="closeHistory"
           @restore="(revision) => save(revision.revisionNo)"
         />
@@ -372,10 +373,7 @@ const historyLoadRevision = async (
   border-radius: var(--radius);
 }
 .paste-page-mask {
-  position: fixed;
-  z-index: 1000;
-  inset: 0;
-  border-radius: 0;
+  z-index: 2;
 }
 .paste-spinner {
   width: 20px;
