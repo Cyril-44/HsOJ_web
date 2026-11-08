@@ -441,6 +441,16 @@ nav > button:not(.active):hover:not(:focus-visible) {
     max-height: 90dvh;
     padding: 14px;
   }
+  .file-history-dialog > header {
+    flex-wrap: wrap;
+  }
+  .file-history-dialog > header h2 {
+    flex: 1 1 auto;
+  }
+  .file-history-dialog > header .header-actions {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
   .history-layout {
     display: flex;
     flex-direction: column;
