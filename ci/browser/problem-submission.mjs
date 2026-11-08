@@ -211,7 +211,7 @@ try {
   await setTheme('dark')
   await tabs.nth(0).click()
 
-  console.log('Relocated delete and restore actions retain confirmation and reason controls')
+  console.log('Problem deletion uses the recycle bin and ordinary editors do not restore')
   const beforeDelete = writes.filter(write => write.method === 'DELETE').length
   const deleteButton = management.getByRole('button', { name: '删除题目', exact: true })
   await deleteButton.click()
@@ -220,9 +220,29 @@ try {
   assert.equal(writes.filter(write => write.method === 'DELETE').length, beforeDelete)
   await deleteButton.click()
   await deleteConfirm.getByRole('button', { name: '删除题目', exact: true }).click()
-  await management.getByRole('button', { name: '恢复题目', exact: true }).click()
-  await deleteButton.waitFor()
+  await page.waitForURL('**/problems')
   assert.equal(writes.filter(write => write.method === 'DELETE').length, beforeDelete + 1)
+  const deletion = writes.filter(write => write.method === 'DELETE').at(-1)
+  assert.equal(deletion.path, '/problems/configured-language')
+  assert(deletion.body.reason.trim())
+  const retracted = problems.get('configured-language')
+  assert(retracted.deletedAt)
+  assert.equal(retracted.currentRevision.state, 'retracted')
+
+  await page.goto(`${base}/problems/configured-language/edit`)
+  await page.locator('.editor-save-actions').waitFor()
+  assert.equal(await management.getByRole('button', { name: '恢复题目', exact: true }).count(), 0)
+  assert.equal(await management.getByRole('button', { name: '删除题目', exact: true }).count(), 0)
+
+  // The dedicated recycle-bin fixture covers restoration. Reactivate this local
+  // editor fixture so the remaining publication and scoring checks can proceed.
+  problems.set('configured-language', {
+    ...retracted,
+    deletedAt: undefined,
+    currentRevision: { ...retracted.currentRevision, state: 'draft' },
+  })
+  await page.goto(`${base}/problems/configured-language/edit`)
+  await management.getByRole('button', { name: '删除题目', exact: true }).waitFor()
 
   console.log('Unchanged statements publish testdata from visible and hidden tabs')
   await tabs.nth(2).click()
