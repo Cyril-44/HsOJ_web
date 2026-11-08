@@ -405,7 +405,7 @@ onBeforeUnmount(() => {
       <ReasonAction
         :action-label="t(sitewide ? 'problemAccess.disableSitewide' : 'problemAccess.enableSitewide')"
         :auto-reason="t(sitewide ? 'problemAccess.disablePublic' : 'problemAccess.enablePublic')"
-        :button-class="sitewide ? 'sitewide-button scope-button scope-enabled' : 'sitewide-button scope-button'"
+        :button-class="sitewide ? 'sitewide-button sitewide-enabled' : 'sitewide-button'"
         :aria-pressed="sitewide"
         :disabled="canStartAction"
         @run="requestScope"
@@ -738,12 +738,12 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--primary) 14%, var(--surface));
   border-color: var(--primary);
 }
-.problem-grants-panel :deep(.scope-button.scope-enabled) {
+.problem-grants-panel :deep(.sitewide-button.sitewide-enabled) {
   background: var(--primary);
   border-color: var(--primary);
   color: white;
 }
-.problem-grants-panel :deep(.scope-button::before) {
+.problem-grants-panel :deep(.sitewide-button::before) {
   content: '';
   display: inline-block;
   width: 15px;
@@ -753,7 +753,7 @@ onBeforeUnmount(() => {
   font-size: 15px;
   line-height: 1;
 }
-.problem-grants-panel :deep(.scope-button.scope-enabled::before) {
+.problem-grants-panel :deep(.sitewide-button.sitewide-enabled::before) {
   content: '✓';
   border-color: transparent;
 }
