@@ -32,6 +32,7 @@ npm run dev
 | `npm run lint`      | 执行 ESLint              |
 | `npm run test`      | 执行 Vitest 基础测试     |
 | `npm run build`     | 类型检查并构建生产包     |
+| `npm run deploy`    | 构建并同步到本机 Nginx 81 端口 |
 | `npm run format`    | 使用 Prettier 格式化代码 |
 
 ## 环境变量
@@ -43,12 +44,24 @@ VITE_USE_MOCK=true
 
 - `VITE_API_BASE_URL`：Go API 的 origin，默认 `http://localhost:8080`。当前 OpenAPI 服务挂在 origin 根路径；如部署在 `/api/v1` 反向代理后，可显式配置完整前缀。
 - `VITE_USE_MOCK`：Mock 开关预留。当前页面按 `openapi.yaml` 直接请求 Go API；演示数据保留在 `src/mocks` 供后续本地适配器使用。
+- `VITE_ASSET_MODE`：`local` 将静态资源随站点部署，适合离线或内网生产；`cdn` 允许访客从公共 CDN 加载资源。开发环境始终使用本地资源。生产 Cloudflare Pages 配置选择 `cdn`；Nginx 部署默认 `local`，也可通过调用环境变量覆盖。
+- `VITE_ENABLE_ZSTATIC_CDN`：仅在运营方已完成 ICP 备案时显式设为 `true`，才会开放 Zstatic 中国大陆 CDN 路由。
+- `VITE_HITOKOTO_ENABLED`：设为 `false` 时首页不渲染一言卡片，也不会发起一言请求；默认启用。
 - `VITE_HITOKOTO_API_URL`：首页一言地址，默认 `https://v1.hitokoto.cn/`，可放入 `.env.local` 或 `.env.production`，修改后重新构建。接口需支持 CORS，返回 `{ hitokoto, from, from_who }` JSON；已有查询参数会保留，输出格式固定为 JSON。浏览器直接请求，省略凭据与来源页面，不走站点 API 或 CAPTCHA。参见[一言官方示例](https://developer.hitokoto.cn/sentence/demo.html)。
 - 不要把 MinIO 密钥放入前端。文件通过后端鉴权接口上传、下载，不直连 MinIO。
 
 ## 部署
 
-Cloudflare Pages 通过配置的 GitHub 集成发布，参见 [Pages 部署与 reCAPTCHA hostname 配置](docs/cloudflare.md)。旧版 `scripts/deploy.sh` 和 `scripts/sync.sh` 只更新本机 81 端口的 Nginx 站点，不会发布 Pages。
+Cloudflare Pages 通过配置的 GitHub 集成发布，参见 [Pages 部署与 reCAPTCHA hostname 配置](docs/cloudflare.md)。`npm run deploy`（或 `bash scripts/deploy.sh`）只更新本机 81 端口的 Nginx 站点，不会发布 Pages。该脚本默认使用本地静态资源；明确允许联网的部署可设置 `VITE_ASSET_MODE=cdn` 覆盖。
+
+离线/内网生产环境可使用本地构建依赖和以下命令部署，避免页面在日常功能流程中访问公共 CDN、一言或 Google reCAPTCHA：
+
+```bash
+VITE_ASSET_MODE=local VITE_HITOKOTO_ENABLED=false \
+  VITE_RECAPTCHA_V2_SITE_KEY= VITE_RECAPTCHA_V3_SITE_KEY= npm run deploy
+```
+
+执行前需已安装项目依赖，并在本机部署 API、PostgreSQL、Redis 和 MinIO。后端将 `RECAPTCHA_ENABLED=false` 与前端空站点密钥保持一致。此配置不会消除用户主动访问外链、导入远程图片或使用在线翻译等功能所需的网络连接。
 
 首页仅保留 HsOJ 简介及右侧一言、倒计时。平台管理员通过「编辑主页」修改 Markdown 简介和最多 20 个事件；事件按访客本地日历显示剩余、当天或已过天数。配置持久化在根域档案，清空或移除也保留后台操作历史，可通过日志回滚。
 
@@ -187,7 +200,7 @@ node scripts/recaptcha-smoke.mjs
 - `features/problem/statement.ts` 统一题面草稿、有效语言筛选和按模式序列化。空标题语言不随整组保存提交；单语言清空标题使用 locale upsert 移除。至少保留一种语言，读者语言选择与实际正文一致。
 - 每种语言独立支持标准模板、整篇 Markdown、完整 PDF、自定义板块。模式草稿在切换时保留，仅发送当前模式字段；转换为自定义板块需主动点击，已有自定义草稿不被覆盖。
 - 题面样例独立于评测测试点：输入/输出按纯文本保存和展示，不裁剪空白；解释使用安全 Markdown。样例与自定义板块支持拖动和上下按钮排序，板块可在上方/下方插入。
-- PDF 通过 assets 上传并保存 UUID；鉴权读取 Blob 后交给本站部署的 PDF.js 6.3.289 完整 Viewer，内含文字选择、搜索、缩放、页码导航、打印与下载工具栏，不再叠加自定义翻页器。Viewer 源文件和许可证位于 `vendor/pdfjs-viewer`，通过 Vite 插件同时支持开发与生产。PDF 脚本、XFA 和持久偏好已关闭，不向 Viewer 传递 Bearer 或后端 raw 地址。默认资源全部随本站部署；也可设置 `VITE_PDFJS_CDN_BASE_URL` 从同版本 CDN 加载 worker 和配套资源。替换、卸载和退出登录会关闭文档并释放 Blob URL。
+- PDF 通过 assets 上传并保存 UUID；鉴权读取 Blob 后交给本站部署的 PDF.js 6.3.289 完整 Viewer，内含文字选择、搜索、缩放、页码导航、打印与下载工具栏，不再叠加自定义翻页器。Viewer 源文件和许可证位于 `vendor/pdfjs-viewer`，通过 Vite 插件同时支持开发与生产。PDF 脚本、XFA 和持久偏好已关闭，不向 Viewer 传递 Bearer 或后端 raw 地址。静态资源由 `VITE_ASSET_MODE=local|cdn` 统一选择。替换、卸载和退出登录会关闭文档并释放 Blob URL。
 - 创建一次提交 locales；单语言题面修改使用 `/locales`，元数据或多语言联合修改使用整组 PATCH。历史预览共用题面渲染器，恢复调用原有 revision restore 并附带原因。
 
 题面回归：`npm run test` 覆盖模式字段隔离、空标题语言、旧数据兼容、空白样例、转换顺序与草稿保留。启动上述 5175 测试开发服务后运行 `node scripts/statements-smoke.mjs`，使用模拟 API/Google 和实际编辑页面、实际 PDF.js 验证上传、翻页、排序、语言移除、保存/重载、历史恢复和资源清理。真实后端及 Google 联调仍需部署环境。

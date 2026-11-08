@@ -1,0 +1,85 @@
+import katex from 'katex'
+import origins from '../assets/cdn-origins.json'
+import { markdownHighlightInstance } from './createMarkdownRenderer'
+import {
+  getAssetCdn,
+  isAssetCdnSelectionEnabled,
+  type CdnProvider,
+} from '../assets/cdn'
+
+const highlightVersion = '11.11.1'
+const katexVersion = '0.16.33'
+type ScreenfullAdapter = {
+  readonly isEnabled: boolean
+  readonly isFullscreen: boolean
+  request: () => Promise<void>
+  exit: () => Promise<void>
+  on: (event: 'change', callback: () => void) => void
+}
+
+const screenfullAdapter: ScreenfullAdapter = {
+  get isEnabled() {
+    return Boolean(document.fullscreenEnabled && document.documentElement.requestFullscreen)
+  },
+  get isFullscreen() {
+    return Boolean(document.fullscreenElement)
+  },
+  request: async () => {
+    await document.documentElement.requestFullscreen?.()
+  },
+  exit: async () => {
+    await document.exitFullscreen?.()
+  },
+  on: (_event, callback) => {
+    document.addEventListener('fullscreenchange', callback)
+  },
+}
+
+function assetUrls(provider: CdnProvider) {
+  if (provider === 'cdnjs') {
+    return {
+      highlightJs: `${origins.cdnjs}/highlight.js/${highlightVersion}/highlight.min.js`,
+      highlightCss: (theme: 'light' | 'dark') =>
+        `${origins.cdnjs}/highlight.js/${highlightVersion}/styles/atom-one-${theme}.min.css`,
+      katexJs: undefined,
+      katexCss: undefined,
+    }
+  }
+
+  const origin = origins[provider]
+  return {
+    highlightJs: `${origin}/@highlightjs/cdn-assets@${highlightVersion}/highlight.min.js`,
+    highlightCss: (theme: 'light' | 'dark') =>
+      `${origin}/@highlightjs/cdn-assets@${highlightVersion}/styles/atom-one-${theme}.min.css`,
+    katexJs: `${origin}/katex@${katexVersion}/dist/katex.min.js`,
+    katexCss: `${origin}/katex@${katexVersion}/dist/katex.min.css`,
+  }
+}
+
+/** Configure plugin loaders before its async component is first mounted. */
+export async function configureMarkdownEditorAssets(module: {
+  config: (options: Record<string, unknown>) => void
+}) {
+  const provider = isAssetCdnSelectionEnabled() ? getAssetCdn() : undefined
+  const urls = provider ? assetUrls(provider) : undefined
+  const useRemoteKatex = Boolean(urls?.katexJs && urls.katexCss)
+  const useRemoteHighlight = Boolean(urls)
+
+  if (!useRemoteHighlight) {
+    await import('highlight.js/styles/atom-one-light.css')
+  }
+  if (!useRemoteKatex) await import('katex/dist/katex.min.css')
+
+  module.config({
+    editorExtensions: {
+      highlight: useRemoteHighlight
+        ? { js: urls!.highlightJs, css: { atom: { light: urls!.highlightCss('light'), dark: urls!.highlightCss('dark') } } }
+        : { instance: markdownHighlightInstance },
+      katex: useRemoteKatex
+        ? { js: urls!.katexJs, css: urls!.katexCss }
+        : { instance: katex },
+      screenfull: { instance: screenfullAdapter },
+    },
+  })
+
+}

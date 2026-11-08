@@ -9,6 +9,13 @@ import { uploadQueue } from '../features/file/upload-jobs'
 import { resourceGeneration } from '../shared/files/resources'
 import { useI18n } from 'vue-i18n'
 import { isRecaptchaV3Configured } from '../shared/domain/useRecaptcha'
+import {
+  cdnProvider,
+  isAssetCdnSelectionEnabled,
+  isZstaticCdnEnabled,
+  selectAssetCdn,
+  type CdnProvider,
+} from '../shared/assets/cdn'
 
 const themeOverrides: GlobalThemeOverrides = {
   Button: {
@@ -33,6 +40,23 @@ const { naiveTheme } = useTheme()
 const auth = useAuthStore()
 const { t } = useI18n()
 const showRecaptchaAttribution = isRecaptchaV3Configured()
+const showCdnSelector = isAssetCdnSelectionEnabled()
+const zstaticEnabled = isZstaticCdnEnabled()
+const cdnOptions: { value: CdnProvider; label: string }[] = [
+  { value: 'cdnjs', label: 'CDNJS' },
+  { value: 'jsdelivr', label: 'jsDelivr' },
+  { value: 'unpkg', label: 'Unpkg' },
+  {
+    value: 'zstatic',
+    label: 'Zstatic · China route · ICP filing required',
+  },
+]
+function onCdnSelection(event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  if (cdnOptions.some((option) => option.value === value)) {
+    selectAssetCdn(value as CdnProvider)
+  }
+}
 onMounted(() => auth.loadCurrentUser())
 watch(
   () => `${auth.user?.id ?? ''}:${resourceGeneration.value}`,
@@ -45,31 +69,98 @@ watch(
   <NConfigProvider :theme="naiveTheme" :theme-overrides="themeOverrides">
     <NotificationCenter />
     <UploadQueuePanel />
-    <RouterView v-slot="{ Component, route }">
-      <Transition name="ide-workspace" appear>
-        <component :is="Component" v-if="route.meta.ideWorkspace" />
-      </Transition>
-      <component :is="Component" v-if="!route.meta.ideWorkspace" />
-      <footer
-        v-if="showRecaptchaAttribution && !route.meta.ideWorkspace"
-        class="recaptcha-attribution"
+    <div
+      v-if="showCdnSelector"
+      class="asset-cdn-shell"
+      aria-label="Asset CDN selection"
+    >
+      <label for="asset-cdn-provider">Asset CDN</label>
+      <select
+        id="asset-cdn-provider"
+        :value="cdnProvider ?? ''"
+        @change="onCdnSelection"
       >
-        {{ t('recaptcha.attributionPrefix') }}
-        <a
-          href="https://policies.google.com/privacy"
-          target="_blank"
-          rel="noopener noreferrer"
-          >{{ t('recaptcha.privacyPolicy') }}</a
+        <option
+          value=""
+          disabled
+        >Choose a provider</option>
+        <option
+          v-for="option in cdnOptions"
+          :key="option.value"
+          :value="option.value"
+          :disabled="option.value === 'zstatic' && !zstaticEnabled"
         >
-        {{ t('recaptcha.attributionAnd') }}
-        <a
-          href="https://policies.google.com/terms"
-          target="_blank"
-          rel="noopener noreferrer"
-          >{{ t('recaptcha.termsOfService') }}</a
+          {{ option.label }}
+        </option>
+      </select>
+    </div>
+    <div
+      v-if="showCdnSelector && !cdnProvider"
+      class="asset-cdn-required"
+    >
+      Choose an asset CDN to continue.
+    </div>
+    <RouterView v-slot="{ Component, route }">
+      <template v-if="!showCdnSelector || cdnProvider">
+        <Transition
+          name="ide-workspace"
+          appear
         >
-        {{ t('recaptcha.attributionSuffix') }}
-      </footer>
+          <component
+            :is="Component"
+            v-if="route.meta.ideWorkspace"
+          />
+        </Transition>
+        <component
+          :is="Component"
+          v-if="!route.meta.ideWorkspace"
+        />
+        <footer
+          v-if="showRecaptchaAttribution && !route.meta.ideWorkspace"
+          class="recaptcha-attribution"
+        >
+          {{ t('recaptcha.attributionPrefix') }}
+          <a
+            href="https://policies.google.com/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+          >{{ t('recaptcha.privacyPolicy') }}</a>
+          {{ t('recaptcha.attributionAnd') }}
+          <a
+            href="https://policies.google.com/terms"
+            target="_blank"
+            rel="noopener noreferrer"
+          >{{ t('recaptcha.termsOfService') }}</a>
+          {{ t('recaptcha.attributionSuffix') }}
+        </footer>
+      </template>
     </RouterView>
   </NConfigProvider>
 </template>
+
+<style scoped>
+.asset-cdn-shell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.35rem 1rem;
+  color: var(--text-color-2, #666);
+  font-size: 0.75rem;
+}
+
+.asset-cdn-shell select {
+  max-width: min(22rem, 65vw);
+  padding: 0.2rem 0.35rem;
+  border: 1px solid var(--border-color, #ccc);
+  border-radius: 4px;
+  background: var(--card-color, #fff);
+  color: inherit;
+  font: inherit;
+}
+
+.asset-cdn-required {
+  padding: 3rem 1rem;
+  text-align: center;
+}
+</style>

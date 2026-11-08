@@ -15,6 +15,7 @@ const loading = ref(true)
 const error = ref('')
 const editor = ref<InstanceType<typeof HomeEditDialog>>()
 const canEdit = computed(() => auth.user?.role === 'admin')
+const showHitokoto = import.meta.env.VITE_HITOKOTO_ENABLED !== 'false'
 
 async function load() {
   loading.value = true
@@ -92,7 +93,7 @@ onMounted(() => {
       </p>
     </article>
     <aside class="home-sidebar">
-      <HitokotoCard />
+      <HitokotoCard v-if="showHitokoto" />
       <CountdownCard
         :events="profile?.countdowns ?? []"
         :loading="loading"

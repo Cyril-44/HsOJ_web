@@ -11,6 +11,7 @@ import { useMarkdownAttachments } from '../files/markdown-attachments'
 import { useI18n } from 'vue-i18n'
 import { useTheme } from '../theme/useTheme'
 import { useLocale } from '../i18n/useLocale'
+import { configureMarkdownEditorAssets } from '../markdown/editor-assets'
 
 /**
  * 全站统一的 Markdown 编辑器（md-editor-v3 封装，与题目编辑同款）：
@@ -18,9 +19,11 @@ import { useLocale } from '../i18n/useLocale'
  * 涉及 Markdown 的编辑框一律使用本组件。
  */
 // 编辑器主体按需加载（744 KB 家族块），不阻塞首屏。
-const MdEditor = defineAsyncComponent(() =>
-  import('md-editor-v3').then((module) => module.MdEditor),
-)
+const MdEditor = defineAsyncComponent(async () => {
+  const module = await import('md-editor-v3')
+  await configureMarkdownEditorAssets(module)
+  return module.MdEditor
+})
 
 const props = withDefaults(
   defineProps<{
@@ -91,15 +94,15 @@ function handlePreviewHtml(html: string) {
         (file, via, source) =>
           via === 'direct'
             ? insertAttachment(
-                file.id,
-                file.contentType || source?.type || 'application/octet-stream',
-                file.name ?? file.id,
-              )
+              file.id,
+              file.contentType || source?.type || 'application/octet-stream',
+              file.name ?? file.id,
+            )
             : insertAttachment(
-                file.id,
-                file.contentType || 'application/octet-stream',
-                file.name ?? file.id,
-              )
+              file.id,
+              file.contentType || 'application/octet-stream',
+              file.name ?? file.id,
+            )
       "
     />
     <!-- 预览使用插件原生分屏（左编辑右预览）：工具栏眼睛按钮切换，本组件不再自绘预览。 -->
@@ -112,6 +115,7 @@ function handlePreviewHtml(html: string) {
       :no-prettier="true"
       :no-upload-img="true"
       :no-mermaid="true"
+      :no-echarts="true"
       :placeholder="placeholder"
       :style="{ height, width: '100%' }"
       @on-html-changed="handlePreviewHtml"
@@ -126,5 +130,27 @@ function handlePreviewHtml(html: string) {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+}
+
+:global(:root[data-theme='dark'] .md-editor-preview pre code.hljs),
+:global(:root[data-theme='dark'] .md-editor-preview code.hljs) {
+  background: #282c34;
+  color: #abb2bf;
+}
+
+:global(:root[data-theme='dark'] .md-editor-preview .hljs-comment),
+:global(:root[data-theme='dark'] .md-editor-preview .hljs-quote) {
+  color: #5c6370;
+}
+
+:global(:root[data-theme='dark'] .md-editor-preview .hljs-keyword),
+:global(:root[data-theme='dark'] .md-editor-preview .hljs-selector-tag),
+:global(:root[data-theme='dark'] .md-editor-preview .hljs-literal) {
+  color: #c678dd;
+}
+
+:global(:root[data-theme='dark'] .md-editor-preview .hljs-string),
+:global(:root[data-theme='dark'] .md-editor-preview .hljs-title) {
+  color: #98c379;
 }
 </style>

@@ -26,6 +26,9 @@ if (inlineDollarRule) {
   inlineDollarRule.rex = /\$(\s*(?:[^\s\\]|\S.*?[^\s\\])\s*)\$/gy
 }
 
+/** Shared configured instance for renderers that need highlight.js directly. */
+export const markdownHighlightInstance = hljs
+
 for (const [name, language] of Object.entries({
   bash,
   cpp,

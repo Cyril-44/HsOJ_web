@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { fileApi } from '../../file/api'
 import {
@@ -8,6 +8,7 @@ import {
   resourceGeneration,
 } from '../../../shared/files/resources'
 import { getApiErrorMessage } from '../../../shared/api/http'
+import { cdnProvider, getAssetCdn } from '../../../shared/assets/cdn'
 
 const props = defineProps<{ fileId: string }>()
 const { t } = useI18n()
@@ -15,10 +16,16 @@ const frame = ref<HTMLIFrameElement>()
 const url = ref(''),
   loading = ref(false),
   error = ref('')
-const viewerUrl = `${import.meta.env.BASE_URL}pdfjs/6.3.289/web/viewer.html?file=`
+const viewerUrl = computed(() => {
+  const query = new URLSearchParams({ file: '' })
+  const cdn = getAssetCdn()
+  if (cdn) query.set('cdn', cdn)
+  return `${import.meta.env.BASE_URL}pdfjs/6.3.289/web/viewer.html?${query}`
+})
 let generation = 0
 type ViewerWindow = Window & {
   PDFViewerApplicationOptions: { set(name: string, value: unknown): void }
+  hsojPdfWorker?: string
   PDFViewerApplication: {
     initializedPromise: Promise<void>
     open(options: { url: string }): Promise<void>
@@ -43,14 +50,8 @@ function initialize(event: Event) {
   options.set('enableXfa', false)
   options.set('isEvalSupported', false)
   options.set('annotationEditorMode', -1)
-  const cdn = import.meta.env.VITE_PDFJS_CDN_BASE_URL?.replace(/\/+$/, '')
-  if (cdn) {
-    options.set('workerSrc', `${cdn}/build/pdf.worker.min.mjs`)
-    options.set('cMapUrl', `${cdn}/cmaps/`)
-    options.set('standardFontDataUrl', `${cdn}/standard_fonts/`)
-    options.set('wasmUrl', `${cdn}/wasm/`)
-    options.set('iccUrl', `${cdn}/iccs/`)
-  }
+  if (source.hsojPdfWorker)
+    options.set('workerSrc', source.hsojPdfWorker)
   void (async () => {
     try {
       await source.PDFViewerApplication.initializedPromise
@@ -65,6 +66,17 @@ function initialize(event: Event) {
   })()
 }
 document.addEventListener('webviewerloaded', initialize)
+function handleViewerError(event: Event) {
+  const source = (event as CustomEvent<{ source: ViewerWindow }>).detail?.source
+  if (!source || source !== frame.value?.contentWindow) return
+  generation++
+  void source.PDFViewerApplication?.close().catch(() => {})
+  if (url.value) releaseResourceUrl(url.value)
+  url.value = ''
+  error.value = t('statement.pdfFailed')
+  loading.value = false
+}
+document.addEventListener('hsojpdferror', handleViewerError)
 async function load() {
   clear()
   error.value = ''
@@ -86,6 +98,11 @@ async function load() {
   }
 }
 watch(() => props.fileId, load, { immediate: true })
+watch(cdnProvider, () => {
+  // The selected provider is read by the vendored viewer during bootstrap.
+  // Reloading also releases the previous authenticated Blob URL.
+  void load()
+})
 watch(
   resourceGeneration,
   () => {
@@ -97,6 +114,7 @@ watch(
 )
 onBeforeUnmount(() => {
   document.removeEventListener('webviewerloaded', initialize)
+  document.removeEventListener('hsojpdferror', handleViewerError)
   clear()
 })
 </script>
