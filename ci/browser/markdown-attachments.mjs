@@ -51,7 +51,20 @@ const statement = [
   `[Notes.txt](/files/${ids.text}/raw)`,
   `![Failed image](/files/${ids.failed}/raw)`,
   '![External image](https://external.invalid/image.png)',
+  '[External Markdown link](https://external.invalid/markdown-link)',
+  'Math: $ a + b $.',
+  'Whitespace marker: $ $.',
+  '```cpp\nint answer = 42;\n```',
   `<a href="https://external.invalid/file" data-file-id="${ids.forged}" data-file-image="true" data-file-name="Forged.png">Injected link</a>`,
+  '<span style="background:url(https://external.invalid/inline-style)" onclick="window.__rawHtmlExecuted = true">Safe inline layout</span>',
+  '<table><tr><td colspan="2" style="background:url(https://external.invalid/style)">Safe table layout</td></tr></table>',
+  '<script>window.__rawHtmlExecuted = true</script><img src="https://external.invalid/raw-image" onerror="window.__rawHtmlExecuted = true">',
+  '```mermaid\ngraph TD\n  A[Start] --> B[Finish]\n```',
+  '```mermaid\nclassDiagram\n  class User {\n    +String id\n  }\n```',
+  '```echarts\n{"title":{"text":"Safe chart"},"xAxis":{"type":"category","data":["A","B"]},"yAxis":{"type":"value"},"series":[{"type":"bar","data":[2,3]}]}\n```',
+  '```echarts\n{"tooltip":{"formatter":"(()=>fetch(\\"https://external.invalid/chart\\"))()"}}\n```',
+  '```echarts\n(() => { window.hsojChartFixtureRan = true; return { series: [] } })()\n```',
+  '```mermaid\ngraph TD\n  A --> B\n  click A "https://external.invalid/diagram"\n```',
 ].join('\n\n')
 const revision = {
   id: id(3),
@@ -292,13 +305,44 @@ try {
   )
   assert.equal(await external.count(), 1)
   assert.equal(await external.locator('img').count(), 0)
-  const injected = page.locator(
-    '.markdown-body a[href="https://external.invalid/file"]',
+  assert.equal(
+    await page.locator('.markdown-body a[href="https://external.invalid/markdown-link"]').count(),
+    1,
+    'Markdown syntax links remain clickable',
   )
-  assert.equal(await injected.count(), 1)
-  assert.equal(await injected.getAttribute('data-file-id'), null)
-  assert.equal(await injected.getAttribute('data-file-image'), null)
-  assert.equal(await injected.getAttribute('data-file-name'), null)
+  assert.equal(
+    await page.locator('.markdown-body a[href="https://external.invalid/file"]').count(),
+    0,
+    'raw HTML cannot add active link attributes',
+  )
+  assert.equal(await page.locator('.markdown-body script, .markdown-body img[src*="raw-image"]').count(), 0)
+  assert.equal(await page.evaluate(() => window.__rawHtmlExecuted ?? false), false)
+  assert.equal(await page.locator('.markdown-body td[colspan="2"]').textContent(), 'Safe table layout')
+  assert.equal(await page.locator('.markdown-body td[style]').count(), 0)
+  assert.equal(await page.locator('.markdown-body span:has-text("Safe inline layout")[style]').count(), 0)
+  assert.equal(await page.evaluate(() => window.hsojChartFixtureRan ?? false), false)
+  await page.locator('.markdown-body .md-editor-mermaid svg.flowchart').waitFor()
+  await page.locator('.markdown-body .md-editor-echarts canvas').waitFor()
+  assert.equal(await page.locator('.markdown-body .md-editor-echarts[data-hsoj-chart-fallback="true"]').count(), 2)
+  const fallbackHeights = await page.locator('.markdown-body .md-editor-echarts[data-hsoj-chart-fallback="true"]').evaluateAll((items) => items.map((item) => ({ height: item.getBoundingClientRect().height, inline: item.getAttribute('style'), computed: getComputedStyle(item).height })))
+  assert(fallbackHeights.every(({ height }) => height < 120), `rejected chart source stays compact: ${JSON.stringify(fallbackHeights)}`)
+  await page.locator('.markdown-body .markdown-code-block .code-copy-button').waitFor()
+  assert.equal(await page.locator('.markdown-body .katex').count(), 1)
+  assert.equal(await page.locator('.markdown-body').filter({ hasText: 'Whitespace marker: $ $.' }).count(), 1)
+  assert.equal(
+    await page.locator('.markdown-body .md-editor-copy-button:visible').count(),
+    0,
+    'only the authenticated copy control is visible',
+  )
+  const previewRoot = page.locator('.markdown-body .md-editor').first()
+  assert.equal(await previewRoot.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)')
+  assert.equal(await page.locator('.markdown-body .md-editor-code-head:visible').count(), 0)
+  await page.getByRole('button', { name: '切换明暗主题' }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+  assert.equal(await previewRoot.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)')
+  assert.equal(await page.locator('.markdown-body .md-editor-mermaid svg.flowchart').count(), 1)
+  await page.getByRole('button', { name: '切换明暗主题' }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light')
   assert.equal(
     rawRequests.filter((request) => request.fileId === ids.forged).length,
     0,
@@ -377,6 +421,14 @@ try {
   await page.goto(`${base}/problems/markdown-attachments/edit`)
   const editor = page.locator('.markdown-editor-shell').first()
   await editor.waitFor()
+  await editor.locator('.md-editor-preview').waitFor()
+  await editor.locator('.md-editor-preview .katex').waitFor()
+  await editor.locator('.md-editor-preview .md-editor-mermaid svg.flowchart').waitFor()
+  await editor.locator('.md-editor-preview .md-editor-echarts canvas').waitFor()
+  assert.equal(await editor.locator('.md-editor-preview .md-editor-echarts[data-hsoj-chart-fallback="true"]').count(), 2)
+  await editor.locator('.md-editor-preview .md-editor-copy-button').waitFor()
+  assert.equal(await editor.locator('script, img[src*="raw-image"]').count(), 0)
+  assert.equal(await editor.evaluate(() => window.__rawHtmlExecuted ?? false), false)
   const previewButton = editor.locator(
     '.md-editor-toolbar-item[aria-label="预览"]',
   )

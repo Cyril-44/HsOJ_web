@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, useId } from 'vue'
 import 'md-editor-v3/lib/style.css'
+import '../markdown/diagram-fallback.css'
 import FileUploadField from '../../features/file/FileUploadField.vue'
 import {
   isSafeRasterImageType,
@@ -12,6 +13,7 @@ import { useI18n } from 'vue-i18n'
 import { useTheme } from '../theme/useTheme'
 import { useLocale } from '../i18n/useLocale'
 import { configureMarkdownEditorAssets } from '../markdown/editor-assets'
+import { sanitizeMermaidSvg } from '../markdown/diagram-assets'
 
 /**
  * 全站统一的 Markdown 编辑器（md-editor-v3 封装，与题目编辑同款）：
@@ -112,10 +114,11 @@ function handlePreviewHtml(html: string) {
       :theme="editorTheme"
       :language="editorLanguage"
       :sanitize="sanitizePreview"
+      :sanitize-mermaid="sanitizeMermaidSvg"
       :no-prettier="true"
       :no-upload-img="true"
-      :no-mermaid="true"
-      :no-echarts="true"
+      :no-mermaid="false"
+      :no-echarts="false"
       :placeholder="placeholder"
       :style="{ height, width: '100%' }"
       @on-html-changed="handlePreviewHtml"

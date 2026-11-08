@@ -48,6 +48,8 @@ export default defineConfig(({ command, mode }) => {
               id.includes('micromark')
             )
               return 'chat-ui'
+            if (id.includes('/mermaid/node_modules/katex/'))
+              return 'mermaid-math'
             if (
               id.includes('katex') ||
               id.includes('markdown-it') ||
