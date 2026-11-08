@@ -27,7 +27,20 @@ export default defineConfig(({ command, mode }) => {
           // 按依赖家族拆 vendor：主入口不再背 2.9 MiB 单块；
           // 各家族独立缓存（改业务代码不失效 vendor 块）。
           manualChunks(id) {
+            // Keep Vite's preload helper outside Monaco's lazy dependency graph.
+            if (id === '\0vite/preload-helper.js') return 'preload-helper'
             if (!id.includes('node_modules')) return undefined
+            if (id.includes('/monaco-editor/esm/vs/base/')) return 'monaco-base'
+            if (id.includes('/monaco-editor/esm/vs/platform/'))
+              return 'monaco-platform'
+            if (id.includes('/monaco-editor/esm/vs/editor/common/'))
+              return 'monaco-editor-common'
+            if (id.includes('/monaco-editor/esm/vs/editor/browser/'))
+              return 'monaco-editor-browser'
+            if (id.includes('/monaco-editor/esm/vs/editor/standalone/'))
+              return 'monaco-editor-standalone'
+            if (id.includes('/monaco-editor/esm/vs/editor/contrib/'))
+              return 'monaco-editor-contrib'
             if (id.includes('md-editor-v3')) return 'editor'
             if (
               id.includes('vue-advanced-chat') ||
