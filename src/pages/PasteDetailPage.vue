@@ -6,6 +6,7 @@ import { pasteApi, type Paste } from '../features/social/api'
 import { useAuthStore } from '../features/auth/stores/auth'
 import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
+import ReasonAction from '../shared/components/ReasonAction.vue'
 import ContentHistoryDrawer, {
   type ContentHistoryDetail,
   type ContentHistoryEntry,
@@ -28,6 +29,7 @@ const saving = ref(false)
 const loadError = ref('')
 const historyOpen = ref(false)
 const error = useNotificationMessage('error')
+const success = useNotificationMessage('success', true)
 const canEdit = computed(
   () => !id.value || current.value?.ownerId === auth.user?.id,
 )
@@ -118,6 +120,23 @@ function beginEdit() {
     isPublic.value = current.value?.isPublic ?? false
   }
 }
+async function deletePaste(reason: string) {
+  const paste = current.value
+  if (!paste || !canEdit.value || saving.value) return
+  saving.value = true
+  try {
+    await pasteApi.delete(paste.id, {
+      expectedVersion: paste.version,
+      reason,
+    })
+    success.value = 'social.pasteDeleted'
+    await router.push('/pastebin')
+  } catch (cause) {
+    error.value = getApiErrorMessage(cause)
+  } finally {
+    saving.value = false
+  }
+}
 function cancelEdit() {
   if (!saving.value) {
     editing.value = false
@@ -197,6 +216,14 @@ const historyLoadRevision = async (
         >
           {{ $t('social.history') }}
         </button>
+        <ReasonAction
+          v-if="id && canEdit && !editing"
+          :action-label="$t('social.deletePaste')"
+          :auto-reason="$t('social.reasons.deletePaste')"
+          button-class="paste-action-button paste-action-button--danger"
+          :disabled="saving"
+          @run="deletePaste"
+        />
       </div>
     </div>
     <div class="paste-detail-surface" :aria-busy="loading">
@@ -301,6 +328,9 @@ const historyLoadRevision = async (
   color: var(--muted);
   font: inherit;
   font-weight: 600;
+}
+.paste-action-button--danger {
+  color: var(--danger);
 }
 .paste-action-button:hover,
 .paste-action-button.active {

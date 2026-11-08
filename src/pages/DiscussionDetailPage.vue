@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { discussionApi, floorsApi } from '../features/discussion/api'
 import type { Discussion } from '../features/discussion/types'
 import type { Reply } from '../shared/content/types'
@@ -25,6 +25,7 @@ import { getApiErrorMessage } from '../shared/api/http'
  * - 楼层：ReplyList + ReplyComposer，回复某楼时带 parentId。
  */
 const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
 const { domainPath, can } = useDomain()
 
@@ -128,16 +129,7 @@ async function retractThread(reason: string) {
       if (discussion.value)
         discussion.value.deletedAt = new Date().toISOString()
       actionMessage.value = 'discussion.retracted'
-    },
-  )
-}
-
-async function restoreThread(reason: string) {
-  await run(
-    () => discussionApi.restore(discussionId.value, reason),
-    (result) => {
-      discussion.value = result.discussion
-      actionMessage.value = 'discussion.restored'
+      void router.push(domainPath('/discussions'))
     },
   )
 }
@@ -284,13 +276,6 @@ function formatTime(iso: string): string {
             :auto-reason="$t('discussion.reasons.retract')"
             button-class="secondary editor-action editor-action--danger"
             @run="retractThread"
-          />
-          <ReasonAction
-            v-if="isAuthor && !isEditing && discussion.deletedAt"
-            :action-label="$t('common.restore')"
-            :auto-reason="$t('discussion.reasons.restore')"
-            button-class="secondary editor-action editor-action--restore"
-            @run="restoreThread"
           />
           <PermissionGuard v-if="!isEditing" permission="discussion.moderate">
             <ReasonAction

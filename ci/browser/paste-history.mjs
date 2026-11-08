@@ -36,6 +36,7 @@ const revisions = Array.from({ length: 21 }, (_, index) => {
 })
 let current = structuredClone(revisions[0])
 const writes = []
+const deletes = []
 const calls = []
 const deferred = () => {
   let resolve
@@ -156,6 +157,13 @@ async function fixture(context, user) {
       }
       revisions.unshift(structuredClone(current))
       data = current
+    } else if (path === `/pastes/${pasteId}` && method === 'DELETE') {
+      assert.equal(actor.id, owner.id)
+      const input = request.postDataJSON()
+      deletes.push(input)
+      assert.equal(input.expectedVersion, current.version)
+      assert(input.reason.trim())
+      data = { ...current, deletedAt: now, deletedBy: owner.id }
     } else if (path === '/pastes' && method === 'GET')
       data = { items: [], total: 0, page: 1, pageSize: 30 }
     await route.fulfill(json(data))
@@ -210,18 +218,27 @@ try {
     overlay.width >= 1440 && overlay.height >= 900,
     'revision loading mask must cover drawer and page',
   )
-  await drawer.locator('.history-list button').nth(19).click()
+  const nextRevision = drawer.locator('.history-list button').nth(19)
+  assert(
+    await nextRevision.isDisabled(),
+    'revision selection must stay disabled while a preview is loading',
+  )
+  oldGate.resolve()
+  await viewportMask.waitFor({ state: 'hidden' })
+  await drawer.getByText('Paste body 3', { exact: true }).waitFor()
+  await nextRevision.click()
+  await viewportMask.waitFor({ state: 'visible' })
   latestGate.resolve()
   await drawer.getByText('Paste body 2', { exact: true }).waitFor()
-  oldGate.resolve()
-  await page.waitForTimeout(80)
   assert.equal(
     await drawer.getByText('Paste body 2', { exact: true }).count(),
     1,
-    'late preview response must not replace the latest selection',
+    'the next revision preview must match its selected version',
   )
+  assert.equal(writes.length, 0, 'previewing revisions must not write')
   gates.clear()
   await page.keyboard.press('Escape')
+
   await drawer.waitFor({ state: 'detached' })
 
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
@@ -249,6 +266,14 @@ try {
     'history list pages must remain server-paged',
   )
   await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  const deleteReason = page.locator('.reason-panel input')
+  await deleteReason.waitFor()
+  await deleteReason.fill('Owner requested removal')
+  await page.locator('.reason-panel .reason-submit').click()
+  await page.waitForURL('**/pastebin')
+  assert.deepEqual(deletes, [{ expectedVersion: current.version, reason: 'Owner requested removal' }])
 
   const viewerContext = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -281,7 +306,7 @@ try {
   await viewerContext.close()
   await ownerContext.close()
   console.log(
-    'PASS Paste history: owner-only drawer, viewport loading mask, stale response guard, paged history and current-only viewer',
+    'PASS Paste history and owner deletion: owner-only history, stale response guard, optimistic delete version/reason, and current-only viewer',
   )
 } finally {
   await browser.close()

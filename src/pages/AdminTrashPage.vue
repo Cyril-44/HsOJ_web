@@ -1,79 +1,126 @@
 <script setup lang="ts">
-import { useNotificationMessage } from '../shared/notifications/notifications'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { onMounted, ref } from 'vue'
-import { problemApi } from '../features/problem/api'
-import type { DeletedProblemSummary } from '../features/problem/types'
+import {
+  adminTrashApi,
+  type TrashEntry,
+  type TrashType,
+} from '../features/admin/trash-api'
+import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
-import { useServerPagination } from '../shared/composables/useServerPagination'
-import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
+import ReasonAction from '../shared/components/ReasonAction.vue'
 import AdminTabs from '../features/admin/components/AdminTabs.vue'
 
 const { t } = useI18n()
-
-/** 题目回收站：管理员服务端搜索和分页，恢复会创建新的历史版本。 */
+const auth = useAuthStore()
+const isAdmin = computed(() => auth.user?.role === 'admin')
+const types: TrashType[] = [
+  'problems',
+  'contests',
+  'discussions',
+  'blogs',
+  'pastes',
+]
+const activeType = ref<TrashType>('problems')
+const keyword = ref('')
+const items = ref<TrashEntry[]>([])
+const page = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
+const loading = ref(false)
+const restoringId = ref('')
 const errorMessage = useNotificationMessage('error')
-const actionMessage = useNotificationMessage('success')
-const restoringSlug = ref(''),
-  keyword = ref('')
-const {
-  items,
-  isLoading,
-  page,
-  pageCount,
-  total,
-  go,
-  load: loadPage,
-} = useServerPagination<DeletedProblemSummary>({
-  kind: 'problems',
-  fetchPage: (page, pageSize) =>
-    problemApi
-      .trash({ q: keyword.value.trim() || undefined, page, pageSize })
-      .then((result) => {
-        errorMessage.value = ''
-        return result
-      })
-      .catch((cause) => {
-        errorMessage.value = getApiErrorMessage(cause)
-        throw cause
-      }),
-})
-const searchDebounce = useDebouncedSearch(keyword, 300, () => void loadPage(1))
+const successMessage = useNotificationMessage('success')
+const pageCount = computed(() =>
+  Math.max(1, Math.ceil(total.value / pageSize.value)),
+)
+let requestId = 0
+let debounceTimer = 0
 
-function formatDateTime(iso?: string): string {
-  return iso ? new Date(iso).toLocaleString() : '—'
+function formatDateTime(value: string): string {
+  return value ? new Date(value).toLocaleString() : '—'
 }
 
-function load() {
-  searchDebounce.cancel()
-  errorMessage.value = ''
-  return loadPage(1)
-}
-
-function goToPage(target: number) {
-  searchDebounce.cancel()
-  go(target)
-}
-
-async function restore(item: DeletedProblemSummary) {
-  restoringSlug.value = item.slug
+async function load(targetPage = page.value) {
+  const request = ++requestId
+  const type = activeType.value
+  page.value = targetPage
+  loading.value = true
   errorMessage.value = ''
   try {
-    await problemApi.restore(item.slug, {
-      reason: 'Restored from the problem recycle bin',
+    const result = await adminTrashApi.list({
+      type,
+      q: keyword.value.trim() || undefined,
+      page: targetPage,
+      pageSize: pageSize.value,
     })
-    await loadPage(page.value)
-    actionMessage.value = t('trash.restored', { slug: item.slug })
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
+    if (request !== requestId || type !== activeType.value) return
+    items.value = result.items
+    total.value = result.total
+    page.value = result.page
+    pageSize.value = result.pageSize
+  } catch (cause) {
+    if (request === requestId && type === activeType.value)
+      errorMessage.value = getApiErrorMessage(cause)
   } finally {
-    restoringSlug.value = ''
+    if (request === requestId) loading.value = false
   }
 }
 
-onMounted(load)
+function selectType(type: TrashType) {
+  if (activeType.value === type) return
+  activeType.value = type
+  page.value = 1
+  void load(1)
+}
+
+function submitSearch() {
+  window.clearTimeout(debounceTimer)
+  void load(1)
+}
+
+function changePage(target: number) {
+  void load(target)
+}
+
+async function restore(item: TrashEntry, reason: string) {
+  if (restoringId.value) return
+  if (item.type === 'pastes' && item.version === undefined) {
+    errorMessage.value = t('trash.versionMissing')
+    return
+  }
+  restoringId.value = item.id
+  errorMessage.value = ''
+  try {
+    await adminTrashApi.restore(item.type, item.id, {
+      reason,
+      ...(item.type === 'pastes' ? { expectedVersion: item.version } : {}),
+    })
+    successMessage.value = t('trash.restoredItem', {
+      title: item.title || item.id,
+    })
+    await load(page.value)
+  } catch (cause) {
+    errorMessage.value = getApiErrorMessage(cause)
+  } finally {
+    restoringId.value = ''
+  }
+}
+
+watch(keyword, () => {
+  window.clearTimeout(debounceTimer)
+  debounceTimer = window.setTimeout(() => void load(1), 300)
+})
+onMounted(() => {
+  if (isAdmin.value) void load(1)
+})
+onBeforeUnmount(() => {
+  requestId++
+  window.clearTimeout(debounceTimer)
+})
 </script>
 
 <template>
@@ -82,89 +129,159 @@ onMounted(load)
       <div>
         <h1>{{ $t('trash.title') }}</h1>
       </div>
-      <button class="secondary" type="button" @click="load">
+      <button
+        v-if="isAdmin"
+        class="secondary"
+        type="button"
+        :disabled="loading"
+        @click="load(page)"
+      >
         {{ $t('common.retry') }}
       </button>
     </div>
 
-    <AdminTabs />
-
-    <p class="muted trash-hint">
-      {{ $t('trash.hint') }}
-    </p>
-
-    <SearchPanel @submit="load">
-      <template #search>
-        <input
-          v-model="keyword"
-          type="search"
-          :placeholder="$t('trash.searchPlaceholder')"
-          :aria-label="$t('common.search')"
-        />
-        <button type="submit" class="primary">
-          {{ $t('common.search') }}
-        </button>
-      </template>
-    </SearchPanel>
-
-    <div v-if="isLoading" class="card status-card">
-      {{ $t('common.loading') }}
-    </div>
-    <div v-else-if="errorMessage" class="card status-card">
-      {{ errorMessage }}
-      <button class="primary" type="button" @click="load">
-        {{ $t('common.retry') }}
-      </button>
-    </div>
-    <div v-else-if="items.length === 0" class="card status-card">
-      {{ $t('trash.empty') }}
+    <div v-if="!isAdmin" class="card status-card" role="alert">
+      {{ $t('trash.adminOnly') }}
     </div>
     <template v-else>
-      <div class="card data-table">
-        <div class="data-row data-head trash-grid">
-          <span>{{ $t('problem.slug') }}</span>
-          <span>{{ $t('problem.name') }}</span>
-          <span>{{ $t('trash.deletedAt') }}</span>
-          <span>{{ $t('problemEditor.reason') }}</span>
-          <span>{{ $t('common.actions') }}</span>
-        </div>
-        <div v-for="item in items" :key="item.slug" class="data-row trash-grid">
-          <span class="mono">{{ item.slug }}</span>
-          <span>{{ item.title || '—' }}</span>
-          <span>{{ formatDateTime(item.deletedAt) }}</span>
-          <span class="table-note">
-            {{ item.reason || '—' }}
-          </span>
-          <span class="table-actions">
-            <button
-              class="secondary"
-              type="button"
-              :disabled="restoringSlug === item.slug"
-              @click="restore(item)"
-            >
-              {{ $t('trash.restore') }}
-            </button>
-          </span>
-        </div>
+      <AdminTabs />
+
+      <nav
+        class="trash-tabs"
+        :aria-label="$t('trash.types.label')"
+        role="tablist"
+      >
+        <button
+          v-for="type in types"
+          :key="type"
+          type="button"
+          role="tab"
+          :aria-selected="activeType === type"
+          :class="{ active: activeType === type }"
+          @click="selectType(type)"
+        >
+          {{ $t(`trash.types.${type}`) }}
+        </button>
+      </nav>
+
+      <SearchPanel @submit="submitSearch">
+        <template #search>
+          <input
+            v-model="keyword"
+            type="search"
+            :placeholder="$t('trash.searchPlaceholder')"
+            :aria-label="$t('common.search')"
+          />
+          <button type="submit" class="primary">
+            {{ $t('common.search') }}
+          </button>
+        </template>
+      </SearchPanel>
+
+      <div v-if="errorMessage" class="card status-card" role="alert">
+        {{ errorMessage }}
+        <button class="primary" type="button" @click="load(page)">
+          {{ $t('common.retry') }}
+        </button>
       </div>
-      <PaginationBar
-        :page="page"
-        :pages="pageCount"
-        :total="total"
-        @update:page="goToPage"
-      />
+      <div v-else-if="loading" class="card status-card" role="status">
+        {{ $t('common.loading') }}
+      </div>
+      <div v-else-if="items.length === 0" class="card status-card">
+        {{ $t('trash.empty') }}
+      </div>
+      <template v-else>
+        <div class="card data-table">
+          <div class="data-row data-head trash-grid">
+            <span>{{ $t('trash.item') }}</span>
+            <span>{{ $t('trash.deletedAt') }}</span>
+            <span>{{ $t('trash.deletedBy') }}</span>
+            <span>{{ $t('problemEditor.reason') }}</span>
+            <span>{{ $t('common.actions') }}</span>
+          </div>
+          <div
+            v-for="item in items"
+            :key="`${item.type}:${item.id}`"
+            class="data-row trash-grid"
+          >
+            <span class="trash-item">
+              <strong>{{ item.title || item.id }}</strong>
+              <small class="mono">{{ item.id }}</small>
+            </span>
+            <span>{{ formatDateTime(item.deletedAt) }}</span>
+            <span>{{ item.deletedBy || '—' }}</span>
+            <span class="table-note">{{ item.reason || '—' }}</span>
+            <span class="table-actions">
+              <ReasonAction
+                :action-label="$t('trash.restore')"
+                :auto-reason="
+                  $t('trash.restoreReason', { title: item.title || item.id })
+                "
+                button-class="secondary"
+                :disabled="Boolean(restoringId)"
+                @run="restore(item, $event)"
+              />
+            </span>
+          </div>
+        </div>
+        <PaginationBar
+          :page="page"
+          :pages="pageCount"
+          :total="total"
+          @update:page="changePage"
+        />
+      </template>
     </template>
   </section>
 </template>
 
 <style scoped>
-.trash-hint {
-  margin: 0;
-  font-size: 0.84rem;
+.trash-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0 12px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+}
+.trash-tabs button {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+}
+.trash-tabs button.active {
+  border-bottom-color: var(--primary);
+  color: var(--primary);
 }
 .trash-grid {
-  grid-template-columns:
-    minmax(140px, 1fr) minmax(180px, 2fr) minmax(160px, 1fr)
-    minmax(160px, 1.4fr) 110px;
+  grid-template-columns: minmax(160px, 1.3fr) minmax(150px, 1fr) minmax(
+      120px,
+      0.8fr
+    ) minmax(160px, 1.5fr) 100px;
+}
+.trash-item {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.trash-item small {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+}
+@media (max-width: 760px) {
+  .trash-grid {
+    grid-template-columns: minmax(130px, 1fr) minmax(135px, 1fr) 92px;
+  }
+  .trash-grid > :nth-child(3),
+  .trash-grid > :nth-child(4) {
+    grid-column: 1 / -1;
+    display: block;
+    font-size: 0.84rem;
+  }
 }
 </style>

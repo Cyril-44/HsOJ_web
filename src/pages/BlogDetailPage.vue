@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { postApi, commentsApi } from '../features/article/api'
 import type { Post } from '../features/article/types'
 import type { Reply } from '../shared/content/types'
@@ -22,6 +22,7 @@ import { getApiErrorMessage } from '../shared/api/http'
  * + 评论楼层（贴吧模式）。与讨论帖共享 ReplyList / ReplyComposer。
  */
 const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
 const { domainPath, can } = useDomain()
 
@@ -144,17 +145,7 @@ function retractPost(reason: string) {
     () => {
       if (post.value) post.value.deletedAt = new Date().toISOString()
       actionMessage.value = 'blog.retracted'
-    },
-  )
-}
-
-function restorePost(reason: string) {
-  void run(
-    () => postApi.restore(slug.value, reason),
-    (result) => {
-      const detail = result as { post: Post }
-      post.value = detail.post
-      actionMessage.value = 'blog.restored'
+      void router.push(domainPath('/blogs'))
     },
   )
 }
@@ -257,13 +248,6 @@ function formatTime(iso: string): string {
             :auto-reason="$t('blog.reasons.retract')"
             button-class="secondary editor-action editor-action--danger"
             @run="retractPost"
-          />
-          <ReasonAction
-            v-if="isAuthor && !isEditing && post.deletedAt"
-            :action-label="$t('common.restore')"
-            :auto-reason="$t('blog.reasons.restore')"
-            button-class="secondary editor-action editor-action--restore"
-            @run="restorePost"
           />
           <PermissionGuard v-if="!isEditing" permission="blog.moderate">
             <ReasonAction

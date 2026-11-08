@@ -880,7 +880,6 @@ async function restoreRevision(revision: ProblemRevision, reason: string) {
 
 /* ---------------- 题目管理（原详情页侧栏动作收拢至此） ---------------- */
 
-const actionMessage = useNotificationMessage('success')
 const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
 const isRetracted = computed(
   () =>
@@ -907,47 +906,29 @@ async function rejudgeAll() {
   }
 }
 const deleteDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
+const deletionComplete = ref(false)
 const deleteConfirmMessage = computed(() =>
   t('problem.deleteConfirmMessage', {
     title: selectedForm.value?.title || problem.value?.slug || '',
   }),
 )
 
-function askDelete() {
-  deleteDialog.value?.show()
+function askDelete(event: MouseEvent) {
+  deleteDialog.value?.show(event)
 }
 
 /** 删除（回收站）：确认后 retract，修订历史完整保留。 */
 async function retractProblem(reason: string) {
   isSaving.value = true
-  actionMessage.value = ''
   errorMessage.value = ''
   try {
     await coordinator.idle()
     await problemApi.retract(slug.value, {
       reason: reason.trim() || t('problemEditor.reasons.autoRetract'),
     })
-    applyProblem(await problemApi.detail(slug.value))
-    actionMessage.value = t('problem.deleted')
-  } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
-  } finally {
-    isSaving.value = false
-  }
-}
-
-async function restoreProblem(reason: string) {
-  isSaving.value = true
-  actionMessage.value = ''
-  errorMessage.value = ''
-  try {
-    await coordinator.idle()
-    applyProblem(
-      await problemApi.restore(slug.value, {
-        reason: reason.trim() || t('problemEditor.reasons.autoRestoreProblem'),
-      }),
-    )
-    actionMessage.value = t('problem.restored')
+    deletionComplete.value = true
+    notify(t('problem.deleted'), 'success')
+    await router.push(domainPath('/problems'))
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -969,6 +950,7 @@ const testdataPanel = ref<InstanceType<typeof TestdataWorkspacePanel> | null>(
   null,
 )
 async function leaveEditor() {
+  if (deletionComplete.value) return true
   if (configUploads.value > 0) return false
   if (isNew.value) {
     autosaveTick()
@@ -1043,20 +1025,9 @@ onBeforeUnmount(() => {
               type="button"
               class="danger editor-action editor-action--danger"
               :disabled="isLoading || isSaving"
-              @click="askDelete"
+              @click="askDelete($event)"
             >
               {{ $t('problemEditor.manage.delete') }}
-            </button>
-            <button
-              v-else
-              type="button"
-              class="secondary editor-action editor-action--restore"
-              :disabled="isLoading || isSaving"
-              @click="
-                restoreProblem(t('problemEditor.reasons.autoRestoreProblem'))
-              "
-            >
-              {{ $t('problemEditor.manage.restore') }}
             </button>
           </template>
           <button
@@ -1064,7 +1035,7 @@ onBeforeUnmount(() => {
             type="button"
             class="secondary editor-action"
             :disabled="isLoading || isRejudging || isSaving"
-            @click="rejudgeDialog?.show()"
+            @click="rejudgeDialog?.show($event)"
           >
             {{
               $t(
@@ -1484,7 +1455,7 @@ onBeforeUnmount(() => {
       :message="$t('problemEditor.rejudgeConfirm')"
       @confirm="rejudgeAll"
     />
-    <!-- 删除确认：进入回收站，管理员可随时恢复 -->
+    <!-- 删除确认：进入回收站；恢复通过平台管理员回收站操作完成。 -->
     <ConfirmDialog
       ref="deleteDialog"
       :title="$t('problem.deleteConfirmTitle')"
@@ -1556,10 +1527,6 @@ onBeforeUnmount(() => {
 .editor-save-actions :deep(.editor-action--danger) {
   --action-color: light-dark(#be123c, #fda4af);
   --button-hover-overlay: #f43f5e1a;
-}
-.editor-save-actions :deep(.editor-action--restore) {
-  --action-color: light-dark(#15803d, #86efac);
-  --button-hover-overlay: #22c55e1a;
 }
 .editor-save-actions :deep(.editor-action--neutral) {
   --action-color: var(--text);

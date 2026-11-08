@@ -23,6 +23,8 @@ export type Paste = {
   reason?: string
   createdAt: string
   updatedAt: string
+  deletedAt?: string | null
+  deletedBy?: string | null
 }
 export type Message = {
   id: string
@@ -84,6 +86,8 @@ export const pasteApi = {
     unwrapResponse<Paste>(
       id ? http.patch(`/pastes/${id}`, data) : http.post('/pastes', data),
     ),
+  delete: (id: string, data: { expectedVersion: number; reason: string }) =>
+    unwrapResponse<Paste>(http.delete(`/pastes/${id}`, { data })),
 }
 export const chatApi = {
   withPeer: (id: string) =>
