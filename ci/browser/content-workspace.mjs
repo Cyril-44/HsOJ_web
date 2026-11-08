@@ -380,8 +380,15 @@ try {
     'blog viewer must not request private history',
   )
   const reply = viewerPage.locator(`#reply-${id(30)}`)
-  await reply.getByRole('button', { name: 'Revisions', exact: true }).click()
-  await reply.getByText('Current version', { exact: true }).waitFor()
+  const revisionInput = reply.getByRole('spinbutton', {
+    name: 'Revision number',
+  })
+  assert.equal(await revisionInput.inputValue(), '2', 'latest is selected by default')
+  assert.equal(
+    calls.filter((call) => call.path.startsWith(`/comments/${id(30)}/revisions`)).length,
+    0,
+    'showing the current reply does not fetch revision history',
+  )
   assert.equal(
     await reply.locator('.markdown-body').count(),
     1,
@@ -391,19 +398,33 @@ try {
     .getByText('Root reply with searchable phrase', { exact: true })
     .last()
     .waitFor()
-  assert(
-    calls.some(
-      (call) =>
-        call.path === `/comments/${id(30)}/revisions` &&
-        call.actor === viewer.id,
-    ),
-    'authorized parent viewers can read comment history',
-  )
   await reply
     .getByRole('button', { name: 'Previous version', exact: true })
     .click()
   await reply.getByText('Historical preview · read only').waitFor()
   await reply.getByText('Earlier reply body', { exact: true }).waitFor()
+  assert.equal(
+    calls.filter((call) => call.path === `/comments/${id(30)}/revisions/1` && call.actor === viewer.id).length,
+    1,
+    'authorized parent viewer loads only the selected older revision once',
+  )
+  await revisionInput.fill('2')
+  await revisionInput.press('Enter')
+  assert.equal(await revisionInput.inputValue(), '2')
+  await reply.getByText('Root reply with searchable phrase', { exact: true }).last().waitFor()
+  assert.equal(
+    calls.filter((call) => call.path.startsWith(`/comments/${id(30)}/revisions`)).length,
+    1,
+    'typing the latest version returns to the local current reply without another read',
+  )
+  await revisionInput.fill('1')
+  await revisionInput.press('Enter')
+  await reply.getByText('Earlier reply body', { exact: true }).waitFor()
+  assert.equal(
+    await revisionInput.evaluate((input) => input === document.activeElement),
+    true,
+    'revision input keeps keyboard focus while switching versions',
+  )
   assert.equal(
     await reply.locator('.markdown-body').count(),
     1,
@@ -564,19 +585,30 @@ try {
     'composer has visible separation from reply list',
   )
   await viewerPage.getByText('Replying to floor #2').waitFor()
-  const floor = viewerPage
-    .locator('.reply-item')
-    .filter({ hasText: 'Root reply with searchable phrase' })
-    .first()
-  await floor.getByRole('button', { name: 'Revisions', exact: true }).click()
+  const floor = viewerPage.locator(`#reply-${id(30)}`)
+  const floorVersion = floor.getByRole('spinbutton', {
+    name: 'Revision number',
+  })
+  assert.equal(await floorVersion.inputValue(), '2')
+  assert.equal(
+    calls.filter((call) => call.path.startsWith(`/discussion-posts/${id(30)}/revisions`)).length,
+    0,
+    'showing the current floor does not fetch its history',
+  )
+  const floorRevisionResponse = viewerPage.waitForResponse((response) =>
+    new URL(response.url()).pathname ===
+      `/api/discussion-posts/${id(30)}/revisions/1`,
+  )
+  await floor.getByRole('button', { name: 'Previous version', exact: true }).click()
+  assert.equal((await floorRevisionResponse).status(), 200)
   await floor.getByText('Historical preview · read only').waitFor()
   assert(
     calls.some(
       (call) =>
-        call.path === `/discussion-posts/${id(30)}/revisions` &&
+        call.path === `/discussion-posts/${id(30)}/revisions/1` &&
         call.actor === viewer.id,
     ),
-    'authorized discussion viewers can read floor history',
+    'authorized discussion viewers can read the selected older floor revision',
   )
 
   const moderatorContext = await browser.newContext({
@@ -937,9 +969,13 @@ try {
     .getByRole('button', { name: 'Cancel', exact: true })
     .click()
   const ownerReply = ownerPage.locator(`#reply-${id(30)}`)
-  await ownerReply
-    .getByRole('button', { name: 'Revisions', exact: true })
-    .click()
+  await ownerReply.getByRole('button', { name: 'Edit', exact: true }).click()
+  await ownerReply.getByRole('button', { name: 'Cancel', exact: true }).click()
+  assert.equal(
+    await ownerReply.getByRole('spinbutton', { name: 'Revision number' }).inputValue(),
+    '2',
+    'canceling an edit keeps the inline pager on the latest version',
+  )
   await ownerReply
     .getByRole('button', { name: 'Previous version', exact: true })
     .click()

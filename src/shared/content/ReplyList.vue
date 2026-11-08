@@ -16,7 +16,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SearchPanel from '../components/SearchPanel.vue'
 import { useAuthStore } from '../../features/auth/stores/auth'
 import { getApiErrorMessage } from '../api/http'
-import type { Reply, ReplyRevision, ReplyRevisionMeta } from './types'
+import type { Reply, ReplyRevision } from './types'
 import type { ReplyApi } from './reply-api'
 
 const props = withDefaults(
@@ -45,11 +45,10 @@ const revisionState = ref<
   Record<
     string,
     {
-      items: ReplyRevisionMeta[]
-      total: number
-      page: number
-      pageSize: number
       current?: ReplyRevision
+      selectedVersion: number
+      cache: Record<number, ReplyRevision>
+      requestedVersion?: number
       versionInput: string
       loading: boolean
       error: string
@@ -124,6 +123,7 @@ async function load(nextPage = 1) {
     })
     if (request !== generation) return
     items.value = result.items
+    ensureRevisionStates(result.items)
     total.value = result.total ?? result.items.length
     page.value = result.page ?? nextPage
     pageSize.value = result.pageSize ?? 20
@@ -146,6 +146,7 @@ async function loadMore() {
       pageSize: 20,
     })
     if (request !== generation) return
+    ensureRevisionStates(result.items)
     const ids = new Set(items.value.map((item) => item.id))
     items.value = [
       ...items.value,
@@ -189,6 +190,7 @@ async function loadChildren(parentId: string, nextPage = 1) {
     })
     if (request !== generation || api !== props.api) return
     const previous = nextPage === 1 ? [] : (children.value[parentId] ?? [])
+    ensureRevisionStates(result.items)
     const ids = new Set(previous.map((item) => item.id))
     children.value = {
       ...children.value,
@@ -230,6 +232,7 @@ async function jumpTo(reply: Reply) {
       return
     }
     items.value = [target, ...items.value]
+    ensureRevisionStates([target])
   }
   if (view.value === 'tree' && target.parentId)
     expanded.value = new Set([...expanded.value, target.parentId])
@@ -259,8 +262,15 @@ watch(
 )
 function beginEdit(reply: Reply) {
   const history = revisionState.value[reply.id]
-  if (history) history.requestId++
-  delete revisionState.value[reply.id]
+  if (history) {
+    history.requestId++
+    history.loading = false
+    history.requestedVersion = undefined
+    history.current = undefined
+    history.selectedVersion = reply.revisionNo
+    history.versionInput = String(reply.revisionNo)
+    history.error = ''
+  }
   editingId.value = reply.id
   editBody.value = reply.body
   editingError.value = ''
@@ -299,64 +309,79 @@ async function retract(reply: Reply, reason: string) {
 }
 function stateFor(id: string) {
   return (revisionState.value[id] ??= {
-    items: [],
-    total: 0,
-    page: 1,
-    pageSize: 20,
+    cache: {},
+    selectedVersion: 0,
     versionInput: '',
     loading: false,
     error: '',
     requestId: 0,
   })
 }
-async function openRevisions(reply: Reply, nextPage = 1) {
-  const state = stateFor(reply.id)
-  if (state.items.length && nextPage === 1) {
-    delete revisionState.value[reply.id]
-    return
-  }
-  const request = ++state.requestId
-  state.loading = true
-  state.error = ''
-  try {
-    const result = await props.api.revisions(reply.id, nextPage)
-    if (request !== state.requestId) return
-    state.items = result.items
-    state.total = result.total
-    state.page = result.page
-    state.pageSize = result.pageSize
-    state.versionInput = String(state.current?.revisionNo ?? reply.revisionNo)
-    state.loading = false
-    await inspectRevision(reply, Number(state.versionInput))
-  } catch (cause) {
-    if (request === state.requestId) state.error = getApiErrorMessage(cause)
-  } finally {
-    if (request === state.requestId) state.loading = false
+function ensureRevisionStates(replies: Reply[]) {
+  for (const reply of replies) {
+    if (reply.revisionNo <= 1 || revisionState.value[reply.id]) continue
+    stateFor(reply.id).versionInput = String(reply.revisionNo)
+    stateFor(reply.id).selectedVersion = reply.revisionNo
   }
 }
 async function inspectRevision(reply: Reply, version: number) {
   const state = stateFor(reply.id)
   if (!Number.isInteger(version) || version < 1 || version > reply.revisionNo) {
+    state.requestId++
+    state.loading = false
     state.error = 'reply.invalidRevision'
+    state.versionInput = String(state.current?.revisionNo ?? reply.revisionNo)
+    state.selectedVersion = state.current?.revisionNo ?? reply.revisionNo
+    return
+  }
+  if (state.loading && state.requestedVersion === version) return
+  if (!state.loading && state.current?.revisionNo === version) return
+  if (version === reply.revisionNo) {
+    state.requestId++
+    state.current = undefined
+    state.versionInput = String(version)
+    state.selectedVersion = version
+    state.error = ''
+    state.loading = false
+    return
+  }
+  const cached = state.cache[version]
+  if (cached) {
+    state.requestId++
+    state.current = cached
+    state.versionInput = String(version)
+    state.selectedVersion = version
+    state.error = ''
+    state.loading = false
     return
   }
   const request = ++state.requestId
+  state.requestedVersion = version
   state.loading = true
   state.error = ''
   try {
     const result = await props.api.revision(reply.id, version)
     if (request !== state.requestId) return
     state.current = result.revision
+    state.cache[version] = result.revision
     state.versionInput = String(version)
+    state.selectedVersion = version
   } catch (cause) {
-    if (request === state.requestId) state.error = getApiErrorMessage(cause)
+    if (request === state.requestId) {
+      state.error = getApiErrorMessage(cause)
+      state.versionInput = String(state.selectedVersion)
+    }
   } finally {
-    if (request === state.requestId) state.loading = false
+    if (request === state.requestId) {
+      state.loading = false
+      state.requestedVersion = undefined
+    }
   }
 }
 async function navigateRevision(reply: Reply, delta: number) {
   const state = stateFor(reply.id)
-  const current = state.current?.revisionNo ?? reply.revisionNo
+  if (state.loading) return
+  const current = Number(state.versionInput) || state.selectedVersion || reply.revisionNo
   const next = current + delta
   if (next >= 1 && next <= reply.revisionNo) await inspectRevision(reply, next)
 }
@@ -553,38 +578,60 @@ defineExpose({ reload: () => load(1) })
           <span class="muted reply-time">{{
             new Date(reply.createdAt).toLocaleString()
           }}</span>
-          <span v-if="reply.revisionNo > 1" class="muted"
-            >· {{ $t('reply.edited', { n: reply.revisionNo }) }}</span
-          >
           <span class="reply-actions-bar">
+            <span
+              v-if="reply.revisionNo > 1 && editingId !== reply.id"
+              class="revision-pager"
+              :aria-busy="revisionState[reply.id].loading"
+            >
+              <button
+                type="button"
+                class="revision-step"
+                :aria-label="$t('contentHistory.previous')"
+                @mousedown.prevent
+                :aria-disabled="revisionState[reply.id].loading || Number(revisionState[reply.id].versionInput) <= 1"
+                @click="navigateRevision(reply, -1)"
+              >‹</button>
+              <input
+                v-model="revisionState[reply.id].versionInput"
+                type="number"
+                min="1"
+                :max="reply.revisionNo"
+                :readonly="revisionState[reply.id].loading"
+                :aria-label="$t('reply.revisionNumber')"
+                @blur="inspectRevision(reply, Number(revisionState[reply.id].versionInput))"
+                @keydown.enter.prevent="inspectRevision(reply, Number(revisionState[reply.id].versionInput))"
+              />
+              <span class="muted">/ {{ reply.revisionNo }}</span>
+              <button
+                type="button"
+                class="revision-step"
+                :aria-label="$t('contentHistory.next')"
+                @mousedown.prevent
+                :aria-disabled="revisionState[reply.id].loading || Number(revisionState[reply.id].versionInput) >= reply.revisionNo"
+                @click="navigateRevision(reply, 1)"
+              >›</button>
+            </span>
             <button
               v-if="isOwn(reply)"
-              class="secondary-action"
+              class="secondary-action compact-action"
               type="button"
               @click="beginEdit(reply)"
             >
               {{ $t('common.edit') }}
             </button>
             <button
-              class="secondary-action"
+              class="secondary-action compact-action"
               type="button"
               @click="emit('reply-to', reply)"
             >
               {{ $t('reply.replyTo') }}
             </button>
-            <button
-              class="secondary-action"
-              type="button"
-              v-if="editingId !== reply.id"
-              @click="openRevisions(reply)"
-            >
-              {{ $t('reply.revisions') }}
-            </button>
             <ReasonAction
               v-if="canManage(reply)"
               :action-label="$t('reply.retract')"
               :auto-reason="$t('reply.reasons.retract')"
-              button-class="secondary"
+              button-class="secondary compact-action"
               @run="(reason) => retract(reply, reason)"
             />
           </span>
@@ -607,62 +654,13 @@ defineExpose({ reload: () => load(1) })
           </div>
         </div>
         <section
-          v-else-if="revisionState[reply.id]"
+          v-else-if="reply.revisionNo > 1 && (revisionState[reply.id].current || revisionState[reply.id].loading || revisionState[reply.id].error)"
           class="reply-version"
           :aria-busy="revisionState[reply.id].loading"
         >
           <div class="revision-controls">
-            <button
-              type="button"
-              class="secondary"
-              :disabled="
-                revisionState[reply.id].loading ||
-                (revisionState[reply.id].current?.revisionNo ??
-                  reply.revisionNo) <= 1
-              "
-              @click="navigateRevision(reply, -1)"
-            >
-              {{ $t('contentHistory.previous') }}
-            </button>
-            <span>v</span>
-            <input
-              v-model="revisionState[reply.id].versionInput"
-              type="number"
-              min="1"
-              :max="reply.revisionNo"
-              :disabled="revisionState[reply.id].loading"
-              :aria-label="$t('reply.revisionNumber')"
-              @change="
-                inspectRevision(
-                  reply,
-                  Number(revisionState[reply.id].versionInput),
-                )
-              "
-              @keydown.enter.prevent="
-                inspectRevision(
-                  reply,
-                  Number(revisionState[reply.id].versionInput),
-                )
-              "
-            />
-            <button
-              type="button"
-              class="secondary"
-              :disabled="
-                revisionState[reply.id].loading ||
-                (revisionState[reply.id].current?.revisionNo ??
-                  reply.revisionNo) >= reply.revisionNo
-              "
-              @click="navigateRevision(reply, 1)"
-            >
-              {{ $t('contentHistory.next') }}
-            </button>
-            <span class="muted">
-              {{
-                revisionState[reply.id].current?.revisionNo === reply.revisionNo
-                  ? $t('reply.latestPreview')
-                  : $t('reply.revisionReadOnly')
-              }}
+            <span v-if="revisionState[reply.id].current" class="muted">
+              {{ $t('reply.revisionReadOnly') }}
             </span>
             <ReasonAction
               v-if="
@@ -672,7 +670,7 @@ defineExpose({ reload: () => load(1) })
               "
               :action-label="$t('common.restore')"
               :auto-reason="$t('reply.reasons.restoreRevision')"
-              button-class="secondary"
+              button-class="secondary compact-action"
               :disabled="
                 restoringIds.has(reply.id) || revisionState[reply.id].loading
               "
@@ -792,7 +790,7 @@ defineExpose({ reload: () => load(1) })
 .reply-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .reply-item {
   position: relative;
@@ -812,6 +810,9 @@ defineExpose({ reload: () => load(1) })
   gap: 8px;
   font-size: 13px;
 }
+.reply-item {
+  padding: 10px 12px;
+}
 .reply-floor {
   font-weight: 700;
 }
@@ -826,9 +827,78 @@ defineExpose({ reload: () => load(1) })
 }
 .reply-actions-bar {
   display: inline-flex;
+  min-width: 0;
   gap: 6px;
   margin-left: auto;
   align-items: center;
+  flex-wrap: wrap;
+}
+.reply-actions-bar .secondary-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 25px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+.reply-actions-bar .secondary-action:hover {
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+  background: color-mix(in srgb, var(--surface-raised) 88%, var(--primary));
+}
+.reply-actions-bar .secondary-action:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.reply-item :deep(.markdown-body > div > :first-child) {
+  margin-top: 0;
+}
+.reply-item :deep(.markdown-body > div > :last-child) {
+  margin-bottom: 0;
+}
+.revision-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+.revision-pager input {
+  width: 48px;
+  padding: 3px 4px;
+  text-align: center;
+}
+.revision-step {
+  min-width: 26px;
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  line-height: 1.2;
+}
+.revision-step:hover:not([aria-disabled='true']) {
+  background: var(--surface-raised, var(--surface));
+}
+.revision-step[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+.revision-step[aria-disabled='true']:hover {
+  background: transparent;
+}
+.compact-action {
+  min-height: 25px;
+  padding: 3px 7px;
+  font-size: 12px;
 }
 .reply-edit,
 .reply-version {
@@ -840,13 +910,11 @@ defineExpose({ reload: () => load(1) })
 .reply-edit-actions,
 .revision-controls {
   display: flex;
-  gap: 8px;
+  gap: 4px;
   align-items: center;
   flex-wrap: wrap;
 }
-.revision-controls input {
-  width: 76px;
-}
+.reply-version { gap: 4px; }
 .reply-loading-mask {
   position: absolute;
   inset: 0;
@@ -867,14 +935,15 @@ defineExpose({ reload: () => load(1) })
 @media (max-width: 650px) {
   .reply-item {
     margin-left: calc(min(var(--reply-depth), 3) * 8px);
-    padding: 12px;
+    padding: 10px;
   }
   .reply-actions-bar {
-    width: 100%;
-    margin: 0;
+    margin-left: auto;
+    min-width: 0;
+    max-width: 100%;
     flex-wrap: wrap;
   }
-  .revision-controls {
+  .revision-pager {
     align-items: center;
   }
 }
