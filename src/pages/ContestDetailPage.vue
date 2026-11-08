@@ -22,7 +22,9 @@ const route = useRoute(),
   auth = useAuthStore()
 const { t } = useI18n()
 const { domainPath } = useDomain()
-const id = computed(() => String(route.params.contestId ?? ''))
+const id = computed<string>(() =>
+  typeof route.params.contestId === 'string' ? route.params.contestId : '',
+)
 const contest = ref<ContestRules | null>(null)
 const submissionProblemLinks = computed(() => {
   const current = contest.value
@@ -89,13 +91,19 @@ function onTabKey(event: KeyboardEvent) {
   document.getElementById(`contest-tab-${values[next]}`)?.focus()
 }
 let generation = 0
-async function load() {
+async function load(resource = id.value) {
   const run = ++generation
+  if (!resource) {
+    contest.value = null
+    loading.value = false
+    return
+  }
   try {
-    const value = await contestApi.detail(id.value)
-    if (run === generation) contest.value = value
+    const value = await contestApi.detail(resource)
+    if (run === generation && resource === id.value) contest.value = value
   } catch (cause) {
-    if (run === generation) error.value = getApiErrorMessage(cause)
+    if (run === generation && resource === id.value)
+      error.value = getApiErrorMessage(cause)
   } finally {
     if (run === generation) loading.value = false
   }
@@ -139,10 +147,12 @@ onUnmounted(() => {
   window.clearInterval(clock)
   generation++
 })
-watch(id, () => {
-  contest.value = null
-  loading.value = true
-  void load()
+watch(id, (resource) => {
+  if (resource) {
+    contest.value = null
+    loading.value = true
+  }
+  void load(resource)
 })
 </script>
 
@@ -357,13 +367,13 @@ watch(id, () => {
         :scope-action="scopeAction"
         :scope-reason="scopeReason"
         @close="accessOpen = false"
-        @updated="load"
+        @updated="() => load()"
       />
     </template>
     <button
       v-else
       class="secondary"
-      @click="load"
+      @click="() => load()"
     >
       {{ $t('common.retry') }}
     </button>
