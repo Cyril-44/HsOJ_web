@@ -1,0 +1,6 @@
+{
+  "cdnjs": "https://cdnjs.cloudflare.com/ajax/libs",
+  "jsdelivr": "https://cdn.jsdelivr.net/npm",
+  "unpkg": "https://unpkg.com",
+  "zstatic": "https://s4.zstatic.net/npm"
+}
