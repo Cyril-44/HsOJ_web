@@ -66,6 +66,12 @@ try {
   await page.goto(`${base}/problems/statement-smoke/edit`)
   const panel = page.locator('.locale-editor')
   const title = panel.getByRole('textbox', { name: '标题', exact: true })
+  const saveDraft = async () => {
+    await page.getByRole('button', { name: '保存草稿', exact: true }).click()
+    const reason = page.getByRole('dialog', { name: '操作原因' })
+    await reason.waitFor()
+    await reason.locator('.reason-submit').click()
+  }
   try { await title.waitFor({ timeout: 15_000 }) }
   catch (error) {
     console.error({ url: page.url(), requests, errors, body: (await page.locator('body').innerText()).slice(0, 2200) })
@@ -82,13 +88,13 @@ try {
     return r > g * 2 && r > b * 2
   }), 'blank title input must turn red')
   await page.screenshot({ path: '/tmp/hsoj-title-required.png' })
-  await page.getByRole('button', { name: '保存草稿', exact: true }).click()
+  await saveDraft()
   assert.deepEqual(writes, [], 'empty titles must be blocked before sending any writes')
   await title.fill('编辑验证题目')
   await page.locator('.branch-tab-name').filter({ hasText: /^English$/ }).click()
   await title.fill('')
   await page.locator('.branch-tab-name').filter({ hasText: /^Default$/ }).click()
-  await page.getByRole('button', { name: '保存草稿', exact: true }).click()
+  await saveDraft()
   await page.waitForFunction(() => document.querySelector('.statement-title-input')?.value === '')
   assert(await page.locator('.branch-tab.active').innerText().then((text) => /English/.test(text)), 'save must locate the untitled branch')
   assert.equal(await title.getAttribute('aria-invalid'), 'true')
@@ -106,7 +112,7 @@ try {
   const presetBox = await presets.boundingBox()
   const arrowsBox = await panel.locator('.branch-tools').boundingBox()
   assert(presetBox.x + presetBox.width <= arrowsBox.x, 'presets must precede branch arrows')
-  const dialog = panel.locator('dialog[open]')
+  const dialog = page.locator('.confirm-popover')
   const sections = panel.locator('.ordered-item')
   await panel.locator('.cm-content').first().waitFor()
   await presets.selectOption('markdown')
@@ -121,7 +127,7 @@ try {
   async function apply(preset) {
     await presets.selectOption(preset)
     await dialog.getByRole('button', { name: '覆盖题面', exact: true }).click()
-    await page.waitForFunction(() => !document.querySelector('.locale-editor dialog[open]'))
+    await dialog.waitFor({ state: 'hidden' })
     // Let the outgoing blocks finish leaving before counting the new template.
     await page.waitForFunction(() => !document.querySelector('.block-leave-active'))
   }

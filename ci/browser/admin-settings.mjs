@@ -89,7 +89,12 @@ try {
   await operation('login').uncheck()
   await operation('problem_list').uncheck()
   await operation('recaptcha_settings').uncheck()
+  const saveResponse = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/admin/recaptcha') && request.method() === 'PUT')
   await page.getByRole('button', { name: '保存', exact: true }).click()
+  const reasonPanel = page.getByRole('dialog', { name: '操作原因' })
+  await reasonPanel.getByRole('button', { name: '确认操作', exact: true }).click()
+  await reasonPanel.waitFor({ state: 'detached' })
+  await saveResponse
   await page.waitForFunction(() => document.querySelector('.captcha-revision')?.textContent.includes('#2'))
   assert.equal(revisions.length, 2)
   assert.equal(revisions[0].enabled.login, true, 'save must preserve initial selections')
@@ -109,15 +114,25 @@ try {
 
   await page.goto(`${base}/admin/recaptcha`)
   await page.getByText('策略修订历史', { exact: true }).click()
+  const restoreRequest = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/restore') && request.method() === 'POST')
   await page.locator('.captcha-revision').filter({ hasText: 'Initial policy' }).getByRole('button', { name: '恢复此版本', exact: true }).click()
+  const restoreReason = page.getByRole('dialog', { name: '操作原因' }).last()
+  await restoreReason.getByRole('button', { name: '确认操作', exact: true }).click()
+  await restoreReason.waitFor({ state: 'detached' })
+  await restoreRequest
   await page.waitForFunction(() => document.querySelector('.captcha-revision')?.textContent.includes('#3'))
   assert.equal(revisions.length, 3)
   assert.equal(revisions[2].enabled.login, true)
   assert.equal(revisions[1].enabled.login, false)
   conflict = true
+  const writesBeforeConflict = requests.filter(r => r.path === '/admin/recaptcha' && r.method === 'PUT').length
   await operation('login').uncheck()
   await page.getByRole('button', { name: '保存', exact: true }).click()
+  const conflictReason = page.getByRole('dialog', { name: '操作原因' }).last()
+  await conflictReason.getByRole('button', { name: '确认操作', exact: true }).click()
+  await conflictReason.waitFor({ state: 'detached' })
   await page.locator('.notification-error').waitFor()
+  assert.equal(requests.filter(r => r.path === '/admin/recaptcha' && r.method === 'PUT').length, writesBeforeConflict + 1, 'conflict save reaches the API')
   assert.equal(revisions.length, 3)
   assert.equal(await operation('login').isChecked(), false, 'a conflict keeps the editable selection')
   await page.setViewportSize({ width: 390, height: 844 })

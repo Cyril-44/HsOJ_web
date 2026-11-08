@@ -1049,6 +1049,9 @@ try {
   await assertToastForeground('above a nested confirmation dialog')
   await page.screenshot({ path: '/tmp/hsoj-toast-confirm-viewport.png', animations: 'disabled' })
   await toast.getByRole('button', { name: '关闭消息', exact: true }).click()
+  await page.locator('.confirm-popover').waitFor({ state: 'detached' })
+  assert.equal(shares[0].revoked, false, 'dismissing the toast closes the confirmation without revoking')
+  await pinnedRow.getByRole('button', { name: '撤销', exact: true }).click()
   await page
     .locator('.confirm-popover')
     .getByRole('button', { name: '撤销', exact: true })
