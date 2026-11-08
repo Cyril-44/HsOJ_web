@@ -466,7 +466,6 @@ export default {
       title: 'Access & invitations',
       rules: 'Access rules',
       invitations: 'Contest invitations',
-      withdrawPublic: 'Withdraw sitewide access',
       saved: 'Invitation saved',
       inviteHint:
         'Join using a link and password without joining the team. Disabling or expiring an invitation immediately removes the access it provides; other user and team grants remain effective.',
@@ -1707,7 +1706,6 @@ export default {
     },
   },
   problemAccess: {
-    sitewide: 'Sitewide access',
     owner: 'Problem owner',
     immutable: 'Cannot be changed',
     scope: 'Current scope',

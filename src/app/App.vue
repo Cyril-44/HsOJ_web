@@ -69,38 +69,38 @@ watch(
   <NConfigProvider :theme="naiveTheme" :theme-overrides="themeOverrides">
     <NotificationCenter />
     <UploadQueuePanel />
-    <div
-      v-if="showCdnSelector"
-      class="asset-cdn-shell"
-      aria-label="Asset CDN selection"
-    >
-      <label for="asset-cdn-provider">Asset CDN</label>
-      <select
-        id="asset-cdn-provider"
-        :value="cdnProvider ?? ''"
-        @change="onCdnSelection"
-      >
-        <option
-          value=""
-          disabled
-        >Choose a provider</option>
-        <option
-          v-for="option in cdnOptions"
-          :key="option.value"
-          :value="option.value"
-          :disabled="option.value === 'zstatic' && !zstaticEnabled"
-        >
-          {{ option.label }}
-        </option>
-      </select>
-    </div>
-    <div
-      v-if="showCdnSelector && !cdnProvider"
-      class="asset-cdn-required"
-    >
-      Choose an asset CDN to continue.
-    </div>
     <RouterView v-slot="{ Component, route }">
+      <div
+        v-if="showCdnSelector && (!cdnProvider || !route.meta.ideWorkspace)"
+        class="asset-cdn-shell"
+        aria-label="Asset CDN selection"
+      >
+        <label for="asset-cdn-provider">Asset CDN</label>
+        <select
+          id="asset-cdn-provider"
+          :value="cdnProvider ?? ''"
+          @change="onCdnSelection"
+        >
+          <option
+            value=""
+            disabled
+          >Choose a provider</option>
+          <option
+            v-for="option in cdnOptions"
+            :key="option.value"
+            :value="option.value"
+            :disabled="option.value === 'zstatic' && !zstaticEnabled"
+          >
+            {{ option.label }}
+          </option>
+        </select>
+      </div>
+      <div
+        v-if="showCdnSelector && !cdnProvider"
+        class="asset-cdn-required"
+      >
+        Choose an asset CDN to continue.
+      </div>
       <template v-if="!showCdnSelector || cdnProvider">
         <Transition
           name="ide-workspace"
@@ -145,17 +145,17 @@ watch(
   justify-content: flex-end;
   gap: 0.5rem;
   padding: 0.35rem 1rem;
-  color: var(--text-color-2, #666);
+  color: var(--muted);
   font-size: 0.75rem;
 }
 
 .asset-cdn-shell select {
   max-width: min(22rem, 65vw);
   padding: 0.2rem 0.35rem;
-  border: 1px solid var(--border-color, #ccc);
+  border: 1px solid var(--border);
   border-radius: 4px;
-  background: var(--card-color, #fff);
-  color: inherit;
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
 }
 
