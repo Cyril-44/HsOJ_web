@@ -544,7 +544,10 @@ const pendingDelete = ref<{
   count: number
 } | null>(null)
 const deleteDialog = ref<InstanceType<typeof ConfirmDialog>>()
-function requestDelete(rows: FileManagerEntry[]) {
+function requestDelete(
+  rows: FileManagerEntry[],
+  anchor?: HTMLElement | Event | { x: number; y: number },
+) {
   const unique = [...new Map(rows.map((entry) => [entry.id, entry])).values()]
   const count = directFilesFor(unique).length
   if (unique.length === 0) return
@@ -560,7 +563,7 @@ function requestDelete(rows: FileManagerEntry[]) {
     },
     count,
   }
-  deleteDialog.value?.show()
+  deleteDialog.value?.show(anchor)
 }
 async function confirmDelete() {
   const operation = pendingDelete.value
@@ -750,13 +753,17 @@ function emitJudgeAsset(
   })
 }
 
-async function onAction(key: string, rows: FileManagerEntry[]) {
+async function onAction(
+  key: string,
+  rows: FileManagerEntry[],
+  anchor?: { x: number; y: number },
+) {
   const targets = rows.length > 0 ? rows : selectedRows.value
   const first = targets[0]
   if (key === 'upload') return openUpload()
   if (key === 'mkdir') return openForm('mkdir')
   if (key === 'import') return void importSelected()
-  if (key === 'delete') return requestDelete(targets)
+  if (key === 'delete') return requestDelete(targets, anchor)
   if (key === 'download') return void downloadSelection(targets)
   if (key === 'properties' && first) return openProperties(first)
   if (key === 'references' && first) return openProperties(first)
@@ -945,7 +952,7 @@ defineExpose({ isDragging, selectedFiles, files, reload })
             type="button"
             class="danger problem-files-delete"
             :disabled="busy"
-            @click="requestDelete(selectedRows)"
+            @click="requestDelete(selectedRows, $event)"
           >
             {{
               t('problemFiles.deleteSelected', { count: selectedFiles.length })

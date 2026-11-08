@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ProblemGrant } from '../types'
+import ReasonAction from '../../../shared/components/ReasonAction.vue'
 
 const props = defineProps<{
   title: string
@@ -13,7 +14,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   'update:selected': [ids: string[]]
-  revoke: [ids: string[]]
+  revoke: [ids: string[], reason: string]
 }>()
 const { t, locale } = useI18n()
 function formatDateTime(value: string) {
@@ -143,21 +144,19 @@ function select(ids: string[], checked: boolean) {
               >{{ t('problemAccess.expired') }}</small>
             </td>
             <td>
-              <button
-                type="button"
-                class="revoke-button"
-                :disabled="disabled"
-                :aria-label="
+              <ReasonAction
+                :action-label="t('problemAccess.revoke')"
+                :auto-reason="
                   t('problemAccess.revokeFor', {
                     name:
                       labels.get(grant.subjectId) ||
                       grant.subjectId.slice(0, 8),
                   })
                 "
-                @click="emit('revoke', [grant.id])"
-              >
-                {{ t('problemAccess.revoke') }}
-              </button>
+                button-class="revoke-button"
+                :disabled="disabled"
+                @run="emit('revoke', [grant.id], $event)"
+              />
             </td>
           </tr>
           <tr v-if="!grants.length">

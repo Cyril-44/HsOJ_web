@@ -20,6 +20,24 @@
   background: var(--bg);
 }
 
+.grecaptcha-badge {
+  visibility: hidden;
+}
+
+.recaptcha-attribution {
+  margin: 0;
+  padding: 8px 16px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: right;
+}
+
+.recaptcha-attribution a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 :root[data-theme='dark'] {
   color-scheme: dark;
   --bg: #101521;

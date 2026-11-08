@@ -150,14 +150,12 @@ onMounted(load)
       {{ $t('common.empty') }}
     </div>
 
-    <div
-      v-else
-      class="contest-card-list"
-    >
+    <div v-else class="contest-card-list" role="list">
       <RouterLink
         v-for="item in items"
         :key="item.id"
-        class="card contest-card"
+        class="contest-card"
+        role="listitem"
         :to="domainPath(`/contests/${item.id}`)"
       >
         <span class="contest-card-main">
@@ -224,7 +222,7 @@ onMounted(load)
 .contest-card-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  border-block: 1px solid var(--border);
 }
 
 .contest-card {
@@ -232,8 +230,13 @@ onMounted(load)
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 14px 20px;
+  padding: 10px 12px;
   text-decoration: none;
+  border-bottom: 1px solid var(--border);
+}
+
+.contest-card:last-child {
+  border-bottom: 0;
 }
 
 .contest-card:hover {
@@ -263,6 +266,23 @@ onMounted(load)
   align-items: center;
   gap: 8px;
   flex: none;
+}
+
+@media (max-width: 600px) {
+  .contest-card {
+    align-items: flex-start;
+    padding: 10px 8px;
+  }
+
+  .contest-card-side {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
+
+  .contest-card-meta {
+    line-height: 1.4;
+  }
 }
 
 .contest-state {

@@ -501,7 +501,7 @@ try {
     .getByRole('menuitem', { name: '删除所选（4）', exact: true })
     .click()
   await page
-    .locator('.confirm-dialog[open]')
+    .locator('.confirm-popover')
     .getByRole('button', { name: '取消', exact: true })
     .click()
   await row('folder').click({ button: 'right' })
@@ -637,7 +637,7 @@ try {
   await row('folder').click({ button: 'right' })
   await page.getByRole('menuitem', { name: '删除', exact: true }).click()
   await page
-    .locator('.confirm-dialog[open]')
+    .locator('.confirm-popover')
     .getByRole('button', { name: '取消', exact: true })
     .click()
   assert.equal(
@@ -649,7 +649,7 @@ try {
   await page.getByRole('menuitem', { name: '删除', exact: true }).click()
   listing = waitForListing()
   await page
-    .locator('.confirm-dialog[open]')
+    .locator('.confirm-popover')
     .getByRole('button', { name: '删除', exact: true })
     .click()
   await listing
@@ -784,7 +784,7 @@ try {
   await page.getByRole('menuitem', { name: '删除', exact: true }).click()
   listing = waitForListing()
   await page
-    .locator('.confirm-dialog[open]')
+    .locator('.confirm-popover')
     .getByRole('button', { name: '删除', exact: true })
     .click()
   await row('victim.txt').waitFor({ state: 'detached' })
@@ -960,7 +960,7 @@ try {
     .locator('.drive-history-detail-footer')
     .getByRole('button', { name: '恢复所选文件', exact: true })
     .click()
-  const restoreDialog = page.locator('.confirm-dialog[open]')
+  const restoreDialog = page.locator('.confirm-popover')
   listing = waitForListing()
   await restoreDialog
     .getByRole('button', { name: '恢复所选文件', exact: true })
@@ -1044,13 +1044,13 @@ try {
   await assertToastForeground('above the share dialog')
   await page.screenshot({ path: '/tmp/hsoj-toast-share-viewport.png', animations: 'disabled' })
   await pinnedRow.getByRole('button', { name: '撤销', exact: true }).click()
-  await page.locator('.confirm-dialog[open]').waitFor()
+  await page.locator('.confirm-popover').waitFor()
   await waitForSettledToast()
   await assertToastForeground('above a nested confirmation dialog')
   await page.screenshot({ path: '/tmp/hsoj-toast-confirm-viewport.png', animations: 'disabled' })
   await toast.getByRole('button', { name: '关闭消息', exact: true }).click()
   await page
-    .locator('.confirm-dialog[open]')
+    .locator('.confirm-popover')
     .getByRole('button', { name: '撤销', exact: true })
     .click()
   assert.equal(
@@ -1060,7 +1060,7 @@ try {
   )
   await pinnedRow.getByRole('button', { name: '重新启用', exact: true }).click()
   await page
-    .locator('.confirm-dialog[open]')
+    .locator('.confirm-popover')
     .getByRole('button', { name: '重新启用', exact: true })
     .click()
   assert.equal(shares[0].revoked, false, 'share state can be re-enabled')

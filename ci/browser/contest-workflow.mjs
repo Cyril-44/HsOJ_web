@@ -69,7 +69,16 @@ try {
       if(method==='POST') { assert.equal(body.password,'fixture-password');invitations=[{id:id(50),contestId:contest.id,revision:1,disabled:false,createdBy:user.id,createdAt:now}];invitationHistory=[{...invitations[0],id:id(51),reason:body.reason,changedBy:user.id}]; data=invitations[0] }
       else data={items:invitations,total:invitations.length}
     } else if(path===`/contests/${contest.id}/invitations/${id(50)}/history`) data={items:invitationHistory,total:invitationHistory.length}
-    else if(path===`/contests/${contest.id}/invitations/${id(50)}`) {const item={...invitations[0],...body,revision:invitations[0].revision+1};delete item.password;invitations=[item];data=item}
+    else if(path===`/contests/${contest.id}/invitations/${id(50)}/restore`) {
+      assert.equal(body.expectedRevision,invitations[0].revision)
+      invitations=[{...invitations[0],revision:invitations[0].revision+1}]
+      data=invitations[0]
+    }
+    else if(path===`/contests/${contest.id}/invitations/${id(50)}`) {
+      const item={...invitations[0],...body,revision:invitations[0].revision+1};delete item.password;invitations=[item]
+      invitationHistory=[...invitationHistory,{...item,id:id(52),reason:body.reason,changedBy:user.id}]
+      data=item
+    }
     else if(path===`/contest-invitations/${id(50)}`) data={id:id(50),contestId:contest.id,name:contest.name,format:contest.format,startsAt:contest.startsAt,endsAt:contest.endsAt}
     else if(path===`/contest-invitations/${id(50)}/accept`) {
       if(body.password!=='fixture-password') { await route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({error:{code:'invitation_password_invalid',message:'Wrong invitation password'}})});return }
@@ -157,16 +166,32 @@ try {
   await form.getByRole('button',{name:'添加题目',exact:true}).click()
   assert.equal(await form.locator('.contest-problem-table tbody tr').count(),2)
   await form.getByRole('button',{name:'移除题目 B',exact:true}).click()
+  await page.getByRole('button',{name:'删除',exact:true}).click()
   assert.equal(await form.locator('.contest-problem-table tbody tr').count(),1)
   if (process.env.CONTEST_SCREENSHOTS) {
     await page.screenshot({ path: '/tmp/hsoj-contest-editor-desktop.png', fullPage: true })
     await page.setViewportSize({ width: 375, height: 900 })
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, 'editor fits a phone')
+    const mobileWidths = await page.evaluate(() => {
+      const editor = document.querySelector('.contest-form')
+      const table = document.querySelector('.contest-problem-fields')
+      return {
+        viewport: window.innerWidth,
+        editor: editor?.getBoundingClientRect().width,
+        table: table?.getBoundingClientRect().width,
+        tableContent: table?.scrollWidth,
+      }
+    })
+    assert(mobileWidths.editor <= mobileWidths.viewport, 'editor fits a phone')
+    assert(mobileWidths.table <= mobileWidths.viewport, 'problem table stays within the editor')
+    assert(mobileWidths.tableContent > mobileWidths.table, 'problem table scrolls horizontally on a phone')
     await page.screenshot({ path: '/tmp/hsoj-contest-editor-mobile.png', fullPage: true })
     await page.setViewportSize({ width: 1440, height: 1050 })
   }
-  await form.locator('button[type=submit]').click()
+  await page.locator('.page-heading').getByRole('button').click()
+  const createReason = page.getByRole('dialog', { name: '操作原因', exact: true })
+  await createReason.locator('input[aria-label="操作原因"]').fill('create contest fixture')
+  await createReason.locator('input[aria-label="操作原因"]').press('Enter')
   await page.locator('.contest-tabs').waitFor()
   assert.equal(writes.at(-1).body.freezeMinutes, 0)
   assert.equal(writes.at(-1).body.penaltyMinutes, 0)
@@ -183,7 +208,10 @@ try {
   await form.locator('textarea').fill('**Edited introduction**')
   await form.locator('.contest-numbers select').selectOption('submission_lock')
   await numbers.nth(1).fill('5')
-  await form.locator('button[type=submit]').click()
+  await page.locator('.page-heading').getByRole('button').click()
+  const editReason = page.getByRole('dialog', { name: '操作原因', exact: true })
+  await editReason.locator('input[aria-label="操作原因"]').fill('edit contest fixture')
+  await editReason.locator('input[aria-label="操作原因"]').press('Enter')
   await page.locator('.contest-tabs').waitFor()
   assert.equal(writes.at(-1).method, 'PATCH')
   assert.equal(writes.at(-1).body.penaltyMode, 'submission_lock')
@@ -194,8 +222,8 @@ try {
 
   await page.getByRole('tab', { name: '提交记录', exact: true }).click()
   await page.locator('.contest-submissions .submission-row').first().waitFor()
-  assert.equal(await page.locator('.contest-submissions .submission-result-link').first().getAttribute('href'), `/submissions/${id(7)}`)
-  assert.equal(await page.locator('.contest-submissions .submission-row').getByText('编译完成', { exact: true }).count(), 1)
+  assert.equal(await page.locator('.contest-submissions .result-cell').first().getAttribute('href'), `/submissions/${id(7)}`)
+  assert.equal((await page.locator('.contest-submissions .result-cell').first().innerText()).split('\n')[0], '编译完成')
   assert(reads.includes(`/contests/${contest.id}/submissions`))
   // All score links and small-print metrics refer to the selected submission.
   await page.reload()
@@ -266,34 +294,41 @@ try {
   await page.locator('.contest-tabs').waitFor()
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true)
   if (process.env.CONTEST_SCREENSHOTS) await page.screenshot({ path: '/tmp/hsoj-contest-mobile.png', fullPage: true })
-  console.log('Contest ACL public withdrawal preserves team rules and requires confirmation')
+  console.log('Contest ACL public withdrawal uses anchored reason confirmation and preserves team rules')
   manager=true
   await page.setViewportSize({width:1440,height:1050})
   await page.goto(`${base}/contests/${contest.id}`)
   const aclWrites=()=>writes.filter(item=>item.path.endsWith('/acl'))
-  await page.getByRole('button',{name:'撤回全站公开',exact:true}).click()
-  const confirmation=page.getByRole('dialog',{name:'关闭全站可见',exact:true})
-  await confirmation.waitFor()
   const before=aclWrites().length
-  await confirmation.getByRole('button',{name:'取消',exact:true}).click()
-  assert.equal(aclWrites().length,before,'cancel keeps all rules')
-  await page.getByRole('dialog',{name:'权限与邀请',exact:true}).getByRole('button',{name:'关闭',exact:true}).click()
   await page.getByRole('button',{name:'撤回全站公开',exact:true}).click()
-  await confirmation.getByRole('textbox',{name:'操作原因',exact:true}).fill('withdraw sitewide fixture')
-  await confirmation.getByRole('button',{name:'确定',exact:true}).click()
-  await confirmation.waitFor({state:'hidden'})
+  const reasonPopover=page.locator('.reason-panel')
+  await reasonPopover.waitFor()
+  await reasonPopover.getByRole('button',{name:'取消',exact:true}).click()
+  assert.equal(aclWrites().length,before,'cancel keeps all rules')
+  await page.getByRole('button',{name:'撤回全站公开',exact:true}).click()
+  const scopeReasonInput=reasonPopover.locator('input[aria-label="操作原因"]')
+  await scopeReasonInput.fill('withdraw sitewide fixture')
+  const aclMutation=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/acl') && response.request().method()==='POST')
+  await scopeReasonInput.press('Enter')
+  await aclMutation
+  const accessDialog=page.getByRole('dialog',{name:'权限与邀请',exact:true})
+  await accessDialog.waitFor()
   assert.equal(aclWrites().length,before+1)
+  assert.equal(aclWrites().at(-1).body.reason,'withdraw sitewide fixture')
   assert.deepEqual(aclWrites().at(-1).body.revokeIds,[id(32)])
   assert(acl.items.some(item=>item.id===id(31)),'team collaboration retained')
-  const accessDialog=page.getByRole('dialog',{name:'权限与邀请',exact:true})
   await accessDialog.getByRole('button',{name:'关闭',exact:true}).click()
   await page.getByRole('button',{name:'开启全站可见',exact:true}).waitFor()
   await page.getByRole('button',{name:'权限与邀请',exact:true}).click()
   await accessDialog.getByText('比赛主体',{exact:false}).first().waitFor()
   await accessDialog.getByRole('tab',{name:'邀请参赛',exact:true}).click()
   await accessDialog.getByLabel('邀请密码',{exact:true}).fill('fixture-password')
-  await accessDialog.getByLabel('操作原因',{exact:true}).fill('share invitation')
   await accessDialog.getByRole('button',{name:'保存',exact:true}).click()
+  const reasonAction=page.getByRole('dialog',{name:'操作原因',exact:true})
+  const reasonInput=reasonAction.locator('input[aria-label="操作原因"]')
+  await reasonInput.fill('share invitation')
+  await reasonInput.press('Enter')
+  await reasonAction.waitFor({state:'hidden'})
   const share=accessDialog.getByRole('link',{name:/邀请链接/})
   await share.waitFor()
   assert.equal(await share.getAttribute('href'),`${base}/contest-invitations/${id(50)}`)
@@ -302,9 +337,34 @@ try {
   await accessDialog.getByRole('button',{name:'授权历史',exact:true}).click()
   await accessDialog.getByText('#1 · share invitation',{exact:false}).waitFor()
   await accessDialog.getByRole('button',{name:'禁用',exact:true}).click()
-  await accessDialog.locator('.toggle-confirm').getByRole('textbox').fill('disable fixture')
-  await accessDialog.locator('.toggle-confirm').getByRole('button',{name:'确定',exact:true}).click()
+  const disableReason=page.getByRole('dialog',{name:'操作原因',exact:true})
+  const disableReasonInput=disableReason.locator('input[aria-label="操作原因"]')
+  await disableReasonInput.fill('disable fixture')
+  await disableReasonInput.press('Enter')
+  await disableReason.waitFor({state:'hidden'})
   await accessDialog.getByRole('button',{name:'重新启用',exact:true}).waitFor()
+  await accessDialog.getByRole('button',{name:'授权历史',exact:true}).click()
+  await accessDialog.getByText('#2 · disable fixture',{exact:false}).waitFor()
+  const priorRevision=accessDialog.locator('.history-revision').filter({hasText:'#1 · share invitation'})
+  await priorRevision.getByRole('button',{name:'恢复',exact:true}).click()
+  const restoreHint=accessDialog.getByText(/将恢复邀请 #1 的密码、启用状态和到期时间/)
+  await restoreHint.waitFor()
+  const restoreWrites=()=>writes.filter(item=>item.path.endsWith('/restore'))
+  const beforeRestores=restoreWrites().length
+  const restoreAction=priorRevision.locator('.reason-panel')
+  await priorRevision.getByRole('button',{name:'取消',exact:true}).click()
+  assert.equal(restoreWrites().length,beforeRestores,'cancel does not restore invitation')
+  await priorRevision.getByRole('button',{name:'恢复',exact:true}).click()
+  await restoreAction.waitFor()
+  await restoreAction.locator('input[aria-label="操作原因"]').fill('restore fixture invitation')
+  const restoreResponse=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/restore'))
+  await restoreAction.locator('input[aria-label="操作原因"]').press('Enter')
+  await restoreResponse
+  assert.equal(restoreWrites().length,beforeRestores+1)
+  assert.equal(restoreWrites().at(-1).body.revisionId,id(51))
+  assert.equal(restoreWrites().at(-1).body.expectedRevision,2)
+  assert.equal(restoreWrites().at(-1).body.reason,'restore fixture invitation')
+  assert.equal('password' in restoreWrites().at(-1).body,false)
   await accessDialog.getByRole('button',{name:'关闭',exact:true}).click()
   manager=false
   await page.goto(`${base}/contest-invitations/${id(50)}`)

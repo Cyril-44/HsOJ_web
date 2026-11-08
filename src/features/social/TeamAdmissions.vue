@@ -70,10 +70,14 @@ async function changePolicy() {
   })
   store.putProfile(updated)
 }
-function decide(item: JoinRequest, decision: string) {
+function decide(
+  item: JoinRequest,
+  decision: string,
+  target?: HTMLElement | Event,
+) {
   if (decision === 'blocked') {
     blockTarget.value = item
-    confirmation.value?.show()
+    confirmation.value?.show(target)
   } else void run(() => admissionApi.decide(domainId.value, item.id, decision))
 }
 function invitationLink(id: string) {
@@ -167,7 +171,7 @@ watch(canManage, (value) => {
         </button><button
           :disabled="busy"
           class="danger"
-          @click="decide(item, 'blocked')"
+          @click="decide(item, 'blocked', $event)"
         >
           {{ $t('social.block') }}
         </button>

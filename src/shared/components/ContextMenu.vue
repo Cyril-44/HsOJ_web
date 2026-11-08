@@ -21,7 +21,7 @@ const visible = ref(false),
   items = ref<ContextMenuItem[]>([]),
   menu = ref<HTMLDivElement>()
 
-const emit = defineEmits<{ select: [key: string] }>()
+const emit = defineEmits<{ select: [key: string, anchor: { x: number; y: number }] }>()
 
 function open(clientX: number, clientY: number, next: ContextMenuItem[]) {
   items.value = next
@@ -43,8 +43,13 @@ function close() {
 
 function pick(item: ContextMenuItem) {
   if (item.disabled) return
+  const target = document.activeElement instanceof HTMLElement
+    ? document.activeElement
+    : menu.value?.querySelector<HTMLElement>(`[role="menuitem"]:focus`)
+  const rect = target?.getBoundingClientRect()
+  const anchor = rect ? { x: rect.right, y: rect.bottom } : { x: x.value, y: y.value }
   close()
-  emit('select', item.key)
+  emit('select', item.key, anchor)
 }
 
 function onWindowDown(event: MouseEvent) {

@@ -387,7 +387,7 @@ try {
   })
   assert.equal(await restore.isDisabled(), false)
   await restore.click()
-  const confirm = page.locator('dialog.confirm-dialog[open]')
+  const confirm = page.getByRole('dialog', { name: '恢复所选（1）', exact: true })
   await confirm
     .getByRole('button', { name: '恢复所选（1）', exact: true })
     .click()

@@ -7,6 +7,8 @@ import type { ContestInvitation, ContestInvitationRevision } from '../types'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { notify } from '../../../shared/notifications/notifications'
 import PaginationBar from '../../../shared/components/PaginationBar.vue'
+import ReasonAction from '../../../shared/components/ReasonAction.vue'
+import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 const props = defineProps<{ contestId: string }>()
 const { t } = useI18n()
 const items = ref<ContestInvitation[]>([])
@@ -18,8 +20,7 @@ const history = ref<{
   total: number
   page: number
 }>()
-const restoring = ref<ContestInvitationRevision>(),
-  restoreReason = ref('')
+const restoring = ref<ContestInvitationRevision>()
 async function showHistory(item: ContestInvitation, target = 1) {
   error.value = ''
   try {
@@ -34,12 +35,12 @@ async function showHistory(item: ContestInvitation, target = 1) {
     error.value = getApiErrorMessage(e)
   }
 }
-async function restore() {
+async function restore(reason: string) {
   if (
     !history.value ||
     !restoring.value ||
     busy.value ||
-    !restoreReason.value.trim()
+    !reason.trim()
   )
     return
   busy.value = true
@@ -50,7 +51,7 @@ async function restore() {
       {
         revisionId: restoring.value.id,
         expectedRevision: history.value.invitation.revision,
-        reason: restoreReason.value.trim(),
+        reason: reason.trim(),
       },
     )
     history.value = undefined
@@ -67,7 +68,7 @@ const loading = ref(false),
   error = ref('')
 const password = ref(''),
   expires = ref(''),
-  reason = ref('')
+  invitationForm = ref<HTMLFormElement>()
 const editing = ref<ContestInvitation>()
 function link(item: ContestInvitation) {
   return `${window.location.origin}/contest-invitations/${item.id}`
@@ -90,10 +91,10 @@ function edit(item?: ContestInvitation) {
   editing.value = item
   password.value = ''
   expires.value = item?.expiresAt ? localDateTime(item.expiresAt) : ''
-  reason.value = ''
 }
-async function save() {
+async function save(submittedReason: string) {
   if (busy.value) return
+  if (!invitationForm.value?.reportValidity()) return
   busy.value = true
   error.value = ''
   try {
@@ -102,7 +103,7 @@ async function save() {
       expiresAt: expires.value
         ? new Date(expires.value).toISOString()
         : (null),
-      reason: reason.value.trim(),
+      reason: submittedReason,
       expectedRevision: editing.value?.revision,
       disabled: editing.value?.disabled ?? false,
     }
@@ -122,23 +123,18 @@ async function save() {
     busy.value = false
   }
 }
-function requestToggle(item: ContestInvitation) { pending.value = item; toggleReason.value = '' }
-function requestRestore(revision: ContestInvitationRevision) { restoring.value = revision; restoreReason.value = '' }
-const pending = ref<ContestInvitation>()
-const toggleReason = ref('')
-async function toggle() {
-  if (!pending.value || busy.value || !toggleReason.value.trim()) return
+function requestRestore(revision: ContestInvitationRevision) { restoring.value = revision }
+async function toggle(item: ContestInvitation, submittedReason: string) {
+  if (busy.value) return
   busy.value = true
   error.value = ''
   try {
-    const item = pending.value
     await contestApi.updateInvitation(props.contestId, item.id, {
       expectedRevision: item.revision,
       disabled: !item.disabled,
       expiresAt: item.expiresAt,
-      reason: toggleReason.value.trim(),
+      reason: submittedReason,
     })
-    pending.value = undefined
     await load()
   } catch (e) {
     error.value = getApiErrorMessage(e)
@@ -179,8 +175,9 @@ onMounted(() => load())
       </button>
     </p>
     <form
+      ref="invitationForm"
       class="invitation-form"
-      @submit.prevent="save"
+      @submit.prevent
     >
       <h3>
         {{
@@ -214,13 +211,6 @@ onMounted(() => load())
         type="datetime-local"
         :disabled="busy"
       ></label>
-      <label class="reason">{{ t('grants.reason')
-      }}<input
-        v-model="reason"
-        required
-        maxlength="2048"
-        :disabled="busy"
-      ></label>
       <div class="form-actions">
         <button
           v-if="editing"
@@ -230,13 +220,13 @@ onMounted(() => load())
           @click="edit()"
         >
           {{ t('common.cancel') }}
-        </button><button
-          type="submit"
-          class="primary"
-          :disabled="busy || !reason.trim()"
-        >
-          {{ t(busy ? 'common.saving' : 'common.save') }}
-        </button>
+        </button><ReasonAction
+          :action-label="t(busy ? 'common.saving' : 'common.save')"
+          :auto-reason="t(editing ? 'contest.access.resetInvitation' : 'contest.access.newInvitation')"
+          button-class="primary"
+          :disabled="busy"
+          @run="save"
+        />
       </div>
     </form>
     <p v-if="loading">
@@ -292,54 +282,14 @@ onMounted(() => load())
           @click="edit(item)"
         >
           {{ t('contest.access.resetInvitation') }}
-        </button><button
+        </button><ReasonAction
+          :action-label="t(item.disabled ? 'contest.access.enable' : 'contest.access.disable')"
+          :auto-reason="t(item.disabled ? 'contest.access.enable' : 'contest.access.disable')"
+          :button-class="item.disabled ? 'secondary' : 'danger'"
           :disabled="busy"
-          @click="requestToggle(item)"
-        >
-          {{
-            t(
-              item.disabled
-                ? 'contest.access.enable'
-                : 'contest.access.disable',
-            )
-          }}
-        </button>
+          @run="toggle(item, $event)"
+        />
       </div>
-      <form
-        v-if="pending?.id === item.id"
-        class="toggle-confirm"
-        @submit.prevent="toggle"
-      >
-        <p>
-          {{
-            t(
-              item.disabled
-                ? 'contest.access.enableHint'
-                : 'contest.access.disableHint',
-            )
-          }}
-        </p>
-        <input
-          v-model="toggleReason"
-          :aria-label="t('grants.reason')"
-          :placeholder="t('grants.reason')"
-          required
-          maxlength="2048"
-          :disabled="busy"
-        ><button
-          type="button"
-          class="secondary"
-          :disabled="busy"
-          @click="pending = undefined"
-        >
-          {{ t('common.cancel') }}
-        </button><button
-          class="primary"
-          :disabled="busy || !toggleReason.trim()"
-        >
-          {{ t('common.confirm') }}
-        </button>
-      </form>
     </div>
     <PaginationBar
       :page="page"
@@ -382,37 +332,30 @@ onMounted(() => load())
         :disabled="busy"
         @update:page="showHistory(history!.invitation, $event)"
       />
-      <form
+      <div
         v-if="restoring"
         class="toggle-confirm"
-        @submit.prevent="restore"
       >
         <p>
           {{
             t('contest.access.restoreHint', { revision: restoring.revision })
           }}
         </p>
-        <input
-          v-model="restoreReason"
-          required
-          :aria-label="t('grants.reason')"
-          :placeholder="t('grants.reason')"
-          maxlength="2048"
-          :disabled="busy"
-        ><button
+        <button
           type="button"
           class="secondary"
           :disabled="busy"
           @click="restoring = undefined"
         >
           {{ t('common.cancel') }}
-        </button><button
-          class="primary"
-          :disabled="busy || !restoreReason.trim()"
-        >
-          {{ t('common.confirm') }}
-        </button>
-      </form>
+        </button><ReasonAction
+          :action-label="t('common.confirm')"
+          :auto-reason="t('common.restore')"
+          button-class="primary"
+          :disabled="busy"
+          @run="restore"
+        />
+      </div>
     </section>
   </section>
 </template>
@@ -443,9 +386,6 @@ onMounted(() => load())
   display: grid;
   gap: 6px;
   font-size: 13px;
-}
-.reason {
-  grid-column: 1 / -1;
 }
 .form-actions,
 .row-actions {
@@ -493,21 +433,6 @@ onMounted(() => load())
   display: block;
   color: var(--muted);
   margin-top: 4px;
-}
-.toggle-confirm {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  width: 100%;
-  padding: 12px;
-  background: var(--surface-muted);
-}
-.toggle-confirm p {
-  width: 100%;
-}
-.toggle-confirm input {
-  flex: 1;
-  min-width: 140px;
 }
 @media (max-width: 640px) {
   .invitation-form {

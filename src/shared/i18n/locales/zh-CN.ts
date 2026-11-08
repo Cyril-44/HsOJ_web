@@ -1,4 +1,11 @@
 export default {
+  recaptcha: {
+    attributionPrefix: '本网站受 reCAPTCHA 保护，Google',
+    privacyPolicy: '隐私权政策',
+    attributionAnd: '和',
+    termsOfService: '服务条款',
+    attributionSuffix: '适用。',
+  },
   uploadQueue: {
     title: '后台上传',
     waiting: '等待中',
@@ -456,8 +463,6 @@ export default {
       disabled: '已禁用',
       enable: '重新启用',
       disable: '禁用',
-      enableHint: '重新启用后，已接受此邀请的用户将重新获得访问权限。',
-      disableHint: '禁用后，通过此邀请获得的比赛访问权限立即失效。',
       copyLink: '复制链接',
       copyFailed: '无法自动复制，请手动复制邀请链接。',
       accept: '加入比赛',
@@ -609,8 +614,8 @@ export default {
     inContestSubmit: '赛内提交',
     problemLabel: '题目',
     maxSubmissions: '提交上限',
-    retracted: '比赛已撤回',
-    retract: '撤回比赛',
+    retracted: '比赛已删除',
+    retract: '删除比赛',
     scoreBasisLabel: '计分方式',
     scoreBasis: {
       best: '取最优',
@@ -619,7 +624,7 @@ export default {
     reasons: {
       register: '报名比赛',
       withdraw: '退出报名',
-      retract: '撤回比赛',
+      retract: '删除比赛',
     },
     format: {
       fully_open: 'Fully Open · 实时榜',
@@ -1648,11 +1653,8 @@ export default {
     revokeFor: '撤销 {name} 的规则',
     emptyRules: '尚未配置规则',
     invalidExpiry: '过期时间必须晚于当前时间',
-    reasonPlaceholder: '简要说明本次权限变更的原因',
     enablePublic: '开启全站可见',
     disablePublic: '关闭全站可见',
-    enableHint: '授予全体有效登录用户查看权限。个人和团队的拒绝规则仍然生效。',
-    disableHint: '撤销现有的全站查看、编辑授予，保留个人和团队规则。',
     replaceGlobalDeny: '现有的全站查看拒绝规则将被替换为查看授予。',
     refreshRules: '重新加载规则',
   },
@@ -1760,6 +1762,7 @@ export default {
     maxTime: '最长耗时',
     peakMemory: '最大内存',
     casesTab: '测试点',
+    aggregateCasesHidden: '本场比赛的提交不显示单个测试点结果。',
     sourceTab: '源代码',
     revisionsTab: '修订历史',
     submitter: '提交人',
@@ -1835,8 +1838,8 @@ export default {
       previewUnavailable: '预览暂时无法加载',
       emptyFile: '（空文件）',
       retryPreview: '重新加载预览',
-      historyDownloadsDisabled:
-        '历史评测记录：输入/答案仅保留预览，不提供下载。',
+      testdataDownloadsDisabled:
+        '输入和答案仅提供预览；下载测试文件需要题目编辑权限。',
     },
     reasons: {
       submit: '提交代码',
@@ -1967,11 +1970,9 @@ export default {
     manualSave: '手动保存资料',
   },
   reasonAction: {
-    configureReason: '配置操作原因',
     title: '操作原因',
-    automatic: '自动原因',
-    useManual: '手动输入原因',
     placeholder: '输入本次修订或生命周期操作的原因（最多 2048 字符）',
+    submit: '确认操作',
   },
   team: {
     title: '团队',
@@ -2069,7 +2070,6 @@ export default {
     mixed: '各不相同',
     targetCount: '已选择 {count} 个对象（最多 100 个）',
     grantsSaved: '题目权限已统一保存',
-    revokeConfirm: '确认撤销所选授权？操作将记录历史，之后可重新调整授权。',
     permissionHint:
       '仅修改选中的权限项，其余保持原样；恢复继承将移除个人覆盖。',
     searchPermissions: '搜索权限名称',

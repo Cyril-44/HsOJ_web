@@ -42,9 +42,11 @@ const error = useNotificationMessage('error')
 const success = useNotificationMessage('success')
 usePageTitle(() => contest.value?.name)
 const accessOpen = ref(false),
-  scopeAction = ref(false)
-function openAccess(scope = false) {
+  scopeAction = ref(false),
+  scopeReason = ref('')
+function openAccess(scope = false, reason = '') {
   scopeAction.value = scope
+  scopeReason.value = reason
   accessOpen.value = true
 }
 const manager = computed(() => contest.value?.permissions?.manage === true)
@@ -217,29 +219,12 @@ watch(id, () => {
               >
                 <path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>{{ $t('contest.access.title') }}
             </button>
-            <button
-              type="button"
-              class="management-button scope-button"
-              :aria-pressed="contest.permissions.sitewide"
-              @click="openAccess(true)"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <circle
-                  cx="12"
-                  cy="12"
-                  r="9"
-                />
-                <path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18" /></svg>{{
-                $t(
-                  contest.permissions.sitewide
-                    ? 'contest.access.withdrawPublic'
-                    : 'problemAccess.enablePublic',
-                )
-              }}
-            </button>
+            <ReasonAction
+              :action-label="$t(contest.permissions.sitewide ? 'contest.access.withdrawPublic' : 'problemAccess.enablePublic')"
+              :auto-reason="$t(contest.permissions.sitewide ? 'contest.access.withdrawPublic' : 'problemAccess.enablePublic')"
+              :button-class="contest.permissions.sitewide ? 'management-button scope-button scope-enabled' : 'management-button scope-button'"
+              @run="openAccess(true, $event)"
+            />
           </template>
         </div>
       </header>
@@ -369,6 +354,7 @@ watch(id, () => {
         :contest-id="contest.id"
         :owner-id="contest.createdBy"
         :scope-action="scopeAction"
+        :scope-reason="scopeReason"
         @close="accessOpen = false"
         @updated="load"
       />
@@ -432,10 +418,20 @@ watch(id, () => {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.contest-actions .scope-button[aria-pressed='true'] {
+.contest-actions :deep(.scope-button.scope-enabled) {
   background: var(--primary);
   border-color: var(--primary);
   color: white;
+}
+.contest-actions :deep(.scope-button::before) {
+  content: '';
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 15px;
+  line-height: 1;
 }
 .contest-actions :deep(.danger-action) {
   color: light-dark(#be123c, #fda4af);

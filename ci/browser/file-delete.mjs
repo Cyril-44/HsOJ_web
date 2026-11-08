@@ -231,7 +231,7 @@ try {
   await page.locator('.editor-tabs [role=tab]').nth(2).click()
   const panel = page.locator('.problem-files-panel')
   const row = (path) => panel.locator(`[data-file-path="${path}"]`)
-  const dialog = page.locator('dialog.confirm-dialog[open]')
+  const dialog = page.getByRole('dialog', { name: '删除', exact: true })
   const confirm = () =>
     dialog.getByRole('button', { name: '删除', exact: true }).click()
   const batchButton = panel.locator('.problem-files-delete')

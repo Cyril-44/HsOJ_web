@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NSelect } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../api'
@@ -16,6 +16,7 @@ import GrantSubjectPicker, {
 } from './GrantSubjectPicker.vue'
 import ProblemGrantTable from './ProblemGrantTable.vue'
 import ACLHistoryDialog from './ACLHistoryDialog.vue'
+import ReasonAction from '../../../shared/components/ReasonAction.vue'
 
 const props = defineProps<{
   slug: string
@@ -50,7 +51,6 @@ const permissions = ref<('view' | 'edit')[]>(['view'])
 const effect = ref<'allow' | 'deny'>('allow')
 const domainRoles = ref<string[]>([])
 const expiresAt = ref('')
-const reason = ref('')
 const selectedIds = ref<string[]>([])
 const now = ref(Date.now())
 let timer: ReturnType<typeof setInterval> | undefined
@@ -154,8 +154,7 @@ const ready = computed(
     subjects.value.length > 0 &&
     subjects.value.length <= 100 &&
     permissions.value.length > 0 &&
-    validExpiry.value &&
-    !!reason.value.trim(),
+    validExpiry.value,
 )
 const disabled = computed(() => saving.value || loading.value || !loaded.value)
 
@@ -214,7 +213,7 @@ async function load() {
     if (run === loadGeneration && mounted) loading.value = false
   }
 }
-async function save() {
+async function save(reason: string) {
   if (!ready.value) return
   saving.value = true
   error.value = ''
@@ -229,14 +228,13 @@ async function save() {
       expiresAt: expiresAt.value
         ? new Date(expiresAt.value).toISOString()
         : null,
-      reason: reason.value.trim(),
+      reason: reason.trim(),
     })
     if (!mounted || slug !== props.slug) return
     apply(result)
     emit('updated')
     people.value = []
     teams.value = []
-    reason.value = ''
     adding.value = false
     notify(t('workspaceUpdates.grantsSaved'), 'success')
   } catch (e) {
@@ -250,9 +248,9 @@ type PendingAction =
   | { kind: 'scope'; enabled: boolean; version: number }
   | { kind: 'revoke'; ids: string[]; version: number }
 const pending = ref<PendingAction | null>(null)
-const actionDialog = ref<HTMLDialogElement | null>(null)
 const actionReason = ref('')
 const actionError = ref('')
+const canStartAction = computed(() => disabled.value || !!pending.value)
 const actionTitle = computed(() =>
   pending.value?.kind === 'scope'
     ? t(
@@ -262,35 +260,34 @@ const actionTitle = computed(() =>
       )
     : t('grants.batchDelete', { count: pending.value?.ids.length ?? 0 }),
 )
-async function requestAction(action: PendingAction) {
+async function runAction(action: PendingAction, reason: string) {
   if (disabled.value) return
   pending.value = action
-  actionReason.value = ''
+  actionReason.value = reason.trim()
   actionError.value = ''
-  await nextTick()
-  actionDialog.value?.showModal()
+  await confirmAction()
 }
-function requestScope() {
-  void requestAction({
+function requestScope(reason: string) {
+  void runAction({
     kind: 'scope',
     enabled: !sitewide.value,
     version: revision.value,
-  })
+  }, reason)
 }
-function requestRevoke(ids: string[]) {
+function requestRevoke(ids: string[], reason: string) {
   if (ids.length > 0 && ids.length <= 200)
-    void requestAction({
+    void runAction({
       kind: 'revoke',
       ids: [...ids],
       version: revision.value,
-    })
-}
-function closeAction() {
-  if (saving.value) return
-  actionDialog.value?.close()
-  pending.value = null
+    }, reason)
 }
 async function retryAction() {
+  if (!pending.value || saving.value) return
+  await confirmAction()
+}
+async function refreshAction() {
+  if (!pending.value || saving.value) return
   await load()
   if (!error.value && pending.value) {
     pending.value.version = revision.value
@@ -320,7 +317,7 @@ async function confirmAction() {
         .map((item) => item.id)
       if (!payload.revokeIds.length) {
         saving.value = false
-        closeAction()
+      pending.value = null
         return
       }
     }
@@ -329,7 +326,8 @@ async function confirmAction() {
     apply(result)
     emit('updated')
     saving.value = false
-    closeAction()
+    pending.value = null
+    actionReason.value = ''
     notify(t('workspaceUpdates.grantsSaved'), 'success')
   } catch (e) {
     if (mounted && slug === props.slug)
@@ -356,7 +354,9 @@ watch(
     teams.value = []
     selectedIds.value = []
     adding.value = false
-    closeAction()
+    pending.value = null
+    actionReason.value = ''
+    actionError.value = ''
     void load()
   },
 )
@@ -370,11 +370,10 @@ onBeforeUnmount(() => {
   mounted = false
   loadGeneration++
   clearInterval(timer)
-  actionDialog.value?.close()
 })
-async function changeScope() {
+async function changeScope(reason: string) {
   if (!loaded.value) await load()
-  requestScope()
+  if (!error.value) requestScope(reason)
 }
 defineExpose({ reload: load, changeScope })
 </script>
@@ -408,16 +407,13 @@ defineExpose({ reload: load, changeScope })
       <div class="scope-summary">
         <span class="summary-label">{{ t('problemAccess.scope') }}</span><strong>{{ loaded ? scopeLabel : '—' }}</strong>
       </div>
-      <button
-        type="button"
-        class="sitewide-button"
-        :aria-pressed="sitewide"
-        :disabled="disabled"
-        @click="requestScope"
-      >
-        <span aria-hidden="true">{{ sitewide ? '✓' : '＋' }}</span>
-        {{ t('problemAccess.sitewide') }}
-      </button>
+      <ReasonAction
+        :action-label="t('problemAccess.sitewide')"
+        :auto-reason="t(sitewide ? 'problemAccess.disablePublic' : 'problemAccess.enablePublic')"
+        :button-class="sitewide ? 'sitewide-button sitewide-enabled' : 'sitewide-button'"
+        :disabled="canStartAction"
+        @run="requestScope"
+      />
       <div
         v-if="loaded"
         class="collaboration-summary"
@@ -434,6 +430,9 @@ defineExpose({ reload: load, changeScope })
     </div>
     <p class="access-hint">
       {{ t('problemAccess.accessHint') }}
+    </p>
+    <p v-if="globalViewDenied" class="denial-note">
+      {{ t('problemAccess.replaceGlobalDeny') }}
     </p>
     <div
       v-if="globalRules.length"
@@ -459,14 +458,13 @@ defineExpose({ reload: load, changeScope })
         ·
         {{
           t(item.effect === 'allow' ? 'permissions.allow' : 'permissions.deny')
-        }}<small v-if="!active(item)">{{ t('problemAccess.expired') }}</small><button
-          type="button"
-          :disabled="disabled"
-          :aria-label="t('problemAccess.revokeSiteRule')"
-          @click="requestRevoke([item.id])"
-        >
-          ×
-        </button></span>
+        }}<small v-if="!active(item)">{{ t('problemAccess.expired') }}</small><ReasonAction
+          :action-label="t('problemAccess.revokeSiteRule')"
+          :auto-reason="t('problemAccess.revokeSiteRule')"
+          button-class="global-rule-revoke"
+          :disabled="canStartAction"
+          @run="requestRevoke([item.id], $event)"
+        /></span>
     </div>
     <p
       v-if="error"
@@ -505,15 +503,14 @@ defineExpose({ reload: load, changeScope })
       >{{
         t('grants.selectedCount', { count: selectedIds.length })
       }}</span>
-      <button
+      <ReasonAction
         v-if="selectedIds.length"
-        type="button"
-        class="revoke-selected"
-        :disabled="disabled || selectedIds.length > 200"
-        @click="requestRevoke(selectedIds)"
-      >
-        {{ t('grants.batchDelete', { count: selectedIds.length }) }}
-      </button>
+        :action-label="t('grants.batchDelete', { count: selectedIds.length })"
+        :auto-reason="t('grants.batchDelete', { count: selectedIds.length })"
+        button-class="revoke-selected"
+        :disabled="canStartAction || selectedIds.length > 200"
+        @run="requestRevoke(selectedIds, $event)"
+      />
       <button
         type="button"
         class="secondary history-button"
@@ -527,9 +524,9 @@ defineExpose({ reload: load, changeScope })
       v-if="adding"
       id="grant-rule-form"
       class="grants-form"
-      @submit.prevent="save"
+      @submit.prevent
     >
-      <fieldset :disabled="saving">
+      <fieldset :disabled="saving || !!pending">
         <div class="rule-target-row">
           <label>{{ t('problemAccess.ruleType')
           }}<select v-model="targetKind">
@@ -604,13 +601,6 @@ defineExpose({ reload: load, changeScope })
         >
           {{ t('problemAccess.invalidExpiry') }}
         </p>
-        <label class="reason-field">{{ t('grants.reason')
-        }}<input
-          v-model="reason"
-          maxlength="2048"
-          required
-          :placeholder="t('problemAccess.reasonPlaceholder')"
-        ></label>
         <div class="form-actions">
           <span class="muted">{{
             t('workspaceUpdates.targetCount', { count: subjects.length })
@@ -620,13 +610,13 @@ defineExpose({ reload: load, changeScope })
             @click="adding = false"
           >
             {{ t('common.cancel') }}
-          </button><button
-            type="submit"
-            class="primary"
-            :disabled="!ready"
-          >
-            {{ t('permissions.apply') }}
-          </button>
+          </button><ReasonAction
+            :action-label="t('permissions.apply')"
+            :auto-reason="t('problemAccess.addRule')"
+            button-class="primary"
+            :disabled="!ready || !!pending"
+            @run="save($event)"
+          />
         </div>
       </fieldset>
     </form>
@@ -645,7 +635,7 @@ defineExpose({ reload: load, changeScope })
         :title="t('problemAccess.peopleRules')"
         :grants="userRules"
         :labels="userNames"
-        :disabled="disabled"
+        :disabled="canStartAction"
         :now="now"
         @revoke="requestRevoke"
       />
@@ -654,7 +644,7 @@ defineExpose({ reload: load, changeScope })
         :title="t('problemAccess.teamRules')"
         :grants="teamRules"
         :labels="teamNames"
-        :disabled="disabled"
+        :disabled="canStartAction"
         :now="now"
         @revoke="requestRevoke"
       />
@@ -666,74 +656,31 @@ defineExpose({ reload: load, changeScope })
       :detail="resource === 'contest' ? contestApi.aclHistoryDetail : undefined"
       @close="historyOpen = false"
     />
-    <dialog
+    <div
       v-if="pending"
-      ref="actionDialog"
-      class="access-action-dialog"
-      :aria-label="actionTitle"
-      @cancel.prevent="closeAction"
+      class="pending-access-action"
+      :aria-busy="saving || loading"
     >
-      <form @submit.prevent="confirmAction">
-        <h3>{{ actionTitle }}</h3>
-        <p>
-          {{
-            t(
-              pending.kind === 'scope'
-                ? pending.enabled
-                  ? 'problemAccess.enableHint'
-                  : 'problemAccess.disableHint'
-                : 'workspaceUpdates.revokeConfirm',
-            )
-          }}
-        </p>
-        <p
-          v-if="pending.kind === 'scope' && pending.enabled && globalViewDenied"
-          class="denial-note"
-        >
-          {{ t('problemAccess.replaceGlobalDeny') }}
-        </p>
-        <p
-          v-if="actionError"
-          role="alert"
-          class="error-text"
-        >
+      <div>
+        <strong>{{ actionTitle }}</strong>
+        <p v-if="actionError" role="alert" class="error-text">
           {{ actionError }}
-          <button
-            type="button"
-            class="small-button"
-            :disabled="saving || loading"
-            @click="retryAction"
-          >
-            {{ t('problemAccess.refreshRules') }}
-          </button>
         </p>
-        <label>{{ t('grants.reason')
-        }}<input
-          v-model="actionReason"
-          maxlength="2048"
-          :disabled="saving"
-          :placeholder="t('problemAccess.reasonPlaceholder')"
-          required
-          autofocus
-        ></label>
-        <footer>
-          <button
-            type="button"
-            class="secondary"
-            :disabled="saving"
-            @click="closeAction"
-          >
-            {{ t('common.cancel') }}
-          </button><button
-            type="submit"
-            class="primary"
-            :disabled="!actionReason.trim() || disabled"
-          >
-            {{ t('common.confirm') }}
-          </button>
-        </footer>
-      </form>
-    </dialog>
+        <p v-else class="muted">{{ t('problemAccess.refreshRules') }}</p>
+        <p class="pending-reason"><span>{{ t('grants.reason') }}:</span> {{ actionReason }}</p>
+      </div>
+      <div class="pending-actions">
+        <button type="button" class="primary" :disabled="saving || loading" @click="retryAction">
+          {{ t('common.retry') }}
+        </button>
+        <button type="button" class="secondary" :disabled="saving || loading" @click="refreshAction">
+          {{ t('problemAccess.refreshRules') }}
+        </button>
+        <button type="button" class="secondary" :disabled="saving" @click="pending = null; actionReason = ''; actionError = ''">
+          {{ t('common.cancel') }}
+        </button>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -823,6 +770,18 @@ defineExpose({ reload: load, changeScope })
   background: var(--primary);
   color: #fff;
 }
+.sitewide-button.sitewide-enabled {
+  background: var(--primary);
+  color: #fff;
+}
+.sitewide-button::before {
+  content: '＋';
+  font-size: 18px;
+  line-height: 1;
+}
+.sitewide-button.sitewide-enabled::before {
+  content: '✓';
+}
 .sitewide-button:not(:disabled):hover {
   filter: brightness(1.12);
 }
@@ -863,6 +822,23 @@ input[type='checkbox'] {
   padding: 2px 6px;
   border: 1px solid var(--border);
   border-radius: 3px;
+}
+.global-rule-revoke {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  font-size: 0;
+}
+.global-rule-revoke::before {
+  content: '×';
+  font-size: 14px;
+}
+.global-rule-revoke:hover {
+  color: light-dark(#be123c, #fda4af);
 }
 .global-rule button {
   border: 0;
@@ -917,8 +893,7 @@ fieldset {
   border: 0;
   min-width: 0;
 }
-.grants-form label,
-.access-action-dialog label {
+.grants-form label {
   display: grid;
   align-items: center;
   gap: 5px;
@@ -926,8 +901,7 @@ fieldset {
   font-size: 12px;
 }
 .grants-form input:not([type='checkbox']),
-.grants-form select,
-.access-action-dialog input {
+.grants-form select {
   width: 100%;
   min-width: 0;
   height: 32px;
@@ -1012,6 +986,33 @@ fieldset {
   gap: 14px;
   min-width: 0;
 }
+.pending-access-action {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-raised);
+}
+.pending-access-action strong {
+  font-size: 13px;
+}
+.pending-access-action p {
+  margin: 5px 0 0;
+}
+.pending-reason {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.pending-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .error-text {
   margin: 0;
   color: light-dark(#be123c, #fda4af);
@@ -1019,39 +1020,6 @@ fieldset {
 }
 .denial-note {
   color: light-dark(#a16207, #facc15);
-}
-.access-action-dialog {
-  width: min(440px, calc(100vw - 32px));
-  max-width: none;
-  padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 18px 44px #00000040;
-}
-.access-action-dialog::backdrop {
-  background: #0009;
-}
-.access-action-dialog form {
-  display: grid;
-  gap: 14px;
-}
-.access-action-dialog h3,
-.access-action-dialog p {
-  margin: 0;
-}
-.access-action-dialog h3 {
-  font-size: 16px;
-}
-.access-action-dialog p {
-  font-size: 13px;
-  line-height: 1.6;
-}
-.access-action-dialog footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
 }
 @media (max-width: 600px) {
   .form-actions > span {
@@ -1078,8 +1046,8 @@ fieldset {
   .rule-options > label {
     flex-wrap: wrap;
   }
-  .reason-field {
-    grid-template-columns: 1fr;
+  .pending-access-action {
+    display: grid;
   }
 }
 </style>

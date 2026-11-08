@@ -20,6 +20,7 @@ import UserPermissionManagement from '../features/admin/components/UserPermissio
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
+import ReasonAction from '../shared/components/ReasonAction.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -108,7 +109,6 @@ const dialog = ref<{
   nextActive?: boolean
 } | null>(null)
 const dialogTitleId = useId()
-const reason = ref('')
 const newPassword = ref(''),
   confirmPassword = ref('')
 watch(dialog, () => {
@@ -123,7 +123,6 @@ function changeRole(userId: string, nextRole: SiteRole) {
   const user = usersById.value.get(userId)
   if (!user || isSelf(user.id) || nextRole === user.role) return
   dialog.value = { user, kind: 'role', nextRole }
-  reason.value = ''
   dialogError.value = ''
 }
 
@@ -131,14 +130,12 @@ function toggleActive(userId: string) {
   const user = usersById.value.get(userId)
   if (!user || isSelf(user.id)) return
   dialog.value = { user, kind: 'isActive', nextActive: !user.isActive }
-  reason.value = ''
   dialogError.value = ''
 }
 
 const canSubmit = computed(
   () =>
     !isSubmitting.value &&
-    reason.value.trim().length > 0 &&
     (dialog.value?.kind !== 'password' ||
       (new TextEncoder().encode(newPassword.value).length >= 12 &&
         new TextEncoder().encode(newPassword.value).length <= 72 &&
@@ -147,11 +144,10 @@ const canSubmit = computed(
 function changePassword(userId: string) {
   const user = usersById.value.get(userId)
   if (!user || isSelf(userId)) return
-  reason.value = ''
   dialogError.value = ''
   dialog.value = { user, kind: 'password' }
 }
-async function submitPatch() {
+async function submitPatch(actionReason: string) {
   if (!dialog.value || !canSubmit.value) return
   isSubmitting.value = true
   dialogError.value = ''
@@ -160,7 +156,7 @@ async function submitPatch() {
       await siteAdminApi.setPassword(
         dialog.value.user.id,
         newPassword.value,
-        reason.value.trim(),
+        actionReason.trim(),
       )
       actionMessage.value = t('adminUsers.passwordUpdated', {
         name: dialog.value.user.displayName,
@@ -170,8 +166,8 @@ async function submitPatch() {
     }
     const payload =
       dialog.value.kind === 'role'
-        ? { role: dialog.value.nextRole, reason: reason.value.trim() }
-        : { isActive: dialog.value.nextActive, reason: reason.value.trim() }
+        ? { role: dialog.value.nextRole, reason: actionReason.trim() }
+        : { isActive: dialog.value.nextActive, reason: actionReason.trim() }
     const updated = await siteAdminApi.patchUser(dialog.value.user.id, payload)
     const index = users.value.findIndex((item) => item.id === updated.id)
     if (index >= 0) users.value[index] = { ...users.value[index], ...updated }
@@ -419,24 +415,18 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
             >{{ $t('adminUsers.passwordMismatch') }}</span
           >
         </template>
-        <label class="admin-reason">
-          {{ $t('permissions.dialog.reason') }}
-          <textarea
-            v-model="reason"
-            rows="2"
-            maxlength="2048"
-            :disabled="isSubmitting"
-          />
-        </label>
         <div class="button-row">
-          <NButton
-            type="primary"
-            :loading="isSubmitting"
+          <ReasonAction
+            :action-label="$t('common.confirm')"
+            :auto-reason="''"
+            :button-class="
+              dialog.kind === 'isActive' && !dialog.nextActive
+                ? 'danger'
+                : 'primary'
+            "
             :disabled="!canSubmit"
-            @click="submitPatch"
-          >
-            {{ $t('common.confirm') }}
-          </NButton>
+            @run="submitPatch"
+          />
           <NButton :disabled="isSubmitting" @click="dialog = null">
             {{ $t('common.cancel') }}
           </NButton>

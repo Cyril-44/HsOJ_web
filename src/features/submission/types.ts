@@ -105,7 +105,7 @@ export type SubmissionProgress = {
 }
 
 export type SubmissionRevision = {
-  resultVisibility?: 'full' | 'compile_only'
+  resultVisibility?: 'full' | 'compile_only' | 'aggregate'
   id: string
   revisionNo: number
   trigger: 'submit' | 'rejudge' | 'appeal' | 'admin'
@@ -159,7 +159,7 @@ export type Submission = {
 
 export type SubmissionView = Submission & {
   canEditSharing?: boolean
-  resultVisibility?: 'full' | 'compile_only'
+  resultVisibility?: 'full' | 'compile_only' | 'aggregate'
   caseFilesAvailable?: boolean
   canRejudge?: boolean
   answers?: {

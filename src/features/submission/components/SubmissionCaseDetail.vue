@@ -79,7 +79,7 @@ function artifactsOf(item: SubmissionCaseResult) {
   )
 }
 
-/** Historical test data may have changed, so input and answer stay preview-only. */
+/** Input and answer previews use the submission-bound API; UUID downloads require problem edit access. */
 function downloadable(item: SubmissionCaseResult, key: string): boolean {
   if (
     !item.artifacts?.[
@@ -160,7 +160,7 @@ function formatBytes(bytes?: number): string {
       v-if="props.testdataDownloads === false"
       class="muted history-download-note"
     >
-      {{ $t('submission.artifact.historyDownloadsDisabled') }}
+      {{ $t('submission.artifact.testdataDownloadsDisabled') }}
     </p>
     <pre
       v-if="

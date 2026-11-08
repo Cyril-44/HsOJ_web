@@ -731,18 +731,10 @@ try {
     'Retry keeps bio',
   )
 
-  const configureReasonButton = profileCard.locator(
-    'button[aria-label="配置操作原因"]',
-  )
-  await configureReasonButton.evaluate((button) =>
-    button.scrollIntoView({ block: 'center' }),
-  )
-  await configureReasonButton.click()
-  const reasonDialog = page.getByRole('dialog', { name: '操作原因' })
-  await reasonDialog.getByLabel(/手动输入原因/).check()
-  await reasonDialog.locator('textarea').fill('Fixture profile reason')
-  await reasonDialog.getByRole('button', { name: '确定', exact: true }).click()
   await profileCard.getByRole('button', { name: '保存', exact: true }).click()
+  const reasonDialog = page.getByRole('dialog', { name: '操作原因' })
+  await reasonDialog.locator('input').fill('Fixture profile reason')
+  await reasonDialog.getByRole('button', { name: '确认操作' }).click()
   await page
     .locator('.notification-success')
     .getByText('资料修订已创建')

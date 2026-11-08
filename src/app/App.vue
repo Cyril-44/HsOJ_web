@@ -7,6 +7,8 @@ import { useTheme } from '../shared/theme/useTheme'
 import UploadQueuePanel from '../features/file/UploadQueuePanel.vue'
 import { uploadQueue } from '../features/file/upload-jobs'
 import { resourceGeneration } from '../shared/files/resources'
+import { useI18n } from 'vue-i18n'
+import { isRecaptchaV3Configured } from '../shared/domain/useRecaptcha'
 
 const themeOverrides: GlobalThemeOverrides = {
   Button: {
@@ -29,6 +31,8 @@ const themeOverrides: GlobalThemeOverrides = {
 
 const { naiveTheme } = useTheme()
 const auth = useAuthStore()
+const { t } = useI18n()
+const showRecaptchaAttribution = isRecaptchaV3Configured()
 onMounted(() => auth.loadCurrentUser())
 watch(
   () => `${auth.user?.id ?? ''}:${resourceGeneration.value}`,
@@ -46,6 +50,26 @@ watch(
         <component :is="Component" v-if="route.meta.ideWorkspace" />
       </Transition>
       <component :is="Component" v-if="!route.meta.ideWorkspace" />
+      <footer
+        v-if="showRecaptchaAttribution && !route.meta.ideWorkspace"
+        class="recaptcha-attribution"
+      >
+        {{ t('recaptcha.attributionPrefix') }}
+        <a
+          href="https://policies.google.com/privacy"
+          target="_blank"
+          rel="noopener noreferrer"
+          >{{ t('recaptcha.privacyPolicy') }}</a
+        >
+        {{ t('recaptcha.attributionAnd') }}
+        <a
+          href="https://policies.google.com/terms"
+          target="_blank"
+          rel="noopener noreferrer"
+          >{{ t('recaptcha.termsOfService') }}</a
+        >
+        {{ t('recaptcha.attributionSuffix') }}
+      </footer>
     </RouterView>
   </NConfigProvider>
 </template>

@@ -78,6 +78,8 @@ try {
       })
     if (path === '/domains/0') return envelope(route, { id: '0', name: 'HsOJ', kind: 'global', countdowns: [] })
     if (path === '/domains/0/me') return envelope(route, { domainId: '0', userId: user.id, role: 'owner', allowPermissions: [], denyPermissions: [] })
+    if (path === `/domains/${teamId}`) return envelope(route, { id: teamId, name: 'URL Paging Team', kind: 'team' })
+    if (path === `/domains/${teamId}/me`) return envelope(route, { domainId: teamId, userId: user.id, isMember: true, role: 'owner', allowPermissions: [], denyPermissions: [] })
     if (path === `/domains/${teamId}`) return envelope(route, { id: teamId, kind: 'team', name: 'URL Paging Team' })
     if (path === `/domains/${teamId}/me`) return envelope(route, { domainId: teamId, userId: user.id, isMember: true, role: 'owner', allowPermissions: [], denyPermissions: [] })
     if (path === `/users/${user.id}/profile`) return envelope(route, { userId: user.id, displayName: user.displayName, bio: '', signature: '', avatarUrl: '', updatedAt: '2026-11-05T08:00:00Z' })
@@ -130,34 +132,40 @@ try {
 
   const page = await context.newPage()
   const requestsFor = (path, value) => requests.filter((item) => item.path === path && item.page === value)
+  const submissionRow = (pageNumber) => page.locator('.submission-row').filter({
+    has: page.locator(`a[href="/submissions/p${pageNumber}-submission"]`),
+  })
   await page.goto(`${base}/submissions?page=3&keep=preserved#results`)
-  await page.locator('.record-id').filter({ hasText: '#p3-submi' }).waitFor()
+  await submissionRow(3).waitFor()
+  assert.equal(await submissionRow(3).locator('.problem-link').getAttribute('href'), '/problems/P001')
+  assert.equal(await submissionRow(3).locator('.record-user').getAttribute('href'), `/users/${user.id}/profile`)
+  assert.equal(await submissionRow(3).locator('.result-cell').getAttribute('href'), '/submissions/p3-submission')
   assert.equal(requestsFor('/submissions', 3).length, 1, 'deep link page loads once')
   assert.deepEqual(new URL(page.url()).searchParams.get('keep'), 'preserved')
   assert.equal(new URL(page.url()).hash, '#results')
   await page.reload()
-  await page.locator('.record-id').filter({ hasText: '#p3-submi' }).waitFor()
+  await submissionRow(3).waitFor()
   assert.equal(requestsFor('/submissions', 3).length, 2, 'refresh retains the deep-linked page')
 
   await page.getByRole('button', { name: '第 4 页', exact: true }).click()
-  await page.locator('.record-id').filter({ hasText: '#p4-submi' }).waitFor()
+  await submissionRow(4).waitFor()
   assert.equal(new URL(page.url()).searchParams.get('page'), '4')
   assert.equal(new URL(page.url()).searchParams.get('keep'), 'preserved')
   assert.equal(new URL(page.url()).hash, '#results')
   await page.goBack()
-  await page.locator('.record-id').filter({ hasText: '#p3-submi' }).waitFor()
+  await submissionRow(3).waitFor()
   assert.equal(new URL(page.url()).searchParams.get('page'), '3')
   await page.goForward()
-  await page.locator('.record-id').filter({ hasText: '#p4-submi' }).waitFor()
+  await submissionRow(4).waitFor()
 
   await page.locator('.submission-scope-tab').filter({ hasText: '我的' }).click()
-  await page.locator('.record-id').filter({ hasText: '#p1-submi' }).waitFor()
+  await submissionRow(1).waitFor()
   assert.equal(new URL(page.url()).searchParams.get('page'), '1', 'filter change resets page')
   assert.equal(new URL(page.url()).searchParams.has('scope'), false, 'filters are not serialized')
   assert.equal(new URL(page.url()).searchParams.get('keep'), 'preserved')
 
   await page.getByRole('button', { name: '第 2 页', exact: true }).click()
-  await page.locator('.record-id').filter({ hasText: '#p2-submi' }).waitFor()
+  await submissionRow(2).waitFor()
   const queryBeforeFilter = requests.filter((item) => item.path === '/submissions').length
   const searchBoxes = page.locator('.submission-search-fields input')
   assert.equal(await searchBoxes.count(), 2, 'problem and submitter have separate inputs')
@@ -187,7 +195,7 @@ try {
   await page.getByLabel('开始日期').fill('2026-11-01')
   await page.getByLabel('结束日期').fill('2026-11-03')
   await page.getByRole('button', { name: '搜索', exact: true }).click()
-  await page.locator('.record-id').filter({ hasText: '#p1-submi' }).waitFor()
+  await submissionRow(1).waitFor()
   const filteredRequest = requests.slice(queryBeforeFilter).find(
     (item) => item.path === '/submissions' && item.params.q === 'P001',
   )
@@ -241,13 +249,13 @@ try {
   )
 
   await page.goto(`${base}/submissions?page=-2&q=keep#malformed`)
-  await page.locator('.record-id').filter({ hasText: '#p1-submi' }).waitFor()
+  await submissionRow(1).waitFor()
   assert.equal(new URL(page.url()).searchParams.get('page'), '1', 'invalid page normalizes to one')
   assert.equal(new URL(page.url()).searchParams.get('q'), 'keep')
   assert.equal(new URL(page.url()).hash, '#malformed')
 
   await page.goto(`${base}/submissions?page=9&keep=clamp#bounded`)
-  await page.locator('.record-id').filter({ hasText: '#p6-submi' }).waitFor()
+  await submissionRow(6).waitFor()
   assert.equal(new URL(page.url()).searchParams.get('page'), '6', 'out-of-range page clamps to final page')
   assert.deepEqual(requestsFor('/submissions', 9).map((item) => item.page), [9])
   assert(requestsFor('/submissions', 6).length >= 1)
@@ -268,7 +276,7 @@ try {
   assert.equal(new URL(page.url()).hash, '#dest', 'late clamp cannot rewrite destination URL after navigation')
 
   await page.goto(`${base}/problems/P001/submissions?page=2&keep=problem#problem`)
-  await page.locator('.record-id').filter({ hasText: '#p2-submi' }).waitFor()
+  await submissionRow(2).waitFor()
   const problemRequest = requests.findLast((item) => item.path === '/submissions' && item.page === 2)
   assert.equal(problemRequest?.params.problemSlug, 'P001')
   assert.equal(new URL(page.url()).searchParams.get('keep'), 'problem')
@@ -276,7 +284,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.has('problemSlug'), false)
 
   await page.goto(`${base}/team/${teamId}/submissions?page=2&keep=team#team`)
-  await page.locator('.record-id').filter({ hasText: '#p2-submi' }).waitFor()
+  await submissionRow(2).waitFor()
   const teamRequest = requests.findLast((item) => item.path === '/submissions' && item.page === 2 && item.params.teamId === teamId)
   assert.equal(teamRequest?.params.teamId, teamId)
   assert.equal(new URL(page.url()).searchParams.get('keep'), 'team')
@@ -284,7 +292,7 @@ try {
 
   const contestId = '00000000-0000-4000-8000-000000000030'
   await page.goto(`${base}/contests/${contestId}?tab=submissions&page=2&keep=contest#contest`)
-  await page.locator('.record-id').filter({ hasText: '#p2-submi' }).waitFor()
+  await submissionRow(2).waitFor()
   assert(requests.some((item) => item.path === `/contests/${contestId}/submissions` && item.page === 2))
   assert.equal(new URL(page.url()).searchParams.get('tab'), 'submissions')
   assert.equal(new URL(page.url()).searchParams.get('keep'), 'contest')

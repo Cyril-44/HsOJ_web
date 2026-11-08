@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 import {
   communicationInteractorName,
   switchCommunicationMode,
@@ -14,6 +15,11 @@ const model = defineModel<JudgeConfig>({ required: true })
 const props = defineProps<{ type: string; slug?: string }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const { t } = useI18n()
+const headerRemoveDialog = ref<InstanceType<typeof ConfirmDialog>>()
+const pendingHeaderRemoval = ref<{
+  name: string
+  source: JudgeAsset
+} | null>(null)
 
 const mode = computed({
   get: () => model.value.communication?.mode ?? 'dual_source',
@@ -286,9 +292,22 @@ function enableActive() {
 function clearActive() {
   activeSection.value?.clear()
 }
-function removeActiveHeader() {
-  if (activeHeaderIndex.value < 0) return
-  model.value.headers?.splice(activeHeaderIndex.value, 1)
+function requestRemoveHeader(
+  target?: HTMLElement | Event | { x: number; y: number },
+) {
+  const index = activeHeaderIndex.value
+  const header = model.value.headers?.[index]
+  if (index < 0 || !header) return
+  pendingHeaderRemoval.value = header
+  headerRemoveDialog.value?.show(target)
+}
+function confirmRemoveHeader() {
+  const header = pendingHeaderRemoval.value
+  pendingHeaderRemoval.value = null
+  if (!header) return
+  const index = model.value.headers?.indexOf(header) ?? -1
+  if (index < 0) return
+  model.value.headers?.splice(index, 1)
   active.value = firstSection.value
 }
 
@@ -303,8 +322,9 @@ function addHeader() {
   active.value = `header:${model.value.headers.length - 1}`
 }
 function menuRemoveHeader() {
+  const anchor = menu.value && { x: menu.value.x, y: menu.value.y }
   menu.value = null
-  removeActiveHeader()
+  requestRemoveHeader(anchor ?? undefined)
 }
 function onWindowMouseDown(event: MouseEvent) {
   if (!(event.target instanceof Element)) return
@@ -465,7 +485,7 @@ onBeforeUnmount(() =>
               <button
                 type="button"
                 class="secondary"
-                @click="removeActiveHeader"
+                @click="requestRemoveHeader($event)"
               >
                 {{ $t('judgeConfig.removeHeader') }}
               </button>
@@ -514,6 +534,13 @@ onBeforeUnmount(() =>
         </button>
       </div>
     </Teleport>
+    <ConfirmDialog
+      ref="headerRemoveDialog"
+      :title="t('judgeConfig.removeHeader')"
+      :message="t('common.confirm')"
+      danger
+      @confirm="confirmRemoveHeader"
+    />
   </section>
 </template>
 <style scoped>

@@ -605,10 +605,10 @@ function openProperties(items: FileManagerEntry[]) {
 
 const deleteDialog = ref<InstanceType<typeof ConfirmDialog>>()
 const pendingDelete = ref<FileManagerEntry[]>([])
-function requestDelete(items: FileManagerEntry[]) {
+function requestDelete(items: FileManagerEntry[], anchor?: { x: number; y: number }) {
   if (items.length === 0) return
   pendingDelete.value = [...items]
-  deleteDialog.value?.show()
+  deleteDialog.value?.show(anchor)
 }
 async function confirmDelete() {
   const items = pendingDelete.value
@@ -633,7 +633,7 @@ async function pasteClipboard() {
     clearFileManagerClipboard(clipboardSpace.value, source.nonce)
 }
 
-async function onManagerAction(key: string, items: FileManagerEntry[]) {
+async function onManagerAction(key: string, items: FileManagerEntry[], anchor?: { x: number; y: number }) {
   if (key === 'paste') return void (await pasteClipboard())
   if (key === 'mkdir') {
     mkdirName.value = ''
@@ -649,7 +649,7 @@ async function onManagerAction(key: string, items: FileManagerEntry[]) {
       await runOperation({ action: 'extract', entryIds: [items[0]!.id] })
     return
   }
-  if (key === 'delete') return requestDelete(items)
+  if (key === 'delete') return requestDelete(items, anchor)
   if (key === 'share') return void (await openShareDialog(items))
 }
 

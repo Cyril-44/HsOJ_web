@@ -21,6 +21,7 @@ import {
 import type { DomainRole, PermissionCode } from '../../../shared/domain/types'
 import { useDomainStore } from '../../../shared/domain/stores/domain'
 import { getApiErrorMessage } from '../../../shared/api/http'
+import ReasonAction from '../../../shared/components/ReasonAction.vue'
 
 export type PermissionTargetRow = {
   userId: string
@@ -51,7 +52,6 @@ const domainStore = useDomainStore()
 
 const draft = ref<PermissionDraft>({})
 const search = ref('')
-const reason = ref('')
 const isSubmitting = ref(false)
 const dialogError = useNotificationMessage('error')
 const allCodes = PERMISSION_GROUPS.flatMap((group) => group.codes)
@@ -77,7 +77,6 @@ watch(
     if (!open) return
     draft.value = {}
     search.value = ''
-    reason.value = ''
     dialogError.value = ''
     if (props.preset === 'shutdown-discussion') applyPresetShutdown()
     if (props.preset === 'reset-default') applyPresetReset()
@@ -141,12 +140,11 @@ const hasAnyChange = computed(() => {
 const canSubmit = computed(
   () =>
     !isSubmitting.value &&
-    reason.value.trim().length > 0 &&
     canManageTargets.value &&
     hasAnyChange.value,
 )
 
-async function submitChanges() {
+async function submitChanges(reason: string) {
   if (!canSubmit.value) return
   isSubmitting.value = true
   dialogError.value = ''
@@ -160,7 +158,7 @@ async function submitChanges() {
     )
     const result = await adminApi.batchUpdatePermissions(props.domainId, {
       updates,
-      reason: reason.value.trim(),
+      reason: reason.trim(),
       scope: 'domain',
     })
     notify(
@@ -292,32 +290,20 @@ const canManageTargets = computed(() =>
       }}
     </NAlert>
 
-    <label class="permission-reason">
-      {{ t('permissions.dialog.reason') }}
-      <NInput
-        v-model:value="reason"
-        type="textarea"
-        :rows="2"
-        :maxlength="2048"
-        :placeholder="t('permissions.dialog.reasonPlaceholder')"
-      />
-    </label>
-
     <template #footer>
       <div class="permission-dialog-footer">
+        <ReasonAction
+          :action-label="t('permissions.apply')"
+          :auto-reason="''"
+          button-class="primary"
+          :disabled="!canSubmit || !canManageTargets"
+          @run="submitChanges"
+        />
         <NButton
           :disabled="isSubmitting"
           @click="emit('update:show', false)"
         >
           {{ t('common.cancel') }}
-        </NButton>
-        <NButton
-          type="primary"
-          :loading="isSubmitting"
-          :disabled="!canSubmit || !canManageTargets"
-          @click="submitChanges"
-        >
-          {{ t('permissions.apply') }}
         </NButton>
       </div>
     </template>
@@ -367,14 +353,6 @@ const canManageTargets = computed(() =>
 }
 
 .permission-alert {
-  margin-bottom: 10px;
-}
-
-.permission-reason {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
   margin-bottom: 10px;
 }
 

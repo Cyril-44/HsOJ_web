@@ -399,8 +399,9 @@ const selectedCase = computed(() =>
           <span class="case-tile-no mono">#{{ item.caseNo }}</span>
           <span class="case-tile-status">{{ shortVerdict(item) }}</span>
           <span class="case-tile-stats">
-            <span>{{ item.timeMs }} ms</span>
-            <span>{{ formatMemory(item.memoryKb) }}</span>
+            <span
+              >{{ item.timeMs }} ms · {{ formatMemory(item.memoryKb) }}</span
+            >
           </span>
         </button>
       </div>
@@ -639,8 +640,35 @@ const selectedCase = computed(() =>
   height: 100%;
   padding: 0;
   border-radius: 7px;
-  background: color-mix(in srgb, currentColor 18%, var(--surface));
+  color: #fff;
+  border: 0;
   transition: filter 120ms ease;
+}
+:deep(.case-tile-verdict.verdict--accepted) {
+  background: #23734e;
+}
+:deep(.case-tile-verdict.verdict--wrong) {
+  background: #b4232a;
+}
+:deep(.case-tile-verdict.verdict--tle) {
+  background: #8a5c00;
+}
+:deep(.case-tile-verdict.verdict--mle) {
+  background: #9a4d00;
+}
+:deep(.case-tile-verdict.verdict--re) {
+  background: #9b2670;
+}
+:deep(.case-tile-verdict.verdict--ce) {
+  background: #515966;
+}
+:deep(.case-tile-verdict.verdict--se) {
+  background: #9f252a;
+}
+:deep(.case-tile-verdict.verdict--skipped),
+:deep(.case-tile-verdict.verdict--pending),
+:deep(.case-tile-verdict.verdict--unknown) {
+  background: #536273;
 }
 
 .case-tile:hover :deep(.verdict-badge.case-tile-verdict),
@@ -659,6 +687,8 @@ const selectedCase = computed(() =>
   position: absolute;
   z-index: 1;
   pointer-events: none;
+  color: #fff;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 75%);
 }
 
 .case-tile-no {
@@ -678,7 +708,7 @@ const selectedCase = computed(() =>
   right: 2px;
   transform: translateY(-50%);
   overflow: hidden;
-  font-size: 14px;
+  font-size: 21px;
   font-weight: 800;
   line-height: 1.1;
   text-align: center;
@@ -690,13 +720,13 @@ const selectedCase = computed(() =>
   right: 3px;
   bottom: 4px;
   left: 3px;
-  display: flex;
-  flex-direction: column;
+  display: block;
+  padding: 2px 3px;
   align-items: center;
   overflow: hidden;
-  font-size: 10px;
+  font-size: 8px;
   font-variant-numeric: tabular-nums;
-  line-height: 1.15;
+  line-height: 1;
   white-space: nowrap;
 }
 
@@ -821,7 +851,7 @@ const selectedCase = computed(() =>
   }
 
   .case-tile-status {
-    font-size: 12px;
+    font-size: 19px;
   }
 
   .case-tile-stats {

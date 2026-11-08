@@ -3,6 +3,7 @@ import type { SubmissionView } from '../types'
 import VerdictBadge from '../../../shared/components/VerdictBadge.vue'
 import { useUserNames } from '../../../shared/user-names/useUserNames'
 import { formatScore } from '../../../shared/format/score'
+import { languageDisplayName } from '../../problem/problem-languages'
 
 const props = defineProps<{
   items: SubmissionView[]
@@ -18,230 +19,195 @@ function problemLink(item: SubmissionView) {
 function time(value: string) {
   return new Date(value).toLocaleString()
 }
+function language(ref: string) {
+  if (!ref || ref === 'output_only') return '—'
+  const [name, version] = ref.split('/')
+  if (name === 'pascal' && version === 'fpc') return 'Pascal'
+  return `${languageDisplayName(name || ref)} ${version || ''}`.trim()
+}
+function detail(item: SubmissionView) {
+  return `/submissions/${item.id}`
+}
 </script>
 
 <template>
-  <div
-    class="submission-table"
-    role="list"
-  >
-    <article
-      v-for="item in items"
-      :key="item.id"
-      class="submission-row data-row"
-      role="listitem"
-    >
-      <div class="record-problem">
-        <span
-          v-if="item.temporary"
-          class="temporary-label"
-        >{{
-          $t('temporarySubmission.label')
-        }}</span>
+  <div class="submission-scroll">
+    <div class="submission-table" role="list">
+      <article
+        v-for="item in items"
+        :key="item.id"
+        class="submission-row data-row"
+        role="listitem"
+      >
+        <div class="record-problem">
+          <span v-if="item.temporary" class="temporary-label">
+            {{ $t('temporarySubmission.label') }}
+            <span class="mono record-slug">{{ item.problemSlug }}</span>
+            <strong v-if="item.problemTitle" class="record-title">{{
+              item.problemTitle
+            }}</strong>
+          </span>
+          <RouterLink
+            v-else
+            :to="problemLink(item)"
+            class="problem-link"
+            :title="`${item.problemSlug}${item.problemTitle ? ` — ${item.problemTitle}` : ''}`"
+          >
+            <span class="mono record-slug">{{ item.problemSlug }}</span>
+            <strong v-if="item.problemTitle" class="record-title">{{
+              item.problemTitle
+            }}</strong>
+          </RouterLink>
+        </div>
         <RouterLink
-          v-else
-          :to="problemLink(item)"
-          class="problem-link"
+          class="record-user"
+          :to="`/users/${item.userId}/profile`"
+          :title="resolve(item.userId) || item.userId"
+          >{{ resolve(item.userId) || item.userId.slice(0, 8) }}</RouterLink
         >
-          <span class="mono">{{ item.problemSlug }}</span>
-          <strong v-if="item.problemTitle">{{ item.problemTitle }}</strong>
+        <RouterLink :to="detail(item)" class="record-cell result-cell">
+          <template v-if="item.resultVisibility === 'compile_only'">
+            <span>{{
+              $t(
+                `contest.compilation.${item.currentRevision.compilationStatus || 'pending'}`,
+              )
+            }}</span>
+          </template>
+          <template v-else>
+            <VerdictBadge
+              size="sm"
+              :status="item.currentRevision.status"
+              :verdict="item.currentRevision.verdict"
+              :verdict-code="item.currentRevision.verdictCode"
+            />
+            <strong class="record-score"
+              >{{ formatScore(item.currentRevision.score)
+              }}<small v-if="item.currentRevision.maxScore !== undefined">
+                / {{ formatScore(item.currentRevision.maxScore) }}</small
+              ></strong
+            >
+          </template>
         </RouterLink>
-        <span class="record-language">{{ item.language }}</span>
-      </div>
-      <RouterLink
-        class="record-user"
-        :to="`/users/${item.userId}/profile`"
-      >
-        {{ resolve(item.userId) || item.userId.slice(0, 8) }}
-      </RouterLink>
-      <time
-        class="record-time"
-        :datetime="item.createdAt"
-      >{{
-        time(item.createdAt)
-      }}</time>
-      <RouterLink
-        :to="`/submissions/${item.id}`"
-        class="submission-result-link"
-      >
-        <template v-if="item.resultVisibility === 'compile_only'">
+        <RouterLink :to="detail(item)" class="record-cell record-time">
           <span>{{
-            $t(
-              `contest.compilation.${item.currentRevision.compilationStatus || 'pending'}`,
-            )
+            item.resultVisibility === 'compile_only'
+              ? '—'
+              : `${item.currentRevision.totalTimeMs} ms`
           }}</span>
-        </template>
-        <template v-else>
-          <VerdictBadge
-            size="sm"
-            :status="item.currentRevision.status"
-            :verdict="item.currentRevision.verdict"
-            :verdict-code="item.currentRevision.verdictCode"
-          />
-          <strong class="record-score">{{ formatScore(item.currentRevision.score)
-          }}<small v-if="item.currentRevision.maxScore !== undefined">
-            / {{ formatScore(item.currentRevision.maxScore) }}</small></strong>
-        </template>
-        <span class="record-id mono">#{{ item.id.slice(0, 8) }}</span>
-      </RouterLink>
-      <div
-        class="record-resource"
-        :aria-label="$t('submission.totalTime')"
-      >
-        <strong>{{
-          item.resultVisibility === 'compile_only'
-            ? '—'
-            : `${item.currentRevision.totalTimeMs} ms`
-        }}</strong>
-        <small>{{ $t('submission.maxTime') }}</small>
-        <span>{{
-          item.resultVisibility === 'compile_only'
-            ? '—'
-            : `${item.currentRevision.maxTimeMs ?? 0} ms`
-        }}</span>
-      </div>
-      <div
-        class="record-resource"
-        :aria-label="$t('submission.peakMemory')"
-      >
-        <strong>{{
-          item.resultVisibility === 'compile_only'
-            ? '—'
-            : `${(item.currentRevision.peakMemoryKb / 1024).toFixed(1)} MiB`
-        }}</strong>
-        <small>{{ $t('submission.peakMemory') }}</small>
-      </div>
-    </article>
-    <slot />
+          <small>
+            · {{ $t('submission.maxTime') }}:
+            {{
+              item.resultVisibility === 'compile_only'
+                ? '—'
+                : `${item.currentRevision.maxTimeMs ?? 0} ms`
+            }}</small
+          >
+        </RouterLink>
+        <RouterLink :to="detail(item)" class="record-cell record-memory">
+          {{
+            item.resultVisibility === 'compile_only'
+              ? '—'
+              : `${(item.currentRevision.peakMemoryKb / 1024).toFixed(1)} MiB`
+          }}
+        </RouterLink>
+        <RouterLink :to="detail(item)" class="record-cell record-submitted">
+          <time :datetime="item.createdAt">{{ time(item.createdAt) }}</time>
+        </RouterLink>
+        <RouterLink :to="detail(item)" class="record-cell record-language">{{
+          language(item.language)
+        }}</RouterLink>
+      </article>
+      <slot />
+    </div>
   </div>
 </template>
 
 <style scoped>
+.submission-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
 .submission-table {
   min-width: 0;
 }
 .submission-row {
   display: grid;
-  grid-template-columns: minmax(180px, 1.8fr) minmax(90px, 0.8fr) minmax(
+  grid-template-columns: minmax(240px, 2fr) minmax(110px, 1fr) minmax(
       145px,
-      1fr
-    ) minmax(140px, 1.1fr) 84px 84px;
-  gap: 16px;
+      1.1fr
+    ) minmax(120px, 1fr) 90px minmax(120px, 1fr) minmax(130px, 1.1fr);
+  gap: 8px;
   align-items: center;
-  padding: 15px 18px;
-}
-.submission-row:last-of-type {
-  border-bottom: 0;
+  min-height: 52px;
+  padding: 7px 10px;
+  white-space: nowrap;
 }
 .submission-row:hover {
   background: var(--surface-muted);
 }
-.problem-link {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  text-decoration: none;
-}
 .record-problem,
-.submission-result-link {
+.result-cell {
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.record-problem strong,
-.record-user {
-  overflow-wrap: anywhere;
-}
-.record-language,
-.record-time,
-.record-id,
-.record-resource small {
-  color: var(--muted);
-  font-size: 12px;
-}
-.submission-result-link {
-  align-items: flex-start;
-  text-decoration: none;
-}
-.record-score {
-  font-size: 17px;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-  color: var(--primary);
-}
-.record-score small {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--muted);
-}
-.record-resource {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  align-self: stretch;
-  justify-content: center;
-  padding-left: 12px;
-  border-left: 1px solid var(--border);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.record-resource strong {
-  font-size: 13px;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
   white-space: nowrap;
 }
-.record-user {
-  font-size: 14px;
+.problem-link {
+  display: flex;
+  min-width: 0;
+  gap: 7px;
   text-decoration: none;
+}
+.record-slug,
+.record-title,
+.record-user,
+.record-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.record-slug {
+  flex: 0 0 auto;
+}
+.record-title {
+  min-width: 0;
+}
+.record-language,
+.record-time small,
+.record-id {
+  color: var(--muted);
+  font-size: 11px;
+}
+.record-user {
+  text-decoration: none;
+}
+.record-cell {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+.record-time small {
+  display: inline;
+}
+.record-score {
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+.record-score small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.record-memory,
+.record-submitted,
+.record-time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 a:hover {
   color: var(--primary);
   text-decoration: underline;
-}
-@media (max-width: 1000px) {
-  .submission-row {
-    grid-template-columns: minmax(140px, 1.6fr) minmax(80px, 0.8fr) minmax(
-        120px,
-        1fr
-      ) 80px 80px;
-    gap: 12px;
-  }
-  .record-time {
-    grid-column: 1 / 3;
-    grid-row: 2;
-  }
-  .submission-result-link {
-    grid-column: 3;
-    grid-row: 1 / 3;
-  }
-  .record-resource {
-    grid-row: 1 / 3;
-  }
-}
-@media (max-width: 600px) {
-  .submission-row {
-    grid-template-columns: minmax(0, 1fr) 76px 76px;
-    padding: 14px 12px;
-    gap: 10px;
-  }
-  .record-problem {
-    grid-column: 1 / 3;
-  }
-  .record-user {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .record-time {
-    grid-column: 1 / -1;
-    grid-row: 3;
-  }
-  .submission-result-link {
-    grid-column: 1;
-    grid-row: 2;
-  }
-  .record-resource {
-    grid-row: 2;
-  }
 }
 </style>

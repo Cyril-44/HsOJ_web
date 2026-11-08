@@ -650,6 +650,9 @@ try {
   await moderatorActions
     .getByRole('button', { name: 'Lock', exact: true })
     .click()
+  const moderatorReason = moderatorPage.locator('.reason-panel')
+  await moderatorReason.waitFor()
+  await moderatorReason.getByRole('button', { name: 'Confirm action', exact: true }).click()
   await lockResponse
   assert.equal(
     moderatorLockWrites,
@@ -897,7 +900,10 @@ try {
   await drawer.locator('.history-list button').nth(1).click()
   await drawer.getByText('Earlier blog body', { exact: true }).waitFor()
   await drawer.getByRole('button', { name: 'Restore', exact: true }).click()
-  const restoreDialog = ownerPage.locator('.content-history-confirm')
+  const reasonPopover = ownerPage.getByRole('dialog', { name: 'Operation reason', exact: true })
+  await reasonPopover.waitFor()
+  await reasonPopover.getByRole('button', { name: 'Confirm action', exact: true }).click()
+  const restoreDialog = ownerPage.getByRole('dialog', { name: 'Restore', exact: true })
   await restoreDialog.waitFor({ state: 'visible' })
   await restoreDialog
     .getByRole('button', { name: 'Cancel', exact: true })
@@ -908,6 +914,7 @@ try {
     'canceling OP restore performs no write',
   )
   await drawer.getByRole('button', { name: 'Restore', exact: true }).click()
+  await ownerPage.getByRole('dialog', { name: 'Operation reason', exact: true }).getByRole('button', { name: 'Confirm action', exact: true }).click()
   const blogRestoreResponse = ownerPage.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&
@@ -915,7 +922,7 @@ try {
         `/api/posts/${post.slug}/revisions/${id(101)}/restore`,
   )
   await ownerPage
-    .locator('.content-history-confirm')
+    .getByRole('dialog', { name: 'Restore', exact: true })
     .getByRole('button', { name: 'Confirm', exact: true })
     .click()
   await blogRestoreResponse
@@ -938,7 +945,10 @@ try {
     .click()
   await ownerReply.getByText('Earlier reply body', { exact: true }).waitFor()
   await ownerReply.getByRole('button', { name: 'Restore', exact: true }).click()
-  const replyConfirm = ownerPage.locator('dialog.confirm-dialog')
+  const replyReason = ownerPage.getByRole('dialog', { name: 'Operation reason', exact: true })
+  await replyReason.waitFor()
+  await replyReason.getByRole('button', { name: 'Confirm action', exact: true }).click()
+  const replyConfirm = ownerPage.getByRole('dialog', { name: 'Restore', exact: true })
   await replyConfirm.waitFor({ state: 'visible' })
   await replyConfirm
     .getByRole('button', { name: 'Cancel', exact: true })
@@ -949,6 +959,7 @@ try {
     'canceling reply restore performs no write',
   )
   await ownerReply.getByRole('button', { name: 'Restore', exact: true }).click()
+  await ownerPage.getByRole('dialog', { name: 'Operation reason', exact: true }).getByRole('button', { name: 'Confirm action', exact: true }).click()
   const replyRestoreResponse = ownerPage.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&
@@ -956,7 +967,7 @@ try {
         `/api/comments/${id(30)}/revisions/${id(101)}/restore`,
   )
   await ownerPage
-    .locator('dialog.confirm-dialog')
+    .getByRole('dialog', { name: 'Restore', exact: true })
     .getByRole('button', { name: 'Confirm', exact: true })
     .click()
   await replyRestoreResponse

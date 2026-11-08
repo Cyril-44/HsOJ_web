@@ -62,6 +62,9 @@ const revision = computed(() => submission.value?.currentRevision)
 const resultsHidden = computed(
   () => submission.value?.resultVisibility === 'compile_only',
 )
+const aggregateResults = computed(
+  () => submission.value?.resultVisibility === 'aggregate',
+)
 const contestProblemLink = ref('')
 const isRunning = computed(() =>
   ['queued', 'running'].includes(revision.value?.status ?? ''),
@@ -411,7 +414,7 @@ async function downloadCompileOutput() {
 
         <div class="submission-panel">
           <div
-            v-if="!resultsHidden && liveProgress"
+            v-if="!resultsHidden && !aggregateResults && liveProgress"
             class="card judge-progress"
             role="status"
             aria-live="polite"
@@ -519,7 +522,12 @@ async function downloadCompileOutput() {
 
           <!-- 测试点：子任务分组 + 下拉详情（历史修订同样可浏览） -->
           <SubmissionCaseList
-            v-if="view === 'cases' && shownRevision && !resultsHidden"
+            v-if="
+              view === 'cases' &&
+              shownRevision &&
+              !resultsHidden &&
+              !aggregateResults
+            "
             :key="shownRevision.id"
             :cases="shownRevision.cases ?? []"
             :files-available="submission.caseFilesAvailable !== false"
@@ -527,8 +535,21 @@ async function downloadCompileOutput() {
             :problem-slug="submission.problemSlug"
             :submission-id="submission.id"
             :revision-id="shownRevision.id"
-            :testdata-downloads="!viewingRevision"
+            :testdata-downloads="
+              (!submission.contestId ||
+                submission.contestId ===
+                  '00000000-0000-0000-0000-000000000000') &&
+              !viewingRevision
+            "
           />
+
+          <div
+            v-else-if="view === 'cases' && aggregateResults"
+            class="card"
+            role="status"
+          >
+            <p class="muted">{{ $t('submission.aggregateCasesHidden') }}</p>
+          </div>
 
           <div
             v-else-if="view === 'source'"

@@ -183,7 +183,7 @@ export const LANGUAGE_CATALOG: LanguageCatalogEntry[] = [
   { language: 'java', version: '17', displayName: 'Java 17' },
   { language: 'java', version: '21', displayName: 'Java 21' },
   { language: 'java', version: '25', displayName: 'Java 25' },
-  { language: 'pascal', version: 'fpc', displayName: 'Free Pascal' },
+  { language: 'pascal', version: 'fpc', displayName: 'Pascal' },
   { language: 'python', version: '3', displayName: 'Python 3' },
   { language: 'go', version: '', displayName: 'Go' },
   { language: 'c', version: '', displayName: 'C' },

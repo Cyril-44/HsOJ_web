@@ -1,209 +1,162 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch, watchEffect } from 'vue'
-import type { CSSProperties } from 'vue'
+import { computed, nextTick, ref } from 'vue'
+import { NPopover } from 'naive-ui'
 
 const props = withDefaults(
   defineProps<{
     actionLabel: string
     autoReason: string
-    /** 附加到按钮的样式类（primary/secondary/danger/small-button/side-action…）。 */
+    /** CSS class for the action trigger (primary/secondary/danger/etc.). */
     buttonClass?: string
     disabled?: boolean
   }>(),
-  {
-    buttonClass: 'primary',
-    disabled: false,
-  },
+  { buttonClass: 'primary', disabled: false },
 )
-
-const emit = defineEmits<{
-  run: [reason: string]
-}>()
-
-const isReasonPanelOpen = ref(false)
-const useManualReason = ref(false)
-const manualReason = ref('')
-const panelStyle = ref<CSSProperties>({})
-const root = ref<HTMLElement | null>(null)
+const emit = defineEmits<{ run: [reason: string] }>()
+const open = ref(false)
+const reason = ref('')
+const input = ref<HTMLInputElement | null>(null)
 const trigger = ref<HTMLButtonElement | null>(null)
-const panel = ref<HTMLElement | null>(null)
-const panelId = useId()
-const panelTarget = ref<HTMLElement | string>('body')
-
-const selectedReason = computed(() =>
-  useManualReason.value ? manualReason.value.trim() : props.autoReason,
+const popoverTarget = computed<HTMLElement | string>(
+  () =>
+    (trigger.value?.closest(
+      'dialog[open], [role="dialog"][aria-modal="true"]',
+    ) as HTMLElement | null) || 'body',
 )
+const selectedReason = computed(() => reason.value.trim() || props.autoReason)
 
-function updatePosition() {
-  if (!trigger.value) return
-  const rectangle = trigger.value.getBoundingClientRect()
-  const width = Math.min(430, document.documentElement.clientWidth - 24)
-  panelStyle.value = {
-    position: 'fixed',
-    top: `${rectangle.bottom + 8}px`,
-    left: `${Math.max(12, Math.min(rectangle.right - width, document.documentElement.clientWidth - width - 12))}px`,
-    width: `${width}px`,
-  }
+async function onShow(value: boolean) {
+  open.value = value
+  if (!value) return
+  reason.value = props.autoReason
+  await nextTick()
+  input.value?.focus({ preventScroll: true })
+  input.value?.select()
 }
 
-function closePanel(restoreFocus = false) {
-  isReasonPanelOpen.value = false
-  if (restoreFocus) trigger.value?.focus()
+function close(restoreFocus = false) {
+  open.value = false
+  if (restoreFocus) trigger.value?.focus({ preventScroll: true })
 }
-
-function toggleReasonPanel() {
-  if (isReasonPanelOpen.value) return closePanel()
-  if (!manualReason.value) manualReason.value = props.autoReason
-  panelTarget.value =
-    (root.value?.closest('dialog[open]') as HTMLElement) || 'body'
-  updatePosition()
-  isReasonPanelOpen.value = true
-  void nextTick(() => {
-    if (isReasonPanelOpen.value) panel.value?.focus({ preventScroll: true })
-  })
-}
-
-function isInside(target: EventTarget | null) {
-  return (
-    target instanceof Node &&
-    (root.value?.contains(target) || panel.value?.contains(target))
-  )
-}
-
-watchEffect((onCleanup) => {
-  if (!isReasonPanelOpen.value) return
-  let frame = 0
-  const reposition = () => {
-    cancelAnimationFrame(frame)
-    frame = requestAnimationFrame(updatePosition)
-  }
-  const dismissOutside = (event: Event) => {
-    if (!isInside(event.target)) closePanel()
-  }
-  const dismissOnBlur = (event: FocusEvent) => {
-    if (
-      event.relatedTarget &&
-      isInside(event.target) &&
-      !isInside(event.relatedTarget)
-    )
-      closePanel()
-  }
-  const onKeydown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      closePanel(true)
-    }
-  }
-  const onWindowBlur = () => closePanel()
-  window.addEventListener('blur', onWindowBlur)
-  document.addEventListener('pointerdown', dismissOutside, true)
-  document.addEventListener('focusin', dismissOutside, true)
-  document.addEventListener('focusout', dismissOnBlur, true)
-  document.addEventListener('keydown', onKeydown)
-  window.addEventListener('scroll', reposition, true)
-  window.addEventListener('resize', reposition)
-  onCleanup(() => {
-    cancelAnimationFrame(frame)
-    window.removeEventListener('blur', onWindowBlur)
-    document.removeEventListener('pointerdown', dismissOutside, true)
-    document.removeEventListener('focusin', dismissOutside, true)
-    document.removeEventListener('focusout', dismissOnBlur, true)
-    document.removeEventListener('keydown', onKeydown)
-    window.removeEventListener('scroll', reposition, true)
-    window.removeEventListener('resize', reposition)
-  })
-})
-watch(
-  () => props.disabled,
-  (disabled) => {
-    if (disabled) closePanel()
-  },
-)
-
-function handleManualReasonChange(event: Event) {
-  if ((event.target as HTMLInputElement).checked && !manualReason.value)
-    manualReason.value = props.autoReason
-}
-
-function run() {
-  if (!props.disabled) {
-    closePanel()
-    emit('run', selectedReason.value || props.autoReason)
-  }
+function submit() {
+  if (props.disabled || !selectedReason.value) return
+  const value = selectedReason.value
+  close()
+  emit('run', value)
 }
 </script>
 
 <template>
-  <div ref="root" class="reason-action">
-    <div class="split-button-group">
+  <NPopover
+    :show="open"
+    trigger="click"
+    placement="bottom-end"
+    :flip="true"
+    :to="popoverTarget"
+    :disabled="disabled"
+    raw
+    @update:show="onShow"
+    @clickoutside="close()"
+  >
+    <template #trigger>
       <button
+        ref="trigger"
         :class="buttonClass"
         type="button"
         :disabled="disabled"
-        @click="run"
+        :aria-expanded="open"
+        aria-haspopup="dialog"
+        @click="reason = autoReason"
       >
         {{ actionLabel }}
       </button>
-      <button
-        ref="trigger"
-        :class="[buttonClass, 'reason-caret']"
-        type="button"
-        :disabled="disabled"
-        :aria-expanded="isReasonPanelOpen"
-        :aria-controls="panelId"
-        aria-haspopup="dialog"
-        :aria-label="$t('reasonAction.configureReason')"
-        @click="toggleReasonPanel"
-      >
-        <span aria-hidden="true">▾</span>
-      </button>
-    </div>
-
-    <Teleport :to="panelTarget">
-      <div
-        v-if="isReasonPanelOpen"
-        :id="panelId"
-        ref="panel"
-        role="dialog"
+    </template>
+    <form
+      class="reason-panel"
+      :class="{ 'is-danger': buttonClass.includes('danger') }"
+      role="dialog"
+      :aria-label="$t('reasonAction.title')"
+      @submit.prevent="submit"
+    >
+      <input
+        ref="input"
+        v-model="reason"
+        type="text"
+        maxlength="2048"
         :aria-label="$t('reasonAction.title')"
-        tabindex="-1"
-        class="reason-panel card"
-        :style="panelStyle"
+        :placeholder="$t('reasonAction.placeholder')"
+        @keydown.esc.stop.prevent="close(true)"
+      />
+      <button
+        class="reason-submit"
+        type="submit"
+        :aria-label="$t('reasonAction.submit')"
       >
-        <div class="field-label">
-          {{ $t('reasonAction.title') }}
-        </div>
-        <p class="reason-preview">
-          {{ $t('reasonAction.automatic') }}: {{ autoReason }}
-        </p>
-        <label class="checkbox-label">
-          <input
-            v-model="useManualReason"
-            type="checkbox"
-            @change="handleManualReasonChange"
-          />
-          {{ $t('reasonAction.useManual') }}
-        </label>
-        <textarea
-          v-model="manualReason"
-          rows="3"
-          maxlength="2048"
-          :disabled="!useManualReason"
-          :placeholder="$t('reasonAction.placeholder')"
-        />
-        <div class="button-row">
-          <button class="secondary" type="button" @click="closePanel(true)">
-            {{ $t('common.confirm') }}
-          </button>
-        </div>
-      </div>
-    </Teleport>
-  </div>
+        <span aria-hidden="true">↵</span>
+      </button>
+      <button
+        class="reason-cancel"
+        type="button"
+        :aria-label="$t('common.cancel')"
+        @click="close(true)"
+      >
+        ×
+      </button>
+    </form>
+  </NPopover>
 </template>
 
 <style scoped>
 .reason-panel {
-  max-height: calc(100dvh - 24px);
-  overflow-y: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(360px, calc(100vw - 24px));
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: inherit;
+  box-shadow: 0 8px 28px #0003;
+}
+.reason-panel input {
+  min-width: 0;
+  flex: 1;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+}
+.reason-panel button {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 1.1rem;
+}
+.reason-panel .reason-submit {
+  background: var(--surface-muted, #8882);
+  color: inherit;
+}
+.reason-panel .reason-submit:hover,
+.reason-panel .reason-submit:focus-visible {
+  background: var(--danger, #c33);
+  color: white;
+}
+.reason-panel.is-danger .reason-submit:hover,
+.reason-panel.is-danger .reason-submit:focus-visible {
+  background: var(--danger, #c33);
+  color: white;
+}
+.reason-panel .reason-cancel {
+  color: var(--primary);
+}
+.reason-panel .reason-cancel:hover {
+  background: var(--surface-hover, #8882);
 }
 </style>

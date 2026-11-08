@@ -9,6 +9,8 @@ import {
   dateEnUS,
 } from 'naive-ui'
 import IconButton from '../shared/components/IconButton.vue'
+import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
+import ReasonAction from '../shared/components/ReasonAction.vue'
 import ContestFormatGuide from '../features/contest/components/ContestFormatGuide.vue'
 import ContestProblemSearch from '../features/contest/components/ContestProblemSearch.vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -53,6 +55,8 @@ const form = ref({
   reason: '',
 })
 const helpFormat = ref<ContestFormat | null>(null)
+const problemRemoval = ref<InstanceType<typeof ConfirmDialog>>()
+const pendingProblemIndex = ref<number | null>(null)
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const dateRange = computed<[number, number] | null>({
   get: (): [number, number] | null =>
@@ -118,6 +122,17 @@ function addProblem() {
     points: 100,
     maxSubmissions: 0,
   })
+}
+function requestRemoveProblem(index: number, event: MouseEvent) {
+  if (form.value.problems.length < 2) return
+  pendingProblemIndex.value = index
+  problemRemoval.value?.show(event)
+}
+function confirmRemoveProblem() {
+  const index = pendingProblemIndex.value
+  if (index !== null && form.value.problems.length > 1)
+    form.value.problems.splice(index, 1)
+  pendingProblemIndex.value = null
 }
 onMounted(async () => {
   if (!editing.value) return
@@ -185,6 +200,11 @@ async function save() {
     saving.value = false
   }
 }
+function saveWithReason(reason: string) {
+  form.value.reason = reason
+  const editorForm = document.getElementById('contest-editor-form')
+  if (editorForm instanceof HTMLFormElement) editorForm.requestSubmit()
+}
 </script>
 
 <template>
@@ -195,7 +215,17 @@ async function save() {
     >
       ← {{ $t('contest.list') }}
     </RouterLink>
-    <h1>{{ $t(editing ? 'contest.edit' : 'contest.create') }}</h1>
+    <div class="page-heading">
+      <h1>{{ $t(editing ? 'contest.edit' : 'contest.create') }}</h1>
+      <ReasonAction
+        v-if="!loading && (editing ? editable : can('contest.create'))"
+        :action-label="$t(editing ? 'common.save' : 'common.create')"
+        :auto-reason="$t('contest.editReason')"
+        button-class="primary"
+        :disabled="saving"
+        @run="saveWithReason"
+      />
+    </div>
     <div
       v-if="loading"
       class="card status-card"
@@ -204,6 +234,7 @@ async function save() {
     </div>
     <form
       v-else-if="editing ? editable : can('contest.create')"
+      id="contest-editor-form"
       class="card contest-form"
       @submit.prevent="save"
     >
@@ -369,6 +400,7 @@ async function save() {
           <table class="contest-problem-table">
             <thead>
               <tr>
+                <th scope="col">#</th>
                 <th scope="col">
                   {{ $t('contest.problemLabel') }}
                 </th>
@@ -392,6 +424,7 @@ async function save() {
                 :key="index"
                 class="contest-problem-input"
               >
+                <td class="contest-problem-number">{{ index + 1 }}</td>
                 <td>
                   <input
                     v-model="item.label"
@@ -423,27 +456,12 @@ async function save() {
                   <IconButton
                     :disabled="form.problems.length < 2"
                     :label="$t('contest.removeProblem', { label: item.label })"
-                    @click="form.problems.splice(index, 1)"
+                    @click="requestRemoveProblem(index, $event)"
                   />
                 </td>
               </tr>
             </tbody>
           </table>
-        </div>
-        <label v-if="editing">{{ $t('problemEditor.reason')
-        }}<input
-          v-model="form.reason"
-          required
-          maxlength="2048"
-        ></label>
-        <div class="form-actions">
-          <button
-            class="primary"
-            type="submit"
-            :disabled="saving"
-          >
-            {{ $t(editing ? 'common.save' : 'common.create') }}
-          </button>
         </div>
       </fieldset>
     </form>
@@ -454,6 +472,23 @@ async function save() {
       {{ $t('contest.editForbidden') }}
     </div>
   </section>
+  <Teleport to="body">
+    <ConfirmDialog
+      ref="problemRemoval"
+      :title="$t('common.confirm')"
+      :message="
+        pendingProblemIndex === null
+          ? ''
+          : $t('contest.removeProblem', {
+              label: form.problems[pendingProblemIndex]?.label ?? '',
+            })
+      "
+      :confirm-label="$t('common.delete')"
+      danger
+      @confirm="confirmRemoveProblem"
+      @cancel="(pendingProblemIndex = null)"
+    />
+  </Teleport>
 </template>
 
 <style scoped>
@@ -464,6 +499,12 @@ async function save() {
 .contest-editor h1 {
   margin: 8px 0 16px;
   font-size: 1.5rem;
+}
+.contest-editor .page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 .contest-form {
   width: 100%;
@@ -605,6 +646,8 @@ async function save() {
 }
 .contest-problem-fields {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   border-block: 1px solid var(--border);
 }
@@ -623,10 +666,13 @@ async function save() {
   background: var(--surface-muted);
 }
 .contest-problem-table th:nth-child(1) {
+  width: 42px;
+}
+.contest-problem-table th:nth-child(2) {
   width: 76px;
 }
-.contest-problem-table th:nth-child(3),
-.contest-problem-table th:nth-child(4) {
+.contest-problem-table th:nth-child(4),
+.contest-problem-table th:nth-child(5) {
   width: 110px;
 }
 .contest-problem-table th:last-child {
@@ -640,11 +686,12 @@ async function save() {
 .contest-problem-table td:last-child {
   text-align: center;
 }
+.contest-problem-number {
+  color: var(--muted);
+  text-align: center;
+}
 .contest-problem-table tbody tr:hover {
   background: color-mix(in srgb, var(--primary) 3%, transparent);
-}
-.form-actions {
-  justify-content: flex-end;
 }
 @media (max-width: 850px) {
   .contest-numbers {

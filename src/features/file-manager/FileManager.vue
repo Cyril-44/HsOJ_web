@@ -54,7 +54,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:selectedIds': [ids: string[]]
   navigate: [path: string]
-  action: [key: string, entries: FileManagerEntry[]]
+  action: [key: string, entries: FileManagerEntry[], anchor?: { x: number; y: number }]
   dragstart: [event: DragEvent, entries: FileManagerEntry[]]
   drop: [event: DragEvent]
   clipboardMismatch: [sourceSpace: string, targetSpace: string]
@@ -176,8 +176,13 @@ async function openContextMenu(event: MouseEvent, entry?: FileManagerEntry) {
   }
 }
 
-function onContextAction(key: string) {
-  executeAction(key)
+function onContextAction(key: string, anchor: { x: number; y: number }) {
+  const entries = key === 'paste'
+    ? getFileManagerClipboard()?.entries ?? []
+    : menuEntries.value
+  if (key === 'delete') emit('action', key, entries, anchor)
+  else executeAction(key)
+  menuEntries.value = []
 }
 
 function currentEntry(

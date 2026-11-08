@@ -215,22 +215,20 @@ function changeRole(user: AdminUserRow, next: Exclude<TeamRole, 'owner'>) {
 }
 const addOpen = ref(false),
   addUser = ref(''),
-  addRole = ref<Exclude<TeamRole, 'owner'>>('member'),
-  addReason = ref('')
+  addRole = ref<Exclude<TeamRole, 'owner'>>('member')
 watch(addOpen, (open) => {
   if (open) {
     addUser.value = ''
     addRole.value = 'member'
-    addReason.value = ''
   }
 })
-async function addMember() {
-  if (!addUser.value || !addReason.value.trim()) return
+async function addMember(reason: string) {
+  if (!addUser.value || !reason.trim()) return
   await run(async () => {
     await teamApi.addMember(domainId.value, {
       userId: addUser.value,
       role: addRole.value,
-      reason: addReason.value.trim(),
+      reason: reason.trim(),
     })
     addOpen.value = false
   }, 'team.memberAdded')
@@ -438,7 +436,7 @@ onMounted(() => {
       :close-on-esc="!mutating"
       :closable="!mutating"
     >
-      <form class="member-add-form" @submit.prevent="addMember">
+      <div class="member-add-form">
         <label
           >{{ $t('permissions.column.user')
           }}<UserPicker v-model="addUser" :disabled="mutating"
@@ -450,29 +448,18 @@ onMounted(() => {
             :options="assignableRoles"
             :disabled="mutating"
         /></label>
-        <label
-          >{{ $t('permissions.dialog.reason')
-          }}<textarea
-            v-model="addReason"
-            required
-            maxlength="2048"
-            rows="2"
-            :disabled="mutating"
-          />
-        </label>
         <div class="button-row">
-          <NButton
-            attr-type="submit"
-            type="primary"
-            :loading="mutating"
-            :disabled="!addUser || !addReason.trim()"
-          >
-            {{ $t('common.confirm') }} </NButton
-          ><NButton :disabled="mutating" @click="addOpen = false">
+          <ReasonAction
+            :action-label="$t('common.confirm')"
+            :auto-reason="$t('team.addMember')"
+            button-class="primary"
+            :disabled="!addUser || mutating"
+            @run="addMember"
+          /><NButton :disabled="mutating" @click="addOpen = false">
             {{ $t('common.cancel') }}
           </NButton>
         </div>
-      </form>
+      </div>
     </NModal>
   </section>
 </template>

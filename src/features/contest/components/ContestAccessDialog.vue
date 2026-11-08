@@ -9,6 +9,7 @@ const props = defineProps<{
   contestId: string
   ownerId: string
   scopeAction?: boolean
+  scopeReason?: string
 }>()
 const emit = defineEmits<{ close: []; updated: [] }>()
 const { t } = useI18n()
@@ -22,7 +23,8 @@ watch(
       tab.value = 'acl'
       await nextTick()
       dialog.value?.showModal()
-      if (props.scopeAction) await panel.value?.changeScope()
+      if (props.scopeAction && props.scopeReason)
+        await panel.value?.changeScope(props.scopeReason)
     } else dialog.value?.close()
   },
   { immediate: true },

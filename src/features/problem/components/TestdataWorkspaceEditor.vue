@@ -405,10 +405,17 @@ function moveGroup(index: number, delta: -1 | 1) {
 /** 删除组需确认（标题栏 × → 确认对话框）。 */
 const removingGroupIndex = ref(-1)
 const removeGroupDialog = ref<InstanceType<typeof ConfirmDialog>>()
+const removeGroupAnchor = ref<HTMLElement | null>(null)
+function requestRemoveGroup(index: number, event: MouseEvent) {
+  removingGroupIndex.value = index
+  removeGroupAnchor.value = event.currentTarget instanceof HTMLElement
+    ? event.currentTarget
+    : null
+}
 watch(
   removingGroupIndex,
   (index) => {
-    if (index >= 0) removeGroupDialog.value?.show()
+    if (index >= 0) removeGroupDialog.value?.show(removeGroupAnchor.value ?? undefined)
   },
   { flush: 'post' },
 )
@@ -811,7 +818,7 @@ watch(
           class="secondary group-remove"
           :disabled="model.groups.length <= 1"
           :title="$t('statement.remove')"
-          @click="removingGroupIndex = index"
+          @click="requestRemoveGroup(index, $event)"
         >
           ×
         </button>
@@ -892,7 +899,7 @@ watch(
           type="button"
           class="secondary group-remove"
           :disabled="model.groups.length <= 1"
-          @click="removingGroupIndex = index"
+          @click="requestRemoveGroup(index, $event)"
         >
           ×
         </button>
@@ -1073,7 +1080,7 @@ watch(
                     </button>
                     <button
                       type="button"
-                      class="danger case-pop-btn case-pop-btn--confirm"
+                      class="case-pop-btn case-pop-btn--confirm"
                       :disabled="uploading"
                       @click="confirmPendingDelete"
                     >
@@ -1696,14 +1703,15 @@ watch(
   font-size: 12px;
 }
 .case-pop-btn--confirm {
-  background: #dc2626;
-  border-color: #dc2626;
-  color: #fff;
+  color: var(--text);
 }
-.case-pop-btn--confirm:hover:not(:disabled) {
+.case-pop-btn--confirm:hover:not(:disabled),
+.case-pop-btn--confirm:focus-visible:not(:disabled) {
   background: #b91c1c;
   border-color: #b91c1c;
+  color: #fff;
 }
+.case-delete-pop-actions .secondary { color: var(--primary); }
 /* 右键菜单：跟随光标的固定定位小卡片 */
 .case-context-menu {
   position: fixed;

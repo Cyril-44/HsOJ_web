@@ -1,4 +1,11 @@
 export default {
+  recaptcha: {
+    attributionPrefix: 'This site is protected by reCAPTCHA. The Google',
+    privacyPolicy: 'Privacy Policy',
+    attributionAnd: 'and',
+    termsOfService: 'Terms of Service',
+    attributionSuffix: 'apply.',
+  },
   uploadQueue: {
     title: 'Background uploads',
     waiting: 'Waiting',
@@ -474,10 +481,6 @@ export default {
       disabled: 'Disabled',
       enable: 'Enable',
       disable: 'Disable',
-      enableHint:
-        'Enabling restores invitation access for users who already accepted it.',
-      disableHint:
-        'Disabling immediately removes contest access provided by this invitation.',
       copyLink: 'Copy link',
       copyFailed:
         'Could not copy automatically. Please copy the invitation link manually.',
@@ -636,8 +639,8 @@ export default {
     inContestSubmit: 'Submit in contest',
     problemLabel: 'Problem',
     maxSubmissions: 'Submission cap',
-    retracted: 'Contest retracted',
-    retract: 'Retract contest',
+    retracted: 'Contest deleted',
+    retract: 'Delete contest',
     scoreBasisLabel: 'Score basis',
     scoreBasis: {
       best: 'Best submission',
@@ -646,7 +649,7 @@ export default {
     reasons: {
       register: 'Register for the contest',
       withdraw: 'Withdraw registration',
-      retract: 'Retract the contest',
+      retract: 'Delete the contest',
     },
     format: {
       fully_open: 'Fully Open · live board',
@@ -1735,13 +1738,8 @@ export default {
     revokeFor: 'Revoke rule for {name}',
     emptyRules: 'No rules configured',
     invalidExpiry: 'Expiry must be in the future',
-    reasonPlaceholder: 'Briefly explain this permission change',
     enablePublic: 'Enable sitewide viewing',
     disablePublic: 'Disable sitewide viewing',
-    enableHint:
-      'Grant viewing to all active signed-in users. Individual and team denials still apply.',
-    disableHint:
-      'Revoke existing sitewide view and edit grants. Individual and team rules are retained.',
     replaceGlobalDeny:
       'The current sitewide view denial will be replaced with a view grant.',
     refreshRules: 'Reload rules',
@@ -1852,6 +1850,8 @@ export default {
     maxTime: 'Longest time',
     peakMemory: 'Peak memory',
     casesTab: 'Test cases',
+    aggregateCasesHidden:
+      'Individual test case results are hidden for this contest submission.',
     sourceTab: 'Source',
     revisionsTab: 'Revisions',
     submitter: 'Submitter',
@@ -1927,8 +1927,8 @@ export default {
       previewUnavailable: 'Preview is temporarily unavailable',
       emptyFile: '(empty file)',
       retryPreview: 'Reload previews',
-      historyDownloadsDisabled:
-        'Historical record: input/answer are preview-only, downloads are unavailable.',
+      testdataDownloadsDisabled:
+        'Input and answer are preview-only; downloading test files requires problem edit access.',
     },
     reasons: {
       submit: 'Submit code',
@@ -2064,12 +2064,10 @@ export default {
     manualSave: 'Manually save profile',
   },
   reasonAction: {
-    configureReason: 'Configure operation reason',
     title: 'Operation reason',
-    automatic: 'Automatic reason',
-    useManual: 'Enter a reason manually',
     placeholder:
       'Enter the reason for this revision or lifecycle action (maximum 2,048 characters)',
+    submit: 'Confirm action',
   },
   team: {
     title: 'Team',
@@ -2173,8 +2171,6 @@ export default {
     mixed: 'Mixed',
     targetCount: '{count} targets selected (maximum 100)',
     grantsSaved: 'Problem permissions saved',
-    revokeConfirm:
-      'Revoke the selected grants? The change is recorded; permissions can be adjusted again.',
     permissionHint:
       'Only changed rows are applied. Inherit removes the personal override.',
     searchPermissions: 'Search permissions',
