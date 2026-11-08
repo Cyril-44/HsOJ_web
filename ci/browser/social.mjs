@@ -349,7 +349,19 @@ try {
     exact: true,
   })
   await pasteHistory.locator('.history-list > button').last().click()
-  await pasteHistory.getByRole('button', { name: '恢复', exact: true }).click()
+  const restoreAction = pasteHistory.getByRole('button', {
+    name: '恢复',
+    exact: true,
+  }).first()
+  const requestRestore = async () => {
+    await restoreAction.click()
+    const reason = page.locator('.reason-panel:visible')
+    await reason.locator('input').waitFor()
+    assert.match(await reason.locator('input').inputValue(), /恢复/)
+    await reason.locator('.reason-submit').click()
+    await reason.waitFor({ state: 'hidden' })
+  }
+  await requestRestore()
   const restoreConfirm = page.getByRole('dialog', { name: '恢复', exact: true })
   await restoreConfirm.waitFor({ state: 'visible' })
   const beforeCancel = writes.length
@@ -358,7 +370,7 @@ try {
     .click()
   assert.equal(writes.length, beforeCancel)
   assert.equal(paste.version, 2)
-  await pasteHistory.getByRole('button', { name: '恢复', exact: true }).click()
+  await requestRestore()
   await page
     .getByRole('dialog', { name: '恢复', exact: true })
     .getByRole('button', { name: '确定', exact: true })
