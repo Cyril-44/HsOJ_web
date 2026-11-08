@@ -58,14 +58,15 @@ const time = (value: string) =>
 </template>
 <style scoped>
 .contest-schedule {
-  width: min(570px, 100%);
+  width: 100%;
+  min-width: 0;
   margin-top: 16px;
 }
 .schedule-times {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
 }
 .schedule-times div {
   display: grid;
@@ -73,6 +74,7 @@ const time = (value: string) =>
 }
 .schedule-times div:last-child {
   text-align: right;
+  justify-items: end;
 }
 .schedule-times small {
   color: var(--muted);
@@ -104,7 +106,7 @@ const time = (value: string) =>
 }
 @media (max-width: 500px) {
   .schedule-times {
-    gap: 8px;
+    gap: 6px;
   }
   .schedule-times time {
     font-size: 12px;

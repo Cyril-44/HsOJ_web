@@ -583,6 +583,13 @@ export default {
     },
     edit: 'Edit contest',
     editReason: 'Edit contest rules',
+    editorTabs: {
+      label: 'Contest editor sections',
+      format: 'Format setup',
+      problems: 'Problem list',
+      access: 'Permissions',
+      invitations: 'Invitations',
+    },
     editForbidden: 'You cannot manage this contest.',
     description: 'Introduction',
     descriptionPlaceholder:
