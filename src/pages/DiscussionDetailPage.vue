@@ -29,7 +29,9 @@ const router = useRouter()
 const auth = useAuthStore()
 const { domainPath, can } = useDomain()
 
-const discussionId = computed(() => String(route.params.id ?? ''))
+const discussionId = computed<string>(() =>
+  typeof route.params.id === 'string' ? route.params.id : '',
+)
 const floors = computed(() => floorsApi(discussionId.value))
 
 const discussion = ref<Discussion | null>(null)
@@ -59,6 +61,11 @@ let loadGeneration = 0
 
 async function load(resource = discussionId.value) {
   const request = ++loadGeneration
+  if (!resource) {
+    discussion.value = null
+    isLoading.value = false
+    return
+  }
   isLoading.value = true
   errorMessage.value = ''
   discussion.value = null
