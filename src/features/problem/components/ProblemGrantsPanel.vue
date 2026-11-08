@@ -371,11 +371,6 @@ onBeforeUnmount(() => {
   loadGeneration++
   clearInterval(timer)
 })
-async function changeScope(reason: string) {
-  if (!loaded.value) await load()
-  if (!error.value) requestScope(reason)
-}
-defineExpose({ reload: load, changeScope })
 </script>
 
 <template>
@@ -408,10 +403,9 @@ defineExpose({ reload: load, changeScope })
         <span class="summary-label">{{ t('problemAccess.scope') }}</span><strong>{{ loaded ? scopeLabel : '—' }}</strong>
       </div>
       <ReasonAction
-        v-if="resource !== 'contest'"
         :action-label="t(sitewide ? 'problemAccess.disableSitewide' : 'problemAccess.enableSitewide')"
         :auto-reason="t(sitewide ? 'problemAccess.disablePublic' : 'problemAccess.enablePublic')"
-        :button-class="sitewide ? 'sitewide-button sitewide-enabled' : 'sitewide-button'"
+        :button-class="sitewide ? 'sitewide-button scope-button scope-enabled' : 'sitewide-button scope-button'"
         :aria-pressed="sitewide"
         :disabled="canStartAction"
         @run="requestScope"
@@ -719,43 +713,51 @@ defineExpose({ reload: load, changeScope })
   font-size: 14px;
   font-weight: 600;
 }
-.sitewide-button {
+.problem-grants-panel :deep(.sitewide-button) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  gap: 10px;
-  min-width: 160px;
-  min-height: 48px;
-  padding: 12px 24px;
-  border: 1px solid var(--primary);
+  gap: 7px;
+  min-height: 34px;
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--border));
   border-radius: 999px;
-  background: var(--primary-soft);
+  background: color-mix(in srgb, var(--primary) 7%, var(--surface));
   color: var(--primary);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
   cursor: pointer;
+  text-decoration: none;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
 }
-.sitewide-button[aria-pressed='true'] {
+.problem-grants-panel :deep(.sitewide-button:not(:disabled):hover) {
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface));
+  border-color: var(--primary);
+}
+.problem-grants-panel :deep(.scope-button.scope-enabled) {
   background: var(--primary);
-  color: #fff;
+  border-color: var(--primary);
+  color: white;
 }
-.sitewide-button.sitewide-enabled {
-  background: var(--primary);
-  color: #fff;
-}
-.sitewide-button::before {
-  content: '＋';
-  font-size: 18px;
+.problem-grants-panel :deep(.scope-button::before) {
+  content: '';
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 15px;
   line-height: 1;
 }
-.sitewide-button.sitewide-enabled::before {
+.problem-grants-panel :deep(.scope-button.scope-enabled::before) {
   content: '✓';
+  border-color: transparent;
 }
-.sitewide-button:not(:disabled):hover {
-  filter: brightness(1.12);
-}
-.sitewide-button:disabled {
+.problem-grants-panel :deep(.sitewide-button:disabled) {
   opacity: 0.5;
   cursor: not-allowed;
 }

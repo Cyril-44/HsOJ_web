@@ -29,6 +29,7 @@ const props = defineProps<{
   loadRevision: (revisionNo: number) => Promise<ContentHistoryDetail>
   canRestore?: boolean
   restoring?: boolean
+  loadingMaskScope?: 'viewport' | 'preview'
 }>()
 const emit = defineEmits<{
   close: []
@@ -271,6 +272,9 @@ function invalidate() {
   <dialog
     ref="dialog"
     class="content-history-drawer"
+    :class="{
+      'content-history-drawer--clear-backdrop': loadingMaskScope === 'preview',
+    }"
     :aria-label="title"
     :aria-busy="loading || listLoading"
     tabindex="-1"
@@ -373,11 +377,21 @@ function invalidate() {
         </div>
         <MarkdownRenderer v-if="selected" :source="selected.body" />
         <p v-else-if="!loading" class="muted">{{ $t('common.empty') }}</p>
+        <div
+          v-if="(loading || listLoading) && loadingMaskScope === 'preview'"
+          class="history-loading-mask history-preview-mask"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="history-spinner" aria-hidden="true" />{{
+            $t('common.loading')
+          }}
+        </div>
       </section>
     </div>
     <div
-      v-if="loading || listLoading"
-      class="history-viewport-mask"
+      v-if="(loading || listLoading) && loadingMaskScope !== 'preview'"
+      class="history-loading-mask history-viewport-mask"
       role="status"
       aria-live="polite"
     >
@@ -427,6 +441,10 @@ function invalidate() {
 }
 .content-history-drawer::backdrop {
   background: #0009;
+}
+.content-history-drawer--clear-backdrop::backdrop {
+  background: #0005;
+  backdrop-filter: none;
 }
 .history-header,
 .history-header-actions,
@@ -504,6 +522,7 @@ function invalidate() {
   background: var(--surface);
 }
 .history-preview {
+  position: relative;
   padding: 2px 12px 16px;
 }
 .preview-meta {
@@ -520,10 +539,8 @@ function invalidate() {
   align-items: center;
   gap: 12px;
 }
-.history-viewport-mask {
-  position: fixed;
+.history-loading-mask {
   z-index: 2;
-  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -532,6 +549,15 @@ function invalidate() {
   backdrop-filter: blur(5px);
   font-weight: 600;
   pointer-events: auto;
+}
+.history-viewport-mask {
+  position: fixed;
+  inset: 0;
+}
+.history-preview-mask {
+  position: absolute;
+  z-index: 1;
+  border-radius: var(--radius);
 }
 .history-spinner {
   width: 20px;

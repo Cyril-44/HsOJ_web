@@ -880,6 +880,16 @@ try {
   const ownerActions = ownerPage.locator('.content-actions')
   await ownerActions.getByRole('button', { name: 'Edit', exact: true }).click()
   assert.equal(
+    await ownerPage.locator('.blog-post > .markdown-body').isVisible(),
+    false,
+    'blog body renderer is hidden while editing',
+  )
+  assert.equal(
+    await ownerPage.locator('.blog-comments-workspace').isVisible(),
+    false,
+    'blog comments and composer are hidden while editing',
+  )
+  assert.equal(
     await ownerActions
       .getByRole('button', { name: 'Save', exact: true })
       .count(),
@@ -968,6 +978,19 @@ try {
   await ownerActions
     .getByRole('button', { name: 'Cancel', exact: true })
     .click()
+  await ownerPage
+    .locator('.blog-post > .markdown-body')
+    .waitFor({ state: 'visible' })
+  await ownerPage
+    .locator('.blog-comments-workspace')
+    .waitFor({ state: 'visible' })
+  assert.equal(
+    await ownerPage
+      .locator(`#reply-${id(30)} .compact-action--danger`)
+      .count(),
+    1,
+    'reply retract action uses the compact danger treatment',
+  )
   const ownerReply = ownerPage.locator(`#reply-${id(30)}`)
   await ownerReply.getByRole('button', { name: 'Edit', exact: true }).click()
   await ownerReply.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -980,6 +1003,53 @@ try {
     .getByRole('button', { name: 'Previous version', exact: true })
     .click()
   await ownerReply.getByText('Earlier reply body', { exact: true }).waitFor()
+  await ownerPage.locator('body').hover()
+  const editActionStyle = await ownerReply
+    .getByRole('button', { name: 'Edit', exact: true })
+    .evaluate((button) => {
+      const style = getComputedStyle(button)
+      return {
+        borderRadius: style.borderRadius,
+        backgroundColor: style.backgroundColor,
+        minHeight: style.minHeight,
+        padding: style.padding,
+      }
+    })
+  const retractActionStyle = await ownerReply
+    .getByRole('button', { name: 'Retract', exact: true })
+    .evaluate((button) => {
+      const style = getComputedStyle(button)
+      return {
+        borderRadius: style.borderRadius,
+        backgroundColor: style.backgroundColor,
+        minHeight: style.minHeight,
+        padding: style.padding,
+      }
+    })
+  const restoreActionStyle = await ownerReply
+    .locator('.revision-controls .compact-action')
+    .evaluate((button) => {
+      const style = getComputedStyle(button)
+      return {
+        borderRadius: style.borderRadius,
+        backgroundColor: style.backgroundColor,
+        minHeight: style.minHeight,
+        padding: style.padding,
+      }
+    })
+  assert.equal(retractActionStyle.borderRadius, editActionStyle.borderRadius)
+  assert.equal(retractActionStyle.minHeight, editActionStyle.minHeight)
+  assert.equal(retractActionStyle.padding, editActionStyle.padding)
+  assert.notEqual(
+    retractActionStyle.backgroundColor,
+    editActionStyle.backgroundColor,
+    'retract keeps its themed danger background',
+  )
+  assert.deepEqual(
+    restoreActionStyle,
+    editActionStyle,
+    'historical restore shares the compact pill dimensions and background',
+  )
   await ownerReply.getByRole('button', { name: 'Restore', exact: true }).click()
   const replyReason = ownerPage.getByRole('dialog', { name: 'Operation reason', exact: true })
   await replyReason.waitFor()

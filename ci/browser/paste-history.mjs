@@ -46,7 +46,7 @@ const deferred = () => {
   return { promise, resolve }
 }
 const gates = new Map()
-const initialGate = deferred()
+let initialGate = deferred()
 let holdInitial = true
 const tokenFor = (user) =>
   `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
@@ -181,10 +181,46 @@ try {
   await page.goto(`${base}/pastebin/${pasteId}`)
   const initialMask = page.locator('.paste-page-mask')
   await initialMask.waitFor({ state: 'visible' })
-  const maskBox = await initialMask.boundingBox()
+  const maskGeometry = await initialMask.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    const surface = element.parentElement.getBoundingClientRect()
+    const navigation = [
+      ...document.querySelectorAll('.top-navigation, .side-navigation'),
+    ]
+      .map((item) => item.getBoundingClientRect())
+      .filter((rect) => rect.width && rect.height)
+    return {
+      mask: {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+      },
+      surface: {
+        left: surface.left,
+        top: surface.top,
+        right: surface.right,
+        bottom: surface.bottom,
+      },
+      navigation,
+    }
+  })
   assert(
-    maskBox.width >= 1440 && maskBox.height >= 900,
-    'initial detail load mask must cover the viewport',
+    maskGeometry.mask.left >= maskGeometry.surface.left &&
+      maskGeometry.mask.top >= maskGeometry.surface.top &&
+      maskGeometry.mask.right <= maskGeometry.surface.right &&
+      maskGeometry.mask.bottom <= maskGeometry.surface.bottom,
+    'initial detail load mask must stay inside the Pastebin display panel',
+  )
+  assert(
+    maskGeometry.navigation.every(
+      (rect) =>
+        maskGeometry.mask.right <= rect.left ||
+        maskGeometry.mask.left >= rect.right ||
+        maskGeometry.mask.bottom <= rect.top ||
+        maskGeometry.mask.top >= rect.bottom,
+    ),
+    'initial detail load mask must leave navigation uncovered',
   )
   initialGate.resolve()
   await page.getByText('Current revision body', { exact: true }).waitFor()
@@ -208,15 +244,55 @@ try {
   gates.set(3, oldGate)
   gates.set(2, latestGate)
   await drawer.locator('.history-list button').nth(18).click()
-  const viewportMask = drawer.locator('.history-viewport-mask')
-  await viewportMask.waitFor({ state: 'visible' })
-  const overlay = await viewportMask.evaluate((element) => {
+  const previewMask = drawer.locator('.history-preview-mask')
+  await previewMask.waitFor({ state: 'visible' })
+  assert.equal(
+    await drawer.locator(':scope > .history-viewport-mask').count(),
+    0,
+    'Pastebin revision loading must not add a viewport mask over the drawer backdrop',
+  )
+  const overlay = await previewMask.evaluate((element) => {
     const rect = element.getBoundingClientRect()
-    return { width: rect.width, height: rect.height }
+    const preview = element.parentElement.getBoundingClientRect()
+    const navigation = [
+      ...document.querySelectorAll('.top-navigation, .side-navigation'),
+    ]
+      .map((item) => item.getBoundingClientRect())
+      .filter((item) => item.width && item.height)
+    const backdrop = getComputedStyle(element.closest('dialog'), '::backdrop')
+    return {
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      preview: {
+        left: preview.left,
+        top: preview.top,
+        right: preview.right,
+        bottom: preview.bottom,
+      },
+      navigation,
+      backdropFilter: backdrop.backdropFilter,
+    }
   })
   assert(
-    overlay.width >= 1440 && overlay.height >= 900,
-    'revision loading mask must cover drawer and page',
+    overlay.left >= overlay.preview.left &&
+      overlay.top >= overlay.preview.top &&
+      overlay.right <= overlay.preview.right &&
+      overlay.bottom <= overlay.preview.bottom &&
+      overlay.navigation.every(
+        (rect) =>
+          overlay.right <= rect.left ||
+          overlay.left >= rect.right ||
+          overlay.bottom <= rect.top ||
+          overlay.top >= rect.bottom,
+      ),
+    'revision loading mask must stay inside the history preview panel',
+  )
+  assert.equal(
+    overlay.backdropFilter,
+    'none',
+    'Pastebin history backdrop must not blur navigation in dark theme',
   )
   const nextRevision = drawer.locator('.history-list button').nth(19)
   assert(
@@ -224,10 +300,10 @@ try {
     'revision selection must stay disabled while a preview is loading',
   )
   oldGate.resolve()
-  await viewportMask.waitFor({ state: 'hidden' })
+  await previewMask.waitFor({ state: 'hidden' })
   await drawer.getByText('Paste body 3', { exact: true }).waitFor()
   await nextRevision.click()
-  await viewportMask.waitFor({ state: 'visible' })
+  await previewMask.waitFor({ state: 'visible' })
   latestGate.resolve()
   await drawer.getByText('Paste body 2', { exact: true }).waitFor()
   assert.equal(
@@ -240,6 +316,88 @@ try {
   await page.keyboard.press('Escape')
 
   await drawer.waitFor({ state: 'detached' })
+
+  await page.evaluate(() => localStorage.setItem('oj.theme', 'light'))
+  initialGate = deferred()
+  holdInitial = true
+  await page.reload()
+  await initialMask.waitFor({ state: 'visible' })
+  const lightInitialGeometry = await initialMask.evaluate((element) => {
+    const mask = element.getBoundingClientRect()
+    const surface = element.parentElement.getBoundingClientRect()
+    const navigation = [
+      ...document.querySelectorAll('.top-navigation, .side-navigation'),
+    ]
+      .map((item) => item.getBoundingClientRect())
+      .filter((rect) => rect.width && rect.height)
+    return { mask, surface, navigation }
+  })
+  assert(
+    lightInitialGeometry.mask.left >= lightInitialGeometry.surface.left &&
+      lightInitialGeometry.mask.top >= lightInitialGeometry.surface.top &&
+      lightInitialGeometry.mask.right <= lightInitialGeometry.surface.right &&
+      lightInitialGeometry.mask.bottom <= lightInitialGeometry.surface.bottom &&
+      lightInitialGeometry.navigation.every(
+        (rect) =>
+          lightInitialGeometry.mask.right <= rect.left ||
+          lightInitialGeometry.mask.left >= rect.right ||
+          lightInitialGeometry.mask.bottom <= rect.top ||
+          lightInitialGeometry.mask.top >= rect.bottom,
+      ),
+    'light theme initial mask must stay inside the Pastebin panel and leave navigation uncovered',
+  )
+  initialGate.resolve()
+  await page.getByText('Current revision body', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const lightDrawer = page.getByRole('dialog', { name: 'History' })
+  await lightDrawer.locator('.history-list button').first().waitFor()
+  await lightDrawer
+    .getByText('Current revision body', { exact: true })
+    .waitFor()
+  const lightRevisionGate = deferred()
+  gates.set(4, lightRevisionGate)
+  await lightDrawer.locator('.history-list button').nth(17).click()
+  const lightPreviewMask = lightDrawer.locator('.history-preview-mask')
+  await lightPreviewMask.waitFor({ state: 'visible' })
+  const lightOverlay = await lightPreviewMask.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    const preview = element.parentElement.getBoundingClientRect()
+    const navigation = [
+      ...document.querySelectorAll('.top-navigation, .side-navigation'),
+    ]
+      .map((item) => item.getBoundingClientRect())
+      .filter((item) => item.width && item.height)
+    const backdrop = getComputedStyle(element.closest('dialog'), '::backdrop')
+    return {
+      rect,
+      preview,
+      navigation,
+      backdropFilter: backdrop.backdropFilter,
+    }
+  })
+  assert(
+    lightOverlay.rect.left >= lightOverlay.preview.left &&
+      lightOverlay.rect.top >= lightOverlay.preview.top &&
+      lightOverlay.rect.right <= lightOverlay.preview.right &&
+      lightOverlay.rect.bottom <= lightOverlay.preview.bottom &&
+      lightOverlay.navigation.every(
+        (rect) =>
+          lightOverlay.rect.right <= rect.left ||
+          lightOverlay.rect.left >= rect.right ||
+          lightOverlay.rect.bottom <= rect.top ||
+          lightOverlay.rect.top >= rect.bottom,
+      ),
+    'light theme history mask must stay inside preview and leave navigation uncovered',
+  )
+  assert.equal(
+    lightOverlay.backdropFilter,
+    'none',
+    'Pastebin history backdrop must not blur navigation in light theme',
+  )
+  lightRevisionGate.resolve()
+  await lightDrawer.getByText('Paste body 4', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  await lightDrawer.waitFor({ state: 'detached' })
 
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
   await page.getByText(/^v21$/).waitFor()
@@ -306,7 +464,7 @@ try {
   await viewerContext.close()
   await ownerContext.close()
   console.log(
-    'PASS Paste history and owner deletion: owner-only history, stale response guard, optimistic delete version/reason, and current-only viewer',
+    'PASS Paste history and owner deletion: owner-only history, panel-scoped loading masks, stale response guard, paged history, optimistic delete version/reason, and current-only viewer',
   )
 } finally {
   await browser.close()

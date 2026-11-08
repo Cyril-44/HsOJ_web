@@ -113,9 +113,12 @@ function detail(item: SubmissionView) {
         <RouterLink :to="detail(item)" class="record-cell record-submitted">
           <time :datetime="item.createdAt">{{ time(item.createdAt) }}</time>
         </RouterLink>
-        <RouterLink :to="detail(item)" class="record-cell record-language">{{
-          language(item.language)
-        }}</RouterLink>
+        <RouterLink
+          :to="detail(item)"
+          class="record-cell record-language"
+          :title="language(item.language)"
+          >{{ language(item.language) }}</RouterLink
+        >
       </article>
       <slot />
     </div>
@@ -133,10 +136,10 @@ function detail(item: SubmissionView) {
 }
 .submission-row {
   display: grid;
-  grid-template-columns: minmax(240px, 2fr) minmax(110px, 1fr) minmax(
-      145px,
-      1.1fr
-    ) minmax(120px, 1fr) 90px minmax(120px, 1fr) minmax(130px, 1.1fr);
+  grid-template-columns: minmax(232px, 1.45fr) minmax(90px, 0.85fr) minmax(
+      130px,
+      1fr
+    ) minmax(170px, 1.3fr) 90px minmax(120px, 1fr) minmax(65px, 0.48fr);
   gap: 8px;
   align-items: center;
   min-height: 52px;

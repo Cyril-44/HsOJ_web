@@ -562,6 +562,13 @@ export default {
     },
     edit: '编辑比赛',
     editReason: '编辑比赛规则',
+    editorTabs: {
+      label: '比赛编辑栏目',
+      format: '赛制配置',
+      problems: '题目列表',
+      access: '权限',
+      invitations: '邀请',
+    },
     editForbidden: '你没有管理这场比赛的权限',
     description: '比赛简介',
     descriptionPlaceholder: '使用 Markdown 编写比赛介绍与参赛说明',

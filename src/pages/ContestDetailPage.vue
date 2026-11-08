@@ -5,7 +5,6 @@ import { useI18n } from 'vue-i18n'
 import { contestApi } from '../features/contest/api'
 import { contestProblemPath } from '../features/contest/rules'
 import type { ContestRules } from '../features/contest/types'
-import ContestAccessDialog from '../features/contest/components/ContestAccessDialog.vue'
 import ContestSchedule from '../features/contest/components/ContestSchedule.vue'
 import ContestSubmissions from '../features/contest/components/ContestSubmissions.vue'
 import ContestScoreboard from '../features/contest/components/ContestScoreboard.vue'
@@ -26,31 +25,12 @@ const id = computed<string>(() =>
   typeof route.params.contestId === 'string' ? route.params.contestId : '',
 )
 const contest = ref<ContestRules | null>(null)
-const submissionProblemLinks = computed(() => {
-  const current = contest.value
-  return current
-    ? Object.fromEntries(
-        current.problems.map((item) => [
-          item.problemSlug,
-          domainPath(contestProblemPath(current.id, item.label)),
-        ]),
-      )
-    : {}
-})
 const loading = ref(true),
   acting = ref(false),
   now = ref(Date.now())
 const error = useNotificationMessage('error')
 const success = useNotificationMessage('success')
 usePageTitle(() => contest.value?.name)
-const accessOpen = ref(false),
-  scopeAction = ref(false),
-  scopeReason = ref('')
-function openAccess(scope = false, reason = '') {
-  scopeAction.value = scope
-  scopeReason.value = reason
-  accessOpen.value = true
-}
 const manager = computed(() => contest.value?.permissions?.manage === true)
 const state = computed(() =>
   !contest.value || now.value < Date.parse(contest.value.startsAt)
@@ -58,6 +38,18 @@ const state = computed(() =>
     : now.value >= Date.parse(contest.value.endsAt)
       ? 'ended'
       : 'running',
+)
+function problemLink(item: ContestRules['problems'][number]) {
+  return state.value === 'ended'
+    ? `/problems/${encodeURIComponent(item.problemSlug)}`
+    : domainPath(contestProblemPath(contest.value!.id, item.label))
+}
+const submissionProblemLinks = computed(() =>
+  contest.value
+    ? Object.fromEntries(
+        contest.value.problems.map((item) => [item.problemSlug, problemLink(item)]),
+      )
+    : {},
 )
 const tabs = computed(() => [
   'intro',
@@ -172,17 +164,12 @@ watch(id, (resource) => {
     </div>
     <template v-else-if="contest">
       <header class="contest-header">
-        <div>
+        <div class="contest-header-main">
           <h1>{{ contest.name }}</h1>
           <p class="muted">
             {{ $t(`contest.format.${contest.format}`) }} ·
             {{ $t(`contest.state.${state}`) }}
           </p>
-          <ContestSchedule
-            :starts-at="contest.startsAt"
-            :ends-at="contest.endsAt"
-            :now="now"
-          />
         </div>
         <div class="contest-actions">
           <button
@@ -218,27 +205,25 @@ watch(id, (resource) => {
             @run="retract"
           />
           <template v-if="contest.permissions?.assignPermissions">
-            <button
-              type="button"
+            <RouterLink
               class="management-button"
-              @click="openAccess()"
+              :to="domainPath(`/contests/${contest.id}/edit?tab=access`)"
             >
               <svg
                 viewBox="0 0 24 24"
                 aria-hidden="true"
               >
                 <path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>{{ $t('contest.access.title') }}
-            </button>
-            <ReasonAction
-              :action-label="$t(contest.permissions.sitewide ? 'problemAccess.disableSitewide' : 'problemAccess.enableSitewide')"
-              :auto-reason="$t(contest.permissions.sitewide ? 'problemAccess.disablePublic' : 'problemAccess.enablePublic')"
-              :button-class="contest.permissions.sitewide ? 'management-button scope-button scope-enabled' : 'management-button scope-button'"
-              :aria-pressed="contest.permissions.sitewide"
-              @run="openAccess(true, $event)"
-            />
+            </RouterLink>
           </template>
         </div>
       </header>
+      <ContestSchedule
+        class="contest-header-schedule"
+        :starts-at="contest.startsAt"
+        :ends-at="contest.endsAt"
+        :now="now"
+      />
       <div class="card contest-workspace">
         <nav
           class="contest-tabs"
@@ -320,7 +305,7 @@ watch(id, (resource) => {
           </template>
           <template v-else-if="activeTab === 'problems'">
             <p
-              v-if="!contest.permissions?.readProblems"
+              v-if="state !== 'ended' && !contest.permissions?.readProblems"
               class="status-card"
             >
               {{ $t('contest.problemsUnavailable') }}
@@ -333,7 +318,7 @@ watch(id, (resource) => {
                 v-for="item in contest.problems"
                 :key="item.label"
                 class="contest-problem-row"
-                :to="domainPath(contestProblemPath(contest.id, item.label))"
+                :to="problemLink(item)"
               >
                 <strong class="mono">{{ item.label }}</strong><span>{{ item.problemSlug }}</span><small>{{ item.points ?? 100 }} pts</small>
               </RouterLink>
@@ -360,15 +345,6 @@ watch(id, (resource) => {
           />
         </div>
       </div>
-      <ContestAccessDialog
-        :open="accessOpen"
-        :contest-id="contest.id"
-        :owner-id="contest.createdBy"
-        :scope-action="scopeAction"
-        :scope-reason="scopeReason"
-        @close="accessOpen = false"
-        @updated="() => load()"
-      />
     </template>
     <button
       v-else
@@ -382,11 +358,17 @@ watch(id, (resource) => {
 
 <style scoped>
 .contest-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   gap: 24px;
-  flex-wrap: wrap;
+}
+.contest-header-main {
+  min-width: 0;
+}
+.contest-header-schedule {
+  grid-column: 1 / -1;
+  margin: 0 0 20px;
 }
 .contest-header h1 {
   margin: 5px 0 12px;
@@ -420,23 +402,6 @@ watch(id, (resource) => {
   background: color-mix(in srgb, var(--primary) 14%, var(--surface));
   border-color: var(--primary);
 }
-.contest-actions :deep(.scope-button) {
-  border-radius: 999px;
-}
-.contest-actions :deep(.scope-button.scope-enabled) {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: white;
-}
-.contest-actions :deep(.scope-button::before) {
-  content: '＋';
-  display: inline-block;
-  font-size: 15px;
-  line-height: 1;
-}
-.contest-actions :deep(.scope-button.scope-enabled::before) {
-  content: '✓';
-}
 .contest-actions svg {
   width: 15px;
   height: 15px;
@@ -445,21 +410,6 @@ watch(id, (resource) => {
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-.contest-actions :deep(.scope-button.scope-enabled) {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: white;
-}
-.contest-actions :deep(.scope-button::before) {
-  content: '';
-  display: inline-block;
-  width: 15px;
-  height: 15px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  font-size: 15px;
-  line-height: 1;
 }
 .contest-actions :deep(.danger-action) {
   color: light-dark(#be123c, #fda4af);
@@ -483,11 +433,17 @@ watch(id, (resource) => {
   border-radius: 0;
   background: transparent;
   color: var(--muted);
-  padding: 17px 22px 14px;
+  padding: 12px 18px;
+  border-bottom-width: 2px;
 }
 .contest-tabs button.active {
   color: var(--primary);
   border-bottom-color: var(--primary);
+  background: var(--primary-soft);
+}
+.contest-tabs button:hover {
+  color: var(--primary);
+  background: var(--primary-soft);
 }
 .contest-panel {
   padding: 24px;
@@ -535,11 +491,18 @@ watch(id, (resource) => {
   background: color-mix(in srgb, var(--primary) 7%, transparent);
 }
 @media (max-width: 640px) {
+  .contest-header {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .contest-header-schedule {
+    grid-column: 1;
+  }
   .contest-tabs {
     padding: 0 6px;
   }
   .contest-tabs button {
-    padding-inline: 14px;
+    padding-inline: 18px;
   }
   .contest-panel {
     padding: 16px;
