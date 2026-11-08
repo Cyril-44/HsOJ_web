@@ -185,7 +185,24 @@ watch(
   >
     <header>
       <h2>{{ t('fileHistory.title') }}</h2>
-      <IconButton @click="emit('close')" />
+      <div class="header-actions">
+        <div v-if="selected" class="restore-actions">
+          <span>{{
+            t('problemFiles.restoreSelected', { count: selectedIds.length })
+          }}</span>
+          <button
+            type="button"
+            class="primary"
+            :disabled="selectedIds.length === 0 || restoring"
+            @click="requestRestore"
+          >
+            {{
+              t('problemFiles.restoreSelected', { count: selectedIds.length })
+            }}
+          </button>
+        </div>
+        <IconButton @click="emit('close')" />
+      </div>
     </header>
     <p v-if="error" role="alert">
       {{ error }}
@@ -268,21 +285,6 @@ watch(
           selection-only
           @navigate="navigate"
         />
-        <div class="restore-actions">
-          <span>{{
-            t('problemFiles.restoreSelected', { count: selectedIds.length })
-          }}</span>
-          <button
-            type="button"
-            class="primary"
-            :disabled="selectedIds.length === 0 || restoring"
-            @click="requestRestore"
-          >
-            {{
-              t('problemFiles.restoreSelected', { count: selectedIds.length })
-            }}
-          </button>
-        </div>
       </section>
     </div>
     <ConfirmDialog
@@ -337,6 +339,7 @@ watch(
   flex: none;
 }
 header,
+.header-actions,
 .pages,
 .restore-actions,
 .snapshot-switch {
@@ -358,6 +361,7 @@ header,
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 .history-layout > section {
   display: flex;
@@ -386,6 +390,8 @@ header,
 }
 nav > button {
   display: grid;
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
   width: 100%;
   gap: 4px;
   padding: 10px;
@@ -393,11 +399,13 @@ nav > button {
   text-align: left;
   background: transparent;
 }
-nav > button.active,
 nav > button:focus-visible {
   background: var(--primary-soft);
-  color: var(--primary);
   box-shadow: inset 3px 0 var(--primary);
+}
+nav > button.active {
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 nav > button:not(.active):hover:not(:focus-visible) {
   background: var(--primary-soft-hover);

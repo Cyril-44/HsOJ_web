@@ -73,11 +73,13 @@ try {
   page.setDefaultTimeout(12000)
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(`${base}/problems/grants-fixture/edit?tab=grants`)
-  const panel = page.locator('.problem-grants-panel'), tables = panel.locator('.grant-group'), scope = panel.getByRole('button', { name: '全站公开', exact: true })
+  const panel = page.locator('.problem-grants-panel'), tables = panel.locator('.grant-group'), scope = panel.locator('button.sitewide-button')
   await tables.nth(1).getByText('算法团队', { exact: true }).waitFor()
+  assert.equal(await scope.innerText(), '停用全站访问')
   assert.equal(await panel.locator('.owner-summary strong').innerText(), user.displayName)
   assert.equal(await panel.locator('.owner-summary input, .owner-summary select').count(), 0)
   assert.equal(await scope.evaluate(button => button.classList.contains('sitewide-enabled')), true)
+  assert.equal(await scope.getAttribute('aria-pressed'), 'true')
   assert.equal(await tables.count(), 2)
   assert.equal(await panel.locator('.grants-form').count(), 0)
   assert.equal(reads.some(item => ['/teams', '/users', '/admin/users'].includes(item.path)), false, 'Search directories load only when the add panel is used')
@@ -103,6 +105,7 @@ try {
   assert.equal(acl.length, 4)
   assert(acl.some(item => item.id === id(104) && item.effect === 'deny'))
   assert.equal(await scope.evaluate(button => button.classList.contains('sitewide-enabled')), false)
+  assert.equal(await scope.getByText('启用全站访问').count(), 1)
 
   conflict = true
   await scope.click()

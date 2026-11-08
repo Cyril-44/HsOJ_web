@@ -135,7 +135,7 @@ onMounted(loadTeams)
         v-for="team in teams"
         :key="team.id"
         type="button"
-        class="card team-card"
+        class="team-card"
         @click="router.push(`/team/${team.id}/home`)"
       >
         <img
@@ -259,19 +259,27 @@ onMounted(loadTeams)
 .team-card-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  border-block: 1px solid var(--border);
 }
 
 .team-card {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   width: 100%;
-  padding: 16px 20px;
+  padding: 10px 12px;
   text-align: left;
   cursor: pointer;
   font: inherit;
   color: inherit;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.team-card:last-child {
+  border-bottom: 0;
 }
 
 .team-card:hover {
@@ -340,5 +348,18 @@ onMounted(loadTeams)
   font-size: 11px;
   color: #9aa4b2;
   user-select: all;
+}
+
+@media (max-width: 600px) {
+  .team-card {
+    align-items: flex-start;
+    padding: 10px 8px;
+  }
+
+  .team-card-side {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
 }
 </style>

@@ -1193,6 +1193,7 @@ export default {
       paste_write: 'Edit Pastebin',
       chat_write: 'Send chat messages',
       team_invitation_accept: 'Accept team invitation',
+      contest_invitation_accept: 'Accept contest invitation',
       temporary_files: 'Temporary submission batch uploads',
       submission_rejudge: 'Rejudges',
       contest_submit: 'Contest submissions',
@@ -1216,6 +1217,7 @@ export default {
       user_manage: 'Account status and role changes',
       login_settings: 'Login settings and restores',
       recaptcha_settings: 'Verification settings and restores',
+      trash_restore: 'Restore from recycle bin',
       operation_rollback: 'Operation rollbacks',
       llm_settings: 'LLM settings and tests',
       translation_manage: 'Translation task management',
@@ -1712,8 +1714,6 @@ export default {
     denialsCount: 'Denial rules: {count}',
     accessHint:
       'The owner and platform administrators have full access. Other users follow these rules. Editing includes viewing; denials take precedence. Team rules follow current membership and roles.',
-    siteRules: 'Sitewide rules',
-    revokeSiteRule: 'Revoke this sitewide rule',
     addRule: 'Add permission rule',
     ruleType: 'Subject type',
     searchPeople: 'Search user names',
@@ -1736,6 +1736,8 @@ export default {
     invalidExpiry: 'Expiry must be in the future',
     enablePublic: 'Enable sitewide viewing',
     disablePublic: 'Disable sitewide viewing',
+    enableSitewide: 'Enable sitewide access',
+    disableSitewide: 'Disable sitewide access',
     replaceGlobalDeny:
       'The current sitewide view denial will be replaced with a view grant.',
     refreshRules: 'Reload rules',
