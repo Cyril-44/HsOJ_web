@@ -714,6 +714,9 @@ try {
     false,
   )
   await saveProfileButton.click()
+  const invalidReason = page.locator('.reason-panel:visible')
+  await invalidReason.locator('input').waitFor()
+  await invalidReason.locator('.reason-submit').click()
   assert(await avatarInput.evaluate((input) => input.validationMessage))
   await sleep(100)
   assert.equal(mocks.writes.length, writesBeforeBlockedSave)
@@ -721,6 +724,15 @@ try {
   mocks.failProfile = true
   await avatarInput.fill('https://example.com/ada.png')
   await saveProfileButton.click()
+  const failedPatch = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/auth/profile' &&
+      response.request().method() === 'PATCH',
+  )
+  const failedReason = page.locator('.reason-panel:visible')
+  await failedReason.locator('input').waitFor()
+  await failedReason.locator('.reason-submit').click()
+  assert.equal((await failedPatch).status(), 400)
   await page
     .locator('.notification-error .notification-copy p')
     .filter({ hasText: '操作失败（错误码 fixture_failure）' })
@@ -734,7 +746,13 @@ try {
   await profileCard.getByRole('button', { name: '保存', exact: true }).click()
   const reasonDialog = page.getByRole('dialog', { name: '操作原因' })
   await reasonDialog.locator('input').fill('Fixture profile reason')
-  await reasonDialog.getByRole('button', { name: '确认操作' }).click()
+  const successfulPatch = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/auth/profile' &&
+      response.request().method() === 'PATCH',
+  )
+  await reasonDialog.locator('.reason-submit').click()
+  assert((await successfulPatch).ok())
   await page
     .locator('.notification-success')
     .getByText('资料修订已创建')
