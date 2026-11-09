@@ -5,7 +5,6 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import { http, unwrapResponse, getApiErrorMessage } from '../shared/api/http'
 import { useUserNames } from '../shared/user-names/useUserNames'
 import PaginationBar from '../shared/components/PaginationBar.vue'
-import AdminTabs from '../features/admin/components/AdminTabs.vue'
 import type { Locale } from '../shared/i18n/types'
 
 /**
@@ -175,14 +174,10 @@ void auth
 
 <template>
   <section class="page">
-    <AdminTabs />
-    <div class="page-heading">
-      <div>
-        <h1>{{ $t('adminTranslate.title') }}</h1>
-        <p class="muted">
-          {{ $t('adminTranslate.summary', { running: runningCount, pending: pendingCount }) }}
-        </p>
-      </div>
+    <div class="page-heading admin-toolbar translate-toolbar">
+      <p class="muted">
+        {{ $t('adminTranslate.summary', { running: runningCount, pending: pendingCount }) }}
+      </p>
       <label class="translate-filter">
         <input
           v-model="activeOnly"

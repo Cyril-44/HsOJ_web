@@ -12,7 +12,6 @@ import type {
 import { useUserNames } from '../shared/user-names/useUserNames'
 import OperationHistoryPanel from '../features/admin/components/OperationHistoryPanel.vue'
 import AdminLogTable from '../features/admin/components/AdminLogTable.vue'
-import AdminTabs from '../features/admin/components/AdminTabs.vue'
 import AdminLogFilters from '../features/admin/components/AdminLogFilters.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
@@ -98,10 +97,7 @@ watch(
 
 <template>
   <section class="page admin-logs">
-    <div class="page-heading">
-      <div>
-        <h1>{{ $t('adminLogs.title') }}</h1>
-      </div>
+    <div class="page-heading admin-toolbar">
       <button
         v-if="isPlatformAdmin"
         class="secondary"
@@ -111,7 +107,6 @@ watch(
         {{ $t('common.retry') }}
       </button>
     </div>
-    <AdminTabs />
     <div v-if="!isPlatformAdmin" class="card status-card">
       {{ $t('adminLogs.adminOnly') }}
     </div>

@@ -242,6 +242,16 @@ try {
   page.setDefaultTimeout(12000)
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(`${base}/admin/logs`)
+  const adminNav = page.getByRole('navigation', { name: '管理后台导航' })
+  await adminNav.getByRole('link', { name: '日志' }).waitFor()
+  assert(
+    await page.evaluate(() => {
+      const nav = document.querySelector('.admin-tabs').getBoundingClientRect()
+      const body = document.querySelector('.admin-content').getBoundingClientRect()
+      return nav.left === body.left && nav.width === body.width
+    }),
+    'navigation and content share their placement on the logs tab',
+  )
   const auditTab = page.getByRole('tab', { name: '审计日志', exact: true })
   const operationsTab = page.getByRole('tab', {
     name: '操作历史与回滚',
@@ -454,7 +464,7 @@ try {
   conflict = false
   failOperations = true
   await page
-    .locator('.page-heading')
+    .locator('.admin-toolbar')
     .getByRole('button', { name: '重试', exact: true })
     .click()
   await operationPanel.getByRole('alert').waitFor()
@@ -479,7 +489,7 @@ try {
     .waitFor()
   failAudit = true
   await page
-    .locator('.page-heading')
+    .locator('.admin-toolbar')
     .getByRole('button', { name: '重试', exact: true })
     .click()
   await auditPanel.getByRole('alert').waitFor()

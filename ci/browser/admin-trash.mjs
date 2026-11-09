@@ -120,7 +120,8 @@ try {
   const page = await context.newPage()
   page.setDefaultTimeout(12000)
   await page.goto(`${base}/admin/problems/trash`)
-  await page.getByRole('heading', { name: 'Recycle bin' }).waitFor()
+  await page.getByRole('navigation', { name: 'Administration navigation' }).getByRole('link', { name: 'Recycle bin' }).waitFor()
+  assert.equal(await page.locator('.admin-content h1').count(), 0, 'the shared admin navigation replaces the page heading')
   for (const label of [
     'Problems',
     'Contests',
@@ -173,9 +174,10 @@ try {
   await fixture(zhContext, admin, 'zh-CN')
   const zhPage = await zhContext.newPage()
   await zhPage.goto(`${base}/admin/problems/trash`)
-  await zhPage.getByRole('heading', { name: '回收站' }).waitFor()
+  await zhPage.getByRole('navigation', { name: '管理后台导航' }).getByRole('link', { name: '回收站' }).waitFor()
   await zhPage.getByRole('tab', { name: '剪贴板', exact: true }).waitFor()
   await zhPage.getByText('Fixture reason', { exact: true }).waitFor()
+  assert(await zhPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'recycle-bin shell overflows the mobile viewport')
 
   const readerContext = await browser.newContext()
   await fixture(readerContext, reader, 'en-US')

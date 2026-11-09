@@ -20,6 +20,9 @@
     <RouterLink to="/admin/translate">
       {{ $t('adminTabs.translate') }}
     </RouterLink>
+    <RouterLink to="/admin/problem-banks">
+      {{ $t('adminBanks.title') }}
+    </RouterLink>
     <RouterLink to="/admin/problems/trash">
       {{ $t('adminTabs.trash') }}
     </RouterLink>
@@ -28,14 +31,20 @@
 
 <style scoped>
 .admin-tabs {
-  margin-top: 0;
-  padding-bottom: 4px;
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 0 0 8px;
   border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scrollbar-width: thin;
 }
 .admin-tabs a {
-  padding: 8px 16px;
-  border: 1px solid transparent;
-  border-radius: var(--button-radius);
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   color: var(--muted);
   font-weight: 700;
   text-decoration: none;
@@ -45,8 +54,8 @@
   color: var(--primary);
 }
 .admin-tabs a.router-link-exact-active {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: white;
+  border-bottom-color: var(--primary);
+  background: transparent;
+  color: var(--primary);
 }
 </style>

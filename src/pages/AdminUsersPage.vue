@@ -15,7 +15,6 @@ import type { AdminUserRow, SiteAdminUser } from '../features/admin/types'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
-import AdminTabs from '../features/admin/components/AdminTabs.vue'
 import UserPermissionManagement from '../features/admin/components/UserPermissionManagement.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
@@ -235,12 +234,6 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
 
 <template>
   <section class="page admin-users">
-    <div class="page-heading">
-      <div>
-        <h1>{{ $t('adminUsers.title') }}</h1>
-      </div>
-    </div>
-    <AdminTabs />
     <UserPermissionManagement
       :domain-id="domainId"
       :users="permissionRows"

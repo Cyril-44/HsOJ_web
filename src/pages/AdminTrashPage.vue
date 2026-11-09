@@ -12,7 +12,6 @@ import { useNotificationMessage } from '../shared/notifications/notifications'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
-import AdminTabs from '../features/admin/components/AdminTabs.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -125,10 +124,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="page">
-    <div class="page-heading">
-      <div>
-        <h1>{{ $t('trash.title') }}</h1>
-      </div>
+    <div class="page-heading admin-toolbar">
       <button
         v-if="isAdmin"
         class="secondary"
@@ -144,8 +140,6 @@ onBeforeUnmount(() => {
       {{ $t('trash.adminOnly') }}
     </div>
     <template v-else>
-      <AdminTabs />
-
       <nav
         class="trash-tabs"
         :aria-label="$t('trash.types.label')"

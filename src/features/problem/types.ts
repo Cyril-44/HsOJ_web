@@ -35,6 +35,13 @@ export type ProblemBankInput = {
   endpoint?: string
   isEnabled?: boolean
   config?: Record<string, unknown>
+  reason?: string
+}
+
+export type ProblemBankUpdate = {
+  displayName?: string
+  isEnabled?: boolean
+  reason: string
 }
 
 export type ProblemType = {

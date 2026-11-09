@@ -3,6 +3,7 @@ import type {
   PrivilegedReason,
   ProblemBank,
   ProblemBankInput,
+  ProblemBankUpdate,
   ProblemCreateRequest,
   ProblemDetail,
   ProblemEditorSnapshot,
@@ -53,6 +54,10 @@ export const problemApi = {
   banks: () => unwrapResponse<List<ProblemBank>>(http.get('/problem-banks')),
   createBank: (payload: ProblemBankInput) =>
     unwrapResponse<ProblemBank>(http.post('/problem-banks', payload)),
+  updateBank: (bankId: string, payload: ProblemBankUpdate) =>
+    unwrapResponse<ProblemBank>(
+      http.patch(`/admin/problem-banks/${encodeURIComponent(bankId)}`, payload),
+    ),
   types: () => unwrapResponse<List<ProblemType>>(http.get('/problem-types')),
   /**
    * 标签字典（designed）：q 为大小写不敏感子串匹配，缺省返回最常用标签，

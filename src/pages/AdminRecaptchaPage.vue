@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { recaptchaAdminApi } from '../features/admin/api'
-import AdminTabs from '../features/admin/components/AdminTabs.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import {
@@ -98,10 +97,7 @@ watch(
 
 <template>
   <section class="page">
-    <div class="page-heading">
-      <div>
-        <h1>{{ $t('adminRecaptcha.title') }}</h1>
-      </div>
+    <div class="page-heading admin-toolbar">
       <button
         v-if="allowed"
         type="button"
@@ -112,7 +108,6 @@ watch(
         {{ $t('common.retry') }}
       </button>
     </div>
-    <AdminTabs />
     <div
       v-if="!allowed"
       class="card status-card"

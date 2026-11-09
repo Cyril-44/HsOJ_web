@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n'
 import { onMounted, ref, watch } from 'vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useAuthStore } from '../features/auth/stores/auth'
-import AdminTabs from '../features/admin/components/AdminTabs.vue'
 import LoginSettingsPanel from '../features/admin/components/LoginSettingsPanel.vue'
 import { llmAdminApi } from '../features/admin/api'
 import type { LLMConfig } from '../features/admin/types'
@@ -63,13 +62,7 @@ onMounted(loadLlm)
 </script>
 
 <template>
-  <section class="page">
-    <div class="page-heading">
-      <h1>{{ $t('nav.admin') }}</h1>
-    </div>
-
-    <AdminTabs />
-
+  <section class="page admin-home">
     <div class="card platform-settings">
       <LoginSettingsPanel v-if="auth.user?.role === 'admin'" />
 
@@ -131,9 +124,6 @@ onMounted(loadLlm)
 </template>
 
 <style scoped>
-.page-heading h1 {
-  margin-bottom: 0;
-}
 .platform-settings {
   padding: 0;
   overflow: hidden;

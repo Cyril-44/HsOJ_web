@@ -134,6 +134,13 @@ function goBack() {
 }
 
 const banks = ref<ProblemBank[]>([])
+const selectableBanks = computed(() =>
+  isNew.value
+    ? banks.value.filter((bank) => bank.isEnabled)
+    : problem.value
+      ? [problem.value.bank]
+      : [],
+)
 const types = ref<ProblemType[]>([])
 const problem = ref<ProblemEditorSnapshot | null>(null)
 usePageTitle(
@@ -573,8 +580,7 @@ async function loadReferenceData(session = editorSession) {
   referenceError.value = ''
   const jobs = [
     problemApi.banks().then((result) => {
-      if (session === editorSession)
-        banks.value = result.items.filter((item) => item.isEnabled)
+      if (session === editorSession) banks.value = result.items
     }),
     problemApi.types().then((result) => {
       if (session === editorSession)
@@ -607,8 +613,8 @@ async function load() {
       if (session !== editorSession) return
       slugValue.value = ''
       bankId.value =
-        banks.value.find((item) => item.isPrimary)?.id ??
-        banks.value[0]?.id ??
+        selectableBanks.value.find((item) => item.isPrimary)?.id ??
+        selectableBanks.value[0]?.id ??
         ''
       typeCode.value = types.value[0]?.code ?? 'traditional'
       const seed = createBranchDraft('Default')
@@ -1205,7 +1211,7 @@ onBeforeUnmount(() => {
                   {{ $t('problemEditor.fields.bank') }}
                   <select v-model="bankId" :disabled="!isNew">
                     <option
-                      v-for="bank in banks"
+                      v-for="bank in selectableBanks"
                       :key="bank.id"
                       :value="bank.id"
                     >

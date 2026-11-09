@@ -12,6 +12,7 @@ import { i18n } from '../shared/i18n'
 import { applyRouteTitle } from '../shared/navigation/usePageTitle'
 import { useAuthStore } from '../features/auth/stores/auth'
 import AppLayout from '../layouts/AppLayout.vue'
+import AdminLayout from '../layouts/AdminLayout.vue'
 import AdminPage from '../pages/AdminPage.vue'
 import AdminRecaptchaPage from '../pages/AdminRecaptchaPage.vue'
 import AdminPermissionsPage from '../pages/AdminPermissionsPage.vue'
@@ -154,40 +155,50 @@ const routes: RouteRecordRaw[] = [
       },
       {
         path: 'admin',
-        component: AdminPage,
+        component: AdminLayout,
         meta: { title: 'nav.admin', authRequired: true },
+        children: [
+          {
+            path: '',
+            component: AdminPage,
+            meta: { title: 'nav.admin', authRequired: true },
+          },
+          {
+            path: 'users',
+            component: AdminUsersPage,
+            meta: { title: 'adminUsers.title', authRequired: true },
+          },
+          {
+            path: 'recaptcha',
+            component: AdminRecaptchaPage,
+            meta: { title: 'adminRecaptcha.title', authRequired: true },
+          },
+          {
+            path: 'logs',
+            component: AdminLogsPage,
+            meta: { title: 'adminLogs.title', authRequired: true },
+          },
+          {
+            path: 'translate',
+            component: AdminTranslatePage,
+            meta: { title: 'adminTranslate.title', authRequired: true },
+          },
+          {
+            path: 'problems/trash',
+            component: AdminTrashPage,
+            meta: { title: 'trash.title', authRequired: true },
+          },
+          {
+            path: 'problem-banks',
+            component: () => import('../pages/AdminProblemBanksPage.vue'),
+            meta: { title: 'adminBanks.title', authRequired: true },
+          },
+        ],
       },
       {
         // 用户管理与权限管理已合并到 /admin/users；旧地址重定向。
         path: 'admin/permissions',
         redirect: '/admin/users',
-      },
-      {
-        path: 'admin/users',
-        component: AdminUsersPage,
-        meta: { title: 'adminUsers.title', authRequired: true },
-      },
-      {
-        path: 'admin/recaptcha',
-        component: AdminRecaptchaPage,
-        meta: { title: 'adminRecaptcha.title', authRequired: true },
-      },
-      // 题目回收站：已删除题目一览与恢复（管理员）。
-      {
-        path: 'admin/logs',
-        component: AdminLogsPage,
-        meta: { title: 'adminLogs.title', authRequired: true },
-      },
-      // 翻译队列：实时排队/执行中的 LLM 翻译任务（管理员）。
-      {
-        path: 'admin/translate',
-        component: AdminTranslatePage,
-        meta: { title: 'adminTranslate.title', authRequired: true },
-      },
-      {
-        path: 'admin/problems/trash',
-        component: AdminTrashPage,
-        meta: { title: 'trash.title', authRequired: true },
       },
       // 个人中心内容仅本人可见；访客主页只显示公开资料。
       {

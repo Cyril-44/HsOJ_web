@@ -23,6 +23,7 @@ export function recaptchaPolicy(path: string, method: string): string | null {
   }
   if (/^\/posts\/[^/]+\/comments(?:\/|$)/.test(path)) return 'comment_publish'
   if (path.startsWith('/teams/join')) return 'team_join'
+  if (path === '/problem-banks' && verb === 'post') return 'problem_write'
   const actions: Record<string, string> = {
     admin: 'admin',
     files: 'file_write',
