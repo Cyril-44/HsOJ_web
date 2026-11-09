@@ -477,7 +477,7 @@ textarea {
   background: transparent;
   line-height: 1.6;
 }
-.markdown-body code.hljs {
+.markdown-body pre > code[class*='language-'] {
   color: #24292f;
   background: #ffffff;
 }
@@ -507,7 +507,7 @@ textarea {
 .markdown-body .hljs-type {
   color: #8250df;
 }
-:root[data-theme='dark'] .markdown-body code.hljs {
+:root[data-theme='dark'] .markdown-body pre > code[class*='language-'] {
   color: #e6edf3;
   background: #0d1117;
 }

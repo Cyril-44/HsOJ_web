@@ -135,8 +135,14 @@ function handlePreviewHtml(html: string) {
   min-width: 0;
 }
 
-:global(:root[data-theme='dark'] .md-editor-preview pre code.hljs),
-:global(:root[data-theme='dark'] .md-editor-preview code.hljs) {
+:global(:root[data-theme='light'] .markdown-editor-shell .md-editor-preview pre code[class*='language-']),
+:global(:root[data-theme='light'] .markdown-editor-shell .md-editor-preview code[class*='language-']) {
+  background: #fafafa;
+  color: #383a42;
+}
+
+:global(:root[data-theme='dark'] .markdown-editor-shell .md-editor-preview pre code[class*='language-']),
+:global(:root[data-theme='dark'] .markdown-editor-shell .md-editor-preview code[class*='language-']) {
   background: #282c34;
   color: #abb2bf;
 }
