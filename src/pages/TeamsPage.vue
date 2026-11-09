@@ -11,6 +11,7 @@ import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
+import AvatarImage from '../features/file/AvatarImage.vue'
 
 /** 团队目录：服务端执行名称/简介搜索、成员范围筛选与分页。 */
 
@@ -138,18 +139,9 @@ onMounted(loadTeams)
         class="team-card"
         @click="router.push(`/team/${team.id}/home`)"
       >
-        <img
-          v-if="team.iconUrl"
-          class="team-card-icon"
-          :src="team.iconUrl"
-          :alt="team.name"
-        >
-        <span
-          v-else
-          class="team-card-icon team-card-icon--fallback"
-        >{{
-          initials(team.name)
-        }}</span>
+        <AvatarImage :source="team.iconUrl" :label="team.name" class="team-card-icon">
+          <span class="team-card-icon team-card-icon--fallback">{{ initials(team.name) }}</span>
+        </AvatarImage>
         <span class="team-card-main">
           <span class="team-card-name">
             {{ team.name }}

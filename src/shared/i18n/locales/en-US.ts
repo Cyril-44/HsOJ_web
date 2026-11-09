@@ -1,4 +1,29 @@
 export default {
+  profileImage: {
+    source: 'Image source',
+    urlMode: 'External URL',
+    uploadMode: 'Upload image',
+    clear: 'Clear',
+    choose: 'Choose image',
+    uploading: 'Uploading…',
+    uploaded: 'Uploaded; takes effect when saved',
+    progress: 'Image upload progress',
+    invalidFile: 'Choose a supported image no larger than 10 MiB.',
+    invalidImage: 'Your browser could not decode this image.',
+    invalidUrl: 'Enter an HTTP or HTTPS image URL, or upload an image.',
+    uploadFailed: 'Image upload failed.',
+  },
+  backgroundImage: {
+    title: 'Page background image',
+    hint: 'Choose an image up to 10 MiB. It is used as the background in this account’s browser.',
+    choose: 'Add / replace',
+    remove: 'Remove background',
+    loading: 'Uploading…',
+    invalidType: 'Choose a file with a supported image type.',
+    tooLarge: 'The image must be 10 MiB or smaller.',
+    invalidImage: 'Your browser could not decode this image.',
+    uploadFailed: 'Background image upload failed.',
+  },
   recaptcha: {
     attributionPrefix: 'This site is protected by reCAPTCHA. The Google',
     privacyPolicy: 'Privacy Policy',
@@ -21,6 +46,7 @@ export default {
     batchPosition: 'Batch {index} of {count}',
     received: '{bytes} received of {total}',
     receivedUnknown: '{bytes} received',
+    fileList: '{count} files',
   },
   contentHistory: {
     current: 'Current',

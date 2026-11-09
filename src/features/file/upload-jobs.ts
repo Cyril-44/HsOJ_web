@@ -14,6 +14,7 @@ export type UploadJobProgress = {
 export type UploadJobState = UploadJobProgress & {
   id: string
   label: string
+  fileNames?: string[]
   account: string
   status: 'waiting' | 'running' | 'error' | 'completed'
   error?: string
@@ -24,6 +25,7 @@ export function uploadAccountKey(userId: string | undefined) {
 type UploadJob = {
   id: string
   label: string
+  fileNames?: string[]
   account: string
   run: (
     progress: (value: UploadJobProgress) => void,
@@ -98,6 +100,7 @@ export const uploadQueue = {
     items.value.push({
       id: job.id,
       label: job.label,
+      fileNames: job.fileNames ? [...job.fileNames] : undefined,
       account: job.account,
       status: 'waiting',
       phase: 'waiting',
