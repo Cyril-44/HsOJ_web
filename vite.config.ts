@@ -6,7 +6,6 @@ export default defineConfig(({ command, mode }) => {
   const fileEnv = loadEnv(mode, process.cwd(), 'VITE_')
   const env = (key: string) => process.env[key] ?? fileEnv[key]
   const cdn = command === 'build' && env('VITE_ASSET_MODE') === 'cdn'
-  const enableZstatic = env('VITE_ENABLE_ZSTATIC_CDN') === 'true'
   return {
     plugins: [
       vue({
@@ -16,7 +15,7 @@ export default defineConfig(({ command, mode }) => {
           },
         },
       }),
-      pdfAssets({ cdn, enableZstatic }),
+      pdfAssets({ cdn }),
     ],
     build: {
       // 拆分后的 vendor 家族块（编辑器/markdown/naive-ui）在 700K 量级且

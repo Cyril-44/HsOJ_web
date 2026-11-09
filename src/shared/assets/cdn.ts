@@ -6,22 +6,18 @@ const storageKey = 'hsoj.asset-cdn-provider'
 const providers: CdnProvider[] = ['cdnjs', 'jsdelivr', 'unpkg', 'zstatic']
 const cdnMode =
   import.meta.env.PROD && import.meta.env.VITE_ASSET_MODE === 'cdn'
-const zstaticEnabled = import.meta.env.VITE_ENABLE_ZSTATIC_CDN === 'true'
 
 function isProvider(value: string | null): value is CdnProvider {
   return value !== null && providers.includes(value as CdnProvider)
 }
 
 function readStoredProvider(): CdnProvider | undefined {
-  if (!cdnMode || typeof localStorage === 'undefined') return undefined
+  if (!cdnMode) return undefined
   try {
+    if (typeof localStorage === 'undefined') return undefined
     const stored = localStorage.getItem(storageKey)
     if (!isProvider(stored)) {
       if (stored !== null) localStorage.removeItem(storageKey)
-      return undefined
-    }
-    if (stored === 'zstatic' && !zstaticEnabled) {
-      localStorage.removeItem(storageKey)
       return undefined
     }
     return stored
@@ -30,7 +26,9 @@ function readStoredProvider(): CdnProvider | undefined {
   }
 }
 
-const selectedProvider = ref<CdnProvider | undefined>(readStoredProvider())
+const selectedProvider = ref<CdnProvider | undefined>(
+  cdnMode ? (readStoredProvider() ?? 'cdnjs') : undefined,
+)
 
 export const cdnProvider = readonly(
   computed(() => (cdnMode ? selectedProvider.value : undefined)),
@@ -44,12 +42,8 @@ export function isAssetCdnSelectionEnabled(): boolean {
   return cdnMode
 }
 
-export function isZstaticCdnEnabled(): boolean {
-  return zstaticEnabled
-}
-
 export function selectAssetCdn(provider: CdnProvider): void {
-  if (!cdnMode || (provider === 'zstatic' && !zstaticEnabled)) return
+  if (!cdnMode) return
   selectedProvider.value = provider
   try {
     localStorage.setItem(storageKey, provider)

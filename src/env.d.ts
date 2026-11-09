@@ -4,7 +4,6 @@ interface ImportMetaEnv {
   readonly VITE_API_BASE_URL?: string
   readonly VITE_USE_MOCK?: string
   readonly VITE_ASSET_MODE?: string
-  readonly VITE_ENABLE_ZSTATIC_CDN?: string
   readonly VITE_HITOKOTO_API_URL?: string
   readonly VITE_HITOKOTO_ENABLED?: string
   /** reCAPTCHA v3 站点密钥（代码提交、发帖等隐式验证）。 */

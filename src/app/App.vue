@@ -12,7 +12,6 @@ import { isRecaptchaV3Configured } from '../shared/domain/useRecaptcha'
 import {
   cdnProvider,
   isAssetCdnSelectionEnabled,
-  isZstaticCdnEnabled,
   selectAssetCdn,
   type CdnProvider,
 } from '../shared/assets/cdn'
@@ -41,14 +40,13 @@ const auth = useAuthStore()
 const { t } = useI18n()
 const showRecaptchaAttribution = isRecaptchaV3Configured()
 const showCdnSelector = isAssetCdnSelectionEnabled()
-const zstaticEnabled = isZstaticCdnEnabled()
 const cdnOptions: { value: CdnProvider; label: string }[] = [
   { value: 'cdnjs', label: 'CDNJS' },
   { value: 'jsdelivr', label: 'jsDelivr' },
   { value: 'unpkg', label: 'Unpkg' },
   {
     value: 'zstatic',
-    label: 'Zstatic · China route · ICP filing required',
+    label: 'ZStatic · China route',
   },
 ]
 function onCdnSelection(event: Event) {
@@ -71,7 +69,7 @@ watch(
     <UploadQueuePanel />
     <RouterView v-slot="{ Component, route }">
       <div
-        v-if="showCdnSelector && (!cdnProvider || !route.meta.ideWorkspace)"
+        v-if="showCdnSelector && !route.meta.ideWorkspace"
         class="asset-cdn-shell"
         aria-label="Asset CDN selection"
       >
@@ -82,58 +80,38 @@ watch(
           @change="onCdnSelection"
         >
           <option
-            value=""
-            disabled
-          >Choose a provider</option>
-          <option
             v-for="option in cdnOptions"
             :key="option.value"
             :value="option.value"
-            :disabled="option.value === 'zstatic' && !zstaticEnabled"
           >
             {{ option.label }}
           </option>
         </select>
       </div>
-      <div
-        v-if="showCdnSelector && !cdnProvider"
-        class="asset-cdn-required"
+      <Transition name="ide-workspace" appear>
+        <component :is="Component" v-if="route.meta.ideWorkspace" />
+      </Transition>
+      <component :is="Component" v-if="!route.meta.ideWorkspace" />
+      <footer
+        v-if="showRecaptchaAttribution && !route.meta.ideWorkspace"
+        class="recaptcha-attribution"
       >
-        Choose an asset CDN to continue.
-      </div>
-      <template v-if="!showCdnSelector || cdnProvider">
-        <Transition
-          name="ide-workspace"
-          appear
+        {{ t('recaptcha.attributionPrefix') }}
+        <a
+          href="https://policies.google.com/privacy"
+          target="_blank"
+          rel="noopener noreferrer"
+          >{{ t('recaptcha.privacyPolicy') }}</a
         >
-          <component
-            :is="Component"
-            v-if="route.meta.ideWorkspace"
-          />
-        </Transition>
-        <component
-          :is="Component"
-          v-if="!route.meta.ideWorkspace"
-        />
-        <footer
-          v-if="showRecaptchaAttribution && !route.meta.ideWorkspace"
-          class="recaptcha-attribution"
+        {{ t('recaptcha.attributionAnd') }}
+        <a
+          href="https://policies.google.com/terms"
+          target="_blank"
+          rel="noopener noreferrer"
+          >{{ t('recaptcha.termsOfService') }}</a
         >
-          {{ t('recaptcha.attributionPrefix') }}
-          <a
-            href="https://policies.google.com/privacy"
-            target="_blank"
-            rel="noopener noreferrer"
-          >{{ t('recaptcha.privacyPolicy') }}</a>
-          {{ t('recaptcha.attributionAnd') }}
-          <a
-            href="https://policies.google.com/terms"
-            target="_blank"
-            rel="noopener noreferrer"
-          >{{ t('recaptcha.termsOfService') }}</a>
-          {{ t('recaptcha.attributionSuffix') }}
-        </footer>
-      </template>
+        {{ t('recaptcha.attributionSuffix') }}
+      </footer>
     </RouterView>
   </NConfigProvider>
 </template>
@@ -157,10 +135,5 @@ watch(
   background: var(--surface);
   color: var(--text);
   font: inherit;
-}
-
-.asset-cdn-required {
-  padding: 3rem 1rem;
-  text-align: center;
 }
 </style>
