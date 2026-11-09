@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { teamApi } from '../features/team/api'
 import type { TeamProfile } from '../features/team/types'
 import { useDomain } from '../shared/domain/useDomain'
@@ -10,12 +11,16 @@ import { getApiErrorMessage } from '../shared/api/http'
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
 import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
 import TeamJoin from '../features/social/TeamJoin.vue'
+import AvatarSourceField from '../features/file/AvatarSourceField.vue'
+import AvatarImage from '../features/file/AvatarImage.vue'
+import { isAvatarSourceValid } from '../features/file/avatar-source'
 
 /**
  * 团队主页：档案（图标/名称/签名/加入策略）、我的角色、快捷入口。
  * 档案编辑（owner/super_admin）走 PATCH /teams/{id}（designed 契约）。
  */
 const { domainId, profile, role } = useDomain()
+const { t } = useI18n()
 const domainStore = useDomainStore()
 
 const isEditing = ref(false)
@@ -23,6 +28,7 @@ const editName = ref('')
 const editDescription = ref('')
 const editIconUrl = ref('')
 const isSaving = ref(false)
+const iconUploading = ref(false)
 const errorMessage = useNotificationMessage('error')
 const actionMessage = useNotificationMessage('success', true)
 const memberCount = ref<number | null>(null)
@@ -37,6 +43,7 @@ const shown = computed<TeamProfile | undefined>(
 const canEditProfile = computed(
   () => role.value === 'owner' || role.value === 'super_admin',
 )
+watch(domainId, () => { iconUploading.value = false })
 
 async function loadCount() {
   try {
@@ -56,6 +63,10 @@ function beginEdit() {
 }
 
 async function saveProfile() {
+  if (iconUploading.value || !isAvatarSourceValid(editIconUrl.value.trim())) {
+    if (!iconUploading.value) errorMessage.value = t('profileImage.invalidUrl')
+    return
+  }
   isSaving.value = true
   errorMessage.value = ''
   actionMessage.value = ''
@@ -63,7 +74,7 @@ async function saveProfile() {
     const updated = await teamApi.updateProfile(domainId.value, {
       name: editName.value.trim() || undefined,
       description: editDescription.value.trim(),
-      iconUrl: editIconUrl.value.trim() || undefined,
+      iconUrl: editIconUrl.value.trim(),
     })
     domainStore.putProfile(updated)
     isEditing.value = false
@@ -82,16 +93,9 @@ onMounted(loadCount)
   <section class="page team-home">
     <div class="card team-home-card">
       <div class="team-home-head">
-        <img
-          v-if="shown?.iconUrl"
-          class="team-home-icon"
-          :src="shown.iconUrl"
-          :alt="shown.name"
-        >
-        <span
-          v-else
-          class="team-home-icon team-home-icon--fallback"
-        >{{ (shown?.name ?? 'T').slice(0, 1).toUpperCase() }}</span>
+        <AvatarImage :source="shown?.iconUrl" :label="shown?.name" class="team-home-icon">
+          <span class="team-home-icon team-home-icon--fallback">{{ (shown?.name ?? 'T').slice(0, 1).toUpperCase() }}</span>
+        </AvatarImage>
         <div class="team-home-meta">
           <h1>{{ shown?.name ?? domainId }}</h1>
           <p class="team-home-facts">
@@ -146,19 +150,15 @@ onMounted(loadCount)
           </div>
           <MarkdownEditor v-model="editDescription" />
         </div>
-        <label>
-          {{ $t('team.iconUrl') }}
-          <input
-            v-model="editIconUrl"
-            type="url"
-            placeholder="https://…"
-          >
-        </label>
+        <div class="team-icon-source">
+          <span>{{ $t('team.iconUrl') }}</span>
+          <AvatarSourceField :key="domainId" v-model="editIconUrl" :input-label="$t('team.iconUrl')" :disabled="isSaving" @uploading="iconUploading = $event" />
+        </div>
         <div class="button-row">
           <button
             class="primary"
             type="submit"
-            :disabled="isSaving"
+            :disabled="isSaving || iconUploading"
           >
             {{ $t('common.save') }}
           </button>
@@ -249,6 +249,13 @@ onMounted(loadCount)
 }
 
 .team-home-edit label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.team-icon-source {
   display: flex;
   flex-direction: column;
   gap: 4px;

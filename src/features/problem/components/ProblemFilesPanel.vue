@@ -318,6 +318,13 @@ function enqueueProblemFiles(
   return uploadQueue.enqueue({
     id: uploadId,
     label,
+    ...(task.kind === 'files'
+      ? {
+          fileNames: task.files.map(({ file, dir }) =>
+            [dir, file.name].filter(Boolean).join('/'),
+          ),
+        }
+      : {}),
     account: capturedAccount,
     run: async (progress, signal) => {
       const entries: ProblemFileEntry[] = []

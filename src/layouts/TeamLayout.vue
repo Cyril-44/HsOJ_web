@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useDomain } from '../shared/domain/useDomain'
 import { useDomainStore } from '../shared/domain/stores/domain'
 import { roleLabelKey } from '../shared/domain/role-catalog'
+import AvatarImage from '../features/file/AvatarImage.vue'
 
 /**
  * 团队域布局：`/team/:teamUuid/*` 专属外壳。
@@ -50,16 +51,9 @@ const teamName = computed(() => shownProfile.value?.name ?? teamUuid.value ?? ''
         </RouterLink>
       </nav>
       <div class="team-identity">
-        <img
-          v-if="shownProfile?.iconUrl"
-          class="team-identity-icon"
-          :src="shownProfile.iconUrl"
-          :alt="teamName"
-        >
-        <span
-          v-else
-          class="team-identity-icon team-identity-icon--fallback"
-        >{{ initials(teamName) }}</span>
+        <AvatarImage :key="teamUuid" :source="shownProfile?.iconUrl" :label="teamName" class="team-identity-icon">
+          <span class="team-identity-icon team-identity-icon--fallback">{{ initials(teamName) }}</span>
+        </AvatarImage>
         <span class="team-identity-text">
           <strong class="team-identity-name">{{ teamName }}</strong>
           <span class="team-identity-signature">

@@ -272,9 +272,7 @@ function resetUpload() {
   uploadError.value = ''
 }
 
-function addUploadFiles(event: Event) {
-  const input = event.target as HTMLInputElement
-  const incoming = [...(input.files ?? [])]
+function mergeUploadFiles(incoming: File[]) {
   const seen = new Set(
     uploadFiles.value.map((file) => file.webkitRelativePath || file.name),
   )
@@ -284,6 +282,11 @@ function addUploadFiles(event: Event) {
     seen.add(path)
   }
   uploadFiles.value = [...uploadFiles.value]
+}
+
+function addUploadFiles(event: Event) {
+  const input = event.target as HTMLInputElement
+  mergeUploadFiles([...(input.files ?? [])])
   input.value = ''
 }
 
@@ -333,6 +336,9 @@ async function submitUpload() {
   resetUpload()
   backgroundUploads.enqueue({
     id: uploadId,
+    ...(mode === 'direct'
+      ? { fileNames: files.map(({ relativePath }) => relativePath) }
+      : {}),
     label:
       mode === 'direct'
         ? `${files
@@ -438,7 +444,7 @@ function handleUploadDrop(event: DragEvent) {
   if (working.value) return
   const files = [...(event.dataTransfer?.files ?? [])]
   if (files.length === 0) return
-  uploadFiles.value = files
+  mergeUploadFiles(files)
   uploadMode.value = 'direct'
   uploadPopoverOpen.value = true
   uploadError.value = ''
@@ -1157,7 +1163,9 @@ onBeforeUnmount(() => {
                     v-for="(file, index) in uploadFiles"
                     :key="`${file.name}:${index}`"
                   >
-                    <span>{{ file.webkitRelativePath || file.name }}</span>
+                    <span :title="file.webkitRelativePath || file.name">{{
+                      file.webkitRelativePath || file.name
+                    }}</span>
                     <small>{{ (file.size / 1024).toFixed(1) }} KiB</small>
                     <button
                       type="button"
@@ -1939,18 +1947,23 @@ onBeforeUnmount(() => {
   overflow: auto;
 }
 .drive-upload-queue li {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 8px;
   align-items: center;
+  min-width: 0;
   padding: 4px 0;
   border-bottom: 1px solid var(--border);
 }
 .drive-upload-queue li span {
-  flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .drive-upload-queue button {
+  flex: none;
+  padding: 2px 6px;
   border: 0;
   background: transparent;
   color: var(--text-muted);

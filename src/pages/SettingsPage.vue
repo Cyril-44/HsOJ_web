@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { authApi } from '../features/auth/api'
 import { useAuthStore } from '../features/auth/stores/auth'
@@ -13,6 +13,9 @@ import {
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import type { Locale } from '../shared/i18n/types'
 import { useLocale } from '../shared/i18n/useLocale'
+import AvatarSourceField from '../features/file/AvatarSourceField.vue'
+import BackgroundImagePreference from '../features/file/BackgroundImagePreference.vue'
+import { isAvatarSourceValid } from '../features/file/avatar-source'
 
 type SettingsAction = 'profile' | 'preferences' | 'email' | 'password'
 type ProfileField = 'displayName' | 'bio' | 'signature' | 'avatarUrl'
@@ -25,6 +28,7 @@ const displayName = ref('')
 const bio = ref('')
 const signature = ref('')
 const avatarUrl = ref('')
+const avatarUploading = ref(false)
 const defaultCodeOpen = ref(false)
 const emailCurrentPassword = ref('')
 const passwordCurrentPassword = ref('')
@@ -103,6 +107,8 @@ function markProfileEdited(field: ProfileField) {
   editedProfileFields.add(field)
 }
 
+watch(() => auth.user?.id, () => { avatarUploading.value = false })
+
 async function run(
   action: SettingsAction,
   work: () => Promise<void>,
@@ -127,6 +133,7 @@ function automaticSaveReason() {
 
 function saveProfile(reason: string) {
   if (!isProfileLoaded.value || isProfileLoading.value) return
+  if (avatarUploading.value) return
   actionMessage.value = ''
   errorMessage.value = ''
   if (!displayName.value.trim()) {
@@ -135,6 +142,10 @@ function saveProfile(reason: string) {
     return
   }
   if (!profileForm.value?.reportValidity()) return
+  if (!isAvatarSourceValid(avatarUrl.value)) {
+    errorMessage.value = t('profileImage.invalidUrl')
+    return
+  }
   void run(
     'profile',
     async () => {
@@ -263,16 +274,17 @@ onMounted(loadSettings)
               @input="markProfileEdited('displayName')"
             />
           </label>
-          <label>
-            {{ $t('settings.avatarUrl') }}
-            <input
+          <div class="span-2 avatar-source-label">
+            <span>{{ $t('settings.avatarUrl') }}</span>
+            <AvatarSourceField
+              :key="auth.user?.id ?? 'profile'"
               v-model="avatarUrl"
-              type="url"
-              maxlength="2048"
-              placeholder="https://…"
-              @input="markProfileEdited('avatarUrl')"
+              :input-label="$t('settings.avatarUrl')"
+              :disabled="busyAction !== null"
+              @uploading="avatarUploading = $event"
+              @update:model-value="markProfileEdited('avatarUrl')"
             />
-          </label>
+          </div>
           <label class="span-2">
             {{ $t('settings.bio') }}
             <textarea
@@ -306,7 +318,7 @@ onMounted(loadSettings)
           :auto-reason="automaticSaveReason()"
           button-class="primary"
           :disabled="
-            busyAction !== null || isProfileLoading || !isProfileLoaded
+            busyAction !== null || avatarUploading || isProfileLoading || !isProfileLoaded
           "
           @run="saveProfile"
         />
@@ -330,6 +342,7 @@ onMounted(loadSettings)
           <input v-model="defaultCodeOpen" type="checkbox" />
           {{ $t('settings.defaultCodeOpen') }}
         </label>
+        <BackgroundImagePreference :user-id="auth.user?.id" />
         <button
           class="primary settings-submit"
           type="submit"

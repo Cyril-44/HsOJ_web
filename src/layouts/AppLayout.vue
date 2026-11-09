@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   NDropdown,
@@ -13,6 +13,11 @@ import IconButton from '../shared/components/IconButton.vue'
 import { useNavigation } from '../shared/navigation/useNavigation'
 import { useBreadcrumbs } from '../shared/navigation/useBreadcrumbs'
 import { useTheme } from '../shared/theme/useTheme'
+import {
+  loadPersonalBackground,
+  usePersonalBackground,
+} from '../features/file/personal-background'
+import { resourceGeneration } from '../shared/files/resources'
 
 interface NavItem {
   label: string
@@ -57,6 +62,24 @@ const accountMenuShow = ref(false)
 const { mode, drawerOpen, setMode, toggleDrawer } = useNavigation()
 const breadcrumbs = useBreadcrumbs()
 const { isDark, cycleTheme } = useTheme()
+const personalBackground = usePersonalBackground()
+const shellBackgroundStyle = computed(() => {
+  const tint = isDark.value
+    ? 'rgba(0, 0, 0, 0.22)'
+    : 'rgba(255, 255, 255, 0.18)'
+  return {
+    backgroundImage: personalBackground.value
+      ? `linear-gradient(${tint}, ${tint}), url("${personalBackground.value}")`
+      : undefined,
+  }
+})
+
+watch(
+  () => `${auth.user?.id ?? ''}:${resourceGeneration.value}`,
+  () => void loadPersonalBackground(auth.user?.id ?? ''),
+  { immediate: true, flush: 'sync' },
+)
+onUnmounted(() => void loadPersonalBackground(''))
 
 const accountMenuProps: DropdownMenuProps = () => ({ role: 'menu' })
 
@@ -153,6 +176,7 @@ async function logout() {
 <template>
   <div
     class="app-shell"
+    :style="shellBackgroundStyle"
     :class="[
       `navigation-${mode}`,
       `side-submode-${sideSubMode}`,
@@ -656,6 +680,9 @@ async function logout() {
   min-height: 100vh;
   display: block;
   background-color: var(--color-bg-main);
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
   color: var(--color-text-primary);
   transition:
     background-color 0.2s ease,

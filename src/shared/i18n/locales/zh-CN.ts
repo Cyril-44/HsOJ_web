@@ -1,4 +1,29 @@
 export default {
+  profileImage: {
+    source: '图片来源',
+    urlMode: '外部链接',
+    uploadMode: '上传图片',
+    clear: '清除',
+    choose: '选择图片',
+    uploading: '正在上传…',
+    uploaded: '已上传；保存后生效',
+    progress: '图片上传进度',
+    invalidFile: '请选择支持的图片文件，且文件不得超过 10 MiB。',
+    invalidImage: '浏览器无法解码此图片。',
+    invalidUrl: '请输入 HTTP 或 HTTPS 图片链接，或上传图片。',
+    uploadFailed: '图片上传失败。',
+  },
+  backgroundImage: {
+    title: '页面背景图',
+    hint: '选择不超过 10 MiB 的图片；图片仅用于当前账户的浏览器背景。',
+    choose: '添加 / 更换',
+    remove: '移除背景',
+    loading: '正在上传…',
+    invalidType: '请选择浏览器支持的图片类型。',
+    tooLarge: '图片不得超过 10 MiB。',
+    invalidImage: '浏览器无法解码此图片。',
+    uploadFailed: '背景图片上传失败。',
+  },
   recaptcha: {
     attributionPrefix: '本网站受 reCAPTCHA 保护，Google',
     privacyPolicy: '隐私权政策',
@@ -21,6 +46,7 @@ export default {
     batchPosition: '批次 {index} / {count}',
     received: '已接收 {bytes} / {total}',
     receivedUnknown: '已接收 {bytes}',
+    fileList: '{count} 个文件',
   },
   contentHistory: {
     current: '当前版本',
