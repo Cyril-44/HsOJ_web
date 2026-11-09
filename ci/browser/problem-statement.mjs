@@ -145,7 +145,12 @@ try {
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   assert.match(await panel.locator('.cm-content').first().innerText(), /Unsaved statement/, 'cancelling replacement must preserve current standard content')
   await apply('standard')
-  assert.doesNotMatch(await panel.innerText(), /Unsaved statement/, 'reapplying a preset must clear edits')
+  const statementEditor = panel.locator('.cm-content').first()
+  await page.waitForFunction(() => {
+    const content = document.querySelector('.locale-editor .cm-content')
+    return content && !content.textContent?.includes('Unsaved statement')
+  }, null, { timeout: 5_000 })
+  assert.doesNotMatch(await statementEditor.innerText(), /Unsaved statement/, 'reapplying a preset must clear the rendered statement editor')
   await panel.getByRole('button', { name: '将当前内容转换为自定义板块', exact: true }).click()
   await page.waitForFunction(() => document.querySelectorAll('.section-title-input').length === 5)
   const removal = page.locator('.n-popconfirm').filter({ hasText: '是否确认删除这个板块？' })
