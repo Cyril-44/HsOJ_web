@@ -204,18 +204,6 @@ watch(id, (resource) => {
             button-class="management-button danger-action"
             @run="retract"
           />
-          <template v-if="contest.permissions?.assignPermissions">
-            <RouterLink
-              class="management-button"
-              :to="domainPath(`/contests/${contest.id}/edit?tab=access`)"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>{{ $t('contest.access.title') }}
-            </RouterLink>
-          </template>
         </div>
       </header>
       <ContestSchedule
