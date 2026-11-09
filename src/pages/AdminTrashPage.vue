@@ -112,7 +112,7 @@ async function restore(item: TrashEntry, reason: string) {
 watch(keyword, () => {
   window.clearTimeout(debounceTimer)
   debounceTimer = window.setTimeout(() => void load(1), 300)
-})
+}, { flush: 'sync' })
 onMounted(() => {
   if (isAdmin.value) void load(1)
 })

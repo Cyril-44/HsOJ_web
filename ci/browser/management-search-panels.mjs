@@ -76,7 +76,8 @@ const teamDirectoryUsers = [
   })),
 ]
 const deletedProblems = Array.from({ length: 55 }, (_, index) => ({
-  slug: index === 0 ? 'needle-problem' : `deleted-problem-${index}`,
+  type: 'problems',
+  id: index === 0 ? 'needle-problem' : `deleted-problem-${index}`,
   title: index === 0 ? 'Needle problem title' : `Deleted problem ${index}`,
   deletedAt: now,
   reason: 'Search fixture',
@@ -255,15 +256,19 @@ try {
         page,
         pageSize,
       }
-    } else if (path === '/admin/problems/trash' && method === 'GET') {
+    } else if (path === '/admin/trash' && method === 'GET') {
       const q = url.searchParams.get('q') || ''
+      const type = url.searchParams.get('type')
       const page = Number(url.searchParams.get('page') || 1)
-      const pageSize = Number(url.searchParams.get('pageSize') || 50)
-      recordRead({ path, q, page, pageSize })
+      const pageSize = Number(url.searchParams.get('pageSize') || 20)
+      recordRead({ path, type, q, page, pageSize })
       const filtered = deletedProblems.filter(
         (item) =>
-          !q ||
-          `${item.slug} ${item.title}`.toLowerCase().includes(q.toLowerCase()),
+          item.type === type &&
+          (!q ||
+            `${item.id} ${item.title}`
+              .toLowerCase()
+              .includes(q.toLowerCase())),
       )
       data = {
         items: filtered.slice((page - 1) * pageSize, page * pageSize),
@@ -557,13 +562,19 @@ try {
     .click()
   await waitForRead(
     trashPageTwoStart,
-    (read) => read.path === '/admin/problems/trash' && read.page === 2,
+    (read) =>
+      read.path === '/admin/trash' &&
+      read.type === 'problems' &&
+      read.page === 2,
   )
   const trashSearchStart = reads.length
   await fillAndSubmit(trashPanel.getByRole('searchbox'), 'needle')
   await waitForSingleQuery(
     trashSearchStart,
-    (read) => read.path === '/admin/problems/trash' && read.q === 'needle',
+    (read) =>
+      read.path === '/admin/trash' &&
+      read.type === 'problems' &&
+      read.q === 'needle',
   )
   assert.equal(reads.at(-1).page, 1)
 
