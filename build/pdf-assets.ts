@@ -8,10 +8,7 @@ const providers = ['cdnjs', 'jsdelivr', 'unpkg', 'zstatic'] as const
 type Provider = (typeof providers)[number]
 
 /** Serves the official viewer and its matching runtime in dev and production. */
-export function pdfAssets(options: {
-  cdn: boolean
-  enableZstatic: boolean
-}): Plugin {
+export function pdfAssets(options: { cdn: boolean }): Plugin {
   const root = dirname(
     fileURLToPath(import.meta.resolve('pdfjs-dist/package.json')),
   )
@@ -44,7 +41,6 @@ export function pdfAssets(options: {
     >
   > = {}
   for (const provider of options.cdn ? providers : []) {
-    if (provider === 'zstatic' && !options.enableZstatic) continue
     const origin = origins[provider]
     if (!origin) continue
     const path =

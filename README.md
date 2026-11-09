@@ -45,7 +45,6 @@ VITE_USE_MOCK=true
 - `VITE_API_BASE_URL`：Go API 的 origin，默认 `http://localhost:8080`。当前 OpenAPI 服务挂在 origin 根路径；如部署在 `/api/v1` 反向代理后，可显式配置完整前缀。
 - `VITE_USE_MOCK`：Mock 开关预留。当前页面按 `openapi.yaml` 直接请求 Go API；演示数据保留在 `src/mocks` 供后续本地适配器使用。
 - `VITE_ASSET_MODE`：`local` 将静态资源随站点部署，适合离线或内网生产；`cdn` 允许访客从公共 CDN 加载资源。开发环境始终使用本地资源。生产 Cloudflare Pages 配置选择 `cdn`；Nginx 部署默认 `local`，也可通过调用环境变量覆盖。
-- `VITE_ENABLE_ZSTATIC_CDN`：仅在运营方已完成 ICP 备案时显式设为 `true`，才会开放 Zstatic 中国大陆 CDN 路由。
 - `VITE_HITOKOTO_ENABLED`：设为 `false` 时首页不渲染一言卡片，也不会发起一言请求；默认启用。
 - `VITE_HITOKOTO_API_URL`：首页一言地址，默认 `https://v1.hitokoto.cn/`，可放入 `.env.local` 或 `.env.production`，修改后重新构建。接口需支持 CORS，返回 `{ hitokoto, from, from_who }` JSON；已有查询参数会保留，输出格式固定为 JSON。浏览器直接请求，省略凭据与来源页面，不走站点 API 或 CAPTCHA。参见[一言官方示例](https://developer.hitokoto.cn/sentence/demo.html)。
 - 不要把 MinIO 密钥放入前端。文件通过后端鉴权接口上传、下载，不直连 MinIO。
