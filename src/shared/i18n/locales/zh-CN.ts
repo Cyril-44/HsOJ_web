@@ -445,7 +445,6 @@ export default {
       restoreHint:
         '将恢复邀请 #{revision} 的密码、启用状态和到期时间，并追加新修订。确认恢复？',
       owner: '比赛主体',
-      title: '权限与邀请',
       invitations: '邀请参赛',
       saved: '邀请已保存',
       inviteHint:

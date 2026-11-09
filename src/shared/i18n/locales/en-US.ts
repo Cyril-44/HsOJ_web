@@ -463,7 +463,6 @@ export default {
       restoreHint:
         'Restore password, availability and expiry from invitation revision #{revision} as a new revision?',
       owner: 'Contest owner',
-      title: 'Access & invitations',
       invitations: 'Contest invitations',
       saved: 'Invitation saved',
       inviteHint:
