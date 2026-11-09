@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   activeDraft,
+  applyStatementPreset,
   availableContents,
   convertToSections,
   createBranchDraft,
@@ -94,6 +95,50 @@ describe('statement contract', () => {
       ).toEqual(saved)
     },
   )
+  it('applies standard, Markdown, and PDF presets to the selected branch draft', () => {
+    const draft = createBranchDraft('Default-中文', mixed)
+    draft.mode = 'custom'
+    draft.drafts.custom = {
+      branch: draft.branch,
+      language: draft.language,
+      title: draft.title,
+      statementMode: 'custom',
+      sections: [{ type: 'markdown', markdown: 'old custom' }],
+    }
+
+    applyStatementPreset(draft, 'standard')
+    expect(draft.mode).toBe('standard')
+    expect(Object.keys(draft.drafts)).toEqual(['standard'])
+    expect(serializeDraft(draft)).toEqual({
+      branch: 'Default-中文',
+      language: 'zh-CN',
+      title: '标题',
+      statementMode: 'standard',
+      statement: '',
+      inputSpec: '',
+      outputSpec: '',
+      samples: [{ input: '', output: '' }],
+      constraints: '',
+    })
+    applyStatementPreset(draft, 'markdown')
+    expect(draft.mode).toBe('custom')
+    expect(Object.keys(draft.drafts)).toEqual(['custom'])
+    expect(serializeDraft(draft)).toEqual({
+      branch: 'Default-中文',
+      language: 'zh-CN',
+      title: '标题',
+      statementMode: 'custom',
+      sections: [{ type: 'markdown', markdown: '' }],
+    })
+    applyStatementPreset(draft, 'pdf')
+    expect(serializeDraft(draft)).toEqual({
+      branch: 'Default-中文',
+      language: 'zh-CN',
+      title: '标题',
+      statementMode: 'custom',
+      sections: [{ type: 'pdf', pdfFileId: '' }],
+    })
+  })
   it('keeps every sample whitespace and optional explanation, including empty strings', () => {
     expect(serializeContent(mixed).samples).toEqual(mixed.samples)
     expect(serializeContent(mixed).samples![0]).not.toHaveProperty(

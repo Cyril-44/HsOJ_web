@@ -445,6 +445,48 @@ try {
     throw error
   }
   await page.locator('.cm-content').fill('**Unsent draft**')
+  const chatSeparator = page.getByRole('separator', {
+    name: '拖动调整聊天记录与消息输入区域高度',
+  })
+  const initialHistoryHeight = Number(
+    await chatSeparator.getAttribute('aria-valuenow'),
+  )
+  const desktopHandle = await chatSeparator.boundingBox()
+  assert(desktopHandle)
+  await page.mouse.move(
+    desktopHandle.x + desktopHandle.width / 2,
+    desktopHandle.y + 6,
+  )
+  await page.mouse.down()
+  await page.mouse.move(
+    desktopHandle.x + desktopHandle.width / 2,
+    desktopHandle.y + 46,
+  )
+  await page.mouse.up()
+  const enlargedHistoryHeight = Number(
+    await chatSeparator.getAttribute('aria-valuenow'),
+  )
+  assert(
+    enlargedHistoryHeight > initialHistoryHeight,
+    `drag should grow history (${initialHistoryHeight} -> ${enlargedHistoryHeight})`,
+  )
+  assert.match(await page.locator('.cm-content').innerText(), /Unsent draft/)
+  assert(
+    await page.locator('.cm-scroller').evaluate((element) => {
+      const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight)
+      return element.clientHeight >= lineHeight * 2
+    }),
+    'desktop editor must retain a two-line code viewport',
+  )
+  await chatSeparator.focus()
+  for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowUp')
+  assert.equal(
+    Number(await chatSeparator.getAttribute('aria-valuenow')),
+    Number(await chatSeparator.getAttribute('aria-valuemin')),
+    'keyboard resizing must clamp at the history minimum',
+  )
+  await page.keyboard.press('ArrowDown')
+  assert.match(await page.locator('.cm-content').innerText(), /Unsent draft/)
   messages.push({
     id: id(61),
     conversationId: id(11),
@@ -493,6 +535,34 @@ try {
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
+  )
+  await page.locator('.cm-content').fill('Mobile resize draft')
+  const mobileHandle = await chatSeparator.boundingBox()
+  assert(mobileHandle)
+  await page.mouse.move(
+    mobileHandle.x + mobileHandle.width / 2,
+    mobileHandle.y + 6,
+  )
+  await page.mouse.down()
+  await page.mouse.move(
+    mobileHandle.x + mobileHandle.width / 2,
+    mobileHandle.y - 36,
+  )
+  await page.mouse.up()
+  assert.match(
+    await page.locator('.cm-content').innerText(),
+    /Mobile resize draft/,
+  )
+  assert(
+    await page.locator('.cm-scroller').evaluate((element) => {
+      const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight)
+      return element.clientHeight >= lineHeight * 2
+    }),
+    'mobile editor must retain a two-line code viewport',
+  )
+  assert(
+    Number(await chatSeparator.getAttribute('aria-valuenow')) >= 200,
+    'mobile history must remain above its minimum height',
   )
   await page.screenshot({ path: '/tmp/hsoj-chat-mobile.png', fullPage: true })
   assert.equal(

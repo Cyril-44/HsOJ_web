@@ -58,6 +58,11 @@ let loadGeneration = 0
 
 async function load(resource = slug.value) {
   const request = ++loadGeneration
+  if (!resource) {
+    post.value = null
+    isLoading.value = false
+    return
+  }
   isLoading.value = true
   errorMessage.value = ''
   post.value = null

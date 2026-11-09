@@ -60,6 +60,7 @@ export default {
     noConversations:
       'No conversations yet. Search for a user to start chatting.',
     noMessages: 'No messages yet',
+    resizeChat: 'Drag to resize chat history and message input',
     memberSearch: 'Search member name or user ID',
     membersTab: 'Members',
     requestsTab: 'Applications & invitations',
@@ -745,6 +746,9 @@ export default {
     viewMode: 'Reply layout',
     linear: 'Linear',
     threaded: 'Threaded',
+    threadControls: 'Thread expansion controls',
+    expandAll: 'Expand all',
+    collapseAll: 'Collapse all',
     revisionNumber: 'Revision number',
     revisionReadOnly: 'Historical preview · read only',
     invalidRevision: 'Enter a revision between 1 and the latest version',
@@ -2059,6 +2063,7 @@ export default {
     prefHint: 'Language and open-source defaults apply to this account only.',
     language: 'UI / account language',
     defaultCodeOpen: 'Open-source new submissions by default',
+    panelBackdropBlur: 'Blur panel backgrounds',
     emailTitle: 'Change email',
     emailHint:
       'Verify your current password before updating your sign-in email.',

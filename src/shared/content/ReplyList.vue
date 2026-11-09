@@ -25,8 +25,14 @@ const props = withDefaults(
     query?: { q?: string; sort?: 'floor' | 'createdAt'; order?: 'asc' | 'desc' }
     canModerate?: boolean
     showFloorNumbers?: boolean
+    showBulkThreadControls?: boolean
   }>(),
-  { query: undefined, canModerate: false, showFloorNumbers: true },
+  {
+    query: undefined,
+    canModerate: false,
+    showFloorNumbers: true,
+    showBulkThreadControls: false,
+  },
 )
 const emit = defineEmits<{ 'reply-to': [reply: Reply]; changed: [] }>()
 const auth = useAuthStore()
@@ -74,6 +80,8 @@ const page = ref(1)
 const total = ref(0)
 const pageSize = ref(20)
 let generation = 0
+let bulkTraversal = 0
+const isExpandingAll = ref(false)
 const flatRows = computed(() => {
   const result: Array<{ reply: Reply; depth: number }> = []
   const seen = new Set<string>()
@@ -98,6 +106,8 @@ function canManage(reply: Reply) {
 }
 
 async function load(nextPage = 1) {
+  bulkTraversal++
+  isExpandingAll.value = false
   const request = ++generation
   isLoading.value = true
   errorMessage.value = ''
@@ -172,6 +182,56 @@ async function toggleChildren(reply: Reply) {
   expanded.value = next
   if (children.value[reply.id]) return
   await loadChildren(reply.id, 1)
+}
+function collapseAll() {
+  bulkTraversal++
+  isExpandingAll.value = false
+  expanded.value = new Set()
+}
+async function expandAll() {
+  if (view.value !== 'tree' || isLoading.value || isExpandingAll.value) return
+  const traversal = ++bulkTraversal
+  const requestGeneration = generation
+  const api = props.api
+  isExpandingAll.value = true
+  const visited = new Set<string>()
+  const active = () =>
+    traversal === bulkTraversal &&
+    requestGeneration === generation &&
+    api === props.api &&
+    view.value === 'tree'
+  const visit = async (reply: Reply): Promise<void> => {
+    if (!active() || visited.has(reply.id)) return
+    visited.add(reply.id)
+    if (!reply.childCount) return
+    if (!expanded.value.has(reply.id))
+      expanded.value = new Set([...expanded.value, reply.id])
+    if (childLoading.value.has(reply.id)) return
+    let pageNo = childPages.value[reply.id] ?? 0
+    let loaded = children.value[reply.id]?.length ?? 0
+    let totalCount = childTotals.value[reply.id] ?? reply.childCount
+    while (active() && loaded < totalCount) {
+      const before = loaded
+      await loadChildren(reply.id, pageNo + 1)
+      if (!active()) return
+      pageNo = childPages.value[reply.id] ?? pageNo
+      loaded = children.value[reply.id]?.length ?? loaded
+      totalCount = childTotals.value[reply.id] ?? totalCount
+      if (loaded <= before) return
+    }
+    for (const child of children.value[reply.id] ?? []) {
+      if (!active()) return
+      await visit(child)
+    }
+  }
+  try {
+    for (const root of items.value) {
+      if (!active()) return
+      await visit(root)
+    }
+  } finally {
+    if (traversal === bulkTraversal) isExpandingAll.value = false
+  }
 }
 async function loadChildren(parentId: string, nextPage = 1) {
   if (childLoading.value.has(parentId)) return
@@ -484,25 +544,56 @@ defineExpose({ reload: () => load(1) })
           </button>
         </template>
         <template #below>
-          <div
-            class="reply-view-switch"
-            role="group"
-            :aria-label="$t('reply.viewMode')"
-          >
-            <button
-              type="button"
-              :aria-pressed="view === 'linear'"
-              @click="view = 'linear'"
+          <div class="reply-view-row">
+            <div
+              class="reply-view-switch"
+              role="group"
+              :aria-label="$t('reply.viewMode')"
             >
-              {{ $t('reply.linear') }}
-            </button>
-            <button
-              type="button"
-              :aria-pressed="view === 'tree'"
-              @click="view = 'tree'"
+              <button
+                type="button"
+                :aria-pressed="view === 'linear'"
+                @click="view = 'linear'"
+              >
+                {{ $t('reply.linear') }}
+              </button>
+              <button
+                type="button"
+                :aria-pressed="view === 'tree'"
+                @click="view = 'tree'"
+              >
+                {{ $t('reply.threaded') }}
+              </button>
+            </div>
+            <div
+              v-if="showBulkThreadControls && view === 'tree'"
+              class="thread-bulk-controls"
+              role="group"
+              :aria-label="$t('reply.threadControls')"
             >
-              {{ $t('reply.threaded') }}
-            </button>
+              <button
+                type="button"
+                class="secondary-action compact-action"
+                :disabled="
+                  isLoading ||
+                  !items.length ||
+                  isExpandingAll ||
+                  childLoading.size > 0
+                "
+                :aria-busy="isExpandingAll"
+                @click="expandAll"
+              >
+                {{ $t('reply.expandAll') }}
+              </button>
+              <button
+                type="button"
+                class="secondary-action compact-action"
+                :disabled="!expanded.size && !isExpandingAll"
+                @click="collapseAll"
+              >
+                {{ $t('reply.collapseAll') }}
+              </button>
+            </div>
           </div>
         </template>
       </SearchPanel>
@@ -774,6 +865,19 @@ defineExpose({ reload: () => load(1) })
 .reply-view-switch {
   display: flex;
   border-bottom: 1px solid var(--border);
+}
+.reply-view-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+.thread-bulk-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 .reply-view-switch button {
   border: 0;

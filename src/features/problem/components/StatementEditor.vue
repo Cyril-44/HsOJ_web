@@ -56,12 +56,7 @@ function confirmPreset() {
   if (!pendingPreset.value) return
   releaseDrag()
   clearMoveHighlight()
-  applyStatementPreset(model.value, pendingPreset.value, {
-    statement: t('problem.statement'),
-    input: t('problem.input'),
-    output: t('problem.output'),
-    constraints: t('statement.constraints'),
-  })
+  applyStatementPreset(model.value, pendingPreset.value)
   pendingPreset.value = null
   preview.value = false
 }

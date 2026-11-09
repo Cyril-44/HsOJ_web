@@ -16,6 +16,10 @@ import { useLocale } from '../shared/i18n/useLocale'
 import AvatarSourceField from '../features/file/AvatarSourceField.vue'
 import BackgroundImagePreference from '../features/file/BackgroundImagePreference.vue'
 import { isAvatarSourceValid } from '../features/file/avatar-source'
+import {
+  panelBackdropBlurEnabled,
+  setPanelBackdropBlurEnabled,
+} from '../shared/theme/panelBackdropBlur'
 
 type SettingsAction = 'profile' | 'preferences' | 'email' | 'password'
 type ProfileField = 'displayName' | 'bio' | 'signature' | 'avatarUrl'
@@ -341,6 +345,14 @@ onMounted(loadSettings)
         <label class="checkbox-label">
           <input v-model="defaultCodeOpen" type="checkbox" />
           {{ $t('settings.defaultCodeOpen') }}
+        </label>
+        <label class="checkbox-label">
+          <input
+            :checked="panelBackdropBlurEnabled"
+            type="checkbox"
+            @change="setPanelBackdropBlurEnabled(($event.target as HTMLInputElement).checked)"
+          />
+          {{ $t('settings.panelBackdropBlur') }}
         </label>
         <BackgroundImagePreference :user-id="auth.user?.id" />
         <button

@@ -138,6 +138,7 @@ const revisionMeta = ({
 const calls = []
 const restoreWrites = []
 let moderatorLockWrites = 0
+let holdDiscussionChild = false
 const deferred = () => {
   let resolve
   const promise = new Promise((done) => {
@@ -145,6 +146,8 @@ const deferred = () => {
   })
   return { promise, resolve }
 }
+const discussionChildStarted = deferred()
+const discussionChildGate = deferred()
 const tokens = Object.fromEntries(
   [owner, viewer, moderator].map((user) => [
     user.id,
@@ -301,6 +304,15 @@ try {
         total: selected.length,
         page,
         pageSize,
+      }
+      if (
+        holdDiscussionChild &&
+        path === `/discussions/${discussion.id}/posts` &&
+        parentId === id(30)
+      ) {
+        holdDiscussionChild = false
+        discussionChildStarted.resolve()
+        await discussionChildGate.promise
       }
     } else if (
       path.startsWith('/comments/') ||
@@ -568,6 +580,55 @@ try {
     ),
     'thread expansion loads immediate children server-side',
   )
+  await viewerPage.getByRole('button', { name: 'Collapse all' }).click()
+  assert.equal(
+    await viewerPage.getByText('Nested response', { exact: true }).count(),
+    0,
+    'collapse all hides the loaded nested branch',
+  )
+  await viewerPage.getByRole('button', { name: 'Expand all' }).click()
+  await viewerPage.getByText('Deepest response', { exact: true }).waitFor()
+  const cachedChildFetches = calls.filter(
+    (call) =>
+      call.path === `/discussions/${discussion.id}/posts` &&
+      call.query.parentId,
+  ).length
+  await viewerPage.getByRole('button', { name: 'Collapse all' }).click()
+  await viewerPage.getByRole('button', { name: 'Expand all' }).click()
+  await viewerPage.getByText('Deepest response', { exact: true }).waitFor()
+  assert.equal(
+    calls.filter(
+      (call) =>
+        call.path === `/discussions/${discussion.id}/posts` &&
+        call.query.parentId,
+    ).length,
+    cachedChildFetches,
+    'reopening cached nested pages does not fetch them again',
+  )
+  await viewerPage.getByRole('button', { name: 'Linear', exact: true }).click()
+  assert.equal(
+    await viewerPage.getByRole('button', { name: 'Expand all' }).count(),
+    0,
+    'bulk thread controls are hidden in linear view',
+  )
+  await viewerPage.getByRole('button', { name: 'Threaded', exact: true }).click()
+  const rootAfterViewChange = viewerPage
+    .locator('.reply-item')
+    .filter({ hasText: 'Root reply with searchable phrase' })
+  await rootAfterViewChange.waitFor()
+  holdDiscussionChild = true
+  await viewerPage.getByRole('button', { name: 'Expand all' }).click()
+  await discussionChildStarted.promise
+  await viewerPage.getByRole('button', { name: 'Collapse all' }).click()
+  discussionChildGate.resolve()
+  await viewerPage.waitForTimeout(50)
+  assert.equal(
+    await viewerPage.getByText('Nested response', { exact: true }).count(),
+    0,
+    'collapsing during a pending child request does not reopen the branch',
+  )
+  await rootAfterViewChange.locator('.thread-toggle').click()
+  await viewerPage.getByText('Nested response', { exact: true }).waitFor()
   await viewerPage
     .locator('.reply-item')
     .filter({ hasText: 'Nested response' })

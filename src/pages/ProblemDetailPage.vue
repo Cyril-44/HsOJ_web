@@ -40,18 +40,6 @@ const contestLabel = computed(() => String(route.params.problemLabel ?? ''))
 const inContest = computed(() => Boolean(contestId.value && contestLabel.value))
 const currentContest = ref<ContestRules | null>(null)
 
-/** 从列表进入时走历史返回（保留筛选状态）；直达时回退到列表。 */
-function goBackToProblems() {
-  if (inContest.value) {
-    void router.push({
-      path: domainPath(`/contests/${contestId.value}`),
-      query: { tab: 'problems' },
-    })
-    return
-  }
-  if (window.history.state?.back != null) router.back()
-  else void router.push(domainPath('/problems'))
-}
 const slug = computed(() =>
   inContest.value
     ? (problem.value?.slug ?? '')
@@ -336,13 +324,6 @@ onMounted(loadProblem)
 
 <template>
   <section class="page">
-    <a
-      class="back-link"
-      href="javascript:void(0)"
-      @click.prevent="goBackToProblems"
-    >
-      ← {{ $t(inContest ? 'contest.problems' : 'problem.list') }}
-    </a>
     <div v-if="isLoading" class="card status-card">
       {{ $t('common.loading') }}
     </div>

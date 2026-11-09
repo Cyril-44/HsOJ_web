@@ -407,6 +407,7 @@ function formatTime(iso: string): string {
           ref="floorListRef"
           :api="floors"
           :can-moderate="canModerate"
+          show-bulk-thread-controls
           :query="{ sort: 'floor', order: 'asc' }"
           @reply-to="(reply) => (replyTarget = reply)"
         />
