@@ -132,12 +132,22 @@ try {
     await page.waitForFunction(() => !document.querySelector('.block-leave-active'))
   }
   await apply('standard')
-  assert.equal(await sections.count(), 5)
+  assert.equal(await panel.locator('.ordered-item').count(), 1, 'standard starts with one blank sample')
+  assert.equal(await panel.locator('.section-title-input, .section-type').count(), 0, 'standard uses fixed format fields instead of section controls')
+  for (const label of ['题面', '输入说明', '输出说明', '样例', '约定']) {
+    assert(await panel.getByText(label, { exact: true }).count() > 0, `standard format must show ${label}`)
+  }
   assert.equal(await title.inputValue(), '编辑验证题目')
   await panel.locator('.cm-content').first().click()
   await page.keyboard.type('Unsaved statement')
+  await presets.selectOption('standard')
+  await dialog.waitFor()
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  assert.match(await panel.locator('.cm-content').first().innerText(), /Unsaved statement/, 'cancelling replacement must preserve current standard content')
   await apply('standard')
   assert.doesNotMatch(await panel.innerText(), /Unsaved statement/, 'reapplying a preset must clear edits')
+  await panel.getByRole('button', { name: '将当前内容转换为自定义板块', exact: true }).click()
+  await page.waitForFunction(() => document.querySelectorAll('.section-title-input').length === 5)
   const removal = page.locator('.n-popconfirm').filter({ hasText: '是否确认删除这个板块？' })
   const remove = sections.first().getByRole('button', { name: '删除', exact: true })
   await sections.first().locator('.cm-content').fill('Retain until confirmed')
@@ -176,6 +186,7 @@ try {
   assert.equal(await panel.locator('.section-type').inputValue(), 'pdf')
   assert((await panel.locator('.upload-submit').boundingBox()).height <= 30, 'PDF upload must be compact')
   await apply('standard')
+  await panel.getByRole('button', { name: '将当前内容转换为自定义板块', exact: true }).click()
   async function checkMovement(className) {
     const state = await sections.evaluateAll((nodes, className) => nodes.map((node) => ({
       active: node.classList.contains(className),
@@ -289,6 +300,7 @@ try {
   await page.mouse.up()
   assert.deepEqual(await panel.locator('.section-title-input').evaluateAll((nodes) => nodes.map((node) => node.value)), ['Drag B', 'Drag A'])
   await apply('standard')
+  await panel.getByRole('button', { name: '将当前内容转换为自定义板块', exact: true }).click()
   await page.waitForFunction(() => !document.querySelector('.block-move, .block-enter-active, .block-leave-active'))
   assert(await sections.first().locator('.section-title-input').evaluate((node) => parseFloat(getComputedStyle(node).fontSize) >= 18),
     'section titles must be larger than body text')

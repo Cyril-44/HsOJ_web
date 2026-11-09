@@ -18,6 +18,7 @@ import {
   usePersonalBackground,
 } from '../features/file/personal-background'
 import { resourceGeneration } from '../shared/files/resources'
+import { panelBackdropBlurEnabled } from '../shared/theme/panelBackdropBlur'
 
 interface NavItem {
   label: string
@@ -183,6 +184,8 @@ async function logout() {
       {
         'drawer-open': drawerOpen,
         'is-dark': isDark,
+        'has-personal-background': Boolean(personalBackground),
+        'has-panel-backdrop-blur': panelBackdropBlurEnabled,
       },
     ]"
   >
@@ -1086,6 +1089,31 @@ async function logout() {
   margin-right: auto;
   flex: 1;
   transition: margin-left 0.2s ease-in-out;
+}
+
+@supports (backdrop-filter: blur(30px)) {
+  :global(
+      .app-shell.has-personal-background.has-panel-backdrop-blur
+        .content
+        .card:not(
+          .card .card,
+          dialog,
+          dialog *,
+          [role='dialog'],
+          [role='dialog'] *,
+          [aria-modal='true'],
+          [aria-modal='true'] *,
+          [class*='dialog'],
+          [class*='modal'],
+          [class*='overlay'],
+          [class*='loading'],
+          .modal-backdrop *,
+          .status-card
+        )
+    ) {
+    background-color: color-mix(in srgb, var(--surface) 78%, transparent);
+    backdrop-filter: blur(30px);
+  }
 }
 
 /* 移动端/小屏幕适配 */

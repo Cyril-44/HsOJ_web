@@ -13,6 +13,7 @@ const props = defineProps<{
   conversationId?: string
   before: number | null
   loading: boolean
+  height: string
 }>()
 const emit = defineEmits<{ older: [] }>()
 const { t } = useI18n(),
@@ -139,7 +140,7 @@ function fetchMessages(event: Event) {
       :styles="styles"
       :text-messages="labels"
       :auto-scroll="scrolling"
-      height="44vh"
+      :height="height"
       @fetch-messages="fetchMessages"
     >
       <div
@@ -181,7 +182,7 @@ function fetchMessages(event: Event) {
 </template>
 <style scoped>
 .chat-history {
-  min-height: 240px;
+  min-height: 200px;
   min-width: 0;
   overscroll-behavior: contain;
 }

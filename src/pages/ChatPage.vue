@@ -21,6 +21,62 @@ const auth = useAuthStore(),
   route = useRoute(),
   router = useRouter()
 const { t } = useI18n()
+const historyHeight = ref(0)
+const editorHeight = ref(230)
+const splitDrag = ref<{
+  pointerId: number
+  startY: number
+  startHistory: number
+}>()
+const historyMin = 200
+const editorMin = 160
+function resizeBounds() {
+  return Math.max(
+    historyMin + editorMin,
+    Math.round(window.innerHeight * 0.44) + 230,
+  )
+}
+function clampHistory(value: number) {
+  return Math.max(historyMin, Math.min(resizeBounds() - editorMin, value))
+}
+function updateSplitForViewport() {
+  const total = resizeBounds()
+  const next = clampHistory(
+    historyHeight.value || Math.round(window.innerHeight * 0.44),
+  )
+  historyHeight.value = next
+  editorHeight.value = total - next
+}
+function beginSplitDrag(event: PointerEvent) {
+  if (event.button !== 0) return
+  splitDrag.value = {
+    pointerId: event.pointerId,
+    startY: event.clientY,
+    startHistory: historyHeight.value,
+  }
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  event.preventDefault()
+}
+function moveSplitDrag(event: PointerEvent) {
+  const drag = splitDrag.value
+  if (!drag || drag.pointerId !== event.pointerId) return
+  historyHeight.value = clampHistory(
+    drag.startHistory + event.clientY - drag.startY,
+  )
+  editorHeight.value = resizeBounds() - historyHeight.value
+}
+function endSplitDrag(event: PointerEvent) {
+  if (splitDrag.value?.pointerId === event.pointerId)
+    splitDrag.value = undefined
+}
+function keySplit(event: KeyboardEvent) {
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+  event.preventDefault()
+  historyHeight.value = clampHistory(
+    historyHeight.value + (event.key === 'ArrowDown' ? 24 : -24),
+  )
+  editorHeight.value = resizeBounds() - historyHeight.value
+}
 const peer = ref(String(route.query.user ?? '')),
   current = ref<Conversation>(),
   conversations = ref<Page<Conversation>>()
@@ -191,6 +247,8 @@ watch(
   },
 )
 onMounted(() => {
+  updateSplitForViewport()
+  window.addEventListener('resize', updateSplitForViewport)
   void refresh()
   void selectPeer()
   void listenChat(
@@ -198,7 +256,8 @@ onMounted(() => {
     () => void refresh(),
     (value) => {
       if (controller.signal.aborted) return
-      if (!value && !offline.value) connectionNotice = notify(t('social.connectionError'), 'error')
+      if (!value && !offline.value)
+        connectionNotice = notify(t('social.connectionError'), 'error')
       if (value && connectionNotice !== undefined) {
         dismissNotification(connectionNotice)
         connectionNotice = undefined
@@ -207,6 +266,9 @@ onMounted(() => {
     },
   )
 })
+onBeforeUnmount(() =>
+  window.removeEventListener('resize', updateSplitForViewport),
+)
 </script>
 <template>
   <section class="page chat-page">
@@ -217,7 +279,8 @@ onMounted(() => {
         class="connection-state"
         role="status"
         aria-live="polite"
-      >{{ $t('social.offline') }}</span>
+        >{{ $t('social.offline') }}</span
+      >
     </div>
     <div class="chat-layout">
       <aside class="card conversation-list">
@@ -235,7 +298,9 @@ onMounted(() => {
           :class="{ active: item.peerId === peer }"
           @click="chooseUser(item.peerId)"
         >
-          <strong>{{ item.peerName }}</strong><span>{{ item.preview }}</span><time>{{ new Date(item.updatedAt).toLocaleString() }}</time>
+          <strong>{{ item.peerName }}</strong
+          ><span>{{ item.preview }}</span
+          ><time>{{ new Date(item.updatedAt).toLocaleString() }}</time>
         </button>
         <p
           v-if="conversations && !visibleConversations.length"
@@ -251,10 +316,7 @@ onMounted(() => {
           @update:page="loadConversations"
         />
       </aside>
-      <div
-        v-if="peer"
-        class="card chat-thread"
-      >
+      <div v-if="peer" class="card chat-thread">
         <ChatMessages
           :key="`${current?.id || peer}:${appliedQuery}:${messages[0]?.id ?? ''}`"
           :messages="messages"
@@ -264,6 +326,7 @@ onMounted(() => {
           :conversation-id="current?.id"
           :before="before"
           :loading="loading"
+          :height="`${historyHeight}px`"
           @older="loadMessages(true)"
         >
           <template #header>
@@ -277,20 +340,35 @@ onMounted(() => {
                   type="search"
                   :aria-label="$t('social.searchMessages')"
                   :placeholder="$t('social.searchMessages')"
-                ><button
-                  class="primary"
-                  type="submit"
-                >
+                /><button class="primary" type="submit">
                   {{ $t('common.search') }}
                 </button>
               </form>
             </header>
           </template>
         </ChatMessages>
+        <div
+          class="chat-resize-handle"
+          role="separator"
+          aria-orientation="horizontal"
+          :aria-label="$t('social.resizeChat')"
+          :aria-valuemin="historyMin"
+          :aria-valuemax="resizeBounds() - editorMin"
+          :aria-valuenow="historyHeight"
+          tabindex="0"
+          @pointerdown="beginSplitDrag"
+          @pointermove="moveSplitDrag"
+          @pointerup="endSplitDrag"
+          @pointercancel="endSplitDrag"
+          @lostpointercapture="endSplitDrag"
+          @keydown="keySplit"
+        >
+          <span />
+        </div>
         <div class="chat-composer">
           <MarkdownEditor
             v-model="draft"
-            height="230px"
+            :height="`${editorHeight}px`"
           /><button
             class="primary send-message"
             :disabled="sending || !draft.trim() || peer === auth.user?.id"
@@ -300,10 +378,7 @@ onMounted(() => {
           </button>
         </div>
       </div>
-      <div
-        v-else
-        class="card chat-empty"
-      >
+      <div v-else class="card chat-empty">
         {{ $t('social.chooseUser') }}
       </div>
     </div>
@@ -371,6 +446,29 @@ time {
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+.chat-resize-handle {
+  height: 12px;
+  flex: 0 0 12px;
+  display: grid;
+  place-items: center;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+}
+.chat-resize-handle span {
+  width: 42px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--border);
+}
+.chat-resize-handle:hover span,
+.chat-resize-handle:focus-visible span {
+  background: var(--primary);
+}
+.chat-resize-handle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 .chat-heading {
   display: flex;

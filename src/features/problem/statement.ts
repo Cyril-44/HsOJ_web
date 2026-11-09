@@ -180,32 +180,44 @@ export function convertToSections(
     },
   ]
 }
-/** Presets replace the statement with editable sections, retaining branch metadata. */
+/** Presets replace only the selected branch's statement draft. */
 export function applyStatementPreset(
   draft: BranchDraft,
   preset: StatementPreset,
-  headings: Parameters<typeof convertToSections>[1],
 ) {
-  const content: LocalizedContent = {
+  if (preset === 'standard') {
+    draft.drafts = {
+      standard: {
+        branch: draft.branch,
+        language: draft.language,
+        title: draft.title,
+        statementMode: 'standard',
+        statement: '',
+        inputSpec: '',
+        outputSpec: '',
+        samples: [{ input: '', output: '' }],
+        constraints: '',
+      },
+    }
+    draft.mode = 'standard'
+    return
+  }
+  const metadata = {
     branch: draft.branch,
     language: draft.language,
     title: draft.title,
-    statementMode: 'custom',
-    sections: convertToSections(
-      {
-        branch: draft.branch,
-        title: draft.title,
-        statementMode: preset,
-        ...(preset === 'standard'
-          ? { samples: [{ input: '', output: '' }] }
-          : {}),
-      },
-      headings,
-    ),
   }
-  draft.drafts = { custom: content }
+  const sections: StatementSection[] = [
+    preset === 'pdf'
+      ? { type: 'pdf', pdfFileId: '' }
+      : { type: 'markdown', markdown: '' },
+  ]
+  draft.drafts = {
+    custom: { ...metadata, statementMode: 'custom', sections },
+  }
   draft.mode = 'custom'
 }
+
 export function moveItem<T>(items: T[], from: number, to: number) {
   if (
     from < 0 ||
