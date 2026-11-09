@@ -373,23 +373,32 @@ onMounted(() => load())
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
-  padding: 16px;
-  background: var(--surface-muted);
-  border-radius: 6px;
+  padding: 12px 0;
+  border-block: 1px solid var(--border);
 }
 .invitation-form h3 {
   grid-column: 1 / -1;
   margin: 0;
   font-size: 14px;
+  font-weight: 600;
 }
 .invitation-form label {
   display: grid;
   gap: 6px;
   font-size: 13px;
 }
+.invitation-form input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border-radius: 5px;
+  font-size: 13px;
+}
 .form-actions,
 .row-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
 }
@@ -404,6 +413,9 @@ onMounted(() => load())
   gap: 12px;
   border-bottom: 1px solid var(--border);
   padding: 10px 0;
+}
+.invitation-row:first-of-type {
+  border-top: 1px solid var(--border);
 }
 .invitation-info {
   display: grid;
@@ -421,6 +433,19 @@ onMounted(() => load())
   font-size: 12px;
   cursor: pointer;
 }
+@media (max-width: 640px) {
+  .invitation-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .form-actions,
+  .row-actions {
+    justify-content: flex-start;
+  }
+  .invitation-info {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
 .history-revision {
   display: flex;
   justify-content: space-between;
@@ -433,10 +458,5 @@ onMounted(() => load())
   display: block;
   color: var(--muted);
   margin-top: 4px;
-}
-@media (max-width: 640px) {
-  .invitation-form {
-    grid-template-columns: 1fr;
-  }
 }
 </style>
