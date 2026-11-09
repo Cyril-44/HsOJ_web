@@ -7,6 +7,7 @@ import {
   type CdnProvider,
 } from '../assets/cdn'
 import { installRawHtmlPolicy } from './raw-html-policy'
+import { highlightCode } from './highlight'
 import {
   echartsExtension,
   mermaidExtension,
@@ -87,6 +88,14 @@ async function configure(module: { config: (options: Record<string, unknown>) =>
   module.config({
     markdownItConfig: (md: Parameters<typeof installRawHtmlPolicy>[0]) => {
       installRawHtmlPolicy(md)
+      md.set({
+        highlight: (source: string, rawLanguage: string) => {
+          const language = rawLanguage.trim().split(/\s+/)[0] ?? ''
+          const escapedLanguage = md.utils.escapeHtml(language)
+          const highlighted = highlightCode(source, language) || md.utils.escapeHtml(source)
+          return `<pre><code class="language-${escapedLanguage}" language="${escapedLanguage}">${highlighted}</code></pre>`
+        },
+      })
     },
     editorExtensions: {
       mermaid: mermaidExtension,

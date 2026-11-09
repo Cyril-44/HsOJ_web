@@ -119,6 +119,7 @@ try {
   const started=new Promise(resolve=>{heldScores={started:resolve,wait:new Promise(release=>{releaseScores=release})}})
   await openPage();await started
   const statement=page.getByText('Statement body remains readable',{exact:true})
+  await statement.waitFor({ state: 'visible' })
   assert(await statement.isVisible(),'statement loads before sidebar results')
   const scoresReady=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/submissions')
   releaseScores();await (await scoresReady).finished()
@@ -141,8 +142,11 @@ try {
     sidebarSubmissions=test.items
     const ready=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/submissions')
     await openPage();await (await ready).finished()
-    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
-    assert(await page.getByText('Statement body remains readable',{exact:true}).isVisible())
+    await statement.waitFor({ state: 'visible' })
+    await page.waitForFunction(expected=>{
+      const value=label=>[...document.querySelectorAll('.side-info-list > div')].find(row=>row.querySelector('dt')?.textContent===label)?.querySelector('dd')?.textContent.replace(/\s+/g,' ').trim()
+      return value('我的最高分')===expected.best && value('最近得分')===expected.latest
+    },{best:test.best,latest:test.latest})
     assert.equal(await scoreText(best),test.best)
     assert.equal(await scoreText(latest),test.latest)
   }
