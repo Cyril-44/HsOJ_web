@@ -1355,6 +1355,7 @@ export default {
     fields: {
       slug: 'Slug',
       bank: 'Problem bank',
+      noEnabledBanks: 'No enabled problem banks',
       type: 'Problem type',
       timeLimit: 'Time limit (ms)',
       memoryLimit: 'Memory limit (KiB)',
@@ -1371,6 +1372,8 @@ export default {
       notLoaded: 'Problem data has not loaded yet',
       validation: 'Form validation failed',
       loadFailed: 'Failed to load the problem',
+      bankCatalogUnavailable: 'Problem bank list is unavailable; retry before saving',
+      bankUnavailable: 'Select an enabled local problem bank before saving',
       saveFailed: 'Failed to save the problem',
       restoreFailed: 'Failed to restore the revision',
       forbidden:

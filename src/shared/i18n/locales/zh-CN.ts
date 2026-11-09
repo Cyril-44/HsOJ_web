@@ -1304,6 +1304,7 @@ export default {
     fields: {
       slug: '题号',
       bank: '题库',
+      noEnabledBanks: '没有已启用的题库',
       type: '题型',
       timeLimit: '时间限制（ms）',
       memoryLimit: '内存限制（KiB）',
@@ -1319,6 +1320,8 @@ export default {
       notLoaded: '题目数据尚未加载完成',
       validation: '表单校验失败',
       loadFailed: '题目加载失败',
+      bankCatalogUnavailable: '题库列表暂不可用，请重试后再保存',
+      bankUnavailable: '请选择一个已启用的本地题库后再保存',
       saveFailed: '题目保存失败',
       restoreFailed: '修订恢复失败',
       forbidden: '你没有编辑此题目的权限，无法保存',

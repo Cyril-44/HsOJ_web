@@ -134,9 +134,12 @@ function goBack() {
 }
 
 const banks = ref<ProblemBank[]>([])
+const banksLoaded = ref(false)
 const selectableBanks = computed(() =>
   isNew.value
-    ? banks.value.filter((bank) => bank.isEnabled)
+    ? banks.value.filter(
+        (bank) => bank.kind === 'local' && bank.isEnabled,
+      )
     : problem.value
       ? [problem.value.bank]
       : [],
@@ -520,6 +523,14 @@ function applyRestoredDraft(raw: string) {
     localStorage.removeItem(draftKey.value)
   }
 }
+
+function normalizeNewBankSelection() {
+  if (!isNew.value || !banksLoaded.value) return
+  const enabled = selectableBanks.value
+  if (enabled.some((bank) => bank.id === bankId.value)) return
+  bankId.value =
+    enabled.find((bank) => bank.isPrimary)?.id ?? enabled[0]?.id ?? ''
+}
 function useRecoveredDraft() {
   localRecoveryConflict.value = false
   coordinator.schedule()
@@ -578,9 +589,13 @@ const referenceError = ref('')
 async function loadReferenceData(session = editorSession) {
   referencesLoading.value = true
   referenceError.value = ''
+  banksLoaded.value = false
   const jobs = [
     problemApi.banks().then((result) => {
-      if (session === editorSession) banks.value = result.items
+      if (session === editorSession) {
+        banks.value = result.items
+        banksLoaded.value = true
+      }
     }),
     problemApi.types().then((result) => {
       if (session === editorSession)
@@ -595,6 +610,7 @@ async function loadReferenceData(session = editorSession) {
   const failure = results.find((result) => result.status === 'rejected')
   if (failure?.status === 'rejected')
     referenceError.value = getApiErrorMessage(failure.reason)
+  normalizeNewBankSelection()
   referencesLoading.value = false
 }
 
@@ -612,10 +628,8 @@ async function load() {
       await references
       if (session !== editorSession) return
       slugValue.value = ''
-      bankId.value =
-        selectableBanks.value.find((item) => item.isPrimary)?.id ??
-        selectableBanks.value[0]?.id ??
-        ''
+      bankId.value = ''
+      normalizeNewBankSelection()
       typeCode.value = types.value[0]?.code ?? 'traditional'
       const seed = createBranchDraft('Default')
       seed.language = locale.value
@@ -634,6 +648,7 @@ async function load() {
     draftBaseline = JSON.stringify(serializeDraftState())
     draftSavedSnapshot = ''
     if (rawDraft) applyRestoredDraft(rawDraft)
+    normalizeNewBankSelection()
   } catch (error: unknown) {
     if (session !== editorSession) return
     initialLoadFailed.value = true
@@ -777,6 +792,18 @@ async function save(reason: string, publish: boolean) {
     errorMessage.value = t('problemEditor.errors.forbidden')
     return
   }
+  if (isNew.value && !banksLoaded.value) {
+    errorMessage.value =
+      referenceError.value || t('problemEditor.errors.bankCatalogUnavailable')
+    return
+  }
+  if (
+    isNew.value &&
+    !selectableBanks.value.some((bank) => bank.id === bankId.value)
+  ) {
+    errorMessage.value = t('problemEditor.errors.bankUnavailable')
+    return
+  }
   try {
     validateLocaleForms()
   } catch (error) {
@@ -791,13 +818,13 @@ async function save(reason: string, publish: boolean) {
   try {
     if (isNew.value) {
       const creationDraftKey = draftKey.value
-      // 前端核验 slug（与 openapi pattern 一致），不合法不发起创建请求。
+      // Validate the slug and loaded local bank before creating the problem.
       const slugIssue = validateSlug(slugValue.value)
       if (slugIssue) throw new Error(slugIssue)
       const config = parseTypeConfig()
       const created = await problemApi.create({
         slug: slugValue.value.trim(),
-        bankId: bankId.value || undefined,
+        bankId: bankId.value,
         // 归属域随创建上下文：主题库→根域（省略走后端默认），团队页→团队域，
         // 个人页→个人域。body 字段为严格 UUID，根域哨兵 `0` 不能直接发送。
         grants:
@@ -1306,16 +1333,33 @@ onBeforeUnmount(() => {
           />
 
           <template v-if="editorPanel === 'statement'">
-            <!-- 新建态：本页只收集 slug + 题面，其余配置创建后在完整编辑页填。 -->
-            <label v-if="isNew" class="new-problem-slug">
-              {{ $t('problemEditor.fields.slug') }}
-              <input
-                v-model="slugValue"
-                pattern="[a-z0-9][a-z0-9_\-]+"
-                maxlength="64"
-                required
-              />
-            </label>
+            <!-- New problems collect the slug, bank, and statement here. -->
+            <div v-if="isNew" class="new-problem-fields">
+              <label class="new-problem-slug">
+                {{ $t('problemEditor.fields.slug') }}
+                <input
+                  v-model="slugValue"
+                  pattern="[a-z0-9][a-z0-9_\-]+"
+                  maxlength="64"
+                  required
+                />
+              </label>
+              <label>
+                {{ $t('problemEditor.fields.bank') }}
+                <select v-model="bankId" :disabled="referencesLoading">
+                  <option v-if="!selectableBanks.length" value="" disabled>
+                    {{ $t('problemEditor.fields.noEnabledBanks') }}
+                  </option>
+                  <option
+                    v-for="bank in selectableBanks"
+                    :key="bank.id"
+                    :value="bank.id"
+                  >
+                    {{ bank.displayName }}
+                  </option>
+                </select>
+              </label>
+            </div>
             <div class="tabs language-tabs">
               <div
                 v-for="form in branchForms"
@@ -1596,6 +1640,28 @@ onBeforeUnmount(() => {
 .editor-panel {
   min-width: 0;
   padding: 16px;
+}
+.new-problem-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.new-problem-fields label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  font-size: 0.875rem;
+}
+.new-problem-fields input,
+.new-problem-fields select {
+  min-width: 0;
+  height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: inherit;
 }
 .editor-panel > .card {
   padding: 0;
