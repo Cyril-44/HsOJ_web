@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import IconButton from '../../../shared/components/IconButton.vue'
 
 /**
  * 标签选择弹窗（题目列表筛选）：候选来自当前题目列表聚合
@@ -55,9 +56,17 @@ defineExpose({ show })
     class="tag-modal"
     @cancel.prevent
   >
-    <h2>{{ $t('tagModal.title') }}</h2>
+    <header class="tag-modal-header">
+      <h2>{{ $t('tagModal.title') }}</h2>
+      <IconButton
+        class="tag-modal-close"
+        :label="$t('common.close')"
+        @click="dialog?.close()"
+      />
+    </header>
     <input
       v-model="search"
+      autofocus
       type="search"
       class="tag-modal-search"
       :placeholder="$t('tagModal.search')"
@@ -115,8 +124,17 @@ defineExpose({ show })
   background: rgb(0 0 0 / 45%);
 }
 .tag-modal h2 {
-  margin: 0 0 12px;
+  margin: 0;
   font-size: 1.05rem;
+}
+.tag-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+:deep(.tag-modal-close) {
+  margin: -4px -6px -4px 8px;
 }
 .tag-modal-search {
   width: 100%;
