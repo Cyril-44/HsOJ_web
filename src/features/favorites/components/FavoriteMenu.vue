@@ -191,11 +191,12 @@ onUnmounted(() => {
   position: relative;
 }
 .favorite-trigger svg {
-  width: 18px;
-  height: 18px;
+  width: 19px;
+  height: 19px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.7;
+  stroke-linecap: round;
   stroke-linejoin: round;
 }
 .favorite-trigger svg.filled {

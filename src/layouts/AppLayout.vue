@@ -848,7 +848,8 @@ async function logout() {
   min-width: 0;
 }
 
-.icon-button {
+.icon-button,
+.toolbar :deep(.favorite-trigger) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -864,17 +865,20 @@ async function logout() {
     color 0.15s;
 }
 
-.icon-button:hover {
+.icon-button:hover,
+.toolbar :deep(.favorite-trigger:hover) {
   background-color: var(--color-hover-bg);
 }
 
 .icon-button:focus-visible,
+.toolbar :deep(.favorite-trigger:focus-visible),
 .user-avatar:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
-.chat-link {
+.toolbar > .icon-button,
+.toolbar :deep(.favorite-menu) {
   flex: 0 0 auto;
 }
 
