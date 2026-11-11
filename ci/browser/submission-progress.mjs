@@ -130,7 +130,7 @@ try {
     assert.match(await row.innerText(), /35 ms[\s\S]*23 ms[\s\S]*4\.0 MiB/)
     const time = row.locator('.record-time')
     assert.match(await time.innerText(), /35 ms/)
-    assert.match(await time.innerText(), /23 ms/)
+    assert.match(await row.locator('.record-longest-time').innerText(), /23 ms/)
     assert.match(await row.locator('.record-memory').innerText(), /4\.0 MiB/)
     assert.equal(await row.locator('.problem-link').getAttribute('href'), '/problems/live-judge')
   }
