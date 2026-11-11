@@ -45,6 +45,7 @@ export const API_ERROR_KEYS: Record<string, string> = {
   contest_not_running: 'apiError.contest_not_running',
   not_registered: 'apiError.not_registered',
   discussion_locked: 'apiError.discussion_locked',
+  blog_comments_locked: 'apiError.blog_comments_locked',
   join_closed: 'apiError.join_closed',
   domain_blacklisted: 'apiError.domain_blacklisted',
   owner_immovable: 'apiError.owner_immovable',

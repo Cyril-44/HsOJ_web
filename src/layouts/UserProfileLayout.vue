@@ -114,7 +114,10 @@ watch(
 <template>
   <div class="user-profile-layout">
     <div v-if="isSelf" class="profile-tabbar card">
-      <nav class="profile-tabs">
+      <nav
+        class="tabs admin-tabs profile-tabs"
+        :aria-label="$t('profile.public')"
+      >
         <RouterLink
           v-for="tab in tabs"
           :key="tab.path"
@@ -158,33 +161,6 @@ watch(
   gap: 16px;
   padding: 8px 16px;
   flex-wrap: wrap;
-}
-
-.profile-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.profile-tab {
-  padding: 8px 16px;
-  border-radius: 8px;
-  font-size: 14px;
-  text-decoration: none;
-  color: inherit;
-  opacity: 0.8;
-}
-
-.profile-tab:hover {
-  background: color-mix(in srgb, currentColor 6%, transparent);
-  opacity: 1;
-}
-
-.profile-tab.router-link-active {
-  background: color-mix(in srgb, #4c6ef5 12%, transparent);
-  color: #4c6ef5;
-  font-weight: 600;
-  opacity: 1;
 }
 
 .profile-identity {

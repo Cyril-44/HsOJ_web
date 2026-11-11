@@ -620,17 +620,9 @@ try {
     await page.waitForURL(`**/user/mine/${path}`)
     const listResponses = await responses
     assert(listResponses.every((response) => response.ok()))
-    await page
-      .locator('.page-heading h1')
-      .filter({
-        hasText: {
-          problems: '我出的题目',
-          discussions: '我发布的讨论',
-          contests: '我的比赛',
-          blogs: '我写的博客',
-        }[path],
-      })
-      .waitFor()
+    assert.equal(await page.locator('.page-heading h1:not(.sr-only)').count(), 0, `${path} uses the active profile tab as its visible title`)
+    assert.equal(await page.locator('.page-heading h1.sr-only').count(), 1, `${path} keeps a screen-reader heading`)
+    assert(await page.locator('.profile-tabs .router-link-exact-active').innerText())
     await page.getByText('暂无数据', { exact: true }).first().waitFor()
   }
 
@@ -647,7 +639,8 @@ try {
     .waitFor()
   for (const heading of ['个人资料', '偏好', '更换邮箱', '更换密码'])
     await page.getByRole('heading', { name: heading, exact: true }).waitFor()
-  assert.equal(await page.locator('.tabs').count(), 0)
+  assert.equal(await page.locator('.profile-tabs').count(), 1)
+  assert.equal(await page.locator('.profile-tabs .router-link-exact-active').getAttribute('href'), '/user/mine/settings')
   assert.equal(await page.getByText('资料历史').count(), 0)
   assert.equal(await page.getByRole('button', { name: /恢复/ }).count(), 0)
   await page.waitForFunction(() => !document.querySelector('.status-card'))

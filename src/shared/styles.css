@@ -751,6 +751,39 @@ select {
   gap: 6px;
   margin: 24px 0 14px;
 }
+.tabs.admin-tabs {
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scrollbar-width: thin;
+}
+.tabs.admin-tabs a {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+  font-weight: 700;
+  text-decoration: none;
+}
+.tabs.admin-tabs a:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.tabs.admin-tabs a:focus-visible {
+  position: relative;
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.tabs.admin-tabs a.router-link-active {
+  border-bottom-color: var(--primary);
+  background: transparent;
+  color: var(--primary);
+}
 .tabs button {
   border: 1px solid var(--border);
   border-radius: var(--button-radius);

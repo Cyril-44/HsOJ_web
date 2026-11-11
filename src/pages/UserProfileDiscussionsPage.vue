@@ -47,13 +47,14 @@ onMounted(load)
 <template>
   <section class="page">
     <div class="page-heading">
-      <h1>
+      <h1 v-if="!isSelf">
         {{
           isSelf
             ? $t('profile.tabs.discussions')
             : $t('profile.tabs.other.discussions')
         }}
       </h1>
+      <h1 v-else class="sr-only">{{ $t('profile.tabs.discussions') }}</h1>
       <RouterLink
         v-if="auth.user?.id === userId"
         class="primary"

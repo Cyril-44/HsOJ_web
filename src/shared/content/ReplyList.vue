@@ -26,12 +26,14 @@ const props = withDefaults(
     canModerate?: boolean
     showFloorNumbers?: boolean
     showBulkThreadControls?: boolean
+    allowReplyTo?: boolean
   }>(),
   {
     query: undefined,
     canModerate: false,
     showFloorNumbers: true,
     showBulkThreadControls: false,
+    allowReplyTo: true,
   },
 )
 const emit = defineEmits<{ 'reply-to': [reply: Reply]; changed: [] }>()
@@ -712,6 +714,7 @@ defineExpose({ reload: () => load(1) })
               {{ $t('common.edit') }}
             </button>
             <button
+              v-if="allowReplyTo"
               class="secondary-action compact-action"
               type="button"
               @click="emit('reply-to', reply)"

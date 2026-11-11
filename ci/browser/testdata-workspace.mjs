@@ -54,6 +54,8 @@ try {
  const page=await context.newPage();page.setDefaultTimeout(12000);page.on('pageerror',error=>errors.push(error.message))
  await page.goto(`${base}/problems/workspace-fixture/edit?tab=testdata`)
  await page.locator('.workspace-editor').waitFor()
+ assert.equal(await page.locator('.testdata-status').count(),0)
+ assert.equal(await page.getByRole('button',{name:'恢复草稿',exact:true}).count(),0)
  const toggle=page.getByRole('checkbox',{name:'启用 Subtask 模式',exact:true})
  const overlay=page.locator('.case-expand:not(.case-expand-leave-active) .testdata-saving-overlay')
  const firstPatchStarted=page.waitForRequest(request=>new URL(request.url()).pathname==='/api/problems/workspace-fixture/editor'&&request.method()==='PATCH')

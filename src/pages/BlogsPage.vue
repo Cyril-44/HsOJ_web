@@ -202,6 +202,8 @@ onMounted(load)
           </span>
         </span>
         <span class="blog-row-badges">
+          <span v-if="item.isPinned" class="blog-badge">{{ $t('blog.pinned') }}</span>
+          <span v-if="item.commentsLocked" class="blog-badge">{{ $t('blog.commentsLocked') }}</span>
           <span
             v-if="item.moderationState !== 'published'"
             class="blog-badge blog-badge--muted"

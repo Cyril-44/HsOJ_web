@@ -52,13 +52,14 @@ onMounted(load)
 <template>
   <section class="page profile-contests">
     <div class="page-heading">
-      <h1>
+      <h1 v-if="!isSelf">
         {{
           isSelf
             ? $t('profile.tabs.contests')
             : $t('profile.tabs.other.contests')
         }}
       </h1>
+      <h1 v-else class="sr-only">{{ $t('profile.tabs.contests') }}</h1>
       <RouterLink
         v-if="auth.user?.id === userId"
         class="primary"

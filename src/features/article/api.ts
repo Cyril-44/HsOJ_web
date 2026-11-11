@@ -8,6 +8,7 @@ import type {
   PostListResult,
   PostRevision,
   PostRevisionPage,
+  PostSettingsRequest,
   PostUpdateRequest,
 } from './types'
 
@@ -65,6 +66,11 @@ export const postApi = {
   moderate: (slug: string, payload: ModerationRequest) =>
     unwrapResponse<{ post: Post }>(
       http.post(`/posts/${slug}/moderate`, payload),
+    ),
+
+  updateSettings: (slug: string, payload: PostSettingsRequest) =>
+    unwrapResponse<{ isPinned: boolean; commentsLocked: boolean }>(
+      http.patch(`/posts/${slug}/settings`, payload),
     ),
 }
 

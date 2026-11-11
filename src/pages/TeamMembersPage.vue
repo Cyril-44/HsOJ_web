@@ -292,7 +292,7 @@ onMounted(() => {
 <template>
   <section class="page team-members">
     <div class="page-heading">
-      <h1>{{ $t('team.tabs.members') }}</h1>
+      <h1 class="sr-only">{{ $t('team.tabs.members') }}</h1>
       <NButton v-if="canManage" type="primary" @click="addOpen = true">
         + {{ $t('team.addMember') }}
       </NButton>

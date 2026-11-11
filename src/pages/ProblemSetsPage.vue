@@ -8,6 +8,7 @@ import type { ProblemSetMetadata } from '../features/problem-set/types'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import SearchPanel from '../shared/components/SearchPanel.vue'
+import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
 
 const { kind, domainId, domainPath, membership } = useDomain()
 const route = useRoute()
@@ -103,7 +104,10 @@ function searchNow() {
 <template>
   <section class="page problem-sets-page">
     <div class="page-heading">
-      <h1>{{ $t('problemSet.title') }}</h1>
+      <h1 v-if="!inPersonalCenter && kind !== 'team'">
+        {{ $t('problemSet.title') }}
+      </h1>
+      <h1 v-else class="sr-only">{{ $t('problemSet.title') }}</h1>
       <button
         v-if="!creating && canCreate"
         class="primary"
@@ -112,121 +116,122 @@ function searchNow() {
         {{ $t('problemSet.create') }}
       </button>
     </div>
-    <p v-if="kind === 'team' || inPersonalCenter" class="muted">
-      {{
-        kind === 'team'
-          ? $t('problemSet.teamScope')
-          : inPersonalCenter
-            ? $t('problemSet.personalScope')
-            : ''
-      }}
-    </p>
-    <SearchPanel class="set-search" @submit="searchNow">
-      <template #search>
-        <input
-          v-model="query"
-          type="search"
-          :aria-label="$t('problemSet.search')"
-          :placeholder="$t('problemSet.searchPlaceholder')"
-        />
-        <button class="primary" type="submit">
-          {{ $t('common.search') }}
-        </button>
+    <DirectoryPanel>
+      <template #filters>
+        <SearchPanel embedded class="set-search" @submit="searchNow">
+          <template #above>
+            <p
+              v-if="kind === 'team' || inPersonalCenter"
+              class="muted set-scope"
+            >
+              {{
+                kind === 'team'
+                  ? $t('problemSet.teamScope')
+                  : $t('problemSet.personalScope')
+              }}
+            </p>
+          </template>
+          <template #search>
+            <input
+              v-model="query"
+              type="search"
+              :aria-label="$t('problemSet.search')"
+              :placeholder="$t('problemSet.searchPlaceholder')"
+            />
+            <button class="primary" type="submit">
+              {{ $t('common.search') }}
+            </button>
+          </template>
+        </SearchPanel>
       </template>
-    </SearchPanel>
-    <form
-      v-if="creating"
-      class="card set-form"
-      @submit.prevent="create"
-    >
-      <label>{{ $t('problemSet.name') }}<input
-        v-model="name"
-        required
-      ></label>
-      <label>{{ $t('problemSet.description')
-      }}<textarea
-        v-model="description"
-        rows="3"
-      />
-      </label>
-      <label class="check"><input
-        v-model="isPublic"
-        type="checkbox"
-      >{{
-        $t('problemSet.public')
-      }}</label>
-      <div class="actions">
-        <button
-          type="button"
-          class="secondary"
-          @click="creating = false"
-        >
-          {{ $t('common.cancel') }}
-        </button><button
-          class="primary"
-          :disabled="saving || !name.trim()"
-        >
-          {{ saving ? $t('common.loading') : $t('problemSet.create') }}
-        </button>
-      </div>
-    </form>
-    <p
-      v-if="error"
-      class="error-text"
-      role="alert"
-    >
-      {{ error }}
-      <button
-        class="secondary"
-        @click="load()"
+      <form
+        v-if="creating"
+        class="card set-form"
+        @submit.prevent="create"
       >
-        {{ $t('common.retry') }}
-      </button>
-    </p>
-    <div
-      v-if="loading"
-      class="card status-card"
-    >
-      {{ $t('common.loading') }}
-    </div>
-    <div
-      v-else-if="!items.length"
-      class="card status-card"
-    >
-      {{ $t('problemSet.empty') }}
-    </div>
-    <div
-      v-else
-      class="set-grid"
-    >
-      <RouterLink
-        v-for="set in items"
-        :key="set.id"
-        class="card set-card"
-        :to="problemSetPath(set.id)"
-      >
-        <div class="set-card-title">
-          <strong>{{ set.name }}</strong><span class="visibility">{{
-            set.isPublic ? $t('problemSet.public') : $t('problemSet.private')
-          }}</span>
+        <label>
+          {{ $t('problemSet.name') }}
+          <input v-model="name" required>
+        </label>
+        <label>
+          {{ $t('problemSet.description') }}
+          <textarea v-model="description" rows="3" />
+        </label>
+        <label class="check">
+          <input v-model="isPublic" type="checkbox">
+          {{ $t('problemSet.public') }}
+        </label>
+        <div class="actions">
+          <button
+            type="button"
+            class="secondary"
+            @click="creating = false"
+          >
+            {{ $t('common.cancel') }}
+          </button>
+          <button class="primary" :disabled="saving || !name.trim()">
+            {{ saving ? $t('common.loading') : $t('problemSet.create') }}
+          </button>
         </div>
-        <p>{{ set.description || $t('problemSet.noDescription') }}</p>
-        <small>{{
-          set.teamName ||
-            (kind === 'team'
-              ? $t('problemSet.teamOwned')
-              : $t('problemSet.personalOwned'))
-        }}
-          · v{{ set.version }}</small>
-      </RouterLink>
-    </div>
-    <PaginationBar
-      v-if="total > pageSize"
-      :page="page"
-      :pages="Math.ceil(total / pageSize)"
-      :total="total"
-      @update:page="load"
-    />
+      </form>
+      <p
+        v-if="error"
+        class="error-text"
+        role="alert"
+      >
+        {{ error }}
+        <button
+          class="secondary"
+          @click="load()"
+        >
+          {{ $t('common.retry') }}
+        </button>
+      </p>
+      <div
+        v-if="loading"
+        class="card status-card"
+      >
+        {{ $t('common.loading') }}
+      </div>
+      <div
+        v-else-if="!items.length"
+        class="card status-card"
+      >
+        {{ $t('problemSet.empty') }}
+      </div>
+      <div
+        v-else
+        class="set-grid"
+      >
+        <RouterLink
+          v-for="set in items"
+          :key="set.id"
+          class="card set-card"
+          :to="problemSetPath(set.id)"
+        >
+          <div class="set-card-title">
+            <strong>{{ set.name }}</strong><span class="visibility">{{
+              set.isPublic ? $t('problemSet.public') : $t('problemSet.private')
+            }}</span>
+          </div>
+          <p>{{ set.description || $t('problemSet.noDescription') }}</p>
+          <small>{{
+            set.teamName ||
+              (kind === 'team'
+                ? $t('problemSet.teamOwned')
+                : $t('problemSet.personalOwned'))
+          }}
+            · v{{ set.version }}</small>
+        </RouterLink>
+      </div>
+      <PaginationBar
+        v-if="total > pageSize"
+        :page="page"
+        :pages="Math.ceil(total / pageSize)"
+        :total="total"
+        @update:page="load"
+      />
+    </DirectoryPanel>
   </section>
 </template>
 <style scoped>
@@ -237,6 +242,9 @@ function searchNow() {
 }
 .set-search {
   width: 100%;
+}
+.set-scope {
+  margin: 0;
 }
 .set-grid {
   display: grid;

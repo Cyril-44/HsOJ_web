@@ -91,13 +91,14 @@ onMounted(loadCount)
 
 <template>
   <section class="page team-home">
+    <h1 class="sr-only">{{ shown?.name ?? domainId }}</h1>
     <div class="card team-home-card">
       <div class="team-home-head">
         <AvatarImage :source="shown?.iconUrl" :label="shown?.name" class="team-home-icon">
           <span class="team-home-icon team-home-icon--fallback">{{ (shown?.name ?? 'T').slice(0, 1).toUpperCase() }}</span>
         </AvatarImage>
         <div class="team-home-meta">
-          <h1>{{ shown?.name ?? domainId }}</h1>
+          <strong class="team-home-title">{{ shown?.name ?? domainId }}</strong>
           <p class="team-home-facts">
             <span class="mono team-home-uuid">{{ domainId }}</span>
             <span
@@ -220,6 +221,9 @@ onMounted(loadCount)
   gap: 4px;
   flex: 1;
   min-width: 0;
+}
+.team-home-title {
+  font-size: 1rem;
 }
 
 .team-home-facts {

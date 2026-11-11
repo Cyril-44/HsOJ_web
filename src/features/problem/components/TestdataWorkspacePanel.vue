@@ -36,7 +36,6 @@ const props = defineProps<{
   problemType?: string
 }>()
 const emit = defineEmits<{
-  openHistory: []
   problemLimitsChanged: [value: { timeLimitMs: number; memoryLimitKb: number }]
   setJudgeAsset: [
     role:
@@ -72,9 +71,6 @@ watch(
 )
 const recoveryKey = computed(
   () => `oj.testdata-draft:${auth.user?.id ?? 'anonymous'}:${props.slug}`,
-)
-const busy = computed(
-  () => loading.value || saving.value || uploading.value || !ready.value,
 )
 let timer: ReturnType<typeof setTimeout> | undefined
 let pending: Promise<boolean> | undefined
@@ -212,9 +208,6 @@ watch(
 watch(uploading, (value) => {
   if (!value) schedule()
 })
-function openHistory() {
-  emit('openHistory')
-}
 /** 供宿主在切走选项卡/离开路由前调用：上传中阻止，脏数据自动落盘。 */
 const filesPanel = ref<InstanceType<typeof ProblemFilesPanel> | null>(null)
 /** 文件 id → 相对路径（编辑回存沿用原路径用）。 */
@@ -430,29 +423,6 @@ defineExpose({ leave, dirty, paused, draggedFiles, applyDroppedFiles })
 </script>
 <template>
   <section class="testdata-panel stack">
-    <div class="testdata-toolbar">
-      <p class="muted testdata-status">
-        {{
-          saving
-            ? $t('testdataWorkspace.saving')
-            : dirty
-              ? $t('testdataWorkspace.unsaved')
-              : $t('testdataWorkspace.saved')
-        }}
-        <span v-if="version">· #{{ version }}</span>
-      </p>
-      <!-- 保存/发布收拢到编辑页顶部（保存草稿 / 发布）；此处仅保留历史恢复。 -->
-      <div class="button-row">
-        <button
-          type="button"
-          class="secondary"
-          :disabled="busy"
-          @click="openHistory"
-        >
-          {{ $t('testdataWorkspace.restore') }}
-        </button>
-      </div>
-    </div>
     <p v-if="loadError" class="card" role="alert">
       {{ loadError }}
       <button type="button" @click="load">
@@ -512,16 +482,6 @@ defineExpose({ leave, dirty, paused, draggedFiles, applyDroppedFiles })
   </section>
 </template>
 <style scoped>
-.testdata-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.testdata-status {
-  margin: 0;
-}
 /* 布局交给 SplitPane（左右占比可拖拽，窄屏自动堆叠）。 */
 .testdata-split {
   min-height: 420px;

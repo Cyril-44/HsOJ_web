@@ -33,6 +33,8 @@ const post = {
   body: 'Latest blog body',
   visibility: 'public',
   moderationState: 'published',
+  isPinned: false,
+  commentsLocked: false,
   revisionNo: 2,
   commentCount: 3,
   createdAt: now,
@@ -138,6 +140,7 @@ const revisionMeta = ({
 const calls = []
 const restoreWrites = []
 let moderatorLockWrites = 0
+let blogSettingWrites = 0
 let holdDiscussionChild = false
 const deferred = () => {
   let resolve
@@ -699,6 +702,31 @@ try {
       )
     if (path === '/domains/0')
       return route.fulfill(json({ id: '0', kind: 'global', name: 'HsOJ' }))
+    if (
+      path === `/posts/${post.slug}` &&
+      route.request().method() === 'GET'
+    )
+      return route.fulfill(json({ post, revisions: [] }))
+    if (path === `/posts/${post.slug}/comments`)
+      return route.fulfill(
+        json({ items: replies, total: replies.length, page: 1, pageSize: 20 }),
+      )
+    if (
+      path === `/posts/${post.slug}/settings` &&
+      route.request().method() === 'PATCH'
+    ) {
+      blogSettingWrites++
+      const settings = route.request().postDataJSON()
+      if (typeof settings.pinned === 'boolean') post.isPinned = settings.pinned
+      if (typeof settings.commentsLocked === 'boolean')
+        post.commentsLocked = settings.commentsLocked
+      return route.fulfill(
+        json({
+          isPinned: post.isPinned,
+          commentsLocked: post.commentsLocked,
+        }),
+      )
+    }
     if (path === `/discussions/${discussion.id}`)
       return route.fulfill(json({ discussion, revisions: [] }))
     if (path === `/discussions/${discussion.id}/posts`)
@@ -714,6 +742,66 @@ try {
     return route.fulfill(json({ items: [], total: 0, page: 1, pageSize: 20 }))
   })
   const moderatorPage = await moderatorContext.newPage()
+  await moderatorPage.goto(`${base}/blogs/${post.slug}`)
+  await moderatorPage.getByText('Latest blog body', { exact: true }).waitFor()
+  const blogActions = moderatorPage.locator('.content-actions')
+  assert.equal(
+    await blogActions
+      .getByRole('button', { name: 'Pin post', exact: true })
+      .count(),
+    1,
+    'platform admin can pin a blog post',
+  )
+  const pinResponse = moderatorPage.waitForResponse(
+    (response) =>
+      response.request().method() === 'PATCH' &&
+      new URL(response.url()).pathname ===
+        `/api/posts/${post.slug}/settings`,
+  )
+  await blogActions.getByRole('button', { name: 'Pin post', exact: true }).click()
+  await moderatorPage
+    .locator('.reason-panel')
+    .getByRole('button', { name: 'Confirm action', exact: true })
+    .last()
+    .click()
+  await pinResponse
+  assert.equal(blogSettingWrites, 1, 'pin setting sends one mutation')
+  assert.equal(post.isPinned, true, 'pin setting updates post state')
+  await blogActions.getByRole('button', { name: 'Disable comments', exact: true }).click()
+  await moderatorPage
+    .locator('.reason-panel')
+    .getByRole('button', { name: 'Confirm action', exact: true })
+    .last()
+    .click()
+  await moderatorPage
+    .getByText('Comments are read only for this post.', { exact: true })
+    .waitFor()
+  assert.equal(post.commentsLocked, true, 'comment lock setting updates post state')
+  assert.equal(
+    await moderatorPage.getByRole('button', { name: 'Reply to', exact: true }).count(),
+    0,
+    'locked comments hide reply-to actions',
+  )
+  assert.equal(
+    await moderatorPage.locator('.reply-composer').count(),
+    0,
+    'locked comments hide the composer',
+  )
+  assert.equal(
+    await moderatorPage
+      .getByText('Root reply with searchable phrase', { exact: true })
+      .count(),
+    1,
+    'locked comments keep existing comments visible',
+  )
+  assert.equal(await moderatorPage.locator('.revision-pager').count(), 1,
+    'locked comments preserve comment history controls')
+  assert.equal(await moderatorPage.locator('input[type="search"]').count(), 1,
+    'locked comments preserve comment search')
+  post.isPinned = false
+  post.commentsLocked = false
+  blogSettingWrites = 0
+
   await moderatorPage.goto(`${base}/discussions/${discussion.id}`)
   await moderatorPage
     .getByText('Latest discussion body', { exact: true })

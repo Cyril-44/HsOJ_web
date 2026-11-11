@@ -20,6 +20,8 @@ export type Post = {
   body: string
   visibility: PostVisibility
   moderationState: ModerationState
+  isPinned: boolean
+  commentsLocked: boolean
   currentRevisionId?: string
   revisionNo: number
   commentCount: number
@@ -37,6 +39,8 @@ export type PostListItem = {
   title: string
   visibility: PostVisibility
   moderationState: ModerationState
+  isPinned: boolean
+  commentsLocked: boolean
   commentCount?: number
   createdAt: string
   updatedAt: string
@@ -98,4 +102,10 @@ export type PostUpdateRequest = {
   body?: string
   visibility?: PostVisibility
   reason?: string
+}
+
+export type PostSettingsRequest = {
+  pinned?: boolean
+  commentsLocked?: boolean
+  reason: string
 }

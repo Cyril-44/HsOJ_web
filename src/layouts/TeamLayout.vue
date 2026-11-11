@@ -41,7 +41,7 @@ const teamName = computed(() => shownProfile.value?.name ?? teamUuid.value ?? ''
 <template>
   <div class="team-layout">
     <div class="team-tabbar card">
-      <nav class="team-tabs">
+      <nav class="tabs admin-tabs team-tabs" :aria-label="$t('team.title')">
         <RouterLink
           v-for="tab in tabs"
           :key="tab.path"
@@ -82,33 +82,6 @@ const teamName = computed(() => shownProfile.value?.name ?? teamUuid.value ?? ''
   gap: 16px;
   padding: 8px 16px;
   flex-wrap: wrap;
-}
-
-.team-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.team-tab {
-  padding: 8px 16px;
-  border-radius: 8px;
-  font-size: 14px;
-  text-decoration: none;
-  color: inherit;
-  opacity: 0.8;
-}
-
-.team-tab:hover {
-  background: color-mix(in srgb, currentColor 6%, transparent);
-  opacity: 1;
-}
-
-.team-tab.router-link-active {
-  background: color-mix(in srgb, #4c6ef5 12%, transparent);
-  color: #4c6ef5;
-  font-weight: 600;
-  opacity: 1;
 }
 
 .team-identity {

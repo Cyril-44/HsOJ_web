@@ -48,8 +48,10 @@ const commentTarget = ref<Reply | null>(null)
 const isCommenting = ref(false)
 const commentError = useNotificationMessage('error')
 const commentListRef = ref<InstanceType<typeof ReplyList> | null>(null)
+const isUpdatingSettings = ref(false)
 
 const canModerate = computed(() => can('blog.moderate'))
+const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
 const isAuthor = computed(() => post.value?.authorId === auth.user?.id)
 const historyPage = (page: number) => postApi.revisionsPage(slug.value, page)
 const historyRevision = async (revisionNo: number) =>
@@ -58,6 +60,7 @@ let loadGeneration = 0
 
 async function load(resource = slug.value) {
   const request = ++loadGeneration
+  isUpdatingSettings.value = false
   if (!resource) {
     post.value = null
     isLoading.value = false
@@ -163,7 +166,15 @@ async function restoreRevision(revisionId: string, reason: string) {
       () => postApi.restoreRevision(slug.value, revisionId, reason),
       (result) => {
         const detail = result as { post: Post }
-        post.value = detail.post
+        if (post.value) {
+          post.value = {
+            ...detail.post,
+            isPinned: post.value.isPinned,
+            commentsLocked: post.value.commentsLocked,
+          }
+        } else {
+          post.value = detail.post
+        }
         actionMessage.value = 'blog.revisionRestored'
       },
     )
@@ -183,6 +194,42 @@ function moderate(state: 'published' | 'hidden' | 'removed', reason: string) {
   )
 }
 
+async function updatePostSetting(
+  setting: 'pinned' | 'commentsLocked',
+  reason: string,
+) {
+  if (!post.value || isUpdatingSettings.value) return
+  const resource = slug.value
+  const request = loadGeneration
+  const value = !post.value[setting === 'pinned' ? 'isPinned' : 'commentsLocked']
+  isUpdatingSettings.value = true
+  try {
+    await run(
+      () => postApi.updateSettings(resource, { [setting]: value, reason }),
+      (result) => {
+        const settings = result as {
+          isPinned: boolean
+          commentsLocked: boolean
+        }
+        if (!post.value) return
+        post.value.isPinned = settings.isPinned
+        post.value.commentsLocked = settings.commentsLocked
+        if (settings.commentsLocked) commentTarget.value = null
+        actionMessage.value = value
+          ? setting === 'pinned'
+            ? 'blog.pinned'
+            : 'blog.commentsLocked'
+          : setting === 'pinned'
+            ? 'blog.unpinned'
+            : 'blog.commentsUnlocked'
+      },
+    )
+  } finally {
+    if (request === loadGeneration && resource === slug.value)
+      isUpdatingSettings.value = false
+  }
+}
+
 async function submitComment(payload: { body: string; parentId?: string }) {
   const resource = slug.value
   const request = loadGeneration
@@ -199,8 +246,21 @@ async function submitComment(payload: { body: string; parentId?: string }) {
     await commentListRef.value?.reload()
     replyResetKey.value++
   } catch (error: unknown) {
-    if (request === loadGeneration)
+    if (request === loadGeneration) {
+      const code =
+        typeof error === 'object' && error !== null && 'response' in error
+          ? (
+              error as {
+                response?: { data?: { error?: { code?: string } } }
+              }
+            ).response?.data?.error?.code
+          : undefined
+      if (code === 'blog_comments_locked' && post.value) {
+        post.value.commentsLocked = true
+        commentTarget.value = null
+      }
       commentError.value = getApiErrorMessage(error)
+    }
   } finally {
     if (request === loadGeneration) isCommenting.value = false
   }
@@ -231,6 +291,22 @@ function formatTime(iso: string): string {
           ><strong>{{ $t('blog.postTitle') }}</strong></span
         >
         <div class="content-actions">
+          <template v-if="isPlatformAdmin && !isEditing && !post.deletedAt">
+            <ReasonAction
+              :action-label="$t(post.isPinned ? 'blog.unpin' : 'blog.pin')"
+              :auto-reason="$t(post.isPinned ? 'blog.reasons.unpin' : 'blog.reasons.pin')"
+              button-class="secondary editor-action editor-action--neutral"
+              :disabled="isUpdatingSettings"
+              @run="(reason) => updatePostSetting('pinned', reason)"
+            />
+            <ReasonAction
+              :action-label="$t(post.commentsLocked ? 'blog.enableComments' : 'blog.disableComments')"
+              :auto-reason="$t(post.commentsLocked ? 'blog.reasons.enableComments' : 'blog.reasons.disableComments')"
+              button-class="secondary editor-action editor-action--neutral"
+              :disabled="isUpdatingSettings"
+              @run="(reason) => updatePostSetting('commentsLocked', reason)"
+            />
+          </template>
           <button
             v-if="isAuthor"
             type="button"
@@ -243,6 +319,7 @@ function formatTime(iso: string): string {
             v-if="isAuthor && !isEditing"
             type="button"
             class="secondary editor-action editor-action--neutral"
+            :disabled="isUpdatingSettings"
             @click="beginEdit"
           >
             {{ $t('common.edit') }}
@@ -292,6 +369,8 @@ function formatTime(iso: string): string {
       <div class="card blog-post">
         <div class="blog-post-head">
           <h1 v-show="!isEditing">{{ post.title }}</h1>
+          <span v-if="post.isPinned" class="blog-state-badge">{{ $t('blog.pinned') }}</span>
+          <span v-if="post.commentsLocked" class="blog-state-badge">{{ $t('blog.commentsLocked') }}</span>
           <span
             v-if="post.moderationState !== 'published'"
             class="blog-state-badge"
@@ -334,11 +413,13 @@ function formatTime(iso: string): string {
           ref="commentListRef"
           :api="comments"
           :can-moderate="canModerate"
+          :allow-reply-to="!post.commentsLocked"
           :query="{ sort: 'floor', order: 'asc' }"
           @reply-to="(reply) => (commentTarget = reply)"
         />
 
         <ReplyComposer
+          v-if="!post.commentsLocked"
           permission="blog.comment"
           :reply-target="commentTarget"
           :reset-key="replyResetKey"
@@ -346,6 +427,9 @@ function formatTime(iso: string): string {
           @cancel-reply="commentTarget = null"
           @submitted="submitComment"
         />
+        <p v-else class="muted comments-readonly-note">
+          {{ $t('blog.commentsReadOnly') }}
+        </p>
       </div>
       <ContentHistoryDrawer
         :resource-key="slug"
@@ -467,5 +551,13 @@ function formatTime(iso: string): string {
 
 .blog-comments-title {
   margin-top: 8px;
+}
+
+.comments-readonly-note {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
 }
 </style>

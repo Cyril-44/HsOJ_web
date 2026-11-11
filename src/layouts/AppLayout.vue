@@ -42,6 +42,12 @@ interface NavItem {
 
 const auth = useAuthStore()
 const { t } = useI18n()
+const sitePageLinks = [
+  { label: 'sitePages.about', path: '/about' },
+  { label: 'sitePages.termsOfService', path: '/about/terms-of-service' },
+  { label: 'sitePages.privacyPolicy', path: '/about/privacy-policy' },
+  { label: 'sitePages.disclaimer', path: '/about/disclaimer' },
+]
 const navigationLinks = computed<NavItem[]>(() => {
   const base: NavItem[] = [
     { label: 'nav.home', path: '/home', icon: 'home' },
@@ -693,6 +699,13 @@ async function logout() {
     <main class="content">
       <RouterView />
     </main>
+    <footer class="site-footer">
+      <nav :aria-label="$t('sitePages.footerNavigation')">
+        <RouterLink v-for="item in sitePageLinks" :key="item.path" :to="item.path">
+          {{ $t(item.label) }}
+        </RouterLink>
+      </nav>
+    </footer>
   </div>
 </template>
 
@@ -1250,5 +1263,31 @@ async function logout() {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 220px;
+}
+
+.site-footer {
+  width: min(100% - 40px, 1280px);
+  margin: 0 auto;
+  padding: 18px 0 24px;
+  border-top: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+  color: var(--muted, #6b7280);
+}
+
+.site-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 24px;
+}
+
+.site-footer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.site-footer a:hover,
+.site-footer a:focus-visible {
+  color: var(--text, #111827);
+  text-decoration: underline;
 }
 </style>

@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import SearchPanel from '../shared/components/SearchPanel.vue'
+import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
 import {
   favoritesApi,
   isSafeFavoritePath,
@@ -139,180 +140,191 @@ async function remove(item: FavoriteItem) {
 <template>
   <main class="favorites-page">
     <header class="favorites-heading">
+      <h1 class="sr-only">{{ $t('favorites.title') }}</h1>
       <div>
-        <h1>{{ $t('favorites.title') }}</h1>
         <p>{{ $t('favorites.count', { count: total }) }}</p>
       </div>
-      <label class="category-filter">
-        <span>{{ $t('favorites.category') }}</span>
-        <select v-model="category">
-          <option value="">{{ $t('favorites.allCategories') }}</option>
-          <option v-for="item in categories" :key="item" :value="item">
-            {{ $t(`favorites.categories.${item}`) }}
-          </option>
-        </select>
-      </label>
-      <div class="view-switch" role="group" :aria-label="$t('favorites.view')">
-        <button
-          type="button"
-          :aria-label="$t('favorites.listView')"
-          :aria-pressed="view === 'list'"
-          @click="setView('list')"
-        >
-          ☷</button
-        ><button
-          type="button"
-          :aria-label="$t('favorites.gridView')"
-          :aria-pressed="view === 'grid'"
-          @click="setView('grid')"
-        >
-          ▦
-        </button>
-      </div>
     </header>
-    <SearchPanel class="favorite-search" @submit="searchNow">
-      <template #search>
-        <input
-          v-model="query"
-          type="search"
-          :aria-label="$t('favorites.search')"
-          :placeholder="$t('favorites.searchPlaceholder')"
-        />
-        <button class="primary" type="submit">
-          {{ $t('common.search') }}
-        </button>
-      </template>
-    </SearchPanel>
-
-    <section class="favorites-card" :aria-busy="loading">
-      <p v-if="error" class="favorites-error" role="alert">
-        {{ error }}
-        <button type="button" @click="load">{{ $t('common.retry') }}</button>
-      </p>
-      <p v-if="loading" class="favorites-state" role="status">
-        {{ $t('favorites.loading') }}
-      </p>
-      <p v-else-if="!items.length" class="favorites-state">
-        {{ $t('favorites.empty') }}
-      </p>
-      <div v-else-if="view === 'list'" class="favorites-table-wrap">
-        <table class="favorites-table">
-          <thead>
-            <tr>
-              <th scope="col" :aria-sort="ariaSort('title')">
-                <button type="button" @click="setSort('title')">
-                  {{ $t('favorites.name')
-                  }}<span aria-hidden="true">{{
-                    sort === 'title' ? (order === 'asc' ? ' ↑' : ' ↓') : ''
-                  }}</span>
-                </button>
-              </th>
-              <th scope="col" :aria-sort="ariaSort('time')">
-                <button type="button" @click="setSort('time')">
-                  {{ $t('favorites.savedAt')
-                  }}<span aria-hidden="true">{{
-                    sort === 'time' ? (order === 'asc' ? ' ↑' : ' ↓') : ''
-                  }}</span>
-                </button>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="item in items" :key="item.path">
-              <td>
-                <div class="favorite-title-cell">
-                  <RouterLink
-                    v-if="isSafeFavoritePath(item.path)"
-                    :to="item.path"
-                    >{{ item.title || item.path }}</RouterLink
-                  ><span v-else>{{ item.title || item.path }}</span
-                  ><button
-                    class="remove-favorite"
-                    type="button"
-                    :aria-label="
-                      $t('favorites.removeNamed', { title: item.title })
-                    "
-                    :title="$t('favorites.remove')"
-                    @click="remove(item)"
-                  >
-                    ×
-                  </button>
-                </div>
-              </td>
-              <td class="favorite-date">{{ formatDate(item.savedAt) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div v-else class="favorite-grid">
-        <div class="favorite-grid-tools">
-          <label
-            ><span>{{ $t('favorites.sort') }}</span
-            ><select
-              :value="sort"
-              @change="
-                setSort(
-                  ($event.target as HTMLSelectElement).value as
-                    'title' | 'time',
-                )
-              "
+    <DirectoryPanel>
+      <template #filters>
+        <SearchPanel embedded class="favorite-search" @submit="searchNow">
+          <template #above>
+            <label class="category-filter">
+              <span>{{ $t('favorites.category') }}</span>
+              <select v-model="category">
+                <option value="">{{ $t('favorites.allCategories') }}</option>
+                <option v-for="item in categories" :key="item" :value="item">
+                  {{ $t(`favorites.categories.${item}`) }}
+                </option>
+              </select>
+            </label>
+            <div
+              class="view-switch"
+              role="group"
+              :aria-label="$t('favorites.view')"
             >
-              <option value="time">{{ $t('favorites.savedAt') }}</option>
-              <option value="title">{{ $t('favorites.name') }}</option>
-            </select></label
-          >
-          <button
-            type="button"
-            :aria-label="$t('favorites.order')"
-            @click="order = order === 'asc' ? 'desc' : 'asc'"
-          >
-            {{ order === 'asc' ? '↑' : '↓' }}
-          </button>
+              <button
+                type="button"
+                :aria-label="$t('favorites.listView')"
+                :aria-pressed="view === 'list'"
+                @click="setView('list')"
+              >
+                ☷
+              </button>
+              <button
+                type="button"
+                :aria-label="$t('favorites.gridView')"
+                :aria-pressed="view === 'grid'"
+                @click="setView('grid')"
+              >
+                ▦
+              </button>
+            </div>
+          </template>
+          <template #search>
+            <input
+              v-model="query"
+              type="search"
+              :aria-label="$t('favorites.search')"
+              :placeholder="$t('favorites.searchPlaceholder')"
+            />
+            <button class="primary" type="submit">
+              {{ $t('common.search') }}
+            </button>
+          </template>
+        </SearchPanel>
+      </template>
+
+      <section class="favorites-card" :aria-busy="loading">
+        <p v-if="error" class="favorites-error" role="alert">
+          {{ error }}
+          <button type="button" @click="load">{{ $t('common.retry') }}</button>
+        </p>
+        <p v-if="loading" class="favorites-state" role="status">
+          {{ $t('favorites.loading') }}
+        </p>
+        <p v-else-if="!items.length" class="favorites-state">
+          {{ $t('favorites.empty') }}
+        </p>
+        <div v-else-if="view === 'list'" class="favorites-table-wrap">
+          <table class="favorites-table">
+            <thead>
+              <tr>
+                <th scope="col" :aria-sort="ariaSort('title')">
+                  <button type="button" @click="setSort('title')">
+                    {{ $t('favorites.name')
+                    }}<span aria-hidden="true">{{
+                      sort === 'title' ? (order === 'asc' ? ' ↑' : ' ↓') : ''
+                    }}</span>
+                  </button>
+                </th>
+                <th scope="col" :aria-sort="ariaSort('time')">
+                  <button type="button" @click="setSort('time')">
+                    {{ $t('favorites.savedAt')
+                    }}<span aria-hidden="true">{{
+                      sort === 'time' ? (order === 'asc' ? ' ↑' : ' ↓') : ''
+                    }}</span>
+                  </button>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in items" :key="item.path">
+                <td>
+                  <div class="favorite-title-cell">
+                    <RouterLink
+                      v-if="isSafeFavoritePath(item.path)"
+                      :to="item.path"
+                      >{{ item.title || item.path }}</RouterLink
+                    ><span v-else>{{ item.title || item.path }}</span
+                    ><button
+                      class="remove-favorite"
+                      type="button"
+                      :aria-label="
+                        $t('favorites.removeNamed', { title: item.title })
+                      "
+                      :title="$t('favorites.remove')"
+                      @click="remove(item)"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </td>
+                <td class="favorite-date">{{ formatDate(item.savedAt) }}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-        <article v-for="item in items" :key="item.path" class="favorite-tile">
-          <svg
-            class="category-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path :d="categoryIconPaths[item.category]" />
-          </svg>
-          <RouterLink v-if="isSafeFavoritePath(item.path)" :to="item.path">{{
-            item.title || item.path
-          }}</RouterLink
-          ><span v-else>{{ item.title || item.path }}</span>
-          <button
-            class="remove-favorite"
-            type="button"
-            :aria-label="$t('favorites.removeNamed', { title: item.title })"
-            @click="remove(item)"
-          >
-            ×
-          </button>
-        </article>
-      </div>
-      <footer v-if="!loading && total" class="favorites-pagination">
-        <span>{{
-          $t('favorites.pageSummary', { page, pages: pageCount, total })
-        }}</span>
-        <div>
-          <button type="button" :disabled="page <= 1" @click="page -= 1">
-            {{ $t('pagination.prev') }}</button
-          ><button
-            type="button"
-            :disabled="page >= pageCount"
-            @click="page += 1"
-          >
-            {{ $t('pagination.next') }}
-          </button>
+        <div v-else class="favorite-grid">
+          <div class="favorite-grid-tools">
+            <label
+              ><span>{{ $t('favorites.sort') }}</span
+              ><select
+                :value="sort"
+                @change="
+                  setSort(
+                    ($event.target as HTMLSelectElement).value as
+                      'title' | 'time',
+                  )
+                "
+              >
+                <option value="time">{{ $t('favorites.savedAt') }}</option>
+                <option value="title">{{ $t('favorites.name') }}</option>
+              </select></label
+            >
+            <button
+              type="button"
+              :aria-label="$t('favorites.order')"
+              @click="order = order === 'asc' ? 'desc' : 'asc'"
+            >
+              {{ order === 'asc' ? '↑' : '↓' }}
+            </button>
+          </div>
+          <article v-for="item in items" :key="item.path" class="favorite-tile">
+            <svg
+              class="category-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path :d="categoryIconPaths[item.category]" />
+            </svg>
+            <RouterLink v-if="isSafeFavoritePath(item.path)" :to="item.path">{{
+              item.title || item.path
+            }}</RouterLink
+            ><span v-else>{{ item.title || item.path }}</span>
+            <button
+              class="remove-favorite"
+              type="button"
+              :aria-label="$t('favorites.removeNamed', { title: item.title })"
+              @click="remove(item)"
+            >
+              ×
+            </button>
+          </article>
         </div>
-      </footer>
-    </section>
+        <footer v-if="!loading && total" class="favorites-pagination">
+          <span>{{
+            $t('favorites.pageSummary', { page, pages: pageCount, total })
+          }}</span>
+          <div>
+            <button type="button" :disabled="page <= 1" @click="page -= 1">
+              {{ $t('pagination.prev') }}</button
+            ><button
+              type="button"
+              :disabled="page >= pageCount"
+              @click="page += 1"
+            >
+              {{ $t('pagination.next') }}
+            </button>
+          </div>
+        </footer>
+      </section>
+    </DirectoryPanel>
   </main>
 </template>
 
@@ -405,10 +417,6 @@ async function remove(item: FavoriteItem) {
   gap: 16px;
   margin-bottom: 16px;
 }
-.favorites-heading h1 {
-  margin: 0;
-  font-size: 1.35rem;
-}
 .favorites-heading p {
   margin: 5px 0 0;
   color: var(--muted);
@@ -431,12 +439,7 @@ async function remove(item: FavoriteItem) {
   color: var(--text);
   background: var(--surface);
 }
-.favorites-card {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-}
+.favorites-card { min-width: 0; }
 .favorites-table {
   width: 100%;
   border-collapse: collapse;
@@ -566,9 +569,6 @@ tr:focus-within .remove-favorite,
   .favorites-heading {
     align-items: flex-start;
     flex-wrap: wrap;
-  }
-  .favorites-heading h1 {
-    font-size: 1.2rem;
   }
   .category-filter {
     align-items: flex-start;

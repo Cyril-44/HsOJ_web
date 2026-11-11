@@ -1323,7 +1323,6 @@ onBeforeUnmount(() => {
               }
             "
             @set-judge-asset="applyJudgeAsset"
-            @open-history="historyOpen = true"
           />
 
           <ProblemGrantsPanel

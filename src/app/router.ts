@@ -91,6 +91,30 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'contest.access.invitations', authRequired: true },
       },
       { path: 'home', component: HomePage, meta: { title: 'nav.home' } },
+      {
+        path: 'about',
+        component: () => import('../pages/SitePage.vue'),
+        props: { page: 'about' },
+        meta: { title: 'sitePages.about' },
+      },
+      {
+        path: 'about/terms-of-service',
+        component: () => import('../pages/SitePage.vue'),
+        props: { page: 'terms-of-service' },
+        meta: { title: 'sitePages.termsOfService' },
+      },
+      {
+        path: 'about/privacy-policy',
+        component: () => import('../pages/SitePage.vue'),
+        props: { page: 'privacy-policy' },
+        meta: { title: 'sitePages.privacyPolicy' },
+      },
+      {
+        path: 'about/disclaimer',
+        component: () => import('../pages/SitePage.vue'),
+        props: { page: 'disclaimer' },
+        meta: { title: 'sitePages.disclaimer' },
+      },
       // 全局域题目区（/problems…）：与团队域共享同一套页面组件。
       ...createDomainRoutes('global'),
       { path: 'personal', children: createDomainRoutes('personal') },
