@@ -360,6 +360,7 @@ async function remove(item: FavoriteItem) {
   gap: 8px;
   color: var(--muted);
   font-size: 0.85rem;
+  white-space: nowrap;
 }
 .favorite-grid-tools select,
 .favorite-grid-tools button {
@@ -419,6 +420,8 @@ async function remove(item: FavoriteItem) {
   gap: 8px;
   color: var(--muted);
   font-size: 0.9rem;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .category-filter select {
   min-width: 145px;
@@ -544,11 +547,13 @@ tr:focus-within .remove-favorite,
   gap: 6px;
 }
 .favorites-pagination button {
+  flex-shrink: 0;
   padding: 5px 9px;
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--surface);
   cursor: pointer;
+  white-space: nowrap;
 }
 .favorites-pagination button:disabled {
   opacity: 0.45;
