@@ -430,7 +430,7 @@ try {
   await deleteReason.waitFor()
   await deleteReason.fill('Owner requested removal')
   await page.locator('.reason-panel .reason-submit').click()
-  await page.waitForURL('**/pastebin')
+  await page.waitForURL('**/pastebin?scope=mine')
   assert.deepEqual(deletes, [{ expectedVersion: current.version, reason: 'Owner requested removal' }])
 
   const viewerContext = await browser.newContext({

@@ -62,6 +62,7 @@ const routes: RouteRecordRaw[] = [
     children: [
       {
         path: 'pastebin',
+        name: 'pastebin-list',
         component: PastebinPage,
         meta: { title: 'nav.pastebin', authRequired: true },
       },

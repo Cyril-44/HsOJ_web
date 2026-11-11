@@ -241,13 +241,6 @@ try {
         ([key, value]) => url.searchParams.get(key) === value,
       )
     })
-  const selectPasteScope = async (panel) => {
-    await panel.locator('.n-base-selection').click()
-    await page
-      .locator('.n-base-select-option')
-      .getByText('我的剪贴板', { exact: true })
-      .click()
-  }
   const assertGeometry = async (
     panel,
     { checkAboveControl = false, dualFields = false } = {},
@@ -532,9 +525,24 @@ try {
   await assertMobileFit()
 
   panel = await open('/pastebin', '/pastes', '.paste-row')
-  const mineRequest = waitForQuery('/pastes', { scope: 'mine' })
-  await selectPasteScope(panel)
-  await mineRequest
+  await page.waitForURL('**/pastebin?scope=mine')
+  assert.equal(new URL(page.url()).searchParams.get('scope'), 'mine')
+  const globalRequest = waitForQuery('/pastes', { scope: 'public' })
+  await panel.locator('.n-base-selection').click()
+  await page
+    .locator('.n-base-select-option')
+    .getByText('全域公开', { exact: true })
+    .click()
+  await globalRequest
+  assert.equal(new URL(page.url()).searchParams.get('scope'), 'global')
+  const reloadedGlobalRequest = waitForQuery('/pastes', { scope: 'public' })
+  await page.reload()
+  await reloadedGlobalRequest
+  const backToMineRequest = waitForQuery('/pastes', { scope: 'mine' })
+  await page.goBack()
+  await page.waitForURL('**/pastebin?scope=mine')
+  await backToMineRequest
+  panel = page.locator('form.search-panel')
   await goToSecondPage('/pastes')
   await submitSearch({
     path: '/pastes',

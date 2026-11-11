@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { NSelect } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import { pasteApi, type Paste } from '../features/social/api'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useNotificationMessage } from '../shared/notifications/notifications'
@@ -10,21 +11,49 @@ import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
 const { t } = useI18n()
-const scope = ref('public'),
-  query = ref('')
+const route = useRoute()
+const router = useRouter()
+const scope = computed(() => route.query.scope === 'global' ? 'global' : 'mine')
+const query = ref('')
 const error = useNotificationMessage('error')
 const { items, page, pageCount, total, isLoading, hasError, load, go } =
   useServerPagination<Paste>({
     kind: 'pastes',
     fetchPage: (page) =>
       pasteApi
-        .list({ scope: scope.value, q: query.value.trim() || undefined, page })
+        .list({ scope: scope.value === 'global' ? 'public' : 'mine', q: query.value.trim() || undefined, page })
         .catch((cause) => {
           error.value = getApiErrorMessage(cause)
           throw cause
         }),
   })
-onMounted(() => load(1))
+function normalizeScopeQuery() {
+  if (route.name !== 'pastebin-list') return
+  if (route.query.scope === 'mine' || route.query.scope === 'global') return
+  void router.replace({
+    path: route.path,
+    query: { ...route.query, scope: 'mine' },
+    hash: route.hash,
+  })
+}
+watch(() => route.query.scope, normalizeScopeQuery, { immediate: true })
+onMounted(() => void load(1))
+watch(
+  scope,
+  () => {
+    if (route.name !== 'pastebin-list') return
+    void load(1)
+  },
+)
+function updateScope(value: string) {
+  if (value !== 'mine' && value !== 'global') return
+  if (scope.value === value) return
+  void router.push({
+    path: route.path,
+    query: { ...route.query, scope: value },
+    hash: route.hash,
+  })
+}
 </script>
 <template>
   <section class="page pastebin-page">
@@ -44,13 +73,13 @@ onMounted(() => load(1))
         <label class="paste-scope-filter">
           <span>{{ $t('social.scope') }}</span>
           <NSelect
-            v-model:value="scope"
+            :value="scope"
             :aria-label="$t('social.scope')"
             :options="[
-              { value: 'public', label: t('social.public') },
+              { value: 'global', label: t('social.public') },
               { value: 'mine', label: t('social.mine') },
             ]"
-            @update:value="load(1)"
+            @update:value="updateScope"
           />
         </label>
       </template>
