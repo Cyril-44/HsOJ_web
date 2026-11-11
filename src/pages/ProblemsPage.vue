@@ -211,20 +211,6 @@ async function reload() {
   await load(page.value)
 }
 
-/** 标签候选：服务端字典（服务端分页后列表只含当前页，聚合不再可靠）。 */
-const tagCandidates = ref<{ name: string; count: number }[]>([])
-async function loadTagCandidates() {
-  try {
-    const result = await problemApi.tags()
-    tagCandidates.value = result.items.map((tag) => ({
-      name: tag.name,
-      count: tag.usageCount,
-    }))
-  } catch {
-    tagCandidates.value = []
-  }
-}
-
 const tagModal = ref<InstanceType<typeof TagSelectModal> | null>(null)
 function openTagModal() {
   tagModal.value?.show()
@@ -240,7 +226,6 @@ onMounted(async () => {
   const catalog = loadBanks().catch((error: unknown) => {
     errorMessage.value = getApiErrorMessage(error)
   })
-  void loadTagCandidates()
   if (!bankTouched.value) await catalog
   await load(initialPage)
   primingFilters = false
@@ -460,7 +445,6 @@ onMounted(async () => {
 
     <TagSelectModal
       ref="tagModal"
-      :candidates="tagCandidates"
       :selected="selectedTags"
       @apply="applyTagSelection"
     />

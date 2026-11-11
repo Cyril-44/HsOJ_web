@@ -13,6 +13,7 @@ export const problemSetApi = {
     query: {
       teamId?: string
       scope?: 'public' | 'mine'
+      q?: string
       page?: number
       pageSize?: number
     } = {},

@@ -6,6 +6,8 @@ import { getApiErrorMessage } from '../shared/api/http'
 import { problemSetApi } from '../features/problem-set/api'
 import type { ProblemSetMetadata } from '../features/problem-set/types'
 import PaginationBar from '../shared/components/PaginationBar.vue'
+import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 
 const { kind, domainId, domainPath, membership } = useDomain()
 const route = useRoute()
@@ -27,6 +29,8 @@ function problemSetPath(id?: string) {
 }
 const items = ref<ProblemSetMetadata[]>([])
 const page = ref(1)
+const query = ref('')
+const settledQuery = ref('')
 const total = ref(0)
 const loading = ref(false)
 const error = ref('')
@@ -49,6 +53,7 @@ async function load(target = page.value) {
         ? { scope: inPersonalCenter.value ? 'mine' : 'public' }
         : {}),
       page: target,
+      ...(settledQuery.value ? { q: settledQuery.value } : {}),
       pageSize,
     })
     if (generation !== listGeneration || requestedDomainId !== domainId.value)
@@ -83,6 +88,16 @@ async function create() {
 watch([kind, domainId, inPersonalCenter], () => void load(1), {
   immediate: true,
 })
+const searchDebounce = useDebouncedSearch(query, 300, () => {
+  settledQuery.value = query.value.trim()
+  if (page.value !== 1) page.value = 1
+  void load(1)
+})
+function searchNow() {
+  searchDebounce.cancel()
+  settledQuery.value = query.value.trim()
+  void load(1)
+}
 </script>
 
 <template>
@@ -97,22 +112,28 @@ watch([kind, domainId, inPersonalCenter], () => void load(1), {
         {{ $t('problemSet.create') }}
       </button>
     </div>
-    <p class="muted">
+    <p v-if="kind === 'team' || inPersonalCenter" class="muted">
       {{
         kind === 'team'
           ? $t('problemSet.teamScope')
           : inPersonalCenter
             ? $t('problemSet.personalScope')
-            : $t('problemSet.publicDirectory')
+            : ''
       }}
     </p>
-    <RouterLink
-      v-if="kind !== 'team' && !inPersonalCenter"
-      to="/user/mine/problem-sets"
-      class="secondary my-sets-link"
-    >
-      {{ $t('problemSet.mySets') }}
-    </RouterLink>
+    <SearchPanel class="set-search" @submit="searchNow">
+      <template #search>
+        <input
+          v-model="query"
+          type="search"
+          :aria-label="$t('problemSet.search')"
+          :placeholder="$t('problemSet.searchPlaceholder')"
+        />
+        <button class="primary" type="submit">
+          {{ $t('common.search') }}
+        </button>
+      </template>
+    </SearchPanel>
     <form
       v-if="creating"
       class="card set-form"
@@ -213,6 +234,9 @@ watch([kind, domainId, inPersonalCenter], () => void load(1), {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.set-search {
+  width: 100%;
 }
 .set-grid {
   display: grid;

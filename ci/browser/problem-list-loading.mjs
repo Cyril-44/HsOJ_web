@@ -50,6 +50,20 @@ try {
       }
       if (path === '/problem-banks') data = { items: [bank] }
       if (path === '/problems') data = { total: 1, items: [{ id: 'p', slug: 'directory-fixture', bank, domainId: '0', ownerId: user.id, tags: [], currentRevision: { branches: [{ branch: 'Default', title: 'Directory fixture' }], typeCode: 'traditional' } }] }
+      if (path === '/tags') {
+        const query = url.searchParams.get('q') || ''
+        const tag = name => ({ name, usageCount: name === 'rare-tag' ? 1 : 10 })
+        if (query.toLowerCase() === 'rare-tag') data = { items: [tag('rare-tag')], hasMore: false }
+        else {
+          const page = Number(url.searchParams.get('page') || 1)
+          data = {
+            items: page === 1
+              ? Array.from({ length: 50 }, (_, index) => tag(`common-${index + 1}`))
+              : [tag('rare-tag')],
+            hasMore: page === 1,
+          }
+        }
+      }
     }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
   })
@@ -63,6 +77,37 @@ try {
   const directory = requests.filter(r => ['/problems', '/problem-banks', '/tags'].includes(r.path))
   assert(directory.length >= 2)
   assert(directory.every(r => !r.headers['x-recaptcha-token'] && !r.headers['x-recaptcha-proof']))
+
+  // Picker searches the full server dictionary and can reach tags beyond page one.
+  const firstTagPage = page.waitForResponse(response => {
+    const u = new URL(response.url())
+    return u.pathname === '/api/tags' && u.searchParams.get('page') === '1' && response.status() === 200
+  })
+  await page.getByRole('button', { name: /select tags|选择标签/i }).click()
+  const tagModal = page.locator('dialog.tag-modal')
+  const tagSearch = tagModal.locator('input[type=search]')
+  await firstTagPage
+  assert.equal(await tagModal.getByRole('button', { name: /rare-tag/ }).count(), 0)
+  const rareSearchResponse = page.waitForResponse(response => {
+    const u = new URL(response.url())
+    return u.pathname === '/api/tags' && u.searchParams.get('q') === 'rare-tag' && response.status() === 200
+  })
+  await tagSearch.fill('rare-tag')
+  await rareSearchResponse
+  await tagModal.getByRole('button', { name: /rare-tag/ }).waitFor()
+  await tagModal.getByRole('button', { name: /rare-tag/ }).click()
+  await tagModal.getByRole('button', { name: '应用' }).click()
+  await page.getByRole('button', { name: /rare-tag/ }).waitFor()
+
+  await page.getByRole('button', { name: /select tags|选择标签/i }).click()
+  const pageTwoResponse = page.waitForResponse(response => {
+    const u = new URL(response.url())
+    return u.pathname === '/api/tags' && u.searchParams.get('page') === '2' && response.status() === 200
+  })
+  await page.locator('dialog.tag-modal').getByRole('button', { name: '加载更多' }).click()
+  await pageTwoResponse
+  await page.locator('dialog.tag-modal').getByRole('button', { name: /rare-tag/ }).waitFor()
+  await page.locator('dialog.tag-modal').getByRole('button', { name: '关闭' }).click()
 
   // Simulate an old enabled selection in this tab after another tab disabled it.
   await page.evaluate(async settings => {
@@ -90,7 +135,7 @@ try {
   assert(!last.headers['x-recaptcha-token'] && !last.headers['x-recaptcha-proof'], 'disabling must also skip cached proofs')
   assert.deepEqual(await page.evaluate(() => window.__captchaCalls), ['search'])
   assert.deepEqual(errors, [])
-  console.log('Problem directory: disabled reads acquire no tokens/scripts/proofs; stale enabled selections refresh first; server enable verifies once; later disable skips cached proofs')
+  console.log('Problem directory: tag picker searches the full dictionary and paginates; disabled reads acquire no tokens/scripts/proofs; stale enabled selections refresh first; server enable verifies once; later disable skips cached proofs')
 } finally {
   await browser.close()
 }

@@ -62,7 +62,7 @@ try {
       const items = favorite ? [favorite] : []
       data = {
         items,
-        total: items.length,
+        total: 21,
         page: Number(url.searchParams.get('page') || 1),
         pageSize: 20,
       }
@@ -72,6 +72,12 @@ try {
       body: JSON.stringify({ data }),
     })
   })
+  await context.route('https://quotes.fixture.invalid/**', (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ hitokoto: 'Fixture quote', from: 'Fixture', from_who: 'Fixture author' }),
+    }),
+  )
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -127,8 +133,31 @@ try {
   await page.waitForURL('**/user/mine/favorites')
   const favoriteLink = page.locator('.favorites-table tbody a').first()
   await favoriteLink.waitFor()
+  assert.equal(
+    await page.locator('.favorites-page').evaluate((element) => element.clientWidth),
+    await page.locator('.favorites-page').evaluate((element) => element.parentElement.clientWidth),
+    'favorites fills parent width',
+  )
   assert.equal(await page.locator('[aria-sort="descending"]').count(), 1)
+  await page.getByRole('button', { name: '下一页' }).click()
   const storedTitle = favorite.title
+  const favoriteSearchResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      response.request().method() === 'GET' &&
+      url.pathname === '/api/favorites' &&
+      url.searchParams.get('q') === 'visible' &&
+      url.searchParams.get('page') === '1'
+    )
+  })
+  await page.getByRole('searchbox', { name: '搜索收藏' }).fill('visible')
+  await favoriteSearchResponse
+  assert(requests.some((item) => item.query?.q === 'visible' && item.query.page === '1'), 'search from page 2 returns to page 1')
+  await page.getByRole('button', { name: '网格视图' }).click()
+  assert.equal(await page.getByRole('button', { name: '网格视图' }).getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.locator('.favorite-tile').count(), 1)
+  assert.equal(await page.locator('.favorite-search input').evaluate((input) => getComputedStyle(input).height), '36px')
+  await page.getByRole('button', { name: '列表视图' }).click()
   await page.getByRole('button', { name: '名称' }).click()
   await page.waitForResponse(
     (response) =>

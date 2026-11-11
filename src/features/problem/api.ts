@@ -19,6 +19,7 @@ import type {
 } from './types'
 
 type List<T> = { items: T[] }
+type TagPage = { items: ProblemTag[]; hasMore: boolean }
 /** 服务端分页结果（/problems 偏移分页）。 */
 type Paged<T> = { items: T[]; total: number; page: number; pageSize: number }
 
@@ -63,8 +64,8 @@ export const problemApi = {
    * 标签字典（designed）：q 为大小写不敏感子串匹配，缺省返回最常用标签，
    * 供标签选择器自动补全。后端未上线时调用方需自行兜底（仅显示“新建”）。
    */
-  tags: (query: { q?: string; limit?: number } = {}) =>
-    unwrapResponse<List<ProblemTag>>(http.get('/tags', { params: query })),
+  tags: (query: { q?: string; page?: number; limit?: number } = {}) =>
+    unwrapResponse<TagPage>(http.get('/tags', { params: query })),
   /** 语言全集（designed）：两级选择器的可选项。端点未上线时前端用内置目录回退。 */
   languageCatalog: () =>
     unwrapResponse<List<LanguageCatalogEntry>>(http.get('/languages')),

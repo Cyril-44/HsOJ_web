@@ -69,13 +69,13 @@ try {
     else if (path === '/problem-sets' && method === 'GET') {
       const scope = url.searchParams.get('scope')
       const requestedTeam = url.searchParams.get('teamId')
-      lists.push({ scope, teamId: requestedTeam })
+      lists.push({ scope, teamId: requestedTeam, q: url.searchParams.get('q'), page: url.searchParams.get('page') })
       const items = requestedTeam
         ? [sets.get(teamSetId)]
         : scope === 'mine'
           ? [sets.get(personalId)]
           : [sets.get(publicId)]
-      data = { items, total: items.length, page: 1, pageSize: 20 }
+      data = { items, total: 21, page: Number(url.searchParams.get('page') || 1), pageSize: 20 }
     } else if (path === '/problem-sets' && method === 'POST') {
       const payload = route.request().postDataJSON()
       mutations.push({ method, path, payload })
@@ -156,6 +156,9 @@ try {
     }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
   })
+  await context.route('https://quotes.fixture.invalid/**', (route) =>
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ hitokoto: 'Fixture quote', from: 'Fixture', from_who: 'Fixture author' }) }),
+  )
   const page = await context.newPage()
   page.setDefaultTimeout(10000)
   const errors = []
@@ -167,12 +170,30 @@ try {
   await page.getByRole('link', { name: 'Problem sets', exact: true }).click()
   await page.getByRole('heading', { name: 'Problem sets' }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Create problem set' }).count(), 0, 'public directory must be read-only')
+  assert.equal(await page.getByText('Browse public problem sets shared across the site.').count(), 0)
+  assert.equal(await page.getByRole('link', { name: 'My problem sets' }).count(), 0)
   assert.equal(await page.getByRole('link', { name: 'Public fixture' }).count(), 1)
-  assert.deepEqual(lists.at(-1), { scope: 'public', teamId: null })
-  await page.getByRole('link', { name: 'My problem sets' }).click()
+  await page.getByRole('button', { name: 'Next' }).click()
+  const problemSetSearchResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return (
+      response.request().method() === 'GET' &&
+      url.pathname === '/api/problem-sets' &&
+      url.searchParams.get('q') === 'Public' &&
+      url.searchParams.get('page') === '1'
+    )
+  })
+  await page.getByRole('searchbox', { name: 'Search problem sets' }).fill('Public')
+  await problemSetSearchResponse
+  assert.equal(lists.at(-1).q, 'Public')
+  assert.equal(lists.at(-1).page, '1')
+  assert.equal(await page.getByRole('searchbox', { name: 'Search problem sets' }).evaluate((input) => getComputedStyle(input).height), '36px')
+  await page.goto(`${base}/home`)
+  await page.getByRole('button', { name: 'Account menu for Reader' }).click()
+  await page.getByRole('menuitem', { name: 'Problem sets', exact: true }).click()
   await page.waitForURL('**/user/mine/problem-sets')
   await page.getByRole('link', { name: 'Personal fixture' }).waitFor()
-  assert.deepEqual(lists.at(-1), { scope: 'mine', teamId: null })
+  assert.deepEqual(lists.at(-1), { scope: 'mine', teamId: null, q: null, page: '1' })
   await page.getByRole('button', { name: 'Create problem set' }).click()
   await page.getByLabel('Name').fill('Created fixture')
   await page.getByLabel('Description').fill('Created from browser fixture')
@@ -201,7 +222,7 @@ try {
   await page.goto(`${base}/team/${teamId}/problem-sets`)
   await page.getByRole('link', { name: 'Team fixture' }).waitFor()
   assert(await page.locator('.team-tabs').getByRole('link', { name: 'Problem sets', exact: true }).isVisible(), 'team tab should show problem sets')
-  assert.deepEqual(lists.at(-1), { scope: null, teamId })
+  assert.deepEqual(lists.at(-1), { scope: null, teamId, q: null, page: '1' })
   await page.getByRole('link', { name: 'Team fixture' }).click()
   await page.getByRole('tab', { name: 'Scores' }).waitFor()
   await page.getByRole('tab', { name: 'Scores' }).click()

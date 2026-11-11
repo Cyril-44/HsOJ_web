@@ -2,6 +2,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
+import SearchPanel from '../shared/components/SearchPanel.vue'
 import {
   favoritesApi,
   isSafeFavoritePath,
@@ -24,6 +26,11 @@ const category = ref<FavoriteCategory | ''>('')
 const sort = ref<'title' | 'time'>('time')
 const order = ref<'asc' | 'desc'>('desc')
 const page = ref(1)
+const query = ref('')
+const settledQuery = ref('')
+const view = ref<'list' | 'grid'>(
+  localStorage.getItem('favorites-view') === 'grid' ? 'grid' : 'list',
+)
 const pageSize = 20
 const items = ref<FavoriteItem[]>([])
 const total = ref(0)
@@ -40,6 +47,7 @@ async function load() {
     const result = await favoritesApi.list({
       ...(category.value ? { category: category.value } : {}),
       sort: sort.value,
+      ...(settledQuery.value ? { q: settledQuery.value } : {}),
       order: order.value,
       page: page.value,
       pageSize,
@@ -60,6 +68,33 @@ watch([category, sort, order], () => {
 })
 watch(page, () => void load())
 onMounted(() => void load())
+const searchDebounce = useDebouncedSearch(query, 300, () => {
+  settledQuery.value = query.value.trim()
+  if (page.value !== 1) page.value = 1
+  else void load()
+})
+function searchNow() {
+  searchDebounce.cancel()
+  settledQuery.value = query.value.trim()
+  if (page.value !== 1) page.value = 1
+  else void load()
+}
+function setView(next: 'list' | 'grid') {
+  view.value = next
+  localStorage.setItem('favorites-view', next)
+}
+const categoryIconPaths: Record<FavoriteCategory, string> = {
+  problem: 'M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5',
+  blog: 'M5 3h14v18H5z M8 7h8 M8 11h8 M8 15h6',
+  discussion: 'M4 5h16v12H9l-5 4z M8 9h8 M8 13h5',
+  contest:
+    'M8 4h8v5a4 4 0 0 1-8 0z M12 13v5 M8 21h8 M8 6H4v2a4 4 0 0 0 4 4 M16 6h4v2a4 4 0 0 1-4 4',
+  team: 'M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M22 20v-2a4 4 0 0 0-3-3.87 M16 2.13a4 4 0 0 1 0 7.75',
+  user: 'M20 21v-2a7 7 0 0 0-14 0v2 M13 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
+  submission:
+    'M8 5h12 M8 12h12 M8 19h12 M3 5l1 1 2-2 M3 12l1 1 2-2 M3 19l1 1 2-2',
+  other: 'M6 3h12v18l-6-4-6 4z',
+}
 
 function setSort(field: 'title' | 'time') {
   if (sort.value === field) order.value = order.value === 'asc' ? 'desc' : 'asc'
@@ -117,7 +152,37 @@ async function remove(item: FavoriteItem) {
           </option>
         </select>
       </label>
+      <div class="view-switch" role="group" :aria-label="$t('favorites.view')">
+        <button
+          type="button"
+          :aria-label="$t('favorites.listView')"
+          :aria-pressed="view === 'list'"
+          @click="setView('list')"
+        >
+          ☷</button
+        ><button
+          type="button"
+          :aria-label="$t('favorites.gridView')"
+          :aria-pressed="view === 'grid'"
+          @click="setView('grid')"
+        >
+          ▦
+        </button>
+      </div>
     </header>
+    <SearchPanel class="favorite-search" @submit="searchNow">
+      <template #search>
+        <input
+          v-model="query"
+          type="search"
+          :aria-label="$t('favorites.search')"
+          :placeholder="$t('favorites.searchPlaceholder')"
+        />
+        <button class="primary" type="submit">
+          {{ $t('common.search') }}
+        </button>
+      </template>
+    </SearchPanel>
 
     <section class="favorites-card" :aria-busy="loading">
       <p v-if="error" class="favorites-error" role="alert">
@@ -130,7 +195,7 @@ async function remove(item: FavoriteItem) {
       <p v-else-if="!items.length" class="favorites-state">
         {{ $t('favorites.empty') }}
       </p>
-      <div v-else class="favorites-table-wrap">
+      <div v-else-if="view === 'list'" class="favorites-table-wrap">
         <table class="favorites-table">
           <thead>
             <tr>
@@ -179,6 +244,58 @@ async function remove(item: FavoriteItem) {
           </tbody>
         </table>
       </div>
+      <div v-else class="favorite-grid">
+        <div class="favorite-grid-tools">
+          <label
+            ><span>{{ $t('favorites.sort') }}</span
+            ><select
+              :value="sort"
+              @change="
+                setSort(
+                  ($event.target as HTMLSelectElement).value as
+                    'title' | 'time',
+                )
+              "
+            >
+              <option value="time">{{ $t('favorites.savedAt') }}</option>
+              <option value="title">{{ $t('favorites.name') }}</option>
+            </select></label
+          >
+          <button
+            type="button"
+            :aria-label="$t('favorites.order')"
+            @click="order = order === 'asc' ? 'desc' : 'asc'"
+          >
+            {{ order === 'asc' ? '↑' : '↓' }}
+          </button>
+        </div>
+        <article v-for="item in items" :key="item.path" class="favorite-tile">
+          <svg
+            class="category-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path :d="categoryIconPaths[item.category]" />
+          </svg>
+          <RouterLink v-if="isSafeFavoritePath(item.path)" :to="item.path">{{
+            item.title || item.path
+          }}</RouterLink
+          ><span v-else>{{ item.title || item.path }}</span>
+          <button
+            class="remove-favorite"
+            type="button"
+            :aria-label="$t('favorites.removeNamed', { title: item.title })"
+            @click="remove(item)"
+          >
+            ×
+          </button>
+        </article>
+      </div>
       <footer v-if="!loading && total" class="favorites-pagination">
         <span>{{
           $t('favorites.pageSummary', { page, pages: pageCount, total })
@@ -201,9 +318,84 @@ async function remove(item: FavoriteItem) {
 
 <style scoped>
 .favorites-page {
-  max-width: 980px;
-  margin: 0 auto;
+  width: 100%;
+  min-width: 0;
   padding: 24px;
+}
+.favorite-search {
+  width: 100%;
+}
+.view-switch {
+  display: flex;
+  gap: 4px;
+}
+.view-switch button {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.view-switch button[aria-pressed='true'] {
+  color: var(--primary);
+  border-color: var(--primary);
+}
+.favorite-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  padding: 14px;
+}
+.favorite-grid-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  grid-column: 1 / -1;
+}
+.favorite-grid-tools label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.favorite-grid-tools select,
+.favorite-grid-tools button {
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+.favorite-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  min-height: 150px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.favorite-tile a,
+.favorite-tile > span:not(.category-icon) {
+  max-width: calc(100% - 32px);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.category-icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  color: var(--primary);
 }
 .favorites-heading {
   display: flex;
@@ -299,6 +491,13 @@ async function remove(item: FavoriteItem) {
   opacity: 0;
   cursor: pointer;
 }
+.favorite-tile .remove-favorite {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  margin: 0;
+  opacity: 1;
+}
 tr:hover .remove-favorite,
 tr:focus-within .remove-favorite,
 .remove-favorite:focus-visible {
@@ -361,6 +560,7 @@ tr:focus-within .remove-favorite,
   }
   .favorites-heading {
     align-items: flex-start;
+    flex-wrap: wrap;
   }
   .favorites-heading h1 {
     font-size: 1.2rem;
@@ -380,6 +580,9 @@ tr:focus-within .remove-favorite,
   }
   .favorites-table th:first-child {
     width: 58%;
+  }
+  .favorite-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
   .favorite-date {
     white-space: normal;

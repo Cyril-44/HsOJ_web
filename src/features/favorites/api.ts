@@ -25,6 +25,7 @@ export type FavoriteList = {
 }
 
 export type FavoriteQuery = {
+  q?: string
   category?: FavoriteCategory
   sort: 'title' | 'time'
   order: 'asc' | 'desc'
