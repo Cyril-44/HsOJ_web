@@ -19,6 +19,7 @@ import {
 } from '../features/file/personal-background'
 import { resourceGeneration } from '../shared/files/resources'
 import { panelBackdropBlurEnabled } from '../shared/theme/panelBackdropBlur'
+import FavoriteMenu from '../features/favorites/components/FavoriteMenu.vue'
 
 interface NavItem {
   label: string
@@ -26,6 +27,7 @@ interface NavItem {
   icon:
     | 'home'
     | 'problems'
+    | 'problemSets'
     | 'submissions'
     | 'contests'
     | 'discussions'
@@ -44,6 +46,7 @@ const navigationLinks = computed<NavItem[]>(() => {
   const base: NavItem[] = [
     { label: 'nav.home', path: '/home', icon: 'home' },
     { label: 'nav.problems', path: '/problems', icon: 'problems' },
+    { label: 'problemSet.title', path: '/problem-sets', icon: 'problemSets' },
     { label: 'nav.submissions', path: '/submissions', icon: 'submissions' },
     { label: 'nav.contests', path: '/contests', icon: 'contests' },
     { label: 'nav.discussions', path: '/discussions', icon: 'discussions' },
@@ -96,6 +99,16 @@ const accountMenuOptions = computed<DropdownOption[]>(() => [
     props: { role: 'menuitem' },
   },
   {
+    key: 'problem-sets',
+    label: t('profile.tabs.problemSets'),
+    props: { role: 'menuitem' },
+  },
+  {
+    key: 'favorites',
+    label: t('favorites.title'),
+    props: { role: 'menuitem' },
+  },
+  {
     key: 'drive',
     label: t('profile.tabs.drive'),
     props: { role: 'menuitem' },
@@ -124,6 +137,8 @@ function selectAccountAction(key: string | number) {
   if (
     key === 'profile' ||
     key === 'problems' ||
+    key === 'problem-sets' ||
+    key === 'favorites' ||
     key === 'drive' ||
     key === 'settings'
   ) {
@@ -266,6 +281,7 @@ async function logout() {
 
       <!-- 右侧工具栏 -->
       <div class="toolbar">
+        <FavoriteMenu v-if="auth.isAuthenticated" />
         <button
           class="icon-button"
           type="button"
@@ -467,6 +483,24 @@ async function logout() {
                 <polyline points="8 6 2 12 8 18" />
               </svg>
 
+              <svg
+                v-else-if="item.icon === 'problemSets'"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"
+                />
+                <path d="M4 5.5v14A2.5 2.5 0 0 1 6.5 17H20" />
+                <path d="M8 7h8M8 11h8" />
+              </svg>
+
               <!-- 3. 提交记录图标 -->
               <svg
                 v-else-if="item.icon === 'submissions'"
@@ -549,7 +583,9 @@ async function logout() {
                 stroke-linejoin="round"
               >
                 <rect x="8" y="8" width="13" height="13" rx="2" />
-                <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" />
+                <path
+                  d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"
+                />
               </svg>
 
               <svg
@@ -1093,24 +1129,24 @@ async function logout() {
 
 @supports (backdrop-filter: blur(30px)) {
   :global(
-      .app-shell.has-personal-background.has-panel-backdrop-blur
-        .content
-        .card:not(
-          .card .card,
-          dialog,
-          dialog *,
-          [role='dialog'],
-          [role='dialog'] *,
-          [aria-modal='true'],
-          [aria-modal='true'] *,
-          [class*='dialog'],
-          [class*='modal'],
-          [class*='overlay'],
-          [class*='loading'],
-          .modal-backdrop *,
-          .status-card
-        )
-    ) {
+    .app-shell.has-personal-background.has-panel-backdrop-blur
+      .content
+      .card:not(
+        .card .card,
+        dialog,
+        dialog *,
+        [role='dialog'],
+        [role='dialog'] *,
+        [aria-modal='true'],
+        [aria-modal='true'] *,
+        [class*='dialog'],
+        [class*='modal'],
+        [class*='overlay'],
+        [class*='loading'],
+        .modal-backdrop *,
+        .status-card
+      )
+  ) {
     background-color: color-mix(in srgb, var(--surface) 78%, transparent);
     backdrop-filter: blur(30px);
   }

@@ -23,6 +23,7 @@ const shownProfile = computed(
 const tabs = [
   { labelKey: 'team.tabs.home', path: '/home' },
   { labelKey: 'team.tabs.problems', path: '/problems' },
+  { labelKey: 'team.tabs.problemSets', path: '/problem-sets' },
   { labelKey: 'team.tabs.contests', path: '/contests' },
   { labelKey: 'team.tabs.discussions', path: '/discussions' },
   { labelKey: 'team.tabs.blogs', path: '/blogs' },

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import { discussionApi } from '../features/discussion/api'
 import type { DiscussionListItem } from '../features/discussion/types'
 import { getApiErrorMessage } from '../shared/api/http'
@@ -13,6 +13,7 @@ import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
 import { localDateRange } from '../shared/utils/date-range'
+import { parseProblemSlugQuery } from '../features/discussion/problem-query'
 
 /**
  * 讨论区列表（域感知）：全域 /discussions 与团队 /team/:uuid/discussions
@@ -21,6 +22,9 @@ import { localDateRange } from '../shared/utils/date-range'
  * 转为客户端数字分页（25 则/页）。
  */
 const { domainId, domainPath, kind, can } = useDomain()
+const route = useRoute()
+
+const problemSlug = computed(() => parseProblemSlugQuery(route.query.problem))
 
 /** 双重门控：权限位 + 域种类规则（个人域禁止讨论）。 */
 const canCreateThread = computed(
@@ -79,6 +83,11 @@ function dateRangeIsValid() {
 const pendingSearch = useDebouncedSearch(keyword, 300, () => {
   if (dateRangeIsValid()) void loadPage(1)
 })
+watch(problemSlug, (slug) => {
+  pendingSearch.cancel()
+  keyword.value = slug ? `【${slug}】` : ''
+  void load()
+}, { immediate: true, flush: 'sync' })
 function goToPage(target: number) {
   if (dateRangeIsValid()) void go(target)
 }
@@ -90,7 +99,6 @@ function formatTime(iso: string): string {
 /** 错误可能是 i18n key（表单校验）或后端原文，按前缀区分展示。 */
 
 watch([sort, order], () => void load())
-onMounted(load)
 </script>
 
 <template>
@@ -102,7 +110,7 @@ onMounted(load)
       <RouterLink
         v-if="canCreateThread"
         class="primary"
-        :to="domainPath('/discussions/new')"
+        :to="{ path: domainPath('/discussions/new'), query: problemSlug ? { problem: problemSlug } : {} }"
       >
         {{ $t('discussion.newThread') }}
       </RouterLink>

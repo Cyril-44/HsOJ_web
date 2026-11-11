@@ -9,6 +9,7 @@ const token = `header.${Buffer.from(JSON.stringify({ sub: actor.id, exp: 1999999
 const bank = { id: id(2), displayName: 'Main', kind: 'local' }
 let type = 'traditional', config = {}, sidebarSubmissions = [], heldScores
 let extraBranches = []
+const discussionQueries = []
 const browser = await chromium.launch({ headless: true })
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
@@ -22,7 +23,11 @@ try {
     else if (path === '/security/recaptcha-policy') data = { revision: { revisionNo: 1, enabled: { fixture: false } }, catalog: [{ id: 'fixture', group: 'read', action: 'read', version: 3, methods: ['GET', 'POST'], pattern: '^/.*$', defaultEnabled: false }], groups: ['read'], deploymentEnabled: false }
     else if (path === '/auth/refresh') data = { user: actor, accessToken: token }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
-    else if (path === '/domains/0/me') data = { domainId: '0', userId: actor.id, role: 'member', allowPermissions: [], denyPermissions: [] }
+    else if (path === '/domains/0/me') data = { domainId: '0', userId: actor.id, role: 'member', allowPermissions: ['discussion.create'], denyPermissions: [] }
+    else if (path === '/discussions') {
+      discussionQueries.push(url.searchParams.get('q'))
+      data = { items: [], total: 0, page: 1, pageSize: 20 }
+    }
     else if (path === '/submissions') {
       assert.equal(url.searchParams.get('problemSlug'),'info-fixture')
       assert.equal(url.searchParams.get('scope'),'mine')
@@ -110,6 +115,21 @@ try {
   config = {}
   await openPage()
   assert.equal(await page.locator('.fileio-info-trigger').count(), 0, 'ordinary stdin/stdout problems have no file IO badge')
+  const discussionAction = page.locator('.side-action--discussion')
+  assert.equal(await discussionAction.count(), 1)
+  const discussionMask = await discussionAction.evaluate(element => getComputedStyle(element, '::before').maskImage)
+  assert.match(discussionMask, /^url\("?data:image\/svg\+xml/)
+
+  // A normal problem detail links to same-domain discussions with the slug filter.
+  await page.getByRole('link', { name: '讨论区', exact: true }).click()
+  await page.waitForURL(url => url.pathname.endsWith('/discussions') && url.searchParams.get('problem') === 'info-fixture')
+  assert.equal(discussionQueries.at(-1), '【info-fixture】')
+  await page.getByRole('link', { name: '发布新讨论', exact: true }).click()
+  await page.waitForURL(url => url.pathname.endsWith('/discussions/new') && url.searchParams.get('problem') === 'info-fixture')
+  await page.locator('input[maxlength="200"]').waitFor()
+  assert.equal(await page.locator('input[maxlength="200"]').inputValue(), '【info-fixture】 ')
+  await page.getByRole('link', { name: 'Judge guidance fixture', exact: true }).waitFor()
+
   console.log('Problem sidebar: delayed sealed scores preserve the statement and remain undisclosed')
   const item=(number,revision,extra={})=>({id:id(100+number),userId:actor.id,problemSlug:'info-fixture',currentRevision:revision,...extra})
   const full=(score,maxScore=100)=>({status:'done',verdictCode:'accepted',score,maxScore})

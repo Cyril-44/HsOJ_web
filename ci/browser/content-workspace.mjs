@@ -727,6 +727,20 @@ try {
     'moderator lock action is in the header',
   )
   assert.equal(
+    await moderatorActions
+      .getByRole('button', { name: 'Delete discussion', exact: true })
+      .count(),
+    1,
+    'moderator uses the single soft-delete action in the header',
+  )
+  assert.equal(
+    await moderatorActions
+      .getByRole('button', { name: 'Remove', exact: true })
+      .count(),
+    0,
+    'moderator remove moderation action is consolidated into Delete',
+  )
+  assert.equal(
     await moderatorPage.locator('.discussion-moderation').count(),
     0,
     'moderator does not get a separate moderation card',

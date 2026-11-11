@@ -35,6 +35,31 @@ export function createDomainRoutes(
   const personalWorkspace = scope === 'personal'
 
   const sections: RouteRecordRaw[] = [
+    ...(scope === 'team' || scope === 'global'
+      ? [
+          {
+            path: 'problem-sets',
+            name: `${scope}-problem-sets`,
+            component: () => import('../pages/ProblemSetsPage.vue'),
+            meta: {
+              title: 'problemSet.title',
+              authRequired: true,
+              domainKind,
+              personalWorkspace,
+            },
+          },
+          {
+            path: 'problem-sets/:id',
+            component: () => import('../pages/ProblemSetDetailPage.vue'),
+            meta: {
+              title: 'problemSet.title',
+              authRequired: true,
+              domainKind,
+              personalWorkspace,
+            },
+          },
+        ]
+      : []),
     {
       path: 'problems',
       name: `${scope}-problems`,

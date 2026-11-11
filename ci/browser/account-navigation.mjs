@@ -461,6 +461,15 @@ try {
 
   const accountButton = page.locator('.user-avatar')
   await accountButton.click()
+  assert.deepEqual(await page.getByRole('menuitem').allTextContents(), [
+    '个人中心',
+    '我出的题目',
+    '题单',
+    '收藏夹',
+    '云盘',
+    '安全/偏好设置',
+    '退出登录',
+  ])
   await page.waitForFunction(
     () =>
       document.querySelector('.user-avatar')?.getAttribute('aria-expanded') ===
@@ -509,17 +518,11 @@ try {
   for (const legacy of ['/workspace', '/drive', '/settings']) {
     await page.goto(`${base}${legacy}`)
     await page.waitForURL(
-      legacy === '/settings'
-        ? '**/user/mine/settings'
-        : '**/user/mine/drive',
+      legacy === '/settings' ? '**/user/mine/settings' : '**/user/mine/drive',
     )
   }
-  await page.goto(
-    `${base}/users/${ownId}/settings?section=security#email`,
-  )
-  await page.waitForURL(
-    `**/user/mine/settings?section=security#email`,
-  )
+  await page.goto(`${base}/users/${ownId}/settings?section=security#email`)
+  await page.waitForURL(`**/user/mine/settings?section=security#email`)
 
   // A slow old profile response cannot overwrite a newer param-only user navigation.
   mocks.slowOtherProfile = true
@@ -548,6 +551,8 @@ try {
     'discussions',
     'contests',
     'blogs',
+    'problem-sets',
+    'favorites',
     'drive',
     'settings',
   ]) {
@@ -597,6 +602,8 @@ try {
     '/user/mine/discussions',
     '/user/mine/contests',
     '/user/mine/blogs',
+    '/user/mine/problem-sets',
+    '/user/mine/favorites',
     '/user/mine/drive',
     '/user/mine/settings',
   ])

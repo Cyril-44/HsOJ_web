@@ -6,6 +6,7 @@ const PastebinPage = () => import('../pages/PastebinPage.vue')
 const PasteDetailPage = () => import('../pages/PasteDetailPage.vue')
 const ChatPage = () => import('../pages/ChatPage.vue')
 const TeamInvitationPage = () => import('../pages/TeamInvitationPage.vue')
+const FavoritesPage = () => import('../pages/FavoritesPage.vue')
 import type { RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHistory } from 'vue-router'
 import { i18n } from '../shared/i18n'
@@ -129,13 +130,88 @@ const routes: RouteRecordRaw[] = [
         component: UserProfileLayout,
         children: [
           { path: '', redirect: '/user/mine/profile' },
-          { path: 'profile', component: PublicProfilePage, meta: { title: 'profile.public', authRequired: true } },
-          { path: 'problems', component: UserProfileProblemsPage, meta: { title: 'profile.tabs.problems', authRequired: true, ownOnly: true } },
-          { path: 'discussions', component: UserProfileDiscussionsPage, meta: { title: 'profile.tabs.discussions', authRequired: true, ownOnly: true } },
-          { path: 'contests', component: UserProfileContestsPage, meta: { title: 'profile.tabs.contests', authRequired: true, ownOnly: true } },
-          { path: 'blogs', component: UserProfileBlogsPage, meta: { title: 'profile.tabs.blogs', authRequired: true, ownOnly: true } },
-          { path: 'drive', component: DrivePage, meta: { title: 'drive.title', authRequired: true, ownOnly: true } },
-          { path: 'settings', component: SettingsPage, meta: { title: 'profile.tabs.settings', authRequired: true, ownOnly: true } },
+          {
+            path: 'profile',
+            component: PublicProfilePage,
+            meta: { title: 'profile.public', authRequired: true },
+          },
+          {
+            path: 'problems',
+            component: UserProfileProblemsPage,
+            meta: {
+              title: 'profile.tabs.problems',
+              authRequired: true,
+              ownOnly: true,
+            },
+          },
+          {
+            path: 'discussions',
+            component: UserProfileDiscussionsPage,
+            meta: {
+              title: 'profile.tabs.discussions',
+              authRequired: true,
+              ownOnly: true,
+            },
+          },
+          {
+            path: 'contests',
+            component: UserProfileContestsPage,
+            meta: {
+              title: 'profile.tabs.contests',
+              authRequired: true,
+              ownOnly: true,
+            },
+          },
+          {
+            path: 'blogs',
+            component: UserProfileBlogsPage,
+            meta: {
+              title: 'profile.tabs.blogs',
+              authRequired: true,
+              ownOnly: true,
+            },
+          },
+          {
+            path: 'problem-sets',
+            component: () => import('../pages/ProblemSetsPage.vue'),
+            meta: {
+              title: 'problemSet.title',
+              authRequired: true,
+              ownOnly: true,
+            },
+          },
+          {
+            path: 'problem-sets/:problemSetId',
+            component: () => import('../pages/ProblemSetDetailPage.vue'),
+            meta: {
+              title: 'problemSet.title',
+              authRequired: true,
+              ownOnly: true,
+            },
+          },
+          {
+            path: 'favorites',
+            component: FavoritesPage,
+            meta: {
+              title: 'favorites.title',
+              authRequired: true,
+              ownOnly: true,
+            },
+          },
+          {
+            path: 'drive',
+            component: DrivePage,
+            meta: { title: 'drive.title', authRequired: true, ownOnly: true },
+          },
+          {
+            path: 'settings',
+            component: SettingsPage,
+            meta: {
+              title: 'profile.tabs.settings',
+              authRequired: true,
+              ownOnly: true,
+            },
+          },
         ],
       },
       {
@@ -250,6 +326,33 @@ const routes: RouteRecordRaw[] = [
               ownOnly: true,
             },
           },
+          {
+            path: 'problem-sets',
+            component: () => import('../pages/ProblemSetsPage.vue'),
+            meta: {
+              title: 'problemSet.title',
+              authRequired: true,
+              ownOnly: true,
+            },
+          },
+          {
+            path: 'problem-sets/:problemSetId',
+            component: () => import('../pages/ProblemSetDetailPage.vue'),
+            meta: {
+              title: 'problemSet.title',
+              authRequired: true,
+              ownOnly: true,
+            },
+          },
+          {
+            path: 'favorites',
+            component: FavoritesPage,
+            meta: {
+              title: 'favorites.title',
+              authRequired: true,
+              ownOnly: true,
+            },
+          },
           // 云盘整合为个人主页页签（仅本人可见入口；数据永远只属本人）。
           {
             path: 'drive',
@@ -344,12 +447,29 @@ router.beforeEach(async (to) => {
       return { path: `/users/${routeUserId}/profile` }
     }
   }
-  const legacyOwnMatch = to.path.match(/^\/users\/([^/]+)\/(profile|problems|discussions|contests|blogs|drive|settings)$/)
+  const legacyOwnMatch = to.path.match(
+    /^\/users\/([^/]+)\/(profile|problems|discussions|contests|blogs|drive|settings)$/,
+  )
   if (legacyOwnMatch && legacyOwnMatch[1] === auth.user?.id) {
-    return { path: `/user/mine/${legacyOwnMatch[2]}`, query: to.query, hash: to.hash, replace: true }
+    return {
+      path: `/user/mine/${legacyOwnMatch[2]}`,
+      query: to.query,
+      hash: to.hash,
+      replace: true,
+    }
   }
-  if (to.path === '/workspace' || to.path === '/drive' || to.path === '/settings') {
-    return { path: to.path === '/settings' ? '/user/mine/settings' : '/user/mine/drive', query: to.query, hash: to.hash, replace: true }
+  if (
+    to.path === '/workspace' ||
+    to.path === '/drive' ||
+    to.path === '/settings'
+  ) {
+    return {
+      path:
+        to.path === '/settings' ? '/user/mine/settings' : '/user/mine/drive',
+      query: to.query,
+      hash: to.hash,
+      replace: true,
+    }
   }
   return true
 })

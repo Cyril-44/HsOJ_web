@@ -248,7 +248,7 @@ function formatTime(iso: string): string {
             {{ $t('common.edit') }}
           </button>
           <ReasonAction
-            v-if="isAuthor && !isEditing && !post.deletedAt"
+            v-if="(isAuthor || canModerate) && !isEditing && !post.deletedAt"
             :action-label="$t('blog.retract')"
             :auto-reason="$t('blog.reasons.retract')"
             button-class="secondary editor-action editor-action--danger"
@@ -261,13 +261,6 @@ function formatTime(iso: string): string {
               :auto-reason="$t('blog.reasons.hide')"
               button-class="secondary editor-action editor-action--danger"
               @run="(reason) => moderate('hidden', reason)"
-            />
-            <ReasonAction
-              v-if="post.moderationState !== 'removed'"
-              :action-label="$t('moderation.remove')"
-              :auto-reason="$t('blog.reasons.remove')"
-              button-class="secondary editor-action editor-action--danger"
-              @run="(reason) => moderate('removed', reason)"
             />
             <ReasonAction
               v-if="post.moderationState !== 'published'"

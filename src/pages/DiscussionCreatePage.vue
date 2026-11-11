@@ -1,20 +1,64 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useDomain } from '../shared/domain/useDomain'
 import PermissionGuard from '../shared/components/PermissionGuard.vue'
-const router = useRouter()
-const { t: i18nT } = useI18n()
-const { apiDomainId, domainPath } = useDomain()
-const isCreating = ref(false)
-const createError = useNotificationMessage('error')
 import { discussionApi } from '../features/discussion/api'
 import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
+import { problemApi } from '../features/problem/api'
+import { selectContent } from '../features/problem/statement'
+import { useLocale } from '../shared/i18n/useLocale'
+import { parseProblemSlugQuery } from '../features/discussion/problem-query'
+const router = useRouter()
+const route = useRoute()
+const { t: i18nT } = useI18n()
+const { apiDomainId, domainPath } = useDomain()
+const { locale } = useLocale()
+const isCreating = ref(false)
+const createError = useNotificationMessage('error')
 const newTitle = ref('')
 const newBody = ref('')
+const problemSlug = computed(() => parseProblemSlugQuery(route.query.problem))
+let prefilledTitle = ''
+let prefilledBody = ''
+let problemRequest = 0
+function escapeMarkdown(value: string) {
+  return value.replace(/[\\`*_{}\[\]()#+.!|>~-]/g, '\\$&')
+}
+function markdownLink(title: string, url: string) {
+  return `[${escapeMarkdown(title)}](${url.replace(/[()\\]/g, '\\$&')})`
+}
+watch([problemSlug, locale], async ([slug]) => {
+  const request = ++problemRequest
+  if (newTitle.value === prefilledTitle) newTitle.value = slug ? `【${slug}】 ` : ''
+  if (newBody.value === prefilledBody) newBody.value = ''
+  prefilledTitle = slug ? `【${slug}】 ` : ''
+  if (newTitle.value === '' || newTitle.value === prefilledTitle) newTitle.value = prefilledTitle
+  if (!slug) return
+  const url = domainPath(`/problems/${encodeURIComponent(slug)}`)
+  const slugCitation = `\n\n---\n\n${i18nT('discussion.problemReference')}：${markdownLink(slug, url)}\n`
+  if (newBody.value === '' || newBody.value === prefilledBody) {
+    newBody.value = slugCitation
+    prefilledBody = slugCitation
+  }
+  let title = slug
+  try {
+    const detail = await problemApi.detail(slug)
+    if (request !== problemRequest || slug !== problemSlug.value) return
+    title = selectContent(detail.currentRevision.branches, locale.value)?.title || slug
+  } catch {
+    // A readable slug still provides a useful reference when access is unavailable.
+  }
+  if (request !== problemRequest || slug !== problemSlug.value) return
+  const titledCitation = `\n\n---\n\n${i18nT('discussion.problemReference')}：${markdownLink(title, url)}\n`
+  if (newBody.value === slugCitation) {
+    newBody.value = titledCitation
+    prefilledBody = titledCitation
+  }
+}, { immediate: true })
 async function createThread() {
   if (!newTitle.value.trim() || !newBody.value.trim()) {
     createError.value = i18nT('discussion.formRequired')
@@ -40,7 +84,7 @@ async function createThread() {
   <section class="page">
     <div class="content-actionbar">
       <span class="content-tabs"
-        ><RouterLink :to="domainPath('/discussions')">{{
+        ><RouterLink :to="{ path: domainPath('/discussions'), query: problemSlug ? { problem: problemSlug } : {} }">{{
           $t('discussion.title')
         }}</RouterLink
         ><span aria-hidden="true">/</span
