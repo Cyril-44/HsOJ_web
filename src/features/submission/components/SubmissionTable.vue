@@ -230,7 +230,6 @@ function detail(item: SubmissionView) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-:deep(.result-cell .verdict-icon) { display: none; }
 :deep(.result-cell .verdict--accepted) { background: #237a3e; }
 :deep(.result-cell .verdict--wrong),
 :deep(.result-cell .verdict--re),
