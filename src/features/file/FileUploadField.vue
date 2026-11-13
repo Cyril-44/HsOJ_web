@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { fileApi, isValidImportUrl } from './api'
 import { uploadBatches } from './upload-queue'
@@ -73,6 +73,8 @@ const props = withDefaults(
     directory?: boolean
     /** Problem file manager handles accepted testdata writes in its background queue. */
     enqueueProblemFiles?: (request: ProblemFilesUploadRequest) => boolean
+    /** Use the compact Drive-style upload menu in the problem file manager. */
+    problemUploadMenu?: boolean
   }>(),
   {
     target: 'assets',
@@ -86,6 +88,7 @@ const props = withDefaults(
     multiple: false,
     directory: false,
     enqueueProblemFiles: undefined,
+    problemUploadMenu: false,
   },
 )
 const emit = defineEmits<{
@@ -118,9 +121,49 @@ const linkAvailable = computed(() => props.target !== 'local')
 const siteLinks = computed(() => importHosts)
 
 const fileInput = ref<HTMLInputElement | null>(null)
+const folderInput = ref<HTMLInputElement | null>(null)
+const problemUploadRoot = ref<HTMLElement | null>(null)
+const menuOpen = ref(false)
+const menuMode = ref<Method | null>(null)
+const uploadError = ref('')
 function openPicker() {
+  if (props.problemUploadMenu) {
+    menuOpen.value = true
+    menuMode.value = 'direct'
+    method.value = 'direct'
+    void nextTick(() => fileInput.value?.click())
+    return
+  }
   fileInput.value?.click()
 }
+function closeProblemMenu(event?: Event) {
+  if (event instanceof KeyboardEvent && event.key !== 'Escape') return
+  if (
+    event instanceof PointerEvent &&
+    problemUploadRoot.value?.contains(event.target as Node)
+  )
+    return
+  menuOpen.value = false
+  menuMode.value = null
+}
+function toggleProblemMenu() {
+  if (menuOpen.value) {
+    menuOpen.value = false
+    menuMode.value = null
+  } else {
+    menuOpen.value = true
+    menuMode.value = null
+    uploadError.value = ''
+  }
+}
+onMounted(() => {
+  window.addEventListener('pointerdown', closeProblemMenu, true)
+  window.addEventListener('keydown', closeProblemMenu, true)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('pointerdown', closeProblemMenu, true)
+  window.removeEventListener('keydown', closeProblemMenu, true)
+})
 defineExpose({ openPicker })
 
 function pick(event: Event) {
@@ -131,6 +174,13 @@ function pick(event: Event) {
     state: 'pending',
   }))
   input.value = ''
+}
+function chooseMenuMode(next: Method) {
+  uploadError.value = ''
+  menuMode.value = next
+  method.value = next
+  queue.value = []
+  url.value = ''
 }
 
 /** problem-files：相对路径来自 webkitRelativePath 或目标目录。 */
@@ -224,6 +274,7 @@ async function submit() {
   if (method.value === 'link') {
     const link = url.value.trim()
     if (!isValidImportUrl(link)) {
+      uploadError.value = t('fileImport.invalidUrl')
       notify(t('fileImport.invalidUrl'), 'error')
       return
     }
@@ -238,6 +289,7 @@ async function submit() {
       if (!accepted) return
       url.value = ''
       uploadOperationId.value = createIdempotencyKey()
+      if (props.problemUploadMenu) menuOpen.value = false
       return
     }
     await transferLink(link)
@@ -265,6 +317,7 @@ async function submit() {
     if (!accepted) return
     queue.value = []
     uploadOperationId.value = createIdempotencyKey()
+    if (props.problemUploadMenu) menuOpen.value = false
     return
   }
   phase.value = 'uploading'
@@ -337,7 +390,149 @@ async function submit() {
 </script>
 
 <template>
-  <div class="upload-field" :class="{ 'upload-field--compact': compact }">
+  <div
+    v-if="problemUploadMenu"
+    ref="problemUploadRoot"
+    class="problem-upload-control"
+  >
+    <button
+      type="button"
+      class="secondary problem-upload-button"
+      :aria-expanded="menuOpen"
+      @click="toggleProblemMenu"
+    >
+      {{ buttonLabel || t('fileImport.submitHost') }}
+      <span aria-hidden="true">⌄</span>
+    </button>
+    <div
+      v-if="menuOpen"
+      class="problem-upload-popover"
+      role="dialog"
+      :aria-label="buttonLabel || t('fileImport.submitHost')"
+    >
+      <div v-if="!menuMode" class="problem-upload-options">
+        <button type="button" @click="chooseMenuMode('direct')">
+          <strong>{{ t('drive.uploadModes.direct') }}</strong
+          ><small>{{ t('drive.uploadModes.directHint') }}</small>
+        </button>
+        <button type="button" @click="chooseMenuMode('link')">
+          <strong>{{ t('drive.uploadModes.link') }}</strong
+          ><small>{{ t('drive.uploadModes.linkHint') }}</small>
+        </button>
+      </div>
+      <div v-else class="problem-upload-form">
+        <div class="problem-upload-heading">
+          <strong>{{ t(`drive.uploadModes.${menuMode}`) }}</strong
+          ><button type="button" class="small-button" @click="menuMode = null">
+            {{ t('common.back') }}
+          </button>
+        </div>
+        <template v-if="menuMode === 'direct'">
+          <input
+            ref="fileInput"
+            type="file"
+            class="sr-only"
+            :accept="accept"
+            :multiple="multiple || undefined"
+            :disabled="busy"
+            @change="pick"
+          />
+          <input
+            ref="folderInput"
+            type="file"
+            class="sr-only"
+            multiple
+            webkitdirectory
+            directory
+            :disabled="busy"
+            @change="pick"
+          />
+          <div class="problem-upload-pickers">
+            <button
+              type="button"
+              class="secondary"
+              :disabled="busy"
+              @click="fileInput?.click()"
+            >
+              {{ t('drive.uploadModes.chooseFiles') }}</button
+            ><button
+              type="button"
+              class="secondary"
+              :disabled="busy"
+              @click="folderInput?.click()"
+            >
+              {{ t('drive.uploadModes.chooseFolder') }}
+            </button>
+          </div>
+          <ul v-if="queue.length" class="problem-upload-queue">
+            <li v-for="(item, index) in queue" :key="index">
+              <span :title="item.file.webkitRelativePath || item.file.name">{{
+                item.file.webkitRelativePath || item.file.name
+              }}</span
+              ><small>{{ (item.file.size / 1024).toFixed(1) }} KiB</small
+              ><button
+                type="button"
+                :aria-label="
+                  t('fileImport.removeFile', { name: item.file.name })
+                "
+                :disabled="busy"
+                @click="queue.splice(index, 1)"
+              >
+                ×
+              </button>
+            </li>
+          </ul>
+        </template>
+        <template v-else>
+          <label class="problem-upload-link-label"
+            >{{ t('drive.uploadModes.linkLabel')
+            }}<textarea
+              v-model="url"
+              rows="2"
+              :placeholder="t('drive.uploadModes.linkPlaceholder')"
+              :disabled="busy"
+              @input="uploadError = ''"
+            />
+          </label>
+          <div class="problem-upload-guidance">
+            <span>{{ t('drive.uploadModes.hostGuidance') }}</span
+            ><a
+              v-for="host in siteLinks"
+              :key="host.id"
+              :href="host.siteUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              >{{ t(host.labelKey) }}</a
+            >
+          </div>
+        </template>
+        <p v-if="uploadError" class="problem-upload-error" role="alert">
+          {{ uploadError }}
+        </p>
+        <div class="problem-upload-submit">
+          <button
+            type="button"
+            class="primary"
+            :disabled="
+              busy ||
+              (menuMode === 'direct' && queue.length === 0) ||
+              (menuMode === 'link' && !url.trim())
+            "
+            @click="submit"
+          >
+            {{ t('common.submit') }}</button
+          ><button type="button" class="secondary" @click="closeProblemMenu()">
+            {{ t('common.cancel') }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div
+    v-else
+    class="upload-field"
+    :class="{ 'upload-field--compact': compact }"
+  >
     <div class="upload-row">
       <!-- 选文件控件（无文字标签）；链接方式下显示站点跳转 + 链接框 -->
       <template v-if="method === 'direct'">
@@ -586,5 +781,123 @@ async function submit() {
 }
 progress {
   width: 100%;
+}
+.problem-upload-control {
+  position: relative;
+  flex: none;
+}
+.problem-upload-button {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.problem-upload-popover {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(340px, calc(100vw - 32px));
+  max-height: min(70dvh, 420px);
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface-raised, var(--surface));
+  box-shadow: var(--shadow, 0 8px 24px #0003);
+}
+.problem-upload-options,
+.problem-upload-form {
+  display: grid;
+  gap: 8px;
+}
+.problem-upload-options button {
+  display: grid;
+  gap: 3px;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.problem-upload-options button:hover,
+.problem-upload-options button:focus-visible {
+  background: var(--surface-muted);
+}
+.problem-upload-options small {
+  color: var(--text-muted);
+}
+.problem-upload-heading,
+.problem-upload-pickers,
+.problem-upload-submit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.problem-upload-heading {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+.problem-upload-pickers button,
+.problem-upload-submit button {
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.problem-upload-queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 140px;
+  overflow: auto;
+  font-size: 12px;
+}
+.problem-upload-queue li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+.problem-upload-queue li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.problem-upload-queue button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.problem-upload-link-label {
+  display: grid;
+  gap: 5px;
+}
+.problem-upload-link-label textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+}
+.problem-upload-guidance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 9px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.problem-upload-guidance a {
+  color: var(--primary);
+}
+.problem-upload-error {
+  margin: 0;
+  color: var(--danger, #e45b69);
+  font-size: 12px;
+}
+.problem-upload-submit {
+  justify-content: flex-end;
 }
 </style>

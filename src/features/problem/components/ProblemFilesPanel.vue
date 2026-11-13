@@ -201,6 +201,8 @@ function actionsForEntry(entry: FileManagerEntry | null): ContextMenuItem[] {
             count: selectedFiles.value.length,
           }),
           icon: '⚙',
+          disabled:
+            selectedFiles.value.length === 0 || importing.value || busy.value,
         },
         {
           key: 'delete',
@@ -218,6 +220,19 @@ function actionsForEntry(entry: FileManagerEntry | null): ContextMenuItem[] {
   const file = entry.kind === 'file'
   const actions: ContextMenuItem[] = [
     { key: 'download', label: t('problemFiles.menuDownload'), icon: '⬇' },
+    ...(file
+      ? [
+          {
+            key: 'import',
+            label: t('problemFiles.importSelected', {
+              count: selectedFiles.value.length,
+            }),
+            icon: '⚙',
+            disabled:
+              selectedFiles.value.length === 0 || importing.value || busy.value,
+          },
+        ]
+      : []),
     { key: 'rename', label: t('problemFiles.menuRename'), icon: '✎' },
     { key: 'move', label: t('problemFiles.menuMove'), icon: '↪' },
     { key: 'copy', label: t('problemFiles.menuCopy'), icon: '▢' },
@@ -342,9 +357,8 @@ function enqueueProblemFiles(
                 phase: event.phase,
                 ...(event.bytes !== undefined && event.totalBytes
                   ? {
-                      percent: Math.min(
-                        99,
-                        Math.floor((event.bytes * 100) / event.totalBytes),
+                      percent: Math.floor(
+                        (event.bytes * 100) / event.totalBytes,
                       ),
                     }
                   : {}),
@@ -366,40 +380,28 @@ function enqueueProblemFiles(
             const saved = await problemFilesApi.upload(
               targetSlug,
               batch,
-              (percent) => {
-                progress({
-                  phase: percent >= 100 ? 'saving' : 'uploading',
-                  ...(percent < 100
-                    ? {
-                        percent: Math.floor(
-                          ((index + percent / 100) / batches.length) * 100,
-                        ),
-                      }
-                    : {}),
-                  batchIndex: index + 1,
-                  batchCount: batches.length,
-                })
-              },
+              () => undefined,
               operationId,
               signal,
-              (loaded, total) => {
-                progress({
-                  phase: 'uploading',
-                  batchIndex: index + 1,
-                  batchCount: batches.length,
-                  bytes: loaded,
-                  totalBytes: total,
-                  ...(total !== undefined
-                    ? {
-                        percent: Math.min(
-                          99,
-                          Math.floor(
-                            ((index + loaded / total) / batches.length) * 100,
+              undefined,
+              {
+                uploadId: createIdempotencyKey(),
+                onProgress: (event) => {
+                  progress({
+                    phase: event.phase,
+                    batchIndex: index + 1,
+                    batchCount: batches.length,
+                    bytes: event.bytes,
+                    totalBytes: event.totalBytes,
+                    ...(event.bytes !== undefined && event.totalBytes
+                      ? {
+                          percent: Math.floor(
+                            (event.bytes / event.totalBytes) * 100,
                           ),
-                        ),
-                      }
-                    : {}),
-                })
+                        }
+                      : {}),
+                  })
+                },
               },
             )
             signal.throwIfAborted()
@@ -923,6 +925,8 @@ defineExpose({ isDragging, selectedFiles, files, reload })
       :directory="currentDir"
       :space="problemSpace"
       density="compact"
+      configurable-columns
+      :initial-columns="[]"
       :loading="loading"
       :busy="busy"
       :draggable="false"
@@ -941,19 +945,10 @@ defineExpose({ isDragging, selectedFiles, files, reload })
             :problem-slug="slug"
             :upload-dir="currentDir"
             :enqueue-problem-files="enqueueProblemFiles"
+            problem-upload-menu
             multiple
             :button-label="t('problemFiles.upload')"
           />
-          <button
-            type="button"
-            class="secondary problem-files-import"
-            :disabled="selectedFiles.length === 0 || importing"
-            @click="importSelected"
-          >
-            {{
-              t('problemFiles.importSelected', { count: selectedFiles.length })
-            }}
-          </button>
           <button
             v-if="selectedRows.length"
             type="button"
@@ -967,7 +962,7 @@ defineExpose({ isDragging, selectedFiles, files, reload })
           </button>
         </div>
       </template>
-      <template #row-extra="{ entry }">
+      <template #references="{ entry }">
         <span
           v-if="entry.kind === 'file' && referenceCounts.get(entry.id)"
           class="problem-files-reference"

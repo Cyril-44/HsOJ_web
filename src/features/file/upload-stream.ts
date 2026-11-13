@@ -1,6 +1,11 @@
 import { apiBaseUrl, getValidAccessToken } from '../../shared/api/http'
 export type UploadProgressEvent = {
-  phase: 'downloading' | 'saving' | 'committing'
+  phase:
+    | 'receiving'
+    | 'downloading'
+    | 'saving'
+    | 'committing'
+    | 'progressUnavailable'
   fileIndex?: number
   fileCount?: number
   bytes?: number
@@ -15,6 +20,23 @@ export type UploadClientProgressEvent =
       bytes?: number
       totalBytes?: number
     }
+
+export async function subscribeUploadStream(
+  uploadId: string,
+  onProgress: (event: UploadProgressEvent) => void,
+  signal?: AbortSignal,
+) {
+  try {
+    return await openUploadStream(uploadId, onProgress, signal, () =>
+      onProgress({ phase: 'progressUnavailable' }),
+    )
+  } catch {
+    signal?.throwIfAborted()
+    onProgress({ phase: 'progressUnavailable' })
+    return () => undefined
+  }
+}
+
 export async function openUploadStream(
   uploadId: string,
   onProgress: (event: UploadProgressEvent) => void,

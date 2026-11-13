@@ -236,8 +236,41 @@ try {
   await page.goto(`${base}/problems/upload-fixture/edit`)
   await page.locator('.editor-tabs [role=tab]').nth(2).click()
   const panel = page.locator('.problem-files-panel')
-  const control = panel.locator('.upload-field')
-  const input = control.locator('input[type=file]')
+  const control = panel.locator('.problem-upload-control')
+  const input = control.locator('input[type=file]').first()
+  const chooseDirect = async () => {
+    if (!(await control.locator('.problem-upload-popover').count()))
+      await control.getByRole('button', { name: /上传文件/ }).click()
+    if (await control.locator('.problem-upload-options').count())
+      await control.getByRole('button', { name: /直接上传/ }).click()
+  }
+  assert.equal(
+    await panel.locator('.file-manager-row--head [role=columnheader]').count(),
+    1,
+    'testdata defaults to Name only',
+  )
+  await panel
+    .locator('.file-manager-row--head [role=columnheader]')
+    .click({ button: 'right' })
+  const columnMenu = page.locator('.file-manager-columns-menu')
+  await columnMenu.getByRole('menuitemcheckbox', { name: /大小/ }).click()
+  await columnMenu.getByRole('menuitemcheckbox', { name: /创建时间/ }).click()
+  await columnMenu.locator('button').nth(2).click()
+  assert.equal(
+    await panel.locator('.file-manager-row--head [role=columnheader]').count(),
+    4,
+  )
+  await columnMenu.getByRole('menuitemcheckbox', { name: /大小/ }).click()
+  assert.equal(
+    await panel.locator('.file-manager-row--head [role=columnheader]').count(),
+    3,
+  )
+  assert.equal(
+    await panel.getByRole('button', { name: /导成测试数据/ }).count(),
+    0,
+    'convert action belongs in the context menu',
+  )
+  await chooseDirect()
   await input.setInputFiles(
     ['one.in', 'two.in', 'three.in'].map((name) => ({
       name,
@@ -245,23 +278,23 @@ try {
       buffer: Buffer.from('x'),
     })),
   )
-  assert.equal(await control.locator('.upload-queue li').count(), 3)
+  assert.equal(await control.locator('.problem-upload-queue li').count(), 3)
   assert.equal(uploads.length, 0, 'selection must wait for submit')
   const initialLists = fileLists
-  await control.locator('.upload-submit').click()
+  await control.locator('.problem-upload-submit .primary').click()
   await page
     .locator('aside.upload-queue li')
     .filter({ hasText: 'one.in' })
     .getByText(/存储服务异常/)
     .waitFor()
-  assert.equal(await control.locator('.upload-queue li').count(), 0)
-  assert.equal(await control.locator('.upload-method').isEnabled(), true)
+  assert.equal(await control.locator('.problem-upload-queue li').count(), 0)
   assert.deepEqual(uploads, [['one.in', 'two.in', 'three.in']])
   assert.equal(
     fileLists,
     initialLists,
     'an atomic failure publishes nothing and needs no refresh',
   )
+  await chooseDirect()
   await input.setInputFiles(
     ['one.in', 'two.in', 'three.in'].map((name) => ({
       name,
@@ -269,8 +302,11 @@ try {
       buffer: Buffer.from('x'),
     })),
   )
-  await control.locator('.upload-submit').click()
+  await control.locator('.problem-upload-submit .primary').click()
   await panel.locator('[data-file-path="one.in"]').waitFor()
+  await panel.locator('[data-file-path="one.in"]').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /导成测试数据/ }).waitFor()
+  await page.keyboard.press('Escape')
   await page
     .locator('aside.upload-queue li')
     .filter({ hasText: 'one.in' })
@@ -291,7 +327,8 @@ try {
     operationIds[1],
     'a manually reselected upload gets a fresh operation key',
   )
-  assert(await control.locator('.upload-submit').isDisabled())
+  await chooseDirect()
+  assert(await control.locator('.problem-upload-submit .primary').isDisabled())
 
   nextFailure = 'html'
   await input.setInputFiles({
@@ -299,19 +336,20 @@ try {
     mimeType: 'text/plain',
     buffer: Buffer.from('x'),
   })
-  await control.locator('.upload-submit').click()
+  await control.locator('.problem-upload-submit .primary').click()
   await page
     .locator('aside.upload-queue li')
     .filter({ hasText: 'retry.in' })
     .getByText(/Request too large|请求体过大|文件过大/)
     .waitFor()
   assert(!(await control.innerText()).includes('Unexpected token'))
+  await chooseDirect()
   await input.setInputFiles({
     name: 'retry.in',
     mimeType: 'text/plain',
     buffer: Buffer.from('x'),
   })
-  await control.locator('.upload-submit').click()
+  await control.locator('.problem-upload-submit .primary').click()
   await panel.locator('[data-file-path="retry.in"]').waitFor()
   assert.equal(files.filter((file) => file.path === 'retry.in').length, 1)
 
@@ -345,8 +383,8 @@ try {
       .evaluateAll((rows) => rows.map((row) => row.dataset.entryPath))
   assert.equal(
     await panel.locator('[role=columnheader]').count(),
-    3,
-    'the compact file list keeps name, size, and creation columns',
+    1,
+    'the compact testdata list defaults to the name column',
   )
   const rowHeight = await row('1.in').evaluate(
     (element) => element.getBoundingClientRect().height,
@@ -441,7 +479,8 @@ try {
 
   await row('sample.in').click()
   await row('sample.ans').click({ modifiers: ['Control'] })
-  await panel.getByRole('button', { name: /导成测试数据/ }).click()
+  await panel.locator('.file-manager-breadcrumbs').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /导成测试数据/ }).click()
   await page.waitForFunction(
     () => document.querySelectorAll('.case-table-row[data-key]').length === 3,
   )
@@ -540,6 +579,7 @@ try {
   await page.goto(`${base}/problems/upload-fixture/edit`)
   await page.locator('.editor-tabs [role=tab]').nth(2).click()
   const batchStart = uploads.length
+  await chooseDirect()
   await input.setInputFiles(
     Array.from({ length: 501 }, (_, n) => ({
       name: `bulk-${n}.in`,
@@ -547,7 +587,7 @@ try {
       buffer: Buffer.alloc(0),
     })),
   )
-  await control.locator('.upload-submit').click()
+  await control.locator('.problem-upload-submit .primary').click()
   await page
     .locator('aside.upload-queue li')
     .filter({ hasText: 'bulk-0.in' })

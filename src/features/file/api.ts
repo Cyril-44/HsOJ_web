@@ -202,6 +202,7 @@ export async function multipartJson<T>(
     headers?: Record<string, string>
     onRevision?: (revision: number) => void
     onProgressDetails?: (loaded: number, total?: number) => void
+    signal?: AbortSignal
   } = {},
 ): Promise<T> {
   const generation = resourceGeneration.value
@@ -220,6 +221,7 @@ export async function multipartJson<T>(
   let authRetried = false
   let captchaRetried = false
   for (;;) {
+    options.signal?.throwIfAborted()
     const selected =
       action === null
         ? null
@@ -232,9 +234,13 @@ export async function multipartJson<T>(
       (resolve, reject) => {
         const xhr = new XMLHttpRequest()
         const controller = new AbortController()
+        const abort = () => controller.abort()
+        options.signal?.addEventListener('abort', abort, { once: true })
+        if (options.signal?.aborted) abort()
         const unregister = registerFileRequest(controller)
         const finish = (error?: FileRequestError) => {
           unregister()
+          options.signal?.removeEventListener('abort', abort)
           if (error) reject(error)
           else {
             if (xhr.status >= 200 && xhr.status < 300) {

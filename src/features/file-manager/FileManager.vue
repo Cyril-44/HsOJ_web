@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ContextMenu, {
   type ContextMenuItem,
 } from '../../shared/components/ContextMenu.vue'
@@ -37,6 +37,9 @@ const props = withDefaults(
     actions?: ContextMenuItem[]
     emptyActions?: ContextMenuItem[]
     actionsForEntry?: (entry: FileManagerEntry | null) => ContextMenuItem[]
+    /** Optional per-instance columns, ordered name/size/created/references. */
+    configurableColumns?: boolean
+    initialColumns?: Array<'size' | 'created' | 'references'>
   }>(),
   {
     loading: false,
@@ -48,13 +51,19 @@ const props = withDefaults(
     cutIds: () => [],
     actions: () => [],
     emptyActions: () => [],
+    configurableColumns: false,
+    initialColumns: () => ['size', 'created'],
   },
 )
 
 const emit = defineEmits<{
   'update:selectedIds': [ids: string[]]
   navigate: [path: string]
-  action: [key: string, entries: FileManagerEntry[], anchor?: { x: number; y: number }]
+  action: [
+    key: string,
+    entries: FileManagerEntry[],
+    anchor?: { x: number; y: number },
+  ]
   dragstart: [event: DragEvent, entries: FileManagerEntry[]]
   drop: [event: DragEvent]
   clipboardMismatch: [sourceSpace: string, targetSpace: string]
@@ -62,6 +71,10 @@ const emit = defineEmits<{
 
 const root = ref<HTMLElement>()
 const contextMenu = ref<InstanceType<typeof ContextMenu>>()
+const columnsMenu = ref<HTMLElement>()
+const columnsMenuOpen = ref(false)
+const columnsMenuStyle = ref({ left: '8px', top: '8px' })
+const visibleColumns = ref(new Set(props.initialColumns))
 const selectionAnchor = ref<string | null>(null)
 const menuEntries = ref<FileManagerEntry[]>([])
 const sortedEntries = computed(() =>
@@ -82,6 +95,50 @@ const selectedEntries = computed(() =>
   sortedEntries.value.filter((entry) => selected.value.has(entry.id)),
 )
 const selectionCount = computed(() => selectedEntries.value.length)
+const optionalColumns = ['size', 'created', 'references'] as const
+const gridColumns = computed(() => {
+  const extras: string[] = []
+  if (visibleColumns.value.has('size')) extras.push('minmax(62px, 76px)')
+  if (visibleColumns.value.has('created')) extras.push('minmax(100px, 132px)')
+  if (visibleColumns.value.has('references')) extras.push('minmax(72px, 110px)')
+  return `minmax(96px, 1fr) ${extras.join(' ')}`
+})
+function toggleColumnsMenu(event: MouseEvent | KeyboardEvent) {
+  if (!props.configurableColumns) return
+  if (
+    event instanceof KeyboardEvent &&
+    event.key !== 'Enter' &&
+    event.key !== ' '
+  )
+    return
+  if (event instanceof KeyboardEvent) event.preventDefault()
+  const rect =
+    event.target instanceof HTMLElement
+      ? event.target.getBoundingClientRect()
+      : null
+  const x = event instanceof MouseEvent ? event.clientX : (rect?.left ?? 8)
+  const y = event instanceof MouseEvent ? event.clientY : (rect?.bottom ?? 8)
+  columnsMenuStyle.value = {
+    left: `${Math.max(8, Math.min(x, window.innerWidth - 190))}px`,
+    top: `${Math.max(8, Math.min(y, window.innerHeight - 140))}px`,
+  }
+  columnsMenuOpen.value = !columnsMenuOpen.value
+  void nextTick(() => columnsMenu.value?.focus())
+}
+function toggleColumn(column: (typeof optionalColumns)[number]) {
+  const next = new Set(visibleColumns.value)
+  if (next.has(column)) next.delete(column)
+  else next.add(column)
+  visibleColumns.value = next
+}
+function closeColumnsMenu(event: PointerEvent) {
+  if (columnsMenu.value?.contains(event.target as Node)) return
+  columnsMenuOpen.value = false
+}
+onMounted(() => window.addEventListener('pointerdown', closeColumnsMenu, true))
+onBeforeUnmount(() =>
+  window.removeEventListener('pointerdown', closeColumnsMenu, true),
+)
 
 watch(
   () => [props.directory, props.entries.map((entry) => entry.id).join('\0')],
@@ -177,9 +234,10 @@ async function openContextMenu(event: MouseEvent, entry?: FileManagerEntry) {
 }
 
 function onContextAction(key: string, anchor: { x: number; y: number }) {
-  const entries = key === 'paste'
-    ? getFileManagerClipboard()?.entries ?? []
-    : menuEntries.value
+  const entries =
+    key === 'paste'
+      ? (getFileManagerClipboard()?.entries ?? [])
+      : menuEntries.value
   if (key === 'delete') emit('action', key, entries, anchor)
   else executeAction(key)
   menuEntries.value = []
@@ -374,10 +432,63 @@ onBeforeUnmount(() => {
       role="table"
       :aria-label="$t('fileManager.title')"
     >
-      <div class="file-manager-row file-manager-row--head" role="row">
-        <span role="columnheader">{{ $t('fileManager.name') }}</span>
-        <span role="columnheader">{{ $t('fileManager.size') }}</span>
-        <span role="columnheader">{{ $t('fileManager.created') }}</span>
+      <div
+        class="file-manager-row file-manager-row--head"
+        role="row"
+        :style="{ gridTemplateColumns: gridColumns }"
+        @contextmenu.prevent.stop="toggleColumnsMenu"
+      >
+        <span role="columnheader" class="file-manager-name-header"
+          >{{ $t('fileManager.name')
+          }}<button
+            v-if="configurableColumns"
+            type="button"
+            class="file-manager-column-trigger"
+            :aria-label="$t('fileManager.columns')"
+            :aria-expanded="columnsMenuOpen"
+            @click.stop="toggleColumnsMenu"
+            @contextmenu.prevent.stop="toggleColumnsMenu"
+          >
+            ⋯
+          </button></span
+        >
+        <span v-if="visibleColumns.has('size')" role="columnheader">{{
+          $t('fileManager.size')
+        }}</span>
+        <span v-if="visibleColumns.has('created')" role="columnheader">{{
+          $t('fileManager.created')
+        }}</span>
+        <span v-if="visibleColumns.has('references')" role="columnheader">{{
+          $t('problemFiles.propertiesReferences')
+        }}</span>
+        <Teleport to="body">
+          <div
+            v-if="columnsMenuOpen"
+            ref="columnsMenu"
+            class="file-manager-columns-menu"
+            role="menu"
+            tabindex="-1"
+            :style="columnsMenuStyle"
+            @keydown.esc.stop="columnsMenuOpen = false"
+          >
+            <button
+              v-for="column in optionalColumns"
+              :key="column"
+              type="button"
+              role="menuitemcheckbox"
+              :aria-checked="visibleColumns.has(column)"
+              @click.stop="toggleColumn(column)"
+            >
+              {{
+                $t(
+                  `fileManager.${column === 'references' ? 'references' : column}`,
+                )
+              }}<span aria-hidden="true">{{
+                visibleColumns.has(column) ? '✓' : ''
+              }}</span>
+            </button>
+          </div>
+        </Teleport>
       </div>
       <div v-if="loading" class="file-manager-status" role="status">
         {{ $t('common.loading') }}
@@ -402,6 +513,7 @@ onBeforeUnmount(() => {
           :data-file-path="entry.path"
           :data-entry-kind="entry.kind"
           role="row"
+          :style="{ gridTemplateColumns: gridColumns }"
           :aria-selected="selected.has(entry.id)"
           tabindex="0"
           :draggable="draggable"
@@ -457,16 +569,30 @@ onBeforeUnmount(() => {
               ><slot name="row-extra" :entry="entry"
             /></span>
           </span>
-          <span class="file-manager-size muted" role="cell">
+          <span
+            v-if="visibleColumns.has('size')"
+            class="file-manager-size muted"
+            role="cell"
+          >
             {{
               entry.kind === 'directory'
                 ? '—'
                 : formatFileManagerSize(entry.size)
             }}
           </span>
-          <span class="file-manager-created muted" role="cell">
+          <span
+            v-if="visibleColumns.has('created')"
+            class="file-manager-created muted"
+            role="cell"
+          >
             {{ formatFileManagerDate(entry.createdAt) }}
           </span>
+          <span
+            v-if="visibleColumns.has('references')"
+            class="file-manager-references"
+            role="cell"
+            ><slot name="references" :entry="entry"
+          /></span>
         </div>
       </template>
     </div>
@@ -519,6 +645,7 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
 }
 .file-manager-table {
+  position: relative;
   min-width: 0;
   overflow-x: auto;
 }
@@ -545,6 +672,57 @@ onBeforeUnmount(() => {
   background: var(--surface);
   font-size: 12px;
   font-weight: 600;
+}
+.file-manager-name-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+.file-manager-column-trigger {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.file-manager-column-trigger:hover,
+.file-manager-column-trigger:focus-visible {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+.file-manager-columns-menu {
+  position: fixed;
+  z-index: 400;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-raised, var(--surface));
+  box-shadow: var(--shadow, 0 8px 24px #0002);
+}
+.file-manager-columns-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text);
+  background: transparent;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.file-manager-columns-menu button:hover,
+.file-manager-columns-menu button:focus-visible {
+  background: var(--surface-muted);
+}
+.file-manager-references {
+  min-width: 0;
 }
 .file-manager-row:not(.file-manager-row--head):hover {
   background: var(--surface-muted);

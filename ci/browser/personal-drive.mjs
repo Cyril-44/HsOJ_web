@@ -53,6 +53,8 @@ const publicRequests = []
 const apiTrace = []
 let failNextOperation = false
 let holdLinkImport = false
+let holdDirectMultipart = false
+let sendReceivingProgress = false
 let resolveLinkImport
 let signalLinkStarted
 const linkStarted = new Promise((resolve) => {
@@ -60,6 +62,14 @@ const linkStarted = new Promise((resolve) => {
 })
 const linkWait = new Promise((resolve) => {
   resolveLinkImport = resolve
+})
+let resolveDirectMultipart
+let signalDirectMultipartStarted
+const directMultipartStarted = new Promise((resolve) => {
+  signalDirectMultipartStarted = resolve
+})
+const directMultipartWait = new Promise((resolve) => {
+  resolveDirectMultipart = resolve
 })
 let activePage
 const errors = []
@@ -193,12 +203,17 @@ try {
     const path = url.pathname.replace(/^\/api/, '')
     const method = request.method()
     apiTrace.push({ path, method, query: url.searchParams.toString() })
-    if (path.startsWith('/uploads/') && path.endsWith('/events'))
+    if (path.startsWith('/uploads/') && path.endsWith('/events')) {
+      const includeReceivingProgress = sendReceivingProgress
+      sendReceivingProgress = false
       return route.fulfill({
         status: 200,
         contentType: 'text/event-stream',
-        body: 'event: stream.open\ndata: {}\n\n',
+        body: includeReceivingProgress
+          ? 'event: stream.open\ndata: {}\n\nevent: upload.progress\ndata: {"phase":"receiving","bytes":512,"totalBytes":1024}\n\n'
+          : 'event: stream.open\ndata: {}\n\n',
       })
+    }
     if (path === '/auth/me') return envelope(route, user)
     if (path === '/auth/refresh')
       return envelope(route, { user, accessToken: token })
@@ -240,6 +255,11 @@ try {
           ...body.matchAll(/name="files"; filename="([^"]+)"/g),
         ].map((match) => match[1])
         writes.push({ type: 'multipart', relativePaths, fileParts, body })
+        if (holdDirectMultipart) {
+          signalDirectMultipartStarted()
+          await directMultipartWait
+          holdDirectMultipart = false
+        }
         imported = fileParts.map((name, index) =>
           entry(nextId++, relativePaths[index] || name, 'file', 1),
         )
@@ -688,14 +708,32 @@ try {
         buffer: Buffer.from('direct 2'),
       },
     ])
+  holdDirectMultipart = true
+  sendReceivingProgress = true
   listing = waitForListing()
   await popover.getByRole('button', { name: '提交', exact: true }).click()
+  await directMultipartStarted
+  const uploadQueue = page.getByRole('complementary', { name: '后台上传' })
+  await uploadQueue.getByText('已接收 512 B / 1.0 KiB').waitFor()
+  await uploadQueue.getByText('50%', { exact: true }).waitFor()
+  assert.equal(writes.at(-1).type, 'multipart')
+  resolveDirectMultipart()
   await listing
   assert.equal(writes.at(-1).type, 'multipart')
   assert.deepEqual(writes.at(-1).relativePaths, [
     'direct-one.txt',
     'direct-two.txt',
   ])
+  const directStreamIndex = apiTrace.findIndex(
+    (item) => item.path.startsWith('/uploads/') && item.path.endsWith('/events'),
+  )
+  const directPostIndex = apiTrace.findIndex(
+    (item) =>
+      item.path === '/drives/me/entries' &&
+      item.method === 'POST' &&
+      item.query.startsWith('uploadId='),
+  )
+  assert(directStreamIndex >= 0 && directStreamIndex < directPostIndex)
   await uploadButton.click()
   await popover.getByRole('button', { name: /从链接上传/ }).click()
   await popover.locator('textarea').fill('https://0x0.st/fixture.zip')

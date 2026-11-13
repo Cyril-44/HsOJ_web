@@ -7,7 +7,7 @@ import {
 import type { ProblemEditorSession } from './editor-session'
 import { problemApi } from './api'
 import {
-  openUploadStream,
+  subscribeUploadStream,
   type UploadProgressEvent,
 } from '../file/upload-stream'
 
@@ -75,6 +75,10 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
       signal?: AbortSignal,
       onProgressDetails: (loaded: number, total?: number) => void = () =>
         undefined,
+      tracking?: {
+        uploadId: string
+        onProgress: (event: UploadProgressEvent) => void
+      },
     ) =>
       session.fileWriteFor(slug, async (headers, acknowledge) => {
         signal?.throwIfAborted()
@@ -88,14 +92,31 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
           }
           form.append('file', file, file.name.replace(/^.*\//, ''))
         }
-        const result = await multipartJson<{ items: ProblemFileEntry[] }>(
-          `${base(slug)}/files`,
-          form,
-          onProgress,
-          'problem_write',
-          { headers, onRevision: acknowledge, onProgressDetails },
-        )
-        return result.items
+        let closeStream: (() => void) | undefined
+        if (tracking?.uploadId) {
+          try {
+            closeStream = await subscribeUploadStream(
+              tracking.uploadId,
+              tracking.onProgress,
+              signal,
+            )
+          } catch {
+            signal?.throwIfAborted()
+          }
+        }
+        try {
+          const path = `${base(slug)}/files${tracking ? `?uploadId=${encodeURIComponent(tracking.uploadId)}` : ''}`
+          const result = await multipartJson<{ items: ProblemFileEntry[] }>(
+            path,
+            form,
+            onProgress,
+            'problem_write',
+            { headers, onRevision: acknowledge, onProgressDetails, signal },
+          )
+          return result.items
+        } finally {
+          closeStream?.()
+        }
       }),
     history: (slug: string, page = 1) =>
       problemApi.history(slug, { kind: 'files', page, pageSize: 20 }),
@@ -162,20 +183,14 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
     ) =>
       session.fileWriteFor(slug, async (headers, acknowledge) => {
         let closeStream: (() => void) | undefined
-        let streamPhase: UploadProgressEvent['phase'] = 'downloading'
         try {
-          closeStream = await openUploadStream(
+          closeStream = await subscribeUploadStream(
             uploadId,
-            (event) => {
-              streamPhase = event.phase
-              onProgress(event)
-            },
+            onProgress,
             signal,
-            () => onProgress({ phase: streamPhase }),
           )
         } catch {
           signal.throwIfAborted()
-          onProgress({ phase: 'downloading' })
         }
         try {
           signal.throwIfAborted()

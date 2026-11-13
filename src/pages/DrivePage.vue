@@ -367,9 +367,8 @@ async function submitUpload() {
           ...(mode === 'direct' ? { batchIndex: 1, batchCount: 1 } : {}),
           ...(event.bytes !== undefined && event.totalBytes
             ? {
-                percent: Math.min(
-                  99,
-                  Math.floor((event.bytes * 100) / event.totalBytes),
+                percent: Math.floor(
+                  (event.bytes * 100) / event.totalBytes,
                 ),
               }
             : {}),
@@ -386,15 +385,12 @@ async function submitUpload() {
                 expectedRevision: fresh.revision,
                 directory: targetDirectory,
                 operationId,
+                uploadId,
                 files,
               },
-              (value) =>
-                typeof value === 'number'
-                  ? progress({
-                      phase: value >= 100 ? 'saving' : 'uploading',
-                      ...(value < 100 ? { percent: value } : {}),
-                    })
-                  : onEvent(value),
+              (value) => {
+                if (typeof value !== 'number') onEvent(value)
+              },
               signal,
             )
           : await driveApi.upload(

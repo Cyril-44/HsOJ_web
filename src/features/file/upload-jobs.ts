@@ -52,21 +52,31 @@ function pump() {
   active = { job, controller }
   const state = items.value.find((x) => x.id === job.id)!
   state.status = 'running'
-  state.phase = 'uploading'
+  state.phase = 'waitingServer'
   const current = () =>
     runEpoch === epoch && job.account === account && !controller.signal.aborted
   void job
     .run((value) => {
       if (current()) {
-        if (value.phase !== state.phase) {
+        const newUnit =
+          (value.batchIndex !== undefined &&
+            value.batchIndex !== state.batchIndex) ||
+          (value.fileIndex !== undefined && value.fileIndex !== state.fileIndex)
+        if (newUnit) {
           delete state.fileIndex
           delete state.fileCount
           delete state.batchIndex
           delete state.batchCount
           delete state.percent
+          delete state.bytes
+          delete state.totalBytes
         }
-        Object.assign(state, value)
-        if (!('percent' in value)) delete state.percent
+        Object.assign(
+          state,
+          Object.fromEntries(
+            Object.entries(value).filter(([, field]) => field !== undefined),
+          ),
+        )
       }
     }, controller.signal)
     .then(

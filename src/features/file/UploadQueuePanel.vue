@@ -104,11 +104,7 @@ function formatBytes(value: number) {
           }}
         </small>
         <progress
-          v-if="
-            job.status === 'running' &&
-            job.percent !== undefined &&
-            job.percent < 100
-          "
+          v-if="job.status === 'running' && job.percent !== undefined"
           :value="job.percent"
           max="100"
           :aria-label="t('uploadQueue.progress', { label: job.label })"

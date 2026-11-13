@@ -9,9 +9,8 @@ import { recaptchaHeaders } from '../../shared/api/recaptcha'
 import { resolveRecaptchaPolicy } from '../../shared/domain/recaptcha-settings'
 import { responseData } from '../../shared/api/response'
 import {
-  openUploadStream,
+  subscribeUploadStream,
   type UploadClientProgressEvent,
-  type UploadProgressEvent,
 } from '../file/upload-stream'
 import {
   FileRequestError,
@@ -104,23 +103,17 @@ export const driveApi = {
     if (files.length) json.files = files
     if (payload.urls?.length) json.urls = payload.urls
     let closeStream: (() => void) | undefined
-    let streamPhase: UploadProgressEvent['phase'] = 'downloading'
     if (payload.urls?.length && payload.uploadId) {
       try {
-        closeStream = await openUploadStream(
+        closeStream = await subscribeUploadStream(
           payload.uploadId,
-          (event) => {
-            streamPhase = event.phase
-            onProgress(event)
-          },
+          onProgress,
           signal,
-          () => onProgress({ phase: streamPhase }),
         )
       } catch {
         signal?.throwIfAborted()
-        onProgress({ phase: 'downloading' })
       }
-    } else if (!payload.urls?.length) onProgress({ phase: 'saving' })
+    }
     try {
       signal?.throwIfAborted()
       return await fileJson<DriveUploadResult>(
@@ -164,16 +157,31 @@ export const driveApi = {
       form.append('files', file, file.name)
     }
     signal?.throwIfAborted()
-    return multipartJson<DriveUploadResult>(
-      DRIVE_ENTRIES,
-      form,
-      (percent) => onProgress?.(percent),
-      'file_write',
-      {
-        onProgressDetails: (bytes, totalBytes) =>
-          onProgress?.({ phase: 'uploading', bytes, totalBytes }),
-      },
-    )
+    let closeStream: (() => void) | undefined
+    if (payload.uploadId) {
+      try {
+        closeStream = await subscribeUploadStream(
+          payload.uploadId,
+          (event) => onProgress?.(event),
+          signal,
+        )
+      } catch {
+        signal?.throwIfAborted()
+      }
+    }
+    try {
+      signal?.throwIfAborted()
+      const path = `${DRIVE_ENTRIES}${payload.uploadId ? `?uploadId=${encodeURIComponent(payload.uploadId)}` : ''}`
+      return await multipartJson<DriveUploadResult>(
+        path,
+        form,
+        undefined,
+        'file_write',
+        { signal },
+      )
+    } finally {
+      closeStream?.()
+    }
   },
 
   operation: (payload: DriveOperationRequest) =>

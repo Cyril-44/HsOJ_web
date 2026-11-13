@@ -387,7 +387,10 @@ try {
   })
   assert.equal(await restore.isDisabled(), false)
   await restore.click()
-  const confirm = page.getByRole('dialog', { name: '恢复所选（1）', exact: true })
+  const confirm = page.getByRole('dialog', {
+    name: '恢复所选（1）',
+    exact: true,
+  })
   await confirm
     .getByRole('button', { name: '恢复所选（1）', exact: true })
     .click()
@@ -436,21 +439,27 @@ try {
 
   await page.setViewportSize({ width: 1440, height: 1000 })
   const filesPanel = page.locator('.problem-files-panel')
-  await filesPanel.locator('input[type="file"]').setInputFiles({
-    name: 'queued.in',
-    mimeType: 'text/plain',
-    buffer: Buffer.from('test input'),
-  })
-  holdUpload = true
-  await filesPanel
+  const uploadControl = filesPanel.locator('.problem-upload-control')
+  await uploadControl
     .getByRole('button', { name: '上传文件', exact: true })
     .click()
+  await uploadControl.getByRole('button', { name: /直接上传文件/ }).click()
+  await filesPanel
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({
+      name: 'queued.in',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('test input'),
+    })
+  holdUpload = true
+  await uploadControl.locator('.problem-upload-submit .primary').click()
   await uploadStarted
-  assert.equal(await filesPanel.locator('.upload-method').isEnabled(), true)
+  assert(await uploadControl.locator('.problem-upload-button').isEnabled())
   await page
     .locator('aside.upload-queue li')
     .filter({ hasText: 'queued.in' })
-    .getByText('正在上传', { exact: true })
+    .getByText('进度暂不可用，上传仍在继续', { exact: true })
     .waitFor()
   const liveHistory = await openHistory()
   await liveHistory.getByRole('button', { name: '关闭', exact: true }).click()
@@ -474,13 +483,12 @@ try {
     .click()
   await completedHistory.waitFor({ state: 'hidden' })
 
-  await filesPanel.locator('.upload-method').selectOption('link')
-  await filesPanel
-    .locator('input[type="url"]')
-    .fill('https://0x0.st/linked.zip')
-  await filesPanel
+  await uploadControl
     .getByRole('button', { name: '上传文件', exact: true })
     .click()
+  await uploadControl.getByRole('button', { name: /从链接上传/ }).click()
+  await uploadControl.locator('textarea').fill('https://0x0.st/linked.zip')
+  await uploadControl.locator('.problem-upload-submit .primary').click()
   await filesPanel
     .locator('.file-manager-row[data-entry-path="linked.zip"]')
     .waitFor()
