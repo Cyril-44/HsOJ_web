@@ -98,10 +98,14 @@ const selectionCount = computed(() => selectedEntries.value.length)
 const optionalColumns = ['size', 'created', 'references'] as const
 const gridColumns = computed(() => {
   const extras: string[] = []
-  if (visibleColumns.value.has('size')) extras.push('minmax(62px, 76px)')
-  if (visibleColumns.value.has('created')) extras.push('minmax(100px, 132px)')
-  if (visibleColumns.value.has('references')) extras.push('minmax(72px, 110px)')
-  return `minmax(96px, 1fr) ${extras.join(' ')}`
+  const compact = props.density === 'compact'
+  if (visibleColumns.value.has('size'))
+    extras.push(compact ? 'minmax(62px, 76px)' : 'minmax(90px, 140px)')
+  if (visibleColumns.value.has('created'))
+    extras.push(compact ? 'minmax(100px, 132px)' : 'minmax(150px, 220px)')
+  if (visibleColumns.value.has('references'))
+    extras.push(compact ? 'minmax(72px, 110px)' : 'minmax(100px, 150px)')
+  return `${compact ? 'minmax(96px, 1fr)' : 'minmax(180px, 1fr)'} ${extras.join(' ')}`
 })
 function toggleColumnsMenu(event: MouseEvent | KeyboardEvent) {
   if (!props.configurableColumns) return
@@ -459,7 +463,7 @@ onBeforeUnmount(() => {
           $t('fileManager.created')
         }}</span>
         <span v-if="visibleColumns.has('references')" role="columnheader">{{
-          $t('problemFiles.propertiesReferences')
+          $t('fileManager.references')
         }}</span>
         <Teleport to="body">
           <div
