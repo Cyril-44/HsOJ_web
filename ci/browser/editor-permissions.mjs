@@ -272,6 +272,7 @@ try {
   await recording.uncheck()
   await page.locator('.case-head-btn--done').click()
   await page.waitForFunction(() => !document.querySelector('.case-head-btn--done'))
+  await recordingSaved
   const writesBeforeRemoveCancel = writes.length
   const groupsBeforeRemoveCancel = await groups.count()
   await page.locator('.group-remove').first().click()
@@ -281,7 +282,6 @@ try {
   await dialog.waitFor({ state: 'hidden' })
   assert.equal(await groups.count(), groupsBeforeRemoveCancel, 'cancelling must preserve the group')
   assert.equal(writes.length, writesBeforeRemoveCancel, 'cancelling must not write changes')
-  await recordingSaved
   const saves = writes.filter(write => write.path.endsWith('/editor'))
   assert(saves.some(write => write.body.testdata?.groups[0].cases[0].config?.recordInteraction === false))
   const defaultModeSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/editor') && response.request().postDataJSON()?.testdata?.subtaskMode === false)
