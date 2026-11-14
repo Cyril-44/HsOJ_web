@@ -141,7 +141,7 @@ describe('one whole-problem save queue', () => {
     expect(accept).not.toHaveBeenCalled()
     session.dispose()
   })
-  it('pins queued file writes to their slug after navigation without acknowledging a detached editor', async () => {
+  it('pins parallel file writes to their slug after navigation without acknowledging a detached editor', async () => {
     const session = new ProblemEditorSession()
     session.reset('old-problem', 4)
     session.reset('new-problem', 12)
@@ -149,11 +149,14 @@ describe('one whole-problem save queue', () => {
       currentRevision: { revisionNo: 21 },
     })
     let headers: Record<string, string> | undefined
-    await session.fileWriteFor('old-problem', async (value, acknowledge) => {
-      headers = value
-      acknowledge(22)
-      return 'saved'
-    })
+    await session.parallelFileWriteFor(
+      'old-problem',
+      async (value, acknowledge) => {
+        headers = value
+        acknowledge(22)
+        return 'saved'
+      },
+    )
     expect(requests.get).toHaveBeenCalledWith('/problems/old-problem/editor')
     expect(headers?.['If-Match']).toBe('"21"')
     expect(session.version.value).toBe(12)
@@ -167,11 +170,128 @@ describe('one whole-problem save queue', () => {
       currentRevision: { revisionNo: 9 },
     })
     let headers: Record<string, string> | undefined
-    await session.fileWriteFor('task', async (value) => {
+    await session.parallelFileWriteFor('task', async (value) => {
       headers = value
       return 'saved'
     })
     expect(headers?.['If-Match']).toBe('"9"')
     expect(session.version.value).toBe(4)
+  })
+  it('starts same-problem file transfers in parallel and accepts contiguous acknowledgements out of order', async () => {
+    const session = new ProblemEditorSession()
+    session.reset('task', 10)
+    const uploads: Array<(value: number) => void> = []
+    const first = session.parallelFileWriteFor(
+      'task',
+      (headers, acknowledge) => {
+        expect(headers['If-Match']).toBe('"10"')
+        return new Promise<number>((resolve) => {
+          uploads.push((version) => {
+            acknowledge(version, version - 1)
+            resolve(version)
+          })
+        })
+      },
+    )
+    const second = session.parallelFileWriteFor(
+      'task',
+      (headers, acknowledge) => {
+        expect(headers['If-Match']).toBe('"10"')
+        return new Promise<number>((resolve) => {
+          uploads.push((version) => {
+            acknowledge(version, version - 1)
+            resolve(version)
+          })
+        })
+      },
+    )
+    for (let turn = 0; turn < 12; turn++) await Promise.resolve()
+    expect(uploads).toHaveLength(2)
+    uploads[1]!(12)
+    await second
+    expect(session.version.value).toBe(10)
+    uploads[0]!(11)
+    await first
+    expect(session.version.value).toBe(12)
+    session.dispose()
+  })
+  it('does not advance across a foreign revision gap', async () => {
+    const session = new ProblemEditorSession()
+    session.reset('foreign-gap', 10)
+    await session.parallelFileWriteFor(
+      'foreign-gap',
+      async (_headers, acknowledge) => {
+        acknowledge(12, 11)
+      },
+    )
+    expect(session.version.value).toBe(10)
+    session.dispose()
+  })
+  it('applies an upload receipt to a reopened editor only when contiguous', async () => {
+    const session = new ProblemEditorSession()
+    session.reset('task', 10)
+    let acknowledge!: (version: number, previous: number) => void
+    let finishUpload!: () => void
+    const upload = session.parallelFileWriteFor('task', (_headers, ack) => {
+      acknowledge = ack
+      return new Promise<void>((resolve) => {
+        finishUpload = resolve
+      })
+    })
+    for (let turn = 0; turn < 12; turn++) await Promise.resolve()
+    session.reset('elsewhere', 4)
+    session.reset('task', 10)
+    acknowledge(11, 10)
+    expect(session.version.value).toBe(11)
+    finishUpload()
+    await upload
+    session.dispose()
+  })
+  it('waits for another coordinator’s upload and uses its receipt for a strict file write', async () => {
+    const oldSession = new ProblemEditorSession()
+    oldSession.reset('task', 10)
+    let acknowledge!: (version: number, previous: number) => void
+    let finishUpload!: () => void
+    const upload = oldSession.parallelFileWriteFor('task', (_headers, ack) => {
+      acknowledge = ack
+      return new Promise<void>((resolve) => {
+        finishUpload = resolve
+      })
+    })
+    for (let turn = 0; turn < 12; turn++) await Promise.resolve()
+
+    const reopened = new ProblemEditorSession()
+    reopened.reset('task', 10)
+    let writeStarted = false
+    const write = reopened.fileWrite(async (headers) => {
+      writeStarted = true
+      expect(headers['If-Match']).toBe('"11"')
+    })
+    for (let turn = 0; turn < 4; turn++) await Promise.resolve()
+    expect(writeStarted).toBe(false)
+    oldSession.dispose()
+    acknowledge(11, 10)
+    finishUpload()
+    await Promise.all([upload, write])
+    expect(writeStarted).toBe(true)
+    reopened.dispose()
+  })
+  it('continues a file transfer after a preflight revision conflict without accepting local edits', async () => {
+    const session = new ProblemEditorSession()
+    session.reset('task', 10)
+    const accept = vi.fn()
+    session.register(() => ({ changes: { timeLimitMs: 2000 }, accept }))
+    requests.patch.mockRejectedValueOnce({
+      response: { data: { error: { code: 'revision_conflict' } } },
+    })
+    let headers: Record<string, string> | undefined
+    await session.parallelFileWriteFor('task', async (value) => {
+      headers = value
+    })
+    expect(headers?.['If-Match']).toBe('"10"')
+    expect(accept).not.toHaveBeenCalled()
+    expect(session.version.value).toBe(10)
+    expect(session.failed.value).toBe(true)
+    session.dispose()
   })
 })

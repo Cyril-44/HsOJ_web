@@ -378,32 +378,33 @@ async function submitUpload() {
           totalBytes: event.totalBytes,
         })
       }
-      const result =
-        mode === 'direct'
-          ? await driveApi.uploadMultipart(
-              {
-                expectedRevision: fresh.revision,
-                directory: targetDirectory,
-                operationId,
-                uploadId,
-                files,
-              },
-              (value) => {
-                if (typeof value !== 'number') onEvent(value)
-              },
-              signal,
-            )
-          : await driveApi.upload(
-              {
-                expectedRevision: fresh.revision,
-                directory: targetDirectory,
-                operationId,
-                uploadId,
-                ...(mode === 'link' ? { urls } : { textFiles }),
-              },
-              onEvent,
-              signal,
-            )
+      if (mode === 'direct') {
+        await driveApi.uploadMultipart(
+          {
+            expectedRevision: fresh.revision,
+            directory: targetDirectory,
+            operationId,
+            uploadId,
+            files,
+          },
+          (value) => {
+            if (typeof value !== 'number') onEvent(value)
+          },
+          signal,
+        )
+      } else {
+        await driveApi.upload(
+          {
+            expectedRevision: fresh.revision,
+            directory: targetDirectory,
+            operationId,
+            uploadId,
+            ...(mode === 'link' ? { urls } : { textFiles }),
+          },
+          onEvent,
+          signal,
+        )
+      }
       signal.throwIfAborted()
       progress({ phase: 'completed' })
       const sameAccount = uploadAccountKey(drive.value?.ownerId) === session
@@ -418,7 +419,6 @@ async function submitUpload() {
         pageGeneration.value === pageAtEnqueue &&
         directory.value === targetDirectory
       ) {
-        revision.value = result.revision
         successMessage.value = t('drive.uploaded')
         await loadEntries()
       }

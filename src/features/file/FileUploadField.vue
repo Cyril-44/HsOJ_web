@@ -106,6 +106,7 @@ type UploadItem = {
 }
 const queue = ref<UploadItem[]>([])
 const uploadOperationId = ref(createIdempotencyKey())
+let linkController: AbortController | undefined
 const pickedFiles = computed(() =>
   queue.value
     .filter((item) => item.state !== 'uploaded')
@@ -217,6 +218,7 @@ onMounted(() => {
   window.addEventListener('keydown', closeProblemMenu, true)
 })
 onBeforeUnmount(() => {
+  linkController?.abort()
   window.removeEventListener('pointerdown', closeProblemMenu, true)
   window.removeEventListener('keydown', closeProblemMenu, true)
   window.removeEventListener('resize', scheduleProblemPopoverPosition)
@@ -274,6 +276,8 @@ async function uploadOne(
 
 async function transferLink(link: string): Promise<boolean> {
   phase.value = 'transfer'
+  linkController?.abort()
+  linkController = new AbortController()
   try {
     if (props.target === 'problem-files') {
       const [entry] = (
@@ -281,6 +285,8 @@ async function transferLink(link: string): Promise<boolean> {
           props.problemSlug,
           link,
           props.uploadDir,
+          undefined,
+          linkController.signal,
         )
       ).items
       notify(
@@ -301,14 +307,14 @@ async function transferLink(link: string): Promise<boolean> {
         url: link,
         name: props.name,
         contentType: props.contentType,
-      })
+      }, linkController.signal)
     else
       stored = await fileApi.importFile({
         category: 'assets',
         url: link,
         name: props.name,
         contentType: props.contentType,
-      })
+      }, linkController.signal)
     notify(t('fileImport.imported', { id: stored.id }), 'success')
     url.value = ''
     queue.value = []
@@ -321,6 +327,7 @@ async function transferLink(link: string): Promise<boolean> {
     emit('completed', [uploaded])
     return true
   } catch (error) {
+    if (linkController.signal.aborted) return false
     notify(getApiErrorMessage(error), 'error')
     return false
   } finally {

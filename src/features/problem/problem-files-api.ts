@@ -80,7 +80,7 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
         onProgress: (event: UploadProgressEvent) => void
       },
     ) =>
-      session.fileWriteFor(slug, async (headers, acknowledge) => {
+      session.parallelFileWriteFor(slug, async (headers, acknowledge) => {
         signal?.throwIfAborted()
         const form = new FormData()
         form.append('operationId', operationId)
@@ -164,13 +164,30 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
       write<{ moved: boolean }>('post', `${base(slug)}/files/move-batch`, {
         moves,
       }),
-    importUrl: (slug: string, url: string, dir = '', name = '') =>
-      write<{ items: ProblemFileEntry[] }>(
-        'post',
-        `${base(slug)}/files/import`,
-        { url, dir, ...(name ? { name } : {}) },
-        330_000,
-      ),
+    importUrl: (
+      slug: string,
+      url: string,
+      dir = '',
+      name = '',
+      signal?: AbortSignal,
+    ) =>
+      session.parallelFileWriteFor(slug, async (headers, acknowledge) => {
+        signal?.throwIfAborted()
+        const response = await http.request({
+          method: 'post',
+          url: `${base(slug)}/files/import`,
+          data: { url, dir, ...(name ? { name } : {}) },
+          headers,
+          timeout: 330_000,
+          signal,
+        })
+        const version = Number(response.headers['x-hsoj-revision'])
+        const baseRevision = Number(response.headers['x-hsoj-base-revision'])
+        if (version) acknowledge(version, baseRevision || undefined)
+        return unwrapResponse<{ items: ProblemFileEntry[] }>(
+          Promise.resolve(response),
+        )
+      }),
     importUrlQueued: (
       slug: string,
       url: string,
@@ -181,7 +198,7 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
       onProgress: (event: UploadProgressEvent) => void,
       signal: AbortSignal,
     ) =>
-      session.fileWriteFor(slug, async (headers, acknowledge) => {
+      session.parallelFileWriteFor(slug, async (headers, acknowledge) => {
         let closeStream: (() => void) | undefined
         try {
           closeStream = await subscribeUploadStream(
@@ -205,7 +222,8 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
           })
           signal.throwIfAborted()
           const version = Number(response.headers['x-hsoj-revision'])
-          if (version) acknowledge(version)
+          const baseRevision = Number(response.headers['x-hsoj-base-revision'])
+          if (version) acknowledge(version, baseRevision || undefined)
           return unwrapResponse<{ items: ProblemFileEntry[] }>(
             Promise.resolve(response),
           )

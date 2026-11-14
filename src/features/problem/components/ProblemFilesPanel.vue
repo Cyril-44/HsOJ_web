@@ -341,6 +341,7 @@ function enqueueProblemFiles(
         }
       : {}),
     account: capturedAccount,
+    problemSlug: targetSlug,
     run: async (progress, signal) => {
       const entries: ProblemFileEntry[] = []
       try {

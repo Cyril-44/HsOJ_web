@@ -85,6 +85,7 @@ export async function fileRequest(
     action?: string | null
     /** 外链导入等慢请求需要放宽超时（默认 30s）。 */
     timeoutMs?: number
+    signal?: AbortSignal
   } = {},
 ): Promise<Response> {
   const generation = resourceGeneration.value
@@ -98,6 +99,9 @@ export async function fileRequest(
     headers['Idempotency-Key'] = createIdempotencyKey()
   }
   const controller = new AbortController()
+  const abort = () => controller.abort()
+  options.signal?.addEventListener('abort', abort, { once: true })
+  if (options.signal?.aborted) abort()
   const unregister = registerFileRequest(controller)
   const timeout = setTimeout(
     () => controller.abort(),
@@ -182,6 +186,7 @@ export async function fileRequest(
     }
   } finally {
     clearTimeout(timeout)
+    options.signal?.removeEventListener('abort', abort)
     unregister()
   }
 }
@@ -200,7 +205,7 @@ export async function multipartJson<T>(
   action: string | null = recaptchaPolicy(path, 'POST'),
   options: {
     headers?: Record<string, string>
-    onRevision?: (revision: number) => void
+    onRevision?: (revision: number, baseRevision?: number) => void
     onProgressDetails?: (loaded: number, total?: number) => void
     signal?: AbortSignal
   } = {},
@@ -230,8 +235,10 @@ export async function multipartJson<T>(
       ? await recaptchaHeaders(selected, captchaRetried)
       : {}
     checkSession()
+    options.signal?.throwIfAborted()
     const result = await new Promise<{ status: number; body: string }>(
       (resolve, reject) => {
+        options.signal?.throwIfAborted()
         const xhr = new XMLHttpRequest()
         const controller = new AbortController()
         const abort = () => controller.abort()
@@ -245,7 +252,8 @@ export async function multipartJson<T>(
           else {
             if (xhr.status >= 200 && xhr.status < 300) {
               const version = Number(xhr.getResponseHeader('X-HsOJ-Revision'))
-              if (version) options.onRevision?.(version)
+              const base = Number(xhr.getResponseHeader('X-HsOJ-Base-Revision'))
+              if (version) options.onRevision?.(version, base || undefined)
             }
             resolve({ status: xhr.status, body: xhr.responseText })
           }
@@ -253,6 +261,7 @@ export async function multipartJson<T>(
         controller.signal.addEventListener('abort', () => xhr.abort(), {
           once: true,
         })
+        if (controller.signal.aborted) xhr.abort()
         xhr.open('POST', `${apiBaseUrl}${path}`)
         xhr.withCredentials = true
         xhr.timeout = 600_000
@@ -387,7 +396,7 @@ export const fileApi = {
    * 外链导入：覆盖服务端最长五分钟的下载窗口；
    * 一次性链接（file.io）失败后不可重试同一链接，应让用户重新生成。
    */
-  async importFile(payload: FileImport) {
+  async importFile(payload: FileImport, signal?: AbortSignal) {
     if (!isValidImportUrl(payload.url))
       throw new FileRequestError(
         400,
@@ -399,6 +408,7 @@ export const fileApi = {
       payload,
       action: payload.category === 'assets' ? null : undefined,
       timeoutMs: 330_000,
+      signal,
     })
   },
   pointer: (id: string) =>

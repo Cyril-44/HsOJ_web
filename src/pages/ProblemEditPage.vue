@@ -20,6 +20,7 @@ import {
 } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
+import { uploadQueue } from '../features/file/upload-jobs'
 import { submissionApi } from '../features/submission/api'
 import type {
   LanguageCatalogEntry,
@@ -784,6 +785,10 @@ function acknowledgePublication(
  */
 async function save(reason: string, publish: boolean) {
   if (configUploads.value || isSaving.value) return
+  if (slug.value && uploadQueue.hasPendingForProblem(slug.value)) {
+    errorMessage.value = t('uploadQueue.waitUpload')
+    return
+  }
   errorMessage.value = ''
   successMessage.value = ''
   // 权限前置：身份已知且明确无权时直接提示（而不是被表单校验误导）；

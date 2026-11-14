@@ -21,6 +21,8 @@ export const API_ERROR_KEYS: Record<string, string> = {
   storage_error: 'apiError.storage_error',
   rate_limited: 'apiError.rate_limited',
   request_too_large: 'apiError.request_too_large',
+  upload_capacity_full: 'apiError.upload_capacity_full',
+  upload_queue_canceled: 'apiError.upload_queue_canceled',
   reason_required: 'apiError.reason_required',
   slug_exists: 'apiError.slug_exists',
   email_exists: 'apiError.email_exists',

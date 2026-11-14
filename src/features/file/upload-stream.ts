@@ -1,6 +1,7 @@
 import { apiBaseUrl, getValidAccessToken } from '../../shared/api/http'
 export type UploadProgressEvent = {
   phase:
+    | 'queued'
     | 'receiving'
     | 'downloading'
     | 'saving'
