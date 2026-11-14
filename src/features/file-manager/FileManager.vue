@@ -228,7 +228,7 @@ async function openContextMenu(event: MouseEvent, entry?: FileManagerEntry) {
       props.actionsForEntry?.(entry) ?? props.actions,
     )
   } else {
-    menuEntries.value = []
+    menuEntries.value = visibleActionEntries()
     contextMenu.value?.open(
       event.clientX,
       event.clientY,

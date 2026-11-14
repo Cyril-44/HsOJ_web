@@ -912,9 +912,21 @@ defineExpose({ isDragging, selectedFiles, files, reload })
   >
     <div class="problem-files-head">
       <h3>{{ t('problemFiles.title') }}</h3>
-      <button class="secondary" type="button" @click="historyOpen = true">
-        {{ t('fileHistory.title') }}
-      </button>
+      <div class="problem-files-head-actions">
+        <FileUploadField
+          ref="uploadPicker"
+          target="problem-files"
+          :problem-slug="slug"
+          :upload-dir="currentDir"
+          :enqueue-problem-files="enqueueProblemFiles"
+          problem-upload-menu
+          multiple
+          :button-label="t('problemFiles.upload')"
+        />
+        <button class="secondary" type="button" @click="historyOpen = true">
+          {{ t('fileHistory.title') }}
+        </button>
+      </div>
     </div>
     <p v-if="errorMessage" class="problem-files-error" role="alert">
       {{ errorMessage }}
@@ -937,31 +949,6 @@ defineExpose({ isDragging, selectedFiles, files, reload })
       @drop="onDrop"
       @clipboard-mismatch="notify(t('problemFiles.clipboardMismatch'), 'error')"
     >
-      <template #toolbar>
-        <div class="problem-files-toolbar">
-          <FileUploadField
-            ref="uploadPicker"
-            target="problem-files"
-            :problem-slug="slug"
-            :upload-dir="currentDir"
-            :enqueue-problem-files="enqueueProblemFiles"
-            problem-upload-menu
-            multiple
-            :button-label="t('problemFiles.upload')"
-          />
-          <button
-            v-if="selectedRows.length"
-            type="button"
-            class="danger problem-files-delete"
-            :disabled="busy"
-            @click="requestDelete(selectedRows, $event)"
-          >
-            {{
-              t('problemFiles.deleteSelected', { count: selectedFiles.length })
-            }}
-          </button>
-        </div>
-      </template>
       <template #references="{ entry }">
         <span
           v-if="entry.kind === 'file' && referenceCounts.get(entry.id)"
@@ -1105,7 +1092,6 @@ defineExpose({ isDragging, selectedFiles, files, reload })
   border-radius: 0;
 }
 .problem-files-head,
-.problem-files-toolbar,
 .problem-files-form-actions {
   display: flex;
   align-items: center;
@@ -1113,12 +1099,43 @@ defineExpose({ isDragging, selectedFiles, files, reload })
   gap: 8px;
   flex-wrap: wrap;
 }
+.problem-files-head-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 8px;
+  width: 178px;
+  max-width: 100%;
+  flex: none;
+}
+.problem-files-head-actions > :deep(.problem-upload-control),
+.problem-files-head-actions > .secondary {
+  min-width: 0;
+}
+.problem-files-head-actions > :deep(.problem-upload-control) {
+  display: flex;
+}
+.problem-files-head-actions > .secondary {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.problem-files-head-actions :deep(.problem-upload-button) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  justify-content: center;
+}
 .problem-files-head h3 {
   margin: 0;
-}
-.problem-files-toolbar {
-  justify-content: flex-start;
-  padding: 4px 8px;
 }
 .problem-files-reference {
   padding: 1px 5px;

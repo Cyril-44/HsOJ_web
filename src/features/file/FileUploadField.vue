@@ -123,14 +123,67 @@ const siteLinks = computed(() => importHosts)
 const fileInput = ref<HTMLInputElement | null>(null)
 const folderInput = ref<HTMLInputElement | null>(null)
 const problemUploadRoot = ref<HTMLElement | null>(null)
+const problemUploadButton = ref<HTMLButtonElement | null>(null)
+const problemUploadPopover = ref<HTMLDivElement | null>(null)
 const menuOpen = ref(false)
 const menuMode = ref<Method | null>(null)
 const uploadError = ref('')
+const popoverStyle = ref<Record<string, string>>({})
+let popoverPositionFrame = 0
+let popoverResizeObserver: ResizeObserver | undefined
+
+function positionProblemPopover() {
+  const button = problemUploadButton.value
+  const popover = problemUploadPopover.value
+  if (!button || !popover?.matches(':popover-open')) return
+  const anchor = button.getBoundingClientRect()
+  const bounds = popover.getBoundingClientRect()
+  const margin = 16
+  const left = Math.max(
+    margin,
+    Math.min(anchor.left, window.innerWidth - bounds.width - margin),
+  )
+  const below = anchor.bottom + 6
+  const top =
+    below + bounds.height <= window.innerHeight - margin
+      ? below
+      : Math.max(margin, anchor.top - bounds.height - 6)
+  popoverStyle.value = {
+    left: `${left}px`,
+    top: `${top}px`,
+  }
+}
+function scheduleProblemPopoverPosition() {
+  cancelAnimationFrame(popoverPositionFrame)
+  popoverPositionFrame = requestAnimationFrame(positionProblemPopover)
+}
+function showProblemPopover() {
+  void nextTick(() => {
+    const popover = problemUploadPopover.value
+    if (popover && !popover.matches(':popover-open')) popover.showPopover()
+    window.addEventListener('resize', scheduleProblemPopoverPosition)
+    window.addEventListener('scroll', scheduleProblemPopoverPosition, true)
+    positionProblemPopover()
+    popoverResizeObserver?.disconnect()
+    if (popover && typeof ResizeObserver !== 'undefined') {
+      popoverResizeObserver = new ResizeObserver(scheduleProblemPopoverPosition)
+      popoverResizeObserver.observe(popover)
+    }
+  })
+}
+function hideProblemPopover() {
+  popoverResizeObserver?.disconnect()
+  popoverResizeObserver = undefined
+  window.removeEventListener('resize', scheduleProblemPopoverPosition)
+  window.removeEventListener('scroll', scheduleProblemPopoverPosition, true)
+  popoverStyle.value = {}
+}
 function openPicker() {
   if (props.problemUploadMenu) {
     menuOpen.value = true
     menuMode.value = 'direct'
     method.value = 'direct'
+    showProblemPopover()
     void nextTick(() => fileInput.value?.click())
     return
   }
@@ -145,15 +198,18 @@ function closeProblemMenu(event?: Event) {
     return
   menuOpen.value = false
   menuMode.value = null
+  hideProblemPopover()
 }
 function toggleProblemMenu() {
   if (menuOpen.value) {
     menuOpen.value = false
     menuMode.value = null
+    hideProblemPopover()
   } else {
     menuOpen.value = true
     menuMode.value = null
     uploadError.value = ''
+    showProblemPopover()
   }
 }
 onMounted(() => {
@@ -163,6 +219,10 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('pointerdown', closeProblemMenu, true)
   window.removeEventListener('keydown', closeProblemMenu, true)
+  window.removeEventListener('resize', scheduleProblemPopoverPosition)
+  window.removeEventListener('scroll', scheduleProblemPopoverPosition, true)
+  popoverResizeObserver?.disconnect()
+  cancelAnimationFrame(popoverPositionFrame)
 })
 defineExpose({ openPicker })
 
@@ -289,7 +349,7 @@ async function submit() {
       if (!accepted) return
       url.value = ''
       uploadOperationId.value = createIdempotencyKey()
-      if (props.problemUploadMenu) menuOpen.value = false
+      if (props.problemUploadMenu) closeProblemMenu()
       return
     }
     await transferLink(link)
@@ -317,7 +377,7 @@ async function submit() {
     if (!accepted) return
     queue.value = []
     uploadOperationId.value = createIdempotencyKey()
-    if (props.problemUploadMenu) menuOpen.value = false
+    if (props.problemUploadMenu) closeProblemMenu()
     return
   }
   phase.value = 'uploading'
@@ -397,6 +457,7 @@ async function submit() {
   >
     <button
       type="button"
+      ref="problemUploadButton"
       class="secondary problem-upload-button"
       :aria-expanded="menuOpen"
       @click="toggleProblemMenu"
@@ -406,7 +467,11 @@ async function submit() {
     </button>
     <div
       v-if="menuOpen"
+      ref="problemUploadPopover"
+      @toggle="scheduleProblemPopoverPosition"
+      popover="manual"
       class="problem-upload-popover"
+      :style="popoverStyle"
       role="dialog"
       :aria-label="buttonLabel || t('fileImport.submitHost')"
     >
@@ -792,10 +857,9 @@ progress {
   font-size: 12px;
 }
 .problem-upload-popover {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 6px);
-  left: 0;
+  position: fixed;
+  inset: auto;
+  margin: 0;
   width: min(340px, calc(100vw - 32px));
   max-height: min(70dvh, 420px);
   overflow: auto;

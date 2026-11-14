@@ -234,7 +234,6 @@ try {
   const dialog = page.getByRole('dialog', { name: '删除', exact: true })
   const confirm = () =>
     dialog.getByRole('button', { name: '删除', exact: true }).click()
-  const batchButton = panel.locator('.problem-files-delete')
   const directoryFiles = files.filter((file) => file.path.startsWith('目录/'))
   assert.equal(
     directoryFiles.length,
@@ -252,10 +251,15 @@ try {
   await row('目录').click({ button: 'right' })
   await page.getByRole('menuitem', { name: '删除目录（含全部内容）' }).click()
   holdNext = true
-  await confirm()
-  await page.waitForFunction(
-    () => document.querySelector('.problem-files-delete')?.disabled,
+  const folderRequest = page.waitForRequest(
+    (request) =>
+      request.method() === 'POST' &&
+      new URL(request.url()).pathname ===
+        '/api/problems/delete-fixture/files/operations',
   )
+  await confirm()
+  await folderRequest
+  await panel.locator('.file-manager--busy').waitFor()
   assert.equal(
     operations.length,
     1,
@@ -298,9 +302,10 @@ try {
 
   await row('1.in').click()
   await row('3.in').click({ modifiers: ['Shift'] })
-  assert((await batchButton.innerText()).includes('3'))
+  await panel.locator('.file-manager-breadcrumbs').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /删除所选/ }).click()
+  assert((await dialog.innerText()).includes('3'))
   failNext = true
-  await batchButton.click()
   await confirm()
   await page.getByText(/整批未删除/).waitFor()
   assert.equal(files.length, 4)
@@ -310,8 +315,16 @@ try {
     'failure retains the entire selection',
   )
   assert.equal(operations.length, 2)
-  await batchButton.click()
+  await panel.locator('.file-manager-breadcrumbs').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /删除所选/ }).click()
+  const retryRequest = page.waitForRequest(
+    (request) =>
+      request.method() === 'POST' &&
+      new URL(request.url()).pathname ===
+        '/api/problems/delete-fixture/files/operations',
+  )
   await confirm()
+  await retryRequest
   await row('1.in').waitFor({ state: 'detached' })
   assert.equal(operations.length, 3, 'retry sends one atomic operation again')
   assert.equal(operations[2].entryIds.length, 3)

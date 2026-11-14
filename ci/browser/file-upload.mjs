@@ -238,6 +238,18 @@ try {
   const panel = page.locator('.problem-files-panel')
   const control = panel.locator('.problem-upload-control')
   const input = control.locator('input[type=file]').first()
+  const uploadButton = panel.locator('.problem-files-head-actions .problem-upload-button')
+  const historyButton = panel.locator('.problem-files-head-actions > button')
+  const headerButtonSizes = await Promise.all(
+    [uploadButton, historyButton].map((button) =>
+      button.evaluate((element) => {
+        const { width, height } = element.getBoundingClientRect()
+        return { width, height }
+      }),
+    ),
+  )
+  assert.equal(headerButtonSizes[0].height, headerButtonSizes[1].height)
+  assert.equal(headerButtonSizes[0].width, headerButtonSizes[1].width)
   const chooseDirect = async () => {
     if (!(await control.locator('.problem-upload-popover').count()))
       await control.getByRole('button', { name: /上传文件/ }).click()
@@ -271,6 +283,14 @@ try {
     'convert action belongs in the context menu',
   )
   await chooseDirect()
+  assert(
+    await control.locator('.problem-upload-popover').evaluate((popover) => {
+      const rect = popover.getBoundingClientRect()
+      const hit = document.elementFromPoint(rect.right - 8, rect.bottom - 8)
+      return hit instanceof Node && popover.contains(hit)
+    }),
+    'the top-layer upload popup receives pointer hits within its visible bounds',
+  )
   await input.setInputFiles(
     ['one.in', 'two.in', 'three.in'].map((name) => ({
       name,
