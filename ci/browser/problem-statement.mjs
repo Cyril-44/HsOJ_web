@@ -226,17 +226,37 @@ try {
     const beforeScroll = await page.evaluate(() => window.scrollY)
     const beforeEditors = await panel.locator('.cm-scroller').evaluateAll((nodes) => nodes.map((node) => node.scrollTop))
     const title = await section.locator('.section-title-input').inputValue()
+    const sampleId = `follow-${index}-${direction}`
+    await button.evaluate((node, value) => node.setAttribute('data-follow-sample', value), sampleId)
+    const samplesPromise = page.evaluate((value) => new Promise((resolve, reject) => {
+      const samples = []
+      const started = performance.now()
+      function record() {
+        const node = document.querySelector(`[data-follow-sample="${value}"]`)
+        if (node?.closest('.is-moving')) {
+          samples.push({ y: node.getBoundingClientRect().top, scrollY: window.scrollY })
+          setTimeout(() => requestAnimationFrame(record), 0)
+          return
+        }
+        if (samples.length) return resolve(samples)
+        if (performance.now() - started > 2000) return reject(new Error('section movement animation did not start'))
+        requestAnimationFrame(waitForMovement)
+      }
+      function waitForMovement() {
+        const node = document.querySelector(`[data-follow-sample="${value}"]`)
+        if (node?.closest('.is-moving')) {
+          // Let the app's follow rAF correct the position before each sample.
+          setTimeout(() => requestAnimationFrame(record), 0)
+          return
+        }
+        if (performance.now() - started > 2000) return reject(new Error('section movement animation did not start'))
+        requestAnimationFrame(waitForMovement)
+      }
+      requestAnimationFrame(waitForMovement)
+    }), sampleId)
     await button.click()
     await checkMovement('is-moving')
-    const samples = await panel.locator('.is-moving').getByRole('button', { name: direction, exact: true }).evaluate((node) => new Promise((resolve) => {
-      const samples = []
-      function sample() {
-        samples.push({ y: node.getBoundingClientRect().top, scrollY: window.scrollY })
-        if (node.closest('.is-moving')) requestAnimationFrame(sample)
-        else resolve(samples)
-      }
-      requestAnimationFrame(sample)
-    }))
+    const samples = await samplesPromise
     assert(samples.length > 10, 'follow check must sample the movement animation')
     assert(samples.every((sample) => Math.abs(sample.y - anchor) < 3), 'page must track the section throughout its animation')
     const afterScroll = await page.evaluate(() => window.scrollY)

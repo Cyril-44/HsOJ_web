@@ -412,6 +412,21 @@ try {
   await dialog.waitFor({ state: 'hidden' })
   dialog = await openHistory()
   await page.setViewportSize({ width: 375, height: 844 })
+  await dialog.evaluate((node) => new Promise((resolve, reject) => {
+    let previous = ''
+    let stableFrames = 0
+    const started = performance.now()
+    const sample = () => {
+      const rect = node.getBoundingClientRect()
+      const layout = [rect.width, rect.height, node.scrollWidth, node.scrollHeight, node.clientWidth, node.clientHeight].join(':')
+      stableFrames = layout === previous ? stableFrames + 1 : 0
+      previous = layout
+      if (stableFrames >= 3) return resolve()
+      if (performance.now() - started > 2000) return reject(new Error('history dialog resize did not settle'))
+      requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  }))
   assert(
     await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
   )
