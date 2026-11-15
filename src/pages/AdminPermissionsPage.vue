@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import UserPermissionManagement from '../features/admin/components/UserPermissionManagement.vue'
 import type { AdminUserRow } from '../features/admin/types'
 import { useAuthStore } from '../features/auth/stores/auth'
-import { domainUsersApi } from '../features/auth/api'
+import { teamApi } from '../features/team/api'
 import { useDomain } from '../shared/domain/useDomain'
 import { getApiErrorMessage } from '../shared/api/http'
 import AdminTabs from '../features/admin/components/AdminTabs.vue'
@@ -15,7 +15,7 @@ import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 /**
  * 后台「用户权限集中管理」页面：承载 UserPermissionManagement。
  *
- * 数据源 = GET /domains/{domainId}/users（q 服务端搜索 + offset 分页）；
+ * 数据源 = GET /teams/{teamId}/members（q 服务端搜索 + offset 分页）；
  * 搜索防抖 300ms，翻页直接请求；权限矩阵等批量操作完成后仅刷新当前页。
  */
 const auth = useAuthStore()
@@ -30,7 +30,9 @@ const pageSize = 50
 const total = ref(0)
 const pages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 
-const currentRole = computed(() => role.value)
+const currentRole = computed(() =>
+  auth.user?.role === 'admin' ? ('owner' as const) : role.value,
+)
 let loadGeneration = 0
 
 async function loadUsers() {
@@ -42,7 +44,7 @@ async function loadUsers() {
   errorMessage.value = ''
   rows.value = []
   try {
-    const result = await domainUsersApi.list(requestedDomain, {
+    const result = await teamApi.members(requestedDomain, {
       q: keyword.value.trim() || undefined,
       page: requestedPage,
       pageSize,
@@ -53,8 +55,9 @@ async function loadUsers() {
       displayName: user.displayName || user.userId.slice(0, 8),
       role: (user.role || 'member') as AdminUserRow['role'],
       joinedAt: teamProfile?.createdAt,
-      allowPermissions: [],
-      denyPermissions: [],
+      allowPermissions: user.allowPermissions ?? [],
+      denyPermissions: user.denyPermissions ?? [],
+      defaultPermissions: user.defaultPermissions,
     }))
     total.value = result.total
   } catch (error: unknown) {

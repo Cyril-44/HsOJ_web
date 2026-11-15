@@ -7,7 +7,7 @@ assert(base)
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const account = (n, displayName, role = 'user') => ({ id: id(n), displayName, email: `user${n}@example.com`, role, isActive: true, createdAt: '2026-10-24T00:00:00Z', allowPermissions: [], denyPermissions: [] })
 const actor = { ...account(1, 'Current administrator', 'admin'), preferredLocale: 'zh-CN' }
-const reader = { ...account(2, 'Reader'), allowPermissions: ['contest.create'], denyPermissions: ['blog.create'] }
+const reader = { ...account(2, 'Reader'), allowPermissions: ['contest.create'], denyPermissions: ['blog.create'], defaultPermissions: ['problem.create'] }
 const fresh = account(3, 'Fresh result')
 const users = [actor, reader, fresh, account(4, 'Peer administrator', 'admin'), ...Array.from({ length: 49 }, (_, i) => account(i + 5, `Directory user ${i + 5}`))]
 const token = `header.${Buffer.from(JSON.stringify({ sub: actor.id, exp: 1999999999 })).toString('base64url')}.signature`
@@ -67,6 +67,15 @@ try {
   await page.goto(`${base}/admin/users`)
   const adminTabs = page.getByRole('navigation', { name: '管理后台导航' })
   await adminTabs.getByRole('link', { name: '用户管理' }).waitFor()
+  const platformTab = adminTabs.getByRole('link', { name: '平台设置' })
+  assert.equal(await platformTab.getAttribute('aria-current'), null)
+  assert.equal((await platformTab.getAttribute('class') || '').includes('router-link-active'), false)
+  await platformTab.click()
+  await page.waitForURL('**/admin')
+  assert.equal(await platformTab.getAttribute('aria-current'), 'page')
+  assert((await platformTab.getAttribute('class') || '').includes('router-link-active'))
+  await adminTabs.getByRole('link', { name: '用户管理' }).click()
+  await page.waitForURL('**/admin/users')
   assert.equal(await page.locator('.admin-content h1').count(), 0, 'admin pages use the shared navigation title instead of large page headings')
   const shellPositions = await page.evaluate(() => {
     const nav = document.querySelector('.admin-tabs').getBoundingClientRect()
@@ -152,6 +161,14 @@ try {
   await panel.getByRole('button', { name: '重置为默认权限', exact: true }).click()
   const matrix = page.locator('.permission-dialog')
   await matrix.waitFor()
+  assert.equal(
+    await matrix.locator('.permission-item-row').first().locator('.n-base-selection').innerText(),
+    '允许（默认）',
+  )
+  assert.equal(
+    await matrix.locator('.permission-item-row').nth(1).locator('.n-base-selection').innerText(),
+    '拒绝（默认）',
+  )
   assert(await page.locator('.n-modal-mask').evaluate(node => getComputedStyle(node).backgroundColor.includes('0.6')))
   await matrix.getByRole('button', { name: '应用变更', exact: true }).click()
   const matrixReason = matrix.locator('.reason-panel')

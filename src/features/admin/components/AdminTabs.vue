@@ -3,7 +3,7 @@
     class="tabs admin-tabs"
     :aria-label="$t('adminTabs.label')"
   >
-    <RouterLink to="/admin">
+    <RouterLink to="/admin" active-class="" exact-active-class="router-link-active">
       {{ $t('adminTabs.platform') }}
     </RouterLink>
     <RouterLink to="/admin/recaptcha">

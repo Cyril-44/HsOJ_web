@@ -68,13 +68,6 @@ const members = [
     denyPermissions: [],
   })),
 ]
-const teamDirectoryUsers = [
-  ...Array.from({ length: 54 }, (_, index) => ({
-    userId: id(index + 200),
-    displayName: `Permission member ${String(index).padStart(2, '0')}`,
-    role: index === 0 ? 'admin' : 'member',
-  })),
-]
 const deletedProblems = Array.from({ length: 55 }, (_, index) => ({
   type: 'problems',
   id: index === 0 ? 'needle-problem' : `deleted-problem-${index}`,
@@ -241,22 +234,7 @@ try {
     } else if (path === `/teams/${teamId}/join-requests`)
       data = { items: [], total: 0, page: 1, pageSize: 30 }
     else if (path === `/teams/${teamId}/blacklist`) data = { items: [] }
-    else if (path === `/domains/${teamId}/users` && method === 'GET') {
-      const q = url.searchParams.get('q') || ''
-      const page = Number(url.searchParams.get('page') || 1)
-      const pageSize = Number(url.searchParams.get('pageSize') || 50)
-      recordRead({ path, q, page, pageSize })
-      const filtered = teamDirectoryUsers.filter(
-        (user) =>
-          !q || user.displayName.toLowerCase().includes(q.toLowerCase()),
-      )
-      data = {
-        items: filtered.slice((page - 1) * pageSize, page * pageSize),
-        total: filtered.length,
-        page,
-        pageSize,
-      }
-    } else if (path === '/admin/trash' && method === 'GET') {
+    else if (path === '/admin/trash' && method === 'GET') {
       const q = url.searchParams.get('q') || ''
       const type = url.searchParams.get('type')
       const page = Number(url.searchParams.get('page') || 1)
@@ -522,7 +500,7 @@ try {
   const permissionPanel = page.locator('.search-panel')
   await page
     .getByRole('row')
-    .filter({ hasText: 'Permission member 00' })
+    .filter({ hasText: 'Member 00' })
     .waitFor()
   await geometry(permissionPanel)
   await assertNoNestedForms()
@@ -534,18 +512,18 @@ try {
     .click()
   await waitForRead(
     permissionPageTwoStart,
-    (read) => read.path === `/domains/${teamId}/users` && read.page === 2,
+    (read) => read.path === `/teams/${teamId}/members` && read.page === 2,
   )
   const permissionSearchStart = reads.length
   await fillAndSubmit(
     permissionPanel.getByRole('searchbox'),
-    'Permission member 04',
+    'Member 04',
   )
   await waitForSingleQuery(
     permissionSearchStart,
     (read) =>
-      read.path === `/domains/${teamId}/users` &&
-      read.q === 'Permission member 04',
+      read.path === `/teams/${teamId}/members` &&
+      read.q === 'Member 04',
   )
   assert.equal(reads.at(-1).page, 1)
 

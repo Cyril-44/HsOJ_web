@@ -73,6 +73,7 @@ const rows = computed<AdminUserRow[]>(() =>
     displayName: member.displayName || member.userId.slice(0, 8),
     allowPermissions: member.allowPermissions ?? [],
     denyPermissions: member.denyPermissions ?? [],
+    defaultPermissions: member.defaultPermissions,
   })),
 )
 const membersById = computed(

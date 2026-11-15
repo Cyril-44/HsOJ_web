@@ -25,6 +25,8 @@ export type TeamRole = 'member' | 'admin' | 'super_admin' | 'owner'
 export type TeamMember = {
   allowPermissions?: PermissionCode[]
   denyPermissions?: PermissionCode[]
+  /** Present only for viewers allowed to manage member permissions. */
+  defaultPermissions?: PermissionCode[]
   userId: string
   role: TeamRole
   displayName?: string

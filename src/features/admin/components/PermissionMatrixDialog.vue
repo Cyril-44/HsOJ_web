@@ -29,6 +29,7 @@ export type PermissionTargetRow = {
   role: DomainRole
   allowPermissions?: PermissionCode[]
   denyPermissions?: PermissionCode[]
+  defaultPermissions?: PermissionCode[]
 }
 
 const props = withDefaults(
@@ -55,12 +56,29 @@ const search = ref('')
 const isSubmitting = ref(false)
 const dialogError = useNotificationMessage('error')
 const allCodes = PERMISSION_GROUPS.flatMap((group) => group.codes)
-const options = computed(() => [
+function defaultStateLabel(code: PermissionCode): string {
+  if (props.targets.some((row) => !row.defaultPermissions)) {
+    return t('workspaceUpdates.defaultUnknown')
+  }
+  const states = props.targets.map((row) =>
+    row.defaultPermissions?.includes(code) ? 'allow' : 'deny',
+  )
+  const first = states[0]
+  if (!states.every((state) => state === first)) {
+    return t('workspaceUpdates.defaultMixed')
+  }
+  return t(
+    first === 'allow'
+      ? 'workspaceUpdates.defaultAllow'
+      : 'workspaceUpdates.defaultDeny',
+  )
+}
+const options = (code: PermissionCode) => [
   { value: 'unchanged', label: t('workspaceUpdates.unchanged') },
-  { value: 'inherit', label: t('workspaceUpdates.inherit') },
+  { value: 'inherit', label: defaultStateLabel(code) },
   { value: 'allow', label: t('permissions.allow') },
   { value: 'deny', label: t('permissions.deny') },
-])
+]
 const visibleGroups = computed(() =>
   PERMISSION_GROUPS.map((group) => ({
     ...group,
@@ -270,7 +288,7 @@ const canManageTargets = computed(() =>
           <span class="current-state">{{ currentState(code) }}</span>
           <NSelect
             :value="stateOf(code)"
-            :options="options"
+            :options="options(code)"
             size="small"
             style="width: 160px"
             :disabled="isSubmitting"

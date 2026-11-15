@@ -200,6 +200,7 @@ const permissionRows = computed<AdminUserRow[]>(() =>
     joinedAt: user.createdAt,
     allowPermissions: user.allowPermissions ?? [],
     denyPermissions: user.denyPermissions ?? [],
+    defaultPermissions: user.defaultPermissions,
   })),
 )
 const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [

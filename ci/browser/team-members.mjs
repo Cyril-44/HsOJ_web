@@ -6,7 +6,7 @@ assert(base)
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`
 const actor = { id: id(1), role: 'user', displayName: 'Team owner', isActive: true, preferredLocale: 'zh-CN' }
 const team = { id: id(10), name: 'Directory fixture', kind: 'team', ownerId: actor.id, isPublic: true, joinType: 'invite' }
-let members = [{ userId: actor.id, displayName: actor.displayName, role: 'owner', isActive: true }, ...Array.from({length: 54}, (_,i) => ({ userId: id(i+20), displayName: `Member ${String(i).padStart(2,'0')}`, role: i===0?'admin':'member', isActive: i!==1 }))]
+let members = [{ userId: actor.id, displayName: actor.displayName, role: 'owner', isActive: true, defaultPermissions: [] }, ...Array.from({length: 54}, (_,i) => ({ userId: id(i+20), displayName: `Member ${String(i).padStart(2,'0')}`, role: i===0?'admin':'member', isActive: i!==1, defaultPermissions: i===0 ? ['problem.create', 'team.join'] : [] }))]
 const reads = [], writes = [], errors = []
 const token=`header.${Buffer.from(JSON.stringify({sub:actor.id,exp:1999999999})).toString('base64url')}.signature`
 const browser=await chromium.launch({headless:true})

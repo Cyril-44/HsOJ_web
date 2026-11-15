@@ -35,10 +35,13 @@ export type AdminUserRow = {
   joinedAt?: string
   allowPermissions: PermissionCode[]
   denyPermissions: PermissionCode[]
+  /** Permissions granted by the role after clearing domain overrides. */
+  defaultPermissions?: PermissionCode[]
 }
 
 /** 站点用户目录（openapi AdminUser，/admin/users）。 */
 export type SiteAdminUser = {
+  defaultPermissions?: PermissionCode[]
   allowPermissions?: PermissionCode[]
   denyPermissions?: PermissionCode[]
   id: string
