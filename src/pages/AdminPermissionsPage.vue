@@ -58,6 +58,7 @@ async function loadUsers() {
       allowPermissions: user.allowPermissions ?? [],
       denyPermissions: user.denyPermissions ?? [],
       defaultPermissions: user.defaultPermissions,
+      isActive: user.isActive,
     }))
     total.value = result.total
   } catch (error: unknown) {

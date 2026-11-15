@@ -2232,7 +2232,7 @@ export default {
     teams: '团队',
     view: '查看',
     edit: '编辑',
-    inherit: '恢复继承',
+    currentUnknown: '未知',
     defaultAllow: '允许（默认）',
     defaultDeny: '拒绝（默认）',
     defaultMixed: '混合（默认）',

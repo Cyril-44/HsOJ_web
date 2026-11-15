@@ -2335,7 +2335,7 @@ export default {
     teams: 'Teams',
     view: 'View',
     edit: 'Edit',
-    inherit: 'Inherit defaults',
+    currentUnknown: 'Unknown',
     defaultAllow: 'Allow (default)',
     defaultDeny: 'Deny (default)',
     defaultMixed: 'Mixed (default)',

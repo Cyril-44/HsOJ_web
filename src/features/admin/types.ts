@@ -37,6 +37,7 @@ export type AdminUserRow = {
   denyPermissions: PermissionCode[]
   /** Permissions granted by the role after clearing domain overrides. */
   defaultPermissions?: PermissionCode[]
+  isActive?: boolean
 }
 
 /** 站点用户目录（openapi AdminUser，/admin/users）。 */

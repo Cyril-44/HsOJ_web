@@ -30,6 +30,7 @@ export type PermissionTargetRow = {
   allowPermissions?: PermissionCode[]
   denyPermissions?: PermissionCode[]
   defaultPermissions?: PermissionCode[]
+  isActive?: boolean
 }
 
 const props = withDefaults(
@@ -120,20 +121,18 @@ function setState(code: PermissionCode, value: string) {
   draft.value = next
 }
 function currentState(code: PermissionCode) {
-  const states = props.targets.map((row) =>
-    row.denyPermissions?.includes(code)
-      ? 'deny'
-      : row.allowPermissions?.includes(code)
-        ? 'allow'
-        : 'inherit',
-  )
+  if (!props.targets.length) return t('workspaceUpdates.currentUnknown')
+  const states = props.targets.map((row) => {
+    if (row.isActive === false || row.denyPermissions?.includes(code))
+      return 'deny'
+    if (row.allowPermissions?.includes(code)) return 'allow'
+    if (!row.defaultPermissions) return 'unknown'
+    return row.defaultPermissions.includes(code) ? 'allow' : 'deny'
+  })
   const state = states[0]
+  if (states.includes('unknown')) return t('workspaceUpdates.currentUnknown')
   return states.every((value) => value === state)
-    ? t(
-        state === 'inherit'
-          ? 'workspaceUpdates.inherit'
-          : `permissions.${state}`,
-      )
+    ? t(`permissions.${state}`)
     : t('workspaceUpdates.mixed')
 }
 function currentDraft(): PermissionDraft {
