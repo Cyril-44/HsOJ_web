@@ -409,6 +409,40 @@ function formatBytes(value: number) {
 .queue-rename-dialog button {
   min-height: 2rem;
 }
+.conflict-actions button,
+.dialog-actions button {
+  padding: 0.35rem 0.6rem;
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--button-radius);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.conflict-actions button:hover:not(:disabled),
+.dialog-actions button:hover:not(:disabled) {
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+.conflict-actions button:focus-visible,
+.dialog-actions button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.conflict-actions button:disabled,
+.dialog-actions button:disabled {
+  color: var(--muted);
+  background: var(--surface-muted);
+  border-color: var(--border);
+  cursor: not-allowed;
+}
 .queue-rename-dialog {
   width: min(25rem, calc(100vw - 2rem));
   max-height: min(90vh, 38rem);
