@@ -1,4 +1,4 @@
-import { fileApi, multipartJson } from '../file/api'
+import { fileApi, multipartJson, UPLOAD_TIMEOUT_MS } from '../file/api'
 import {
   createIdempotencyKey,
   http,
@@ -178,7 +178,7 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
           url: `${base(slug)}/files/import`,
           data: { url, dir, ...(name ? { name } : {}) },
           headers,
-          timeout: 330_000,
+          timeout: UPLOAD_TIMEOUT_MS,
           signal,
         })
         const version = Number(response.headers['x-hsoj-revision'])
@@ -217,7 +217,7 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
             url: path,
             data: { url, dir, ...(name ? { name } : {}), operationId },
             headers,
-            timeout: 330_000,
+            timeout: UPLOAD_TIMEOUT_MS,
             signal,
           })
           signal.throwIfAborted()

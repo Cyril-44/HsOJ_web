@@ -31,6 +31,9 @@ import type {
   StoredFile,
 } from './types'
 
+/** Maximum client wait for an application file upload or remote import. */
+export const UPLOAD_TIMEOUT_MS = 24 * 60 * 60 * 1000
+
 export {
   MAX_UPLOAD_JSON_BYTES,
   binaryContent,
@@ -264,7 +267,7 @@ export async function multipartJson<T>(
         if (controller.signal.aborted) xhr.abort()
         xhr.open('POST', `${apiBaseUrl}${path}`)
         xhr.withCredentials = true
-        xhr.timeout = 600_000
+        xhr.timeout = UPLOAD_TIMEOUT_MS
         xhr.setRequestHeader('Authorization', `Bearer ${token}`)
         for (const [key, value] of Object.entries(options.headers ?? {}))
           xhr.setRequestHeader(key, value)
@@ -361,6 +364,7 @@ export const fileApi = {
       method: 'POST',
       payload,
       action: payload.category === 'assets' ? null : undefined,
+      timeoutMs: UPLOAD_TIMEOUT_MS,
     })
   },
   /**
@@ -416,7 +420,7 @@ export const fileApi = {
       method: 'POST',
       payload,
       action: payload.category === 'assets' ? null : undefined,
-      timeoutMs: 330_000,
+      timeoutMs: UPLOAD_TIMEOUT_MS,
       signal,
     })
   },

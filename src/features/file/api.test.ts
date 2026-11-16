@@ -22,6 +22,7 @@ import {
   binaryContent,
   fileRequest,
   multipartJson,
+  UPLOAD_TIMEOUT_MS,
   isValidImportUrl,
 } from './api'
 import {
@@ -373,10 +374,15 @@ describe('link import', () => {
 
 describe('multipart upload transport', () => {
   function xhrResponses(responses: Array<{ status: number; body: string }>) {
-    const sent: Array<{ headers: Record<string, string>; form: FormData }> = []
+    const sent: Array<{
+      headers: Record<string, string>
+      form: FormData
+      timeout: number
+    }> = []
     class FakeXHR {
       status = 0
       responseText = ''
+      timeout = 0
       upload = {}
       headers: Record<string, string> = {}
       onload?: () => void
@@ -388,7 +394,7 @@ describe('multipart upload transport', () => {
         return null
       }
       send(form: FormData) {
-        sent.push({ headers: this.headers, form })
+        sent.push({ headers: this.headers, form, timeout: this.timeout })
         const next = responses.shift()!
         this.status = next.status
         this.responseText = next.body
@@ -404,6 +410,7 @@ describe('multipart upload transport', () => {
       { status: 201, body: JSON.stringify({ data: { items: [] } }) },
     ])
     await multipartJson('/problems/sum/files', new FormData())
+    expect(sent[0]!.timeout).toBe(UPLOAD_TIMEOUT_MS)
     expect(captcha).not.toHaveBeenCalled()
     expect(sent[0]!.headers['X-Recaptcha-Token']).toBeUndefined()
     expect(resolveRecaptchaPolicy).toHaveBeenCalledWith(

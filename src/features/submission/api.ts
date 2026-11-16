@@ -1,6 +1,7 @@
 import { SubmissionEventDecoder } from './live'
 import { answerForm } from './answer-files'
 import type { TemporaryUploadedFile } from './temporary-files'
+import { UPLOAD_TIMEOUT_MS } from '../file/api'
 import {
   apiBaseUrl,
   getValidAccessToken,
@@ -110,7 +111,7 @@ export const submissionApi = {
     unwrapResponse<SubmissionView>(
       http.post('/submissions', answerForm(metadata, files), {
         headers: { 'Content-Type': undefined },
-        timeout: 0,
+        timeout: UPLOAD_TIMEOUT_MS,
       }),
     ),
   list: (query: SubmissionListQuery = {}) =>
@@ -136,7 +137,7 @@ export const submissionApi = {
     return unwrapResponse<{ items: TemporaryUploadedFile[] }>(
       http.post('/submissions/temporary/files', form, {
         headers: { 'Content-Type': undefined },
-        timeout: 0,
+        timeout: UPLOAD_TIMEOUT_MS,
         onUploadProgress: ({ loaded, total }) =>
           onProgress?.(
             total ? Math.min(100, Math.round((loaded * 100) / total)) : null,

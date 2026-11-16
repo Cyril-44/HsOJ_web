@@ -50,6 +50,16 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
+
+        # File writes may wait for a large transfer or a remote import to finish.
+        # These paths are POST-only, so the extended response timeout does not
+        # change read/list request behavior. This nested regex inherits the API
+        # body's limits, streaming, proxy headers, and error handling.
+        location ~ ^/api/(files(?:/(?:upload|import))?|submissions/temporary/files)$ {
+            proxy_read_timeout 86400s;
+            rewrite ^/api/(.*)$ /$1 break;
+            proxy_pass http://127.0.0.1:8080;
+        }
     }
 
     location @api_upload_too_large {

@@ -18,6 +18,7 @@ import {
   fileRequest,
   isValidImportUrl,
   multipartJson,
+  UPLOAD_TIMEOUT_MS,
 } from '../file/api'
 import type {
   Drive,
@@ -122,7 +123,8 @@ export const driveApi = {
           method: 'POST',
           payload: json,
           action: 'file_write',
-          timeoutMs: payload.urls?.length ? 330_000 : undefined,
+          timeoutMs: UPLOAD_TIMEOUT_MS,
+          signal,
         },
       )
     } finally {
