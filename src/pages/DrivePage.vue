@@ -257,15 +257,7 @@ function resetUpload() {
 }
 
 function mergeUploadFiles(incoming: File[]) {
-  const seen = new Set(
-    uploadFiles.value.map((file) => file.webkitRelativePath || file.name),
-  )
-  for (const file of incoming) {
-    const path = file.webkitRelativePath || file.name
-    if (!seen.has(path)) uploadFiles.value.push(file)
-    seen.add(path)
-  }
-  uploadFiles.value = [...uploadFiles.value]
+  uploadFiles.value = [...uploadFiles.value, ...incoming]
 }
 
 function addUploadFiles(event: Event) {
@@ -316,6 +308,24 @@ async function submitUpload() {
   const session = uploadAccountKey(ownerId)
   const uploadId = createIdempotencyKey()
   const operationId = createIdempotencyKey()
+  const notifyCommitted = async (hasChanges: boolean) => {
+    if (!hasChanges) return
+    const sameAccount = uploadAccountKey(drive.value?.ownerId) === session
+    if (sameAccount)
+      window.dispatchEvent(
+        new CustomEvent('hsoj:drive-uploaded', {
+          detail: { account: session, directory: targetDirectory },
+        }),
+      )
+    if (
+      sameAccount &&
+      pageGeneration.value === pageAtEnqueue &&
+      directory.value === targetDirectory
+    ) {
+      successMessage.value = t('drive.uploaded')
+      await loadEntries()
+    }
+  }
   uploadPopoverOpen.value = false
   resetUpload()
   backgroundUploads.enqueue({
@@ -335,6 +345,12 @@ async function submitUpload() {
           ? `${urls.length} link(s) → ${targetDirectory || '/'}`
           : `${textFiles[0]!.name} → ${targetDirectory || '/'}`,
     account: session,
+    operationId,
+    resolveConflict: async (choices, signal) => {
+      const result = await driveApi.resolveUpload(operationId, choices, signal)
+      signal.throwIfAborted()
+      await notifyCommitted(Boolean(result.items?.length))
+    },
     run: async (progress, signal) => {
       const fresh = await driveApi.drive()
       if (signal.aborted)
@@ -391,21 +407,7 @@ async function submitUpload() {
       }
       signal.throwIfAborted()
       progress({ phase: 'completed' })
-      const sameAccount = uploadAccountKey(drive.value?.ownerId) === session
-      if (sameAccount)
-        window.dispatchEvent(
-          new CustomEvent('hsoj:drive-uploaded', {
-            detail: { account: session, directory: targetDirectory },
-          }),
-        )
-      if (
-        sameAccount &&
-        pageGeneration.value === pageAtEnqueue &&
-        directory.value === targetDirectory
-      ) {
-        successMessage.value = t('drive.uploaded')
-        await loadEntries()
-      }
+      await notifyCommitted(true)
     },
   })
 }

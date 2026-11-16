@@ -1,10 +1,92 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { uploadQueue } from './upload-jobs'
 const collapsed = ref(false)
 const { t } = useI18n()
 const jobs = uploadQueue.items
+const visibleJobs = computed(() =>
+  collapsed.value
+    ? jobs.value.filter((job) => job.status === 'conflict')
+    : jobs.value,
+)
+const renameJobId = ref<string | null>(null)
+const existingName = ref('')
+const incomingName = ref('')
+const renameConflictKey = ref('')
+const renameDialog = ref<HTMLDialogElement | null>(null)
+const renameTarget = computed(() => {
+  const job = jobs.value.find((item) => item.id === renameJobId.value)
+  return {
+    status: job?.status,
+    conflict: job?.status === 'conflict' ? job.conflict : undefined,
+  }
+})
+const validName = (name: string) =>
+  name.length > 0 &&
+  name.trim().length > 0 &&
+  name !== '.' &&
+  name !== '..' &&
+  !/[\\/\u0000-\u001f]/.test(name) &&
+  new TextEncoder().encode(name).length <= 255
+const renameValid = computed(
+  () =>
+    validName(existingName.value) &&
+    validName(incomingName.value) &&
+    existingName.value !== incomingName.value,
+)
+watch(renameTarget, (target) => {
+  const conflict = target.conflict
+  if (conflict) {
+    const key = `${conflict.index}:${conflict.existing.id}:${conflict.existing.path}:${conflict.incoming.path}`
+    if (renameConflictKey.value && renameConflictKey.value !== key) {
+      existingName.value = conflict.existing.name
+      incomingName.value = conflict.incoming.name
+      renameConflictKey.value = key
+    }
+    return
+  }
+  if (
+    !target.status ||
+    target.status === 'completed' ||
+    target.status === 'error'
+  ) {
+    renameJobId.value = null
+    existingName.value = ''
+    incomingName.value = ''
+    renameConflictKey.value = ''
+    renameDialog.value?.close()
+  }
+})
+function openRename(
+  jobId: string,
+  conflict: NonNullable<(typeof jobs.value)[number]['conflict']>,
+) {
+  if (renameJobId.value !== jobId) {
+    renameJobId.value = jobId
+    existingName.value = conflict.existing.name
+    incomingName.value = conflict.incoming.name
+    renameConflictKey.value = `${conflict.index}:${conflict.existing.id}:${conflict.existing.path}:${conflict.incoming.path}`
+  }
+  void nextTick(() => {
+    const dialog = renameDialog.value
+    if (dialog && !dialog.open) dialog.showModal()
+  })
+}
+function cancelRename() {
+  renameDialog.value?.close()
+}
+async function resolve(
+  jobId: string,
+  action: 'replace' | 'discard' | 'rename',
+) {
+  await uploadQueue.resolve(jobId, {
+    action,
+    ...(action === 'rename'
+      ? { existingName: existingName.value, incomingName: incomingName.value }
+      : {}),
+  })
+}
 const terminal = (status: string) =>
   status === 'completed' || status === 'error'
 function formatBytes(value: number) {
@@ -28,9 +110,15 @@ function formatBytes(value: number) {
       <span>{{ t('uploadQueue.title') }} ({{ jobs.length }})</span>
       <span aria-hidden="true">{{ collapsed ? '+' : '−' }}</span>
     </button>
-    <ul v-if="!collapsed">
-      <li v-for="job in jobs" :key="job.id">
-        <strong class="queue-label" :title="job.label">{{ job.label }}</strong>
+    <ul v-if="visibleJobs.length">
+      <li
+        v-for="job in visibleJobs"
+        :key="job.id"
+      >
+        <strong
+          class="queue-label"
+          :title="job.label"
+        >{{ job.label }}</strong>
         <button
           v-if="terminal(job.status)"
           class="queue-dismiss"
@@ -40,15 +128,58 @@ function formatBytes(value: number) {
         >
           ×
         </button>
-        <span class="queue-state" aria-live="polite">{{
+        <span
+          class="queue-state"
+          aria-live="polite"
+        >{{
           job.status === 'waiting'
             ? t('uploadQueue.waiting')
-            : job.status === 'error'
-              ? job.error
-              : job.status === 'completed'
-                ? t('uploadQueue.completed')
-                : t(`uploadQueue.${job.phase}`)
+            : job.status === 'conflict'
+              ? job.error || ''
+              : job.status === 'error'
+                ? job.error
+                : job.status === 'completed'
+                  ? t('uploadQueue.completed')
+                  : t(`uploadQueue.${job.phase}`)
         }}</span>
+        <template v-if="job.status === 'conflict' && job.conflict">
+          <div class="queue-conflict">
+            <p>{{ t('uploadQueue.conflictMessage') }}</p>
+            <p class="conflict-file">
+              <span>{{ t('uploadQueue.existingFile') }}</span><strong>{{ job.conflict.existing.path }} ·
+                {{
+                  job.conflict.existing.kind === 'directory'
+                    ? t('uploadQueue.folder')
+                    : formatBytes(job.conflict.existing.size)
+                }}</strong>
+            </p>
+            <p class="conflict-file">
+              <span>{{ t('uploadQueue.incomingFile') }}</span><strong>{{ job.conflict.incoming.path }} ·
+                {{ formatBytes(job.conflict.incoming.size) }}</strong>
+            </p>
+            <div class="conflict-actions">
+              <button
+                type="button"
+                :disabled="!job.conflict.canReplace"
+                @click="resolve(job.id, 'replace')"
+              >
+                {{ t('uploadQueue.replace') }}
+              </button>
+              <button
+                type="button"
+                @click="openRename(job.id, job.conflict)"
+              >
+                {{ t('uploadQueue.rename') }}
+              </button>
+              <button
+                type="button"
+                @click="resolve(job.id, 'discard')"
+              >
+                {{ t('uploadQueue.discard') }}
+              </button>
+            </div>
+          </div>
+        </template>
         <details
           v-if="job.fileNames && job.fileNames.length > 1"
           class="queue-files"
@@ -88,19 +219,25 @@ function formatBytes(value: number) {
             })
           }}
         </small>
-        <small v-if="job.percent !== undefined" class="queue-progress-text">
+        <small
+          v-if="job.percent !== undefined"
+          class="queue-progress-text"
+        >
           {{ Math.round(job.percent) }}%
         </small>
-        <small v-if="job.bytes !== undefined" class="queue-progress-text">
+        <small
+          v-if="job.bytes !== undefined"
+          class="queue-progress-text"
+        >
           {{
             job.totalBytes !== undefined
               ? t('uploadQueue.received', {
-                  bytes: formatBytes(job.bytes),
-                  total: formatBytes(job.totalBytes),
-                })
+                bytes: formatBytes(job.bytes),
+                total: formatBytes(job.totalBytes),
+              })
               : t('uploadQueue.receivedUnknown', {
-                  bytes: formatBytes(job.bytes),
-                })
+                bytes: formatBytes(job.bytes),
+              })
           }}
         </small>
         <progress
@@ -115,6 +252,56 @@ function formatBytes(value: number) {
         />
       </li>
     </ul>
+    <dialog
+      ref="renameDialog"
+      class="queue-rename-dialog"
+      :aria-labelledby="'queue-rename-title'"
+      @cancel.prevent="cancelRename"
+    >
+      <form @submit.prevent="resolve(renameJobId!, 'rename')">
+        <h2 id="queue-rename-title">
+          {{ t('uploadQueue.renameTitle') }}
+        </h2>
+        <p>{{ t('uploadQueue.renameHint') }}</p>
+        <label>{{ t('uploadQueue.existingFile') }}
+          <input
+            v-model="existingName"
+            :aria-label="t('uploadQueue.existingFile')"
+            maxlength="255"
+            autocomplete="off"
+          >
+        </label>
+        <label>{{ t('uploadQueue.incomingFile') }}
+          <input
+            v-model="incomingName"
+            :aria-label="t('uploadQueue.incomingFile')"
+            maxlength="255"
+            autocomplete="off"
+          >
+        </label>
+        <p
+          v-if="!renameValid"
+          class="rename-error"
+          role="alert"
+        >
+          {{ t('uploadQueue.invalidNames') }}
+        </p>
+        <div class="dialog-actions">
+          <button
+            type="button"
+            @click="cancelRename"
+          >
+            {{ t('uploadQueue.cancel') }}
+          </button>
+          <button
+            type="submit"
+            :disabled="!renameValid"
+          >
+            {{ t('uploadQueue.applyRename') }}
+          </button>
+        </div>
+      </form>
+    </dialog>
   </aside>
 </template>
 <style scoped>
@@ -190,6 +377,80 @@ function formatBytes(value: number) {
   color: var(--muted);
   background: transparent;
   cursor: pointer;
+}
+.queue-conflict {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 0.35rem;
+  border-radius: 0.35rem;
+  background: color-mix(in srgb, var(--surface) 80%, var(--text) 5%);
+}
+.queue-conflict p {
+  margin: 0.15rem 0;
+  font-size: 0.72rem;
+}
+.conflict-file {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.conflict-file strong {
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.conflict-actions,
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+.conflict-actions button,
+.queue-rename-dialog button {
+  min-height: 2rem;
+}
+.queue-rename-dialog {
+  width: min(25rem, calc(100vw - 2rem));
+  max-height: min(90vh, 38rem);
+  padding: 1rem;
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  box-shadow: 0 8px 32px #0005;
+}
+.queue-rename-dialog::backdrop {
+  background: #0008;
+}
+.queue-rename-dialog h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+}
+.queue-rename-dialog p {
+  font-size: 0.8rem;
+}
+.queue-rename-dialog label {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.7rem 0;
+  font-size: 0.8rem;
+}
+.queue-rename-dialog input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0.5rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.3rem;
+}
+.rename-error {
+  color: var(--danger, #b42318);
+}
+.queue-rename-dialog button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .queue-files {
   grid-column: 1 / -1;

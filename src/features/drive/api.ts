@@ -47,7 +47,15 @@ export type DriveUploadPayload = {
   textFiles?: Array<{ name: string; content: string; contentType?: string }>
 }
 
-export type DriveUploadResult = { items: DriveEntry[]; revision: number }
+export type DriveUploadResult = { items?: DriveEntry[]; revision: number }
+export type DriveUploadChoice = {
+  index: number
+  path: string
+  existingId: string
+  action: 'replace' | 'rename' | 'discard'
+  existingName?: string
+  incomingName?: string
+}
 
 export type DriveListResult = {
   items: DriveEntry[]
@@ -193,6 +201,22 @@ export const driveApi = {
       closeStream?.()
     }
   },
+
+  resolveUpload: (
+    operationId: string,
+    choices: DriveUploadChoice[],
+    signal?: AbortSignal,
+  ) =>
+    fileJson<DriveUploadResult>(
+      `/drives/me/uploads/${encodeURIComponent(operationId)}/resolve`,
+      {
+        method: 'POST',
+        payload: { choices },
+        action: 'file_write',
+        timeoutMs: UPLOAD_TIMEOUT_MS,
+        signal,
+      },
+    ),
 
   operation: (payload: DriveOperationRequest) =>
     fileJson<{ revision: number; items?: DriveEntry[] }>(DRIVE_OPERATIONS, {

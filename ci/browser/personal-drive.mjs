@@ -53,6 +53,9 @@ const shareDownloads = []
 const publicRequests = []
 const apiTrace = []
 let failNextOperation = false
+let uploadConflictMode = null
+const uploadResolutions = []
+const uploadConflictBatches = new Map()
 let holdLinkImport = false
 let holdDirectMultipart = false
 let sendReceivingProgress = false
@@ -257,6 +260,41 @@ try {
     }
     if (path === '/drives/me/entries' && method === 'POST') {
       const contentType = request.headers()['content-type'] ?? ''
+      if (uploadConflictMode) {
+        const mode = uploadConflictMode
+        uploadConflictMode = null
+        const multipart = contentType.startsWith('multipart/form-data')
+        const payload = multipart ? null : request.postDataJSON()
+        const multipartBody = multipart
+          ? request.postDataBuffer().toString('latin1')
+          : ''
+        const relativePaths = multipart
+          ? [...multipartBody.matchAll(/name="relativePath"\r\n\r\n([^\r\n]*)/g)].map((match) => match[1])
+          : []
+        const operationId = payload?.operationId ?? multipartBody.match(/name="operationId"\r\n\r\n([^\r\n]*)/)?.[1]
+        const incomingName = payload?.files?.[0]?.name ?? relativePaths[0] ?? 'batch-one.txt'
+        writes.push(multipart ? { type: 'multipart', relativePaths, operationId } : { type: 'json', payload })
+        if (mode.batch) uploadConflictBatches.set(operationId, relativePaths)
+        const existing = mode.directory
+          ? entry(10, 'folder', 'directory')
+          : entry(15, 'victim.txt')
+        return envelope(route, {
+          error: {
+            code: 'drive_upload_conflict',
+            message: 'Upload conflict',
+            details: {
+              operationId,
+              choiceIndex: 0,
+              conflict: {
+                index: 0,
+                existing: { id: existing.id, path: existing.path, name: existing.name, kind: existing.kind, size: existing.size },
+                incoming: { path: incomingName, name: incomingName, kind: 'file', size: 12 },
+                canReplace: !mode.directory,
+              },
+            },
+          },
+        }, 409)
+      }
       const before = cloneEntries()
       let imported = []
       if (contentType.startsWith('multipart/form-data')) {
@@ -307,6 +345,19 @@ try {
       revision += 1
       addHistory('upload', before, cloneEntries(), 'Upload fixture')
       return envelope(route, { items: imported, revision })
+    }
+    if (path.startsWith('/drives/me/uploads/') && path.endsWith('/resolve') && method === 'POST') {
+      const payload = request.postDataJSON()
+      uploadResolutions.push({ operationId: path.split('/').at(-2), payload })
+      const imported = payload.choices
+        .filter((choice) => choice.action !== 'discard')
+        .map((choice) => entry(nextId++, choice.action === 'rename' ? choice.incomingName : 'resolved-upload.txt'))
+      const operationId = path.split('/').at(-2)
+      const batchPaths = uploadConflictBatches.get(operationId) ?? []
+      imported.push(...batchPaths.slice(1).map((itemPath) => entry(nextId++, itemPath)))
+      uploadConflictBatches.delete(operationId)
+      revision += 1
+      return envelope(route, { ...(imported.length ? { items: imported } : {}), revision }, 201)
     }
     if (path === '/drives/me/operations' && method === 'POST') {
       const payload = request.postDataJSON()
@@ -750,6 +801,66 @@ try {
     'direct-one.txt',
     'direct-two.txt',
   ])
+  const queue = page.getByRole('complementary', { name: '后台上传' })
+  const submitConflict = async (filename, mode) => {
+    uploadConflictMode = mode
+    await uploadButton.click()
+    await popover.getByRole('button', { name: /输入纯文本/ }).click()
+    await popover.locator('input[maxlength="255"]').fill(filename)
+    await popover.locator('textarea').fill('conflict fixture')
+    const requestCount = writes.length
+    const response = waitForApi('/drives/me/entries', 'POST')
+    await popover.getByRole('button', { name: '提交', exact: true }).click()
+    const conflictResponse = await response
+    assert.deepEqual((await conflictResponse.json()).error?.code, 'drive_upload_conflict')
+    await queue.getByText('目标位置已有同名项目，请选择如何处理。').waitFor()
+    assert.equal(writes.length, requestCount + 1, 'the upload batch is sent once before resolving a conflict')
+  }
+  await submitConflict('replace-me.txt', { key: 'replace', directory: false })
+  const replaceConflict = queue.locator('li').filter({ hasText: 'replace-me.txt' })
+  const replaceResponse = waitForApi('/resolve', 'POST')
+  await replaceConflict.getByRole('button', { name: '替换', exact: true }).click()
+  await replaceResponse
+  await replaceConflict.getByText('已完成', { exact: true }).waitFor()
+  assert.equal(uploadResolutions.at(-1).payload.choices[0].action, 'replace')
+  assert.equal(uploadResolutions.at(-1).operationId, writes.at(-1).payload.operationId)
+
+  await submitConflict('discard-me.txt', { key: 'discard', directory: true })
+  const discardConflict = queue.locator('li').filter({ hasText: 'discard-me.txt' })
+  assert.equal(await discardConflict.getByRole('button', { name: '替换', exact: true }).isDisabled(), true)
+  const discardResponse = waitForApi('/resolve', 'POST')
+  await discardConflict.getByRole('button', { name: '丢弃', exact: true }).click()
+  await discardResponse
+  await discardConflict.getByText('已完成', { exact: true }).waitFor()
+  assert.equal(uploadResolutions.at(-1).payload.choices[0].action, 'discard')
+
+  await submitConflict('rename-me.txt', { key: 'rename', directory: false })
+  const renameConflict = queue.locator('li').filter({ hasText: 'rename-me.txt' })
+  await renameConflict.getByRole('button', { name: '重命名', exact: true }).click()
+  const conflictDialog = page.getByRole('dialog', { name: '解决文件名冲突' })
+  const inputs = conflictDialog.locator('input')
+  assert.equal(await inputs.count(), 2, 'rename dialog separates existing and incoming names')
+  assert.deepEqual(await inputs.evaluateAll((nodes) => nodes.map((node) => node.value)), ['victim.txt', 'rename-me.txt'])
+  const resolutionCount = uploadResolutions.length
+  await conflictDialog.getByRole('button', { name: '取消', exact: true }).click()
+  await conflictDialog.waitFor({ state: 'hidden' })
+  assert.equal(uploadResolutions.length, resolutionCount, 'cancel returns without writing')
+  await renameConflict.getByRole('button', { name: '重命名', exact: true }).click()
+  await inputs.nth(0).fill('kept-old.txt')
+  await inputs.nth(1).fill('new-upload.txt')
+  const renameResponse = waitForApi('/resolve', 'POST')
+  await inputs.nth(1).press('Enter')
+  await renameResponse
+  assert.deepEqual(uploadResolutions.at(-1).payload.choices[0], {
+    index: 0,
+    path: 'victim.txt',
+    existingId: id(15),
+    action: 'rename',
+    existingName: 'kept-old.txt',
+    incomingName: 'new-upload.txt',
+  })
+  await renameConflict.getByText('已完成', { exact: true }).waitFor()
+
   const directStreamIndex = apiTrace.findIndex(
     (item) => item.path.startsWith('/uploads/') && item.path.endsWith('/events'),
   )
@@ -798,6 +909,30 @@ try {
       contentType: 'text/plain; charset=utf-8',
     },
   ])
+  uploadConflictMode = { key: 'batch', directory: false, batch: true }
+  await uploadButton.click()
+  await popover.getByRole('button', { name: /直接上传文件/ }).click()
+  await popover.locator('input[type=file]').first().setInputFiles([
+    { name: 'batch-one.txt', mimeType: 'text/plain', buffer: Buffer.from('one') },
+    { name: 'batch-two.txt', mimeType: 'text/plain', buffer: Buffer.from('two') },
+  ])
+  const batchRequestCount = writes.length
+  const batchConflictResponse = waitForApi('/drives/me/entries', 'POST')
+  await popover.getByRole('button', { name: '提交', exact: true }).click()
+  await batchConflictResponse
+  assert.equal(writes.length, batchRequestCount + 1)
+  assert.deepEqual(writes.at(-1).relativePaths, ['batch-one.txt', 'batch-two.txt'])
+  const batchConflict = queue.locator('li').filter({ hasText: 'batch-one.txt' })
+  const batchResolveResponse = waitForApi('/resolve', 'POST')
+  const batchListing = waitForListing()
+  await batchConflict.getByRole('button', { name: '丢弃', exact: true }).click()
+  const batchResolved = await batchResolveResponse
+  const batchResult = (await batchResolved.json()).data
+  await batchConflict.getByText('已完成', { exact: true }).waitFor()
+  await batchListing
+  assert.deepEqual(uploadResolutions.at(-1).payload.choices.map(({ action }) => action), ['discard'])
+  assert(batchResult.items.some((item) => item.path === 'batch-two.txt'), 'resolving one collision preserves the rest of the original batch')
+  assert.equal(writes.length, batchRequestCount + 1, 'resolution does not retransmit the multipart batch')
 
   // Password-bearing owner requests omit idempotency headers and keep the
   // password in the create body only. The global manager can revoke a pinned
