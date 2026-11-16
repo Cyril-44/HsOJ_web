@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { NDrawer, NDrawerContent } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { isAxiosError } from 'axios'
 import type { ContextMenuItem } from '../shared/components/ContextMenu.vue'
@@ -17,6 +16,8 @@ import {
 } from '../features/file/api'
 import FileImportDomainLinks from '../features/file/FileImportDomainLinks.vue'
 import FileManager from '../features/file-manager/FileManager.vue'
+import FileHistoryDialog from '../features/file-manager/FileHistoryDialog.vue'
+import type { FileHistoryTab } from '../features/file-manager/file-history'
 import {
   clearFileManagerClipboard,
   getFileManagerClipboard,
@@ -37,18 +38,10 @@ import type {
 } from '../features/drive/types'
 
 type UploadMode = 'direct' | 'link' | 'plaintext'
-type ReplaceRequest =
-  | {
-      kind: 'operation'
-      request: Omit<DriveOperationRequest, 'expectedRevision'>
-    }
-  | {
-      kind: 'restore'
-      operationId: string
-      entryIds: string[]
-      source: 'before' | 'after'
-      replace: true
-    }
+type ReplaceRequest = {
+  kind: 'operation'
+  request: Omit<DriveOperationRequest, 'expectedRevision'>
+}
 
 const { t } = useI18n()
 const vModal = {
@@ -220,16 +213,7 @@ async function confirmReplace() {
   const pending = replaceRequest.value
   if (!pending || working.value) return
   replaceRequest.value = null
-  if (pending.kind === 'operation') {
-    await runOperation({ ...pending.request, replace: true })
-    return
-  }
-  await restoreHistoricalEntries(
-    pending.operationId,
-    pending.entryIds,
-    pending.source,
-    true,
-  )
+  await runOperation({ ...pending.request, replace: true })
 }
 
 /* ── Upload popover ─────────────────────────────────────────────── */
@@ -662,13 +646,20 @@ function clipboardMismatch() {
 /* ── Whole-drive grouped history ───────────────────────────────── */
 
 const historyOpen = ref(false)
-const historyLoading = ref(false)
+const historyListLoading = ref(false)
+const historyDetailLoading = ref(false)
+const historyListError = ref('')
 const historyItems = ref<DriveHistoryOperation[]>([])
 const historyPage = ref(1)
 const historyTotal = ref(0)
 const historyOperation = ref<DriveHistoryOperation | null>(null)
 const historySource = ref<'before' | 'after'>('after')
+const historyTab = ref<FileHistoryTab>('after')
 const historyChanges = ref<DriveHistoryChange[]>([])
+const historyLogPage = ref(1)
+const historyLogPageSize = 50
+const historyLogTotal = ref(0)
+const historyLogError = ref('')
 const historySnapshotEntries = ref<DriveEntry[]>([])
 const historyDirectory = ref('')
 const historyEntryIds = ref<string[]>([])
@@ -677,22 +668,37 @@ const historyEntryTotal = ref(0)
 const historyEntryPageSize = 50
 const historyError = ref('')
 const historyRestoreDialog = ref<InstanceType<typeof ConfirmDialog>>()
-const pendingRestoreIds = ref<string[]>([])
+const historyReplaceDialog = ref<InstanceType<typeof ConfirmDialog>>()
+const pendingHistoryRestore = ref<{
+  operationId: string
+  entryIds: string[]
+  source: 'before' | 'after'
+  anchor?: HTMLElement
+} | null>(null)
 watch(historyOpen, (open) => {
   if (!open) {
     historyListGeneration.value += 1
     historyDetailGeneration.value += 1
+    historyEntryIds.value = []
+    historyChanges.value = []
+    pendingHistoryRestore.value = null
   }
 })
 const historyEntryPageCount = computed(() =>
   Math.max(1, Math.ceil(historyEntryTotal.value / historyEntryPageSize)),
 )
-
-const historyEntryActions = (
-  entry: FileManagerEntry | null,
-): ContextMenuItem[] =>
-  entry ? [{ key: 'restore', label: t('drive.history.restoreSelected') }] : []
-
+const historyPageCount = computed(() => Math.max(1, Math.ceil(historyTotal.value / 20)))
+const historyLogPageCount = computed(() => Math.max(1, Math.ceil(historyLogTotal.value / historyLogPageSize)))
+const historyFileItems = computed(() =>
+  historyItems.value.map((item) => ({
+    id: item.id,
+    revision: item.revision,
+    actionLabel: historyActionLabel(item.action),
+    reason: item.reason,
+    createdAt: item.createdAt,
+    fileCount: item.fileCount,
+  })),
+)
 function historyActionLabel(action: string) {
   const key = action.startsWith('drive_')
     ? action.slice('drive_'.length)
@@ -710,10 +716,10 @@ function historyActionLabel(action: string) {
   return known[key] ? t(`drive.history.actions.${known[key]}`) : action
 }
 
-async function loadHistory() {
+async function loadHistory(preserveContext = false) {
   const run = ++historyListGeneration.value
-  historyLoading.value = true
-  historyError.value = ''
+  historyListLoading.value = true
+  historyListError.value = ''
   try {
     const result = await driveApi.history({
       page: historyPage.value,
@@ -723,27 +729,15 @@ async function loadHistory() {
     historyItems.value = result.items
     historyTotal.value = result.total
     historyPage.value = result.page
-    if (
+    if (!preserveContext && (
       !historyOperation.value ||
       !result.items.some((item) => item.id === historyOperation.value?.id)
-    ) {
-      historyOperation.value = result.items[0] ?? null
-      historySource.value =
-        historyOperation.value?.action === 'delete' ? 'before' : 'after'
-      historyDirectory.value = ''
-      historyEntryPage.value = 1
-      historyEntryIds.value = []
-      if (historyOperation.value) await loadHistoryDetail()
-      else {
-        historyChanges.value = []
-        historySnapshotEntries.value = []
-      }
-    }
+    )) await selectHistoryOperation(result.items[0] ?? null)
   } catch (cause) {
     if (run !== historyListGeneration.value) return
-    historyError.value = getApiErrorMessage(cause)
+    historyListError.value = getApiErrorMessage(cause)
   } finally {
-    if (run === historyListGeneration.value) historyLoading.value = false
+    if (run === historyListGeneration.value) historyListLoading.value = false
   }
 }
 
@@ -754,8 +748,9 @@ async function loadHistoryDetail() {
   const source = historySource.value
   const path = historyDirectory.value
   const page = historyEntryPage.value
-  historyLoading.value = true
+  historyDetailLoading.value = true
   historyError.value = ''
+  historySnapshotEntries.value = []
   try {
     const result = await driveApi.historyDetail(operationId, {
       source,
@@ -766,12 +761,12 @@ async function loadHistoryDetail() {
     if (
       run !== historyDetailGeneration.value ||
       operationId !== historyOperation.value?.id ||
+      historyTab.value !== source ||
       source !== historySource.value ||
       path !== historyDirectory.value ||
       page !== historyEntryPage.value
     )
       return
-    historyChanges.value = result.changes
     historySnapshotEntries.value = result.items
     historyDirectory.value = result.directory
     historyEntryTotal.value = result.total
@@ -780,7 +775,7 @@ async function loadHistoryDetail() {
     if (run !== historyDetailGeneration.value) return
     historyError.value = getApiErrorMessage(cause)
   } finally {
-    if (run === historyDetailGeneration.value) historyLoading.value = false
+    if (run === historyDetailGeneration.value) historyDetailLoading.value = false
   }
 }
 
@@ -788,39 +783,90 @@ function openHistory() {
   historyOpen.value = true
   historyPage.value = 1
   historyOperation.value = null
+  historyTab.value = 'after'
+  historyLogError.value = ''
   void loadHistory()
 }
 
-async function selectHistoryOperation(item: DriveHistoryOperation) {
+async function selectHistoryOperation(
+  item: DriveHistoryOperation | null,
+  preserveLogs = historyTab.value === 'logs',
+) {
   historyOperation.value = item
-  historySource.value = item.action === 'delete' ? 'before' : 'after'
+  historySource.value = item?.action === 'delete' ? 'before' : 'after'
+  if (!preserveLogs) historyTab.value = historySource.value
   historyDirectory.value = ''
   historyEntryPage.value = 1
+  historySnapshotEntries.value = []
+  historyChanges.value = []
+  historyLogPage.value = 1
+  historyLogTotal.value = 0
   historyEntryIds.value = []
-  await loadHistoryDetail()
+  if (!item) return
+  if (preserveLogs) await loadHistoryLogs()
+  else await loadHistoryDetail()
 }
 
 async function changeHistorySource(source: 'before' | 'after') {
   historySource.value = source
+  historyTab.value = source
   historyDirectory.value = ''
   historyEntryPage.value = 1
   historyEntryIds.value = []
   await loadHistoryDetail()
 }
 
+async function loadHistoryLogs() {
+  if (!historyOperation.value || historyTab.value !== 'logs') return
+  const run = ++historyDetailGeneration.value
+  const operationId = historyOperation.value.id
+  const page = historyLogPage.value
+  historyDetailLoading.value = true
+  historyLogError.value = ''
+  historyChanges.value = []
+  try {
+    const result = await driveApi.historyChanges(operationId, {
+      page,
+      pageSize: historyLogPageSize,
+    })
+    if (
+      run !== historyDetailGeneration.value ||
+      operationId !== historyOperation.value?.id ||
+      historyTab.value !== 'logs' ||
+      page !== historyLogPage.value
+    ) return
+    historyChanges.value = result.items
+    historyLogTotal.value = result.total
+    historyLogPage.value = result.page
+  } catch (cause) {
+    if (run !== historyDetailGeneration.value) return
+    historyLogError.value = getApiErrorMessage(cause)
+  } finally {
+    if (run === historyDetailGeneration.value) historyDetailLoading.value = false
+  }
+}
+
+function changeHistoryTab(tab: FileHistoryTab) {
+  if (historyTab.value === tab) return
+  historyTab.value = tab
+  historyEntryIds.value = []
+  historyChanges.value = []
+  historyError.value = ''
+  historyLogError.value = ''
+  if (tab === 'logs') {
+    historyLogPage.value = 1
+    void loadHistoryLogs()
+    return
+  }
+  void changeHistorySource(tab)
+}
+
 function navigateHistory(path: string) {
-  if (historyLoading.value || path === historyDirectory.value) return
+  if (historyDetailLoading.value || path === historyDirectory.value) return
   historyDirectory.value = path
   historyEntryPage.value = 1
   historyEntryIds.value = []
   void loadHistoryDetail()
-}
-
-function selectHistoricalPage() {
-  const ids = historySnapshotEntries.value.map((entry) => entry.id)
-  historyEntryIds.value = ids.every((id) => historyEntryIds.value.includes(id))
-    ? historyEntryIds.value.filter((id) => !ids.includes(id))
-    : [...new Set([...historyEntryIds.value, ...ids])]
 }
 
 function changeHistoryEntryPage(page: number) {
@@ -832,9 +878,25 @@ function changeHistoryEntryPage(page: number) {
   void loadHistoryDetail()
 }
 
-function requestRestoreHistorical() {
-  pendingRestoreIds.value = [...historyEntryIds.value]
-  if (pendingRestoreIds.value.length > 0) historyRestoreDialog.value?.show()
+function requestRestoreHistorical(anchor?: HTMLElement) {
+  const dialog = document.querySelector<HTMLDialogElement>(
+    '.file-history-dialog[open]',
+  )
+  const anchorTarget =
+    anchor ??
+    dialog?.querySelector<HTMLElement>('.header-actions button') ??
+    undefined
+  const entryIds = [...historyEntryIds.value]
+  const operation = historyOperation.value
+  if (operation && entryIds.length > 0) {
+    pendingHistoryRestore.value = {
+      operationId: operation.id,
+      entryIds,
+      source: historySource.value,
+      anchor: anchorTarget,
+    }
+    historyRestoreDialog.value?.show(anchorTarget)
+  }
 }
 
 async function restoreHistoricalEntries(
@@ -842,13 +904,15 @@ async function restoreHistoricalEntries(
   entryIds: string[],
   source: 'before' | 'after',
   replace = false,
+  anchor?: HTMLElement,
 ) {
   if (entryIds.length === 0 || working.value) return false
+  const expectedRevision = revision.value
   working.value = true
   errorMessage.value = ''
   try {
     const result = await driveApi.restoreHistory(operationId, {
-      expectedRevision: revision.value,
+      expectedRevision,
       entryIds,
       source,
       replace,
@@ -858,31 +922,75 @@ async function restoreHistoricalEntries(
     historyEntryIds.value = []
     successMessage.value = t('drive.history.restoreSuccess')
     await loadEntries()
-    if (historyOperation.value) await loadHistoryDetail()
+    void loadHistory(true)
+    if (
+      historyOperation.value?.id === operationId &&
+      historyTab.value === source &&
+      historySource.value === source
+    ) await loadHistoryDetail()
     return true
   } catch (cause) {
     if (isPathCollision(cause) && !replace) {
-      replaceRequest.value = {
-        kind: 'restore',
-        operationId,
-        entryIds,
-        source,
-        replace: true,
+      const modal = document.querySelector<HTMLDialogElement>(
+        '.file-history-dialog[open]',
+      )
+      const safeAnchor = anchor ?? modal?.querySelector<HTMLElement>(
+        '.header-actions button',
+      )
+      if (
+        historyOpen.value &&
+        modal &&
+        safeAnchor &&
+        modal.contains(safeAnchor) &&
+        historyOperation.value?.id === operationId &&
+        historySource.value === source &&
+        historyTab.value === source &&
+        revision.value === expectedRevision
+      ) {
+        pendingHistoryRestore.value = {
+          operationId,
+          entryIds: [...entryIds],
+          source,
+          anchor: safeAnchor,
+        }
+        historyReplaceDialog.value?.show(safeAnchor)
       }
+      errorMessage.value = ''
+      return false
     }
-    handleWriteError(cause)
+    if (isConflict(cause)) {
+      historyError.value = t('drive.revisionConflict')
+      void loadEntries()
+    } else historyError.value = getApiErrorMessage(cause)
     return false
   } finally {
     working.value = false
   }
 }
 
-async function confirmRestoreHistorical() {
-  if (!historyOperation.value) return
+async function confirmReplaceHistorical() {
+  const pending = pendingHistoryRestore.value
+  pendingHistoryRestore.value = null
+  if (!pending) return
   await restoreHistoricalEntries(
-    historyOperation.value.id,
-    pendingRestoreIds.value,
-    historySource.value,
+    pending.operationId,
+    pending.entryIds,
+    pending.source,
+    true,
+    pending.anchor,
+  )
+}
+
+async function confirmRestoreHistorical() {
+  const pending = pendingHistoryRestore.value
+  pendingHistoryRestore.value = null
+  if (!pending) return
+  await restoreHistoricalEntries(
+    pending.operationId,
+    pending.entryIds,
+    pending.source,
+    false,
+    pending.anchor,
   )
 }
 
@@ -893,12 +1001,6 @@ async function changeHistoryPage(page: number) {
   )
   historyOperation.value = null
   await loadHistory()
-}
-
-function onHistoryManagerAction(key: string, items: FileManagerEntry[]) {
-  if (key !== 'restore' || items.length === 0) return
-  historyEntryIds.value = items.map((item) => item.id)
-  requestRestoreHistorical()
 }
 
 /* ── Share management ──────────────────────────────────────────── */
@@ -1643,188 +1745,59 @@ onBeforeUnmount(() => {
       @confirm="confirmReplace"
       @cancel="replaceRequest = null"
     />
-    <ConfirmDialog
-      ref="historyRestoreDialog"
-      :title="$t('drive.history.restoreSelected')"
-      :message="
-        $t('drive.history.restoreConfirm', { count: pendingRestoreIds.length })
-      "
-      :confirm-label="$t('drive.history.restoreSelected')"
-      @confirm="confirmRestoreHistorical"
-      @cancel="pendingRestoreIds = []"
-    />
-
-    <NDrawer
-      v-model:show="historyOpen"
-      placement="right"
-      :width="860"
-      :trap-focus="true"
+    <FileHistoryDialog
+      :open="historyOpen"
+      :title="$t('drive.history.title')"
+      :items="historyFileItems"
+      :selected-id="historyOperation?.id ?? null"
+      :page="historyPage"
+      :page-count="historyPageCount"
+      :list-loading="historyListLoading"
+      :tab="historyTab"
+      :detail-loading="historyDetailLoading"
+      :error="historyListError || historyError || historyLogError"
+      :changes="historyChanges"
+      :log-page="historyLogPage"
+      :log-page-count="historyLogPageCount"
+      :snapshot-entries="historySnapshotEntries"
+      :directory="historyDirectory"
+      :space="`${clipboardSpace}:history`"
+      :selected-ids="historyEntryIds"
+      :busy="working"
+      preserve-order
+      :snapshot-page="historyEntryPage"
+      :snapshot-page-count="historyEntryPageCount"
+      :snapshot-total="historyEntryTotal"
+      :restore-label="$t('drive.history.restoreSelected')"
+      @close="historyOpen = false"
+      @select="(id) => { const item = historyItems.find((candidate) => candidate.id === id); if (item) void selectHistoryOperation(item) }"
+      @page="changeHistoryPage"
+      @tab="changeHistoryTab"
+      @log-page="(page) => { historyLogPage = page; void loadHistoryLogs() }"
+      @snapshot-page="changeHistoryEntryPage"
+      @navigate="navigateHistory"
+      @update:selected-ids="historyEntryIds = $event"
+      @restore="requestRestoreHistorical"
+      @retry="historyListError ? loadHistory() : historyTab === 'logs' ? loadHistoryLogs() : historyOperation ? loadHistoryDetail() : loadHistory()"
     >
-      <NDrawerContent :title="$t('drive.history.title')" closable>
-        <div class="drive-history-drawer">
-          <aside class="drive-history-list">
-            <p v-if="historyError" class="drive-form-error" role="alert">
-              {{ historyError }}
-            </p>
-            <p v-if="historyLoading" class="muted">
-              {{ $t('common.loading') }}
-            </p>
-            <button
-              v-for="item in historyItems"
-              :key="item.id"
-              type="button"
-              class="drive-history-item"
-              :class="{ active: historyOperation?.id === item.id }"
-              @click="selectHistoryOperation(item)"
-            >
-              <strong
-                >#{{ item.revision }} ·
-                {{ historyActionLabel(item.action) }}</strong
-              >
-              <span
-                >{{
-                  $t('drive.history.fileCount', { count: item.fileCount })
-                }}
-                · {{ item.reason || $t('drive.history.noReason') }}</span
-              >
-              <small>{{ new Date(item.createdAt).toLocaleString() }}</small>
-            </button>
-            <div class="drive-history-paging">
-              <button
-                type="button"
-                class="secondary-action"
-                :disabled="historyPage <= 1 || historyLoading"
-                @click="changeHistoryPage(historyPage - 1)"
-              >
-                {{ $t('drive.history.previous') }}
-              </button>
-              <span
-                >{{ historyPage }} /
-                {{ Math.max(1, Math.ceil(historyTotal / 20)) }}</span
-              >
-              <button
-                type="button"
-                class="secondary-action"
-                :disabled="historyPage * 20 >= historyTotal || historyLoading"
-                @click="changeHistoryPage(historyPage + 1)"
-              >
-                {{ $t('drive.history.next') }}
-              </button>
-            </div>
-          </aside>
-          <section class="drive-history-detail">
-            <template v-if="historyOperation">
-              <header class="drive-history-detail-head">
-                <div>
-                  <h3>
-                    #{{ historyOperation.revision }} ·
-                    {{ historyActionLabel(historyOperation.action) }}
-                  </h3>
-                  <p class="muted">
-                    {{
-                      historyOperation.reason || $t('drive.history.noReason')
-                    }}
-                  </p>
-                </div>
-                <div
-                  class="drive-history-source"
-                  role="group"
-                  :aria-label="$t('drive.history.snapshot')"
-                >
-                  <button
-                    type="button"
-                    :class="{ active: historySource === 'before' }"
-                    @click="changeHistorySource('before')"
-                  >
-                    {{ $t('drive.history.before') }}
-                  </button>
-                  <button
-                    type="button"
-                    :class="{ active: historySource === 'after' }"
-                    @click="changeHistorySource('after')"
-                  >
-                    {{ $t('drive.history.after') }}
-                  </button>
-                </div>
-              </header>
-              <p class="muted">{{ $t('drive.history.restoreHint') }}</p>
-              <p v-if="historyChanges.length" class="muted">
-                {{
-                  $t('drive.history.changeSummary', {
-                    count: historyChanges.length,
-                  })
-                }}
-              </p>
-              <FileManager
-                v-model:selected-ids="historyEntryIds"
-                :entries="historySnapshotEntries"
-                :directory="historyDirectory"
-                :space="`${clipboardSpace}:history`"
-                :loading="historyLoading"
-                :busy="working"
-                :preserve-order="true"
-                :selection-only="true"
-                :actions-for-entry="historyEntryActions"
-                @navigate="navigateHistory"
-                @action="onHistoryManagerAction"
-              >
-                <template #toolbar>
-                  <button
-                    type="button"
-                    class="secondary-action"
-                    :disabled="
-                      historySnapshotEntries.length === 0 || historyLoading
-                    "
-                    @click="selectHistoricalPage"
-                  >
-                    {{ $t('drive.history.selectVisible') }}
-                  </button>
-                </template>
-              </FileManager>
-              <div class="drive-history-paging drive-history-snapshot-paging">
-                <button
-                  type="button"
-                  class="secondary-action"
-                  :disabled="historyEntryPage <= 1 || historyLoading"
-                  @click="changeHistoryEntryPage(historyEntryPage - 1)"
-                >
-                  {{ $t('drive.history.previous') }}
-                </button>
-                <span
-                  >{{ historyEntryPage }} / {{ historyEntryPageCount }} ·
-                  {{ historyEntryTotal }}</span
-                >
-                <button
-                  type="button"
-                  class="secondary-action"
-                  :disabled="
-                    historyEntryPage >= historyEntryPageCount || historyLoading
-                  "
-                  @click="changeHistoryEntryPage(historyEntryPage + 1)"
-                >
-                  {{ $t('drive.history.next') }}
-                </button>
-              </div>
-              <div class="drive-history-detail-footer">
-                <span>{{
-                  $t('drive.history.selectedCount', {
-                    count: historyEntryIds.length,
-                  })
-                }}</span>
-                <button
-                  type="button"
-                  class="primary"
-                  :disabled="historyEntryIds.length === 0 || working"
-                  @click="requestRestoreHistorical"
-                >
-                  {{ $t('drive.history.restoreSelected') }}
-                </button>
-              </div>
-            </template>
-          </section>
-        </div>
-      </NDrawerContent>
-    </NDrawer>
+      <ConfirmDialog
+        ref="historyRestoreDialog"
+        :title="$t('drive.history.restoreSelected')"
+        :message="$t('drive.history.restoreConfirm', { count: pendingHistoryRestore?.entryIds.length ?? 0 })"
+        :confirm-label="$t('drive.history.restoreSelected')"
+        @confirm="confirmRestoreHistorical"
+        @cancel="pendingHistoryRestore = null"
+      />
+      <ConfirmDialog
+        ref="historyReplaceDialog"
+        :title="$t('drive.replace.title')"
+        :message="$t('drive.replace.message')"
+        :confirm-label="$t('drive.replace.confirm')"
+        danger
+        @confirm="confirmReplaceHistorical"
+        @cancel="pendingHistoryRestore = null"
+      />
+    </FileHistoryDialog>
   </section>
 </template>
 
@@ -1841,8 +1814,6 @@ onBeforeUnmount(() => {
 .drive-upload-submit-row,
 .drive-upload-pickers,
 .drive-share-row-actions,
-.drive-history-detail-head,
-.drive-history-detail-footer,
 .drive-history-paging {
   display: flex;
   align-items: center;
@@ -2102,122 +2073,6 @@ onBeforeUnmount(() => {
 .drive-share-revoked {
   opacity: 0.65;
 }
-.drive-history-drawer {
-  display: grid;
-  grid-template-columns: minmax(230px, 32%) minmax(0, 1fr);
-  min-height: 520px;
-  gap: 18px;
-}
-.drive-history-list {
-  min-width: 0;
-  overflow: auto;
-  border-right: 1px solid var(--border);
-  padding-right: 10px;
-}
-.drive-history-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  padding: 10px;
-  border: 0;
-  border-radius: 7px;
-  color: inherit;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-.drive-history-item.active,
-.drive-history-item:focus-visible {
-  background: var(--primary-soft);
-  box-shadow: inset 3px 0 var(--primary);
-}
-.drive-history-item:not(.active):hover:not(:focus-visible) {
-  background: var(--primary-soft-hover);
-}
-.drive-history-item span,
-.drive-history-item small {
-  overflow-wrap: anywhere;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-.drive-history-paging {
-  position: sticky;
-  bottom: 0;
-  padding: 8px 0;
-  background: var(--surface);
-}
-.drive-history-detail {
-  min-width: 0;
-}
-.drive-history-detail-head {
-  align-items: flex-start;
-  gap: 12px;
-}
-.drive-history-detail-head h3 {
-  margin: 0 0 4px;
-}
-.drive-history-detail-head p {
-  margin: 0;
-}
-.drive-history-source {
-  display: inline-flex;
-  flex: none;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  overflow: hidden;
-}
-.drive-history-source button {
-  padding: 6px 9px;
-  border: 0;
-  color: inherit;
-  background: transparent;
-}
-.drive-history-source button.active {
-  color: var(--primary);
-  background: var(--primary-soft);
-}
-.drive-history-select-all {
-  display: inline-flex;
-  gap: 8px;
-  align-items: center;
-  margin: 8px 0;
-}
-.drive-history-changes {
-  max-height: 52vh;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.drive-history-change {
-  display: grid;
-  grid-template-columns: minmax(150px, 1fr) 90px 140px;
-  gap: 8px;
-  align-items: center;
-  padding: 7px 9px;
-  border-bottom: 1px solid var(--border);
-  font-size: 12px;
-}
-.drive-history-change--head {
-  position: sticky;
-  top: 0;
-  color: var(--text-muted);
-  background: var(--surface);
-  font-weight: 600;
-}
-.drive-history-change.selected {
-  background: var(--primary-soft);
-}
-.drive-history-entry-name {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.drive-history-detail-footer {
-  margin-top: 10px;
-}
 @media (max-width: 760px) {
   .drive-heading {
     align-items: flex-start;
@@ -2227,22 +2082,8 @@ onBeforeUnmount(() => {
     width: 100%;
     justify-content: flex-end;
   }
-  .drive-history-drawer {
-    grid-template-columns: 1fr;
-  }
-  .drive-history-list {
-    max-height: 34vh;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-    padding: 0 0 10px;
-  }
 }
 @media (max-width: 460px) {
-  .drive-history-change {
-    grid-template-columns: minmax(100px, 1fr) 60px 100px;
-    font-size: 10px;
-    padding-inline: 5px;
-  }
   .drive-share-list li {
     align-items: flex-start;
     flex-direction: column;

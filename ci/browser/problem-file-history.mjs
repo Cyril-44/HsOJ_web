@@ -302,7 +302,7 @@ try {
     await dialog.locator('.history-layout > nav > button').count(),
     20,
   )
-  assert.equal(await dialog.locator('.file-changes li').count(), 1)
+  assert.equal(await dialog.locator('.file-changes li').count(), 0)
   const historyNav = dialog.locator('.history-layout > nav')
   const fixedHeaderTop = await dialog
     .locator(':scope > header')
@@ -364,7 +364,14 @@ try {
       .isDisabled(),
   )
 
-  await dialog.getByRole('button', { name: '操作前快照', exact: true }).click()
+  assert.deepEqual(
+    (await dialog.locator('.snapshot-switch button').allTextContents()).map((value) => value.trim()),
+    ['操作前', '操作后', '操作日志'],
+  )
+  await dialog.locator('.snapshot-switch button').nth(2).click()
+  await dialog.locator('.file-changes li').first().waitFor()
+  assert.equal(await dialog.locator('.file-changes li').count(), 1)
+  await dialog.locator('.snapshot-switch button').nth(0).click()
   await page.waitForFunction(() =>
     document.querySelector(
       '.file-history-dialog .file-manager-row[data-entry-path="cases"]',
@@ -375,10 +382,30 @@ try {
       (item) => item.path.endsWith('/files') && item.source === 'before',
     ),
   )
+  assert.equal(await dialog.locator('.file-changes li').count(), 0)
   await dialog.locator('.file-manager-row[data-entry-path="cases"]').dblclick()
   const deletedRow = dialog.locator(
     '.file-manager-row[data-entry-path="cases/deleted.in"]',
   )
+  await deletedRow.waitFor()
+  await dialog.locator('.snapshot-switch button').nth(1).click()
+  await page.waitForFunction(() =>
+    document.querySelector('.file-history-dialog .file-manager-row[data-entry-path="cases"]'),
+  )
+  await dialog.locator('.file-manager-row[data-entry-path="cases"]').dblclick()
+  await page.waitForFunction(() =>
+    document.querySelector('.file-history-dialog .file-manager-row[data-entry-path="cases/1.in"]'),
+  )
+  assert.equal(
+    await dialog.locator('.file-manager-row[data-entry-path="cases/deleted.in"]').count(),
+    0,
+    'the after snapshot excludes the deleted file',
+  )
+  await dialog.locator('.snapshot-switch button').nth(0).click()
+  await page.waitForFunction(() =>
+    document.querySelector('.file-history-dialog .file-manager-row[data-entry-path="cases"]'),
+  )
+  await dialog.locator('.file-manager-row[data-entry-path="cases"]').dblclick()
   await deletedRow.waitFor()
   await deletedRow.click()
   const restore = dialog.getByRole('button', {

@@ -23,6 +23,7 @@ import {
 import type {
   Drive,
   DriveEntry,
+  DriveHistoryChange,
   DriveHistoryDetail,
   DriveHistoryOperation,
   DriveOperationRequest,
@@ -62,6 +63,13 @@ export type DrivePageQuery = {
   q?: string
   page?: number
   pageSize?: number
+}
+
+export type DriveHistoryChangesResult = {
+  items: DriveHistoryChange[]
+  total: number
+  page: number
+  pageSize: number
 }
 
 function validateUpload(payload: DriveUploadPayload) {
@@ -227,6 +235,17 @@ export const driveApi = {
       http.get(`${DRIVE_HISTORY}/${encodeURIComponent(operationId)}`, {
         params: query,
       }),
+    ),
+
+  historyChanges: (
+    operationId: string,
+    query: { page?: number; pageSize?: number } = {},
+  ) =>
+    unwrapResponse<DriveHistoryChangesResult>(
+      http.get(
+        `${DRIVE_HISTORY}/${encodeURIComponent(operationId)}/changes`,
+        { params: query },
+      ),
     ),
 
   restoreHistory: (

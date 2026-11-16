@@ -19,11 +19,18 @@ const visible = ref(false),
   x = ref(0),
   y = ref(0),
   items = ref<ContextMenuItem[]>([]),
-  menu = ref<HTMLDivElement>()
+  menu = ref<HTMLDivElement>(),
+  teleportTarget = ref<HTMLElement | 'body'>('body')
 
 const emit = defineEmits<{ select: [key: string, anchor: { x: number; y: number }] }>()
 
-function open(clientX: number, clientY: number, next: ContextMenuItem[]) {
+function open(
+  clientX: number,
+  clientY: number,
+  next: ContextMenuItem[],
+  target: HTMLElement | 'body' = 'body',
+) {
+  teleportTarget.value = target
   items.value = next
   x.value = clientX
   y.value = clientY
@@ -77,7 +84,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport :to="teleportTarget">
     <div
       v-if="visible"
       ref="menu"

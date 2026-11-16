@@ -43,6 +43,7 @@ let entries = [
 const operations = []
 const history = []
 const snapshots = new Map()
+const historyChanges = new Map()
 const writes = []
 const downloads = []
 const restoreRequests = []
@@ -107,6 +108,18 @@ function addHistory(action, before, after, reason = `Drive ${action}`) {
   }
   history.unshift(record)
   snapshots.set(idValue, { before, after })
+  const beforeById = new Map(before.map((item) => [item.id, item]))
+  const afterById = new Map(after.map((item) => [item.id, item]))
+  const changes = []
+  for (const [entryId, item] of beforeById) {
+    const next = afterById.get(entryId)
+    if (!next) changes.push({ kind: 'delete', before: item })
+    else if (next.path !== item.path)
+      changes.push({ kind: 'move', before: item, after: next })
+  }
+  for (const [entryId, item] of afterById)
+    if (!beforeById.has(entryId)) changes.push({ kind: 'add', after: item })
+  historyChanges.set(idValue, changes)
 }
 function renameTree(item, newPath) {
   const previousPath = item.path
@@ -350,6 +363,19 @@ try {
         directory,
         revision,
         total: visible.length,
+        page,
+        pageSize,
+      })
+    }
+    const historyChangesMatch = path.match(/^\/drives\/me\/history\/([^/]+)\/changes$/)
+    if (historyChangesMatch && method === 'GET') {
+      const operationId = decodeURIComponent(historyChangesMatch[1])
+      const page = Number(url.searchParams.get('page') ?? 1)
+      const pageSize = Number(url.searchParams.get('pageSize') ?? 50)
+      const changes = historyChanges.get(operationId) ?? []
+      return envelope(route, {
+        items: changes.slice((page - 1) * pageSize, page * pageSize),
+        total: changes.length,
         page,
         pageSize,
       })
@@ -979,27 +1005,45 @@ try {
   )
   await shareDialog.locator('.small-button').click()
 
-  // Before/after details browse the paged snapshot and restore selected deleted rows.
+  // Before/after snapshots and operation logs use distinct paged endpoints.
   await page.getByRole('button', { name: '云盘操作历史', exact: true }).click()
-  const historyDrawer = page.locator('.drive-history-drawer')
-  await historyDrawer
-    .locator('.drive-history-item')
+  const historyDialog = page.locator('.file-history-dialog')
+  await historyDialog
+    .locator('.history-layout nav button')
     .filter({ hasText: '删除' })
     .first()
     .click()
   await page.getByRole('button', { name: '操作前', exact: true }).waitFor()
-  const historyManager = page.locator('.drive-history-detail .file-manager')
+  const historyManager = historyDialog.locator('.file-manager')
   const historicalVictim = historyManager.locator(
     '[data-entry-path="victim.txt"]',
   )
   await historicalVictim.waitFor()
-  await historicalVictim.click()
-  await page
-    .locator('.drive-history-detail-footer')
-    .getByRole('button', { name: '恢复所选文件', exact: true })
-    .click()
+  await page.getByRole('button', { name: '操作后', exact: true }).click()
+  await historicalVictim.waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: '操作前', exact: true }).click()
+  await historicalVictim.waitFor()
+  await page.getByRole('button', { name: '操作日志', exact: true }).click()
+  await historyDialog.locator('.file-changes').getByText('victim.txt').waitFor()
+  assert(
+    apiTrace.some((item) =>
+      item.path.endsWith(`/history/${history.at(0)?.id}/changes`) &&
+      item.query.includes('page=1') && item.query.includes('pageSize=50'),
+    ),
+    'operation logs are loaded from the paginated changes endpoint',
+  )
+  await page.getByRole('button', { name: '操作前', exact: true }).click()
+  await historicalVictim.waitFor()
+  await historicalVictim.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '恢复所选文件', exact: true }).click()
   const restoreDialog = page.locator('.confirm-popover')
   listing = waitForListing()
+  assert(
+    await restoreDialog.evaluate((node) =>
+      Boolean(node.closest('dialog.file-history-dialog[open]')),
+    ),
+    'restore confirmation stays inside the native history dialog',
+  )
   await restoreDialog
     .getByRole('button', { name: '恢复所选文件', exact: true })
     .click()

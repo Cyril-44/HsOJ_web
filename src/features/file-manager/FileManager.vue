@@ -226,6 +226,7 @@ async function openContextMenu(event: MouseEvent, entry?: FileManagerEntry) {
       event.clientX,
       event.clientY,
       props.actionsForEntry?.(entry) ?? props.actions,
+      root.value?.closest<HTMLElement>('dialog[open]') ?? 'body',
     )
   } else {
     menuEntries.value = visibleActionEntries()
@@ -233,6 +234,7 @@ async function openContextMenu(event: MouseEvent, entry?: FileManagerEntry) {
       event.clientX,
       event.clientY,
       props.actionsForEntry?.(null) ?? props.emptyActions,
+      root.value?.closest<HTMLElement>('dialog[open]') ?? 'body',
     )
   }
 }

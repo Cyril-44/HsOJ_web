@@ -1089,15 +1089,6 @@ export default {
     },
     history: {
       title: 'Drive operation history',
-      fileCount: '{count} file(s)',
-      noReason: 'No reason provided',
-      snapshot: 'History snapshot',
-      before: 'Before',
-      after: 'After',
-      restoreHint:
-        'Choose files from before or after this operation. Restore appends a new operation and keeps unrelated current files.',
-      selectVisible: 'Select visible files',
-      selectedCount: '{count} selected',
       restoreSelected: 'Restore selected files',
       restoreConfirm:
         'Restore {count} selected item(s) from this operation into the current drive.',
@@ -1105,7 +1096,6 @@ export default {
         'The selected historical files were restored as a new drive operation.',
       previous: 'Previous page',
       next: 'Next page',
-      changeSummary: '{count} changes were recorded for this operation.',
       actions: {
         upload: 'Upload',
         mkdir: 'New folder',
@@ -2299,6 +2289,17 @@ export default {
     reason: 'Restore the state before this operation',
   },
   fileHistory: {
+    before: 'Before',
+    after: 'After',
+    logs: 'Logs',
+    emptyHistory: 'No history yet',
+    emptyLogs: 'No path changes recorded',
+    selectVisible: 'Select visible',
+    selectedCount: '{count} selected',
+    restoreSelected: 'Restore selected',
+    historyPages: 'History pages',
+    previous: 'Previous page',
+    next: 'Next page',
     kinds: {
       add: 'Added',
       delete: 'Deleted',

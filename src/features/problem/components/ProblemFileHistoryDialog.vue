@@ -1,302 +1,273 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isAxiosError } from 'axios'
 import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
-import IconButton from '../../../shared/components/IconButton.vue'
-import FileManager from '../../file-manager/FileManager.vue'
+import FileHistoryDialog from '../../file-manager/FileHistoryDialog.vue'
+import type {
+  FileHistoryChange,
+  FileHistoryItem,
+  FileHistorySnapshotSource,
+  FileHistoryTab,
+} from '../../file-manager/file-history'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { notify } from '../../../shared/notifications/notifications'
-import {
-  createProblemFilesApi,
-  type ProblemFileChange,
-  type ProblemFileEntry,
-} from '../problem-files-api'
+import { createProblemFilesApi, type ProblemFileEntry } from '../problem-files-api'
 import { useProblemEditorSession } from '../editor-session'
-import {
-  problemFileManagerEntries,
-  problemPathsForSelection,
-} from '../problem-file-tree'
+import { problemFileManagerEntries, problemPathsForSelection } from '../problem-file-tree'
 import type { ProblemRevision } from '../types'
 
 const props = defineProps<{ open: boolean; slug: string }>()
 const emit = defineEmits<{ close: []; restored: [] }>()
 const { t } = useI18n()
 const api = createProblemFilesApi(useProblemEditorSession())
-const dialog = ref<HTMLDialogElement>()
 const entries = ref<(ProblemRevision & { fileCount: number })[]>([])
 const files = ref<ProblemFileEntry[]>([])
-const changes = ref<ProblemFileChange[]>([])
+const changes = ref<FileHistoryChange[]>([])
 const selected = ref<ProblemRevision>()
-const loading = ref(false)
+const listLoading = ref(false)
+const detailLoading = ref(false)
 const restoring = ref(false)
 const error = ref('')
 const page = ref(1)
 const total = ref(0)
-const source = ref<'before' | 'after'>('after')
+const source = ref<FileHistorySnapshotSource>('after')
+const tab = ref<FileHistoryTab>('after')
 const directory = ref('')
 const selectedIds = ref<string[]>([])
 const restoreConfirm = ref<InstanceType<typeof ConfirmDialog>>()
 const replacePrompt = ref<InstanceType<typeof ConfirmDialog>>()
-let pendingReplace: { revisionId: string; paths: string[] } | null = null
-let requestId = 0
-let detailId = 0
+type RestoreContext = { slug: string; revisionId: string; source: FileHistorySnapshotSource; paths: string[]; anchor?: HTMLElement }
+const restoreContext = shallowRef<RestoreContext | null>(null)
+let listGeneration = 0
+let detailGeneration = 0
+let modalGeneration = 0
+let errorView: 'list' | 'detail' = 'list'
+let detailReadyFor = ''
 
-const snapshotEntries = computed(() =>
-  problemFileManagerEntries(files.value, directory.value),
-)
-const totalPages = computed(() => Math.max(1, Math.ceil(total.value / 20)))
+const snapshotEntries = computed(() => problemFileManagerEntries(files.value, directory.value))
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / 20)))
+const items = computed<FileHistoryItem[]>(() => entries.value.map((entry) => ({
+  id: entry.id,
+  revision: entry.revisionNo,
+  actionLabel: t(`fileHistory.actions.${entry.action.replace('files_', '')}`),
+  reason: entry.reason,
+  createdAt: entry.createdAt,
+  fileCount: entry.fileCount,
+})))
 
-async function inspect(
-  entry: ProblemRevision,
-  requestedSource: 'before' | 'after' = 'after',
-) {
-  const run = ++detailId
-  selected.value = entry
-  source.value = requestedSource
+function clearDetail() {
+  files.value = []
+  changes.value = []
   directory.value = ''
   selectedIds.value = []
+}
+
+async function inspect(entry: ProblemRevision, requestedTab: FileHistoryTab = tab.value) {
+  if (requestedTab === 'logs' && detailReadyFor === entry.id) {
+    tab.value = 'logs'
+    source.value = 'after'
+    directory.value = ''
+    selectedIds.value = []
+    return
+  }
+  const run = ++detailGeneration
+  selected.value = entry
+  tab.value = requestedTab
+  source.value = requestedTab === 'before' ? 'before' : 'after'
+  clearDetail()
   error.value = ''
+  detailLoading.value = true
   try {
-    const result = await api.historyFiles(props.slug, entry.id, requestedSource)
-    if (run !== detailId || !props.open) return
+    // The API returns the operation's full change set alongside either snapshot.
+    // Fetching the other side of the same operation is the only source for Logs.
+    const result = await api.historyFiles(props.slug, entry.id, source.value)
+    if (run !== detailGeneration || !props.open) return
     files.value = result.items
-    changes.value = result.changes
+    detailReadyFor = entry.id
+    changes.value = result.changes.map((change) => ({
+      kind: change.kind,
+      ...(change.before ? { before: { path: change.before.path } } : {}),
+      ...(change.after ? { after: { path: change.after.path } } : {}),
+    }))
   } catch (cause) {
-    if (run === detailId) error.value = getApiErrorMessage(cause)
+    if (run === detailGeneration && props.open) {
+      errorView = 'detail'
+      detailReadyFor = ''
+      error.value = getApiErrorMessage(cause)
+    }
+  } finally {
+    if (run === detailGeneration) detailLoading.value = false
   }
 }
 
-async function load() {
-  const run = ++requestId
-  loading.value = true
+async function loadList() {
+  const run = ++listGeneration
+  listLoading.value = true
   error.value = ''
   try {
     const result = await api.history(props.slug, page.value)
-    if (run !== requestId || !props.open) return
+    if (run !== listGeneration || !props.open) return
     entries.value = result.items
     total.value = result.total
-    const current = selected.value
-    const stillVisible =
-      current && entries.value.find((entry) => entry.id === current.id)
-    if (stillVisible) await inspect(stillVisible, source.value)
-    else if (entries.value[0]) await inspect(entries.value[0])
+    const current = selected.value && entries.value.find((entry) => entry.id === selected.value?.id)
+    if (current) await inspect(current, tab.value)
+    else if (entries.value[0]) await inspect(entries.value[0], 'after')
     else {
       selected.value = undefined
-      files.value = []
-      changes.value = []
+      clearDetail()
     }
   } catch (cause) {
-    if (run === requestId) error.value = getApiErrorMessage(cause)
+    if (run === listGeneration && props.open) {
+      errorView = 'list'
+      error.value = getApiErrorMessage(cause)
+    }
   } finally {
-    if (run === requestId) loading.value = false
+    if (run === listGeneration) listLoading.value = false
   }
 }
 
-function turn(delta: number) {
-  page.value += delta
-  void load()
+function changeTab(value: FileHistoryTab) {
+  if (!selected.value || value === tab.value) return
+  // Logs needs the same operation history detail; Before/After select their own manifest.
+  void inspect(selected.value, value)
 }
-
+function changePage(value: number) {
+  if (value < 1 || value > pageCount.value || value === page.value) return
+  page.value = value
+  void loadList()
+}
 function navigate(path: string) {
   directory.value = path
   selectedIds.value = []
 }
-
-function selectedPaths() {
-  return problemPathsForSelection(selectedIds.value, snapshotEntries.value)
+function updateSelected(ids: string[]) {
+  selectedIds.value = ids
+}
+function requestRestore(target?: HTMLElement | Event) {
+  const paths = problemPathsForSelection(selectedIds.value, snapshotEntries.value)
+  const anchor = target instanceof HTMLElement
+    ? target
+    : target instanceof Event && target.currentTarget instanceof HTMLElement
+      ? target.currentTarget
+      : undefined
+  if (!selected.value || !paths.length || !anchor) return
+  restoreContext.value = {
+    slug: props.slug,
+    revisionId: selected.value.id,
+    source: source.value,
+    paths,
+    anchor,
+  }
+  restoreConfirm.value?.show(anchor)
 }
 
-function requestRestore() {
-  if (selectedIds.value.length > 0) restoreConfirm.value?.show()
-}
-
-async function restore(replace = false) {
-  const revisionId = selected.value?.id
-  const paths = selectedPaths()
-  if (!revisionId || paths.length === 0 || restoring.value) return
+async function performRestore(context: RestoreContext, replace = false) {
+  if (!context.paths.length || restoring.value) return
   restoring.value = true
+  const modalAtStart = modalGeneration
   try {
-    await api.restoreFiles(props.slug, revisionId, {
-      paths,
-      source: source.value,
+    await api.restoreFiles(context.slug, context.revisionId, {
+      paths: context.paths,
+      source: context.source,
       replace,
       reason: t('fileHistory.selectedRestoreReason'),
     })
-    selectedIds.value = []
-    notify(t('problemFiles.restoreSelectedDone'), 'success')
-    emit('restored')
-    await load()
+    const isCurrent = props.open && props.slug === context.slug && modalGeneration === modalAtStart
+    if (isCurrent) {
+      emit('restored')
+      notify(t('problemFiles.restoreSelectedDone'), 'success')
+      selectedIds.value = []
+      await loadList()
+    }
   } catch (cause) {
-    if (
-      !replace &&
-      isAxiosError(cause) &&
-      cause.response?.status === 409 &&
-      cause.response?.data?.error?.code === 'path_exists'
-    ) {
-      pendingReplace = { revisionId, paths }
-      replacePrompt.value?.show()
-    } else error.value = getApiErrorMessage(cause)
+    const isCurrent = props.open && props.slug === context.slug && modalGeneration === modalAtStart
+    if (!replace && isAxiosError(cause) && cause.response?.status === 409 && cause.response?.data?.error?.code === 'path_exists') {
+      if (isCurrent && context.anchor?.isConnected && context.anchor.closest('dialog[open]')) {
+        restoreContext.value = context
+        replacePrompt.value?.show(context.anchor)
+      }
+    } else if (isCurrent) error.value = getApiErrorMessage(cause)
   } finally {
     restoring.value = false
   }
 }
-
-async function confirmReplace() {
-  const pending = pendingReplace
-  pendingReplace = null
-  if (!pending) return
-  // Keep the selected snapshot explicit in case the user changed it while the
-  // confirmation dialog was open.
-  if (pending.revisionId !== selected.value?.id) return
-  await restore(true)
+function confirmRestore() {
+  if (restoreContext.value) void performRestore(restoreContext.value)
+}
+function confirmReplace() {
+  if (restoreContext.value) void performRestore(restoreContext.value, true)
+}
+function retry() {
+  if (error.value && errorView === 'detail' && selected.value && !detailLoading.value) void inspect(selected.value, tab.value)
+  else void loadList()
 }
 
-watch(
-  [() => props.open, () => props.slug],
-  async ([open]) => {
-    if (open) {
-      page.value = 1
-      selected.value = undefined
-      await nextTick()
-      dialog.value?.showModal()
-      void load()
-    } else {
-      requestId++
-      detailId++
-      dialog.value?.close()
-    }
-  },
-  { immediate: true },
-)
+watch([() => props.open, () => props.slug], async ([open]) => {
+  modalGeneration++
+  listGeneration++
+  detailGeneration++
+  error.value = ''
+  restoreContext.value = null
+  detailReadyFor = ''
+  if (open) {
+    page.value = 1
+    selected.value = undefined
+    entries.value = []
+    clearDetail()
+    await nextTick()
+    void loadList()
+  } else {
+    entries.value = []
+    selected.value = undefined
+    clearDetail()
+  }
+}, { immediate: true })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
-    :aria-label="t('fileHistory.title')"
-    class="file-history-dialog"
-    @cancel.prevent="emit('close')"
-    @click="
-      (event) => {
-        if (event.target === dialog) emit('close')
-      }
-    "
+  <FileHistoryDialog
+    :open="open"
+    :title="t('fileHistory.title')"
+    :items="items"
+    :selected-id="selected?.id ?? ''"
+    :page="page"
+    :page-count="pageCount"
+    :list-loading="listLoading"
+    :tab="tab"
+    :detail-loading="detailLoading"
+    :error="error"
+    :changes="changes"
+    :log-page="1"
+    :log-page-count="1"
+    :snapshot-entries="snapshotEntries"
+    :directory="directory"
+    :space="`problem-history:${slug}:${selected?.id ?? ''}:${source}`"
+    :selected-ids="selectedIds"
+    :busy="restoring"
+    :preserve-order="false"
+    :snapshot-page="1"
+    :snapshot-page-count="1"
+    :snapshot-total="files.length"
+    :restore-label="t('problemFiles.restoreSelected', { count: selectedIds.length })"
+    @close="emit('close')"
+    @select="(id) => { const entry = entries.find((item) => item.id === id); if (entry) void inspect(entry, tab) }"
+    @page="changePage"
+    @tab="changeTab"
+    @log-page="() => undefined"
+    @snapshot-page="() => undefined"
+    @navigate="navigate"
+    @update:selected-ids="updateSelected"
+    @restore="requestRestore"
+    @retry="retry"
   >
-    <header>
-      <h2>{{ t('fileHistory.title') }}</h2>
-      <div class="header-actions">
-        <div v-if="selected" class="restore-actions">
-          <span>{{
-            t('problemFiles.restoreSelected', { count: selectedIds.length })
-          }}</span>
-          <button
-            type="button"
-            class="primary"
-            :disabled="selectedIds.length === 0 || restoring"
-            @click="requestRestore"
-          >
-            {{
-              t('problemFiles.restoreSelected', { count: selectedIds.length })
-            }}
-          </button>
-        </div>
-        <IconButton @click="emit('close')" />
-      </div>
-    </header>
-    <p v-if="error" role="alert">
-      {{ error }}
-      <button type="button" @click="load">{{ t('common.retry') }}</button>
-    </p>
-    <p v-if="loading" role="status">{{ t('common.loading') }}</p>
-    <div class="history-layout">
-      <nav :aria-label="t('fileHistory.title')">
-        <button
-          v-for="entry in entries"
-          :key="entry.id"
-          type="button"
-          :class="{ active: selected?.id === entry.id }"
-          @click="inspect(entry)"
-        >
-          <strong
-            >#{{ entry.revisionNo }} ·
-            {{
-              t(`fileHistory.actions.${entry.action.replace('files_', '')}`)
-            }}</strong
-          >
-          <span
-            >{{ t('fileHistory.fileCount', { count: entry.fileCount }) }} ·
-            {{ entry.reason }}</span
-          >
-          <small>{{ new Date(entry.createdAt).toLocaleString() }}</small>
-        </button>
-        <div class="pages">
-          <IconButton
-            icon="previous"
-            :disabled="page <= 1 || loading"
-            @click="turn(-1)"
-          />
-          <span>{{ page }} / {{ totalPages }}</span>
-          <IconButton
-            icon="next"
-            :disabled="page >= totalPages || loading"
-            @click="turn(1)"
-          />
-        </div>
-      </nav>
-      <section v-if="selected">
-        <h3>#{{ selected.revisionNo }}</h3>
-        <div
-          class="snapshot-switch"
-          role="group"
-          :aria-label="t('fileHistory.snapshotSource')"
-        >
-          <button
-            type="button"
-            :aria-pressed="source === 'before'"
-            @click="inspect(selected!, 'before')"
-          >
-            {{ t('problemFiles.restoreSourceBefore') }}
-          </button>
-          <button
-            type="button"
-            :aria-pressed="source === 'after'"
-            @click="inspect(selected!, 'after')"
-          >
-            {{ t('problemFiles.restoreSourceAfter') }}
-          </button>
-        </div>
-        <ul class="file-changes">
-          <li v-for="(change, index) in changes" :key="index">
-            {{ t(`fileHistory.kinds.${change.kind}`) }} ·
-            {{ change.before?.path }}
-            <span v-if="change.before && change.after"> → </span
-            >{{ change.after?.path }}
-          </li>
-        </ul>
-        <FileManager
-          v-model:selected-ids="selectedIds"
-          :entries="snapshotEntries"
-          :directory="directory"
-          :space="`problem-history:${slug}:${selected.id}:${source}`"
-          density="compact"
-          :loading="loading"
-          :busy="restoring"
-          selection-only
-          @navigate="navigate"
-        />
-      </section>
-    </div>
     <ConfirmDialog
       ref="restoreConfirm"
-      :title="t('problemFiles.restoreSelected', { count: selectedIds.length })"
-      :message="
-        t('problemFiles.restoreSelectedConfirm', { count: selectedIds.length })
-      "
-      :confirm-label="
-        t('problemFiles.restoreSelected', { count: selectedIds.length })
-      "
-      @confirm="restore()"
+      :title="t('problemFiles.restoreSelected', { count: restoreContext?.paths.length ?? 0 })"
+      :message="t('problemFiles.restoreSelectedConfirm', { count: restoreContext?.paths.length ?? 0 })"
+      :confirm-label="t('problemFiles.restoreSelected', { count: restoreContext?.paths.length ?? 0 })"
+      @confirm="confirmRestore"
+      @cancel="restoreContext = null"
     />
     <ConfirmDialog
       ref="replacePrompt"
@@ -305,163 +276,7 @@ watch(
       :confirm-label="t('common.confirm')"
       danger
       @confirm="confirmReplace"
-      @cancel="pendingReplace = null"
+      @cancel="restoreContext = null"
     />
-  </dialog>
+  </FileHistoryDialog>
 </template>
-
-<style scoped>
-.file-history-dialog[open] {
-  width: min(1100px, 95vw);
-  height: min(760px, 88dvh);
-  max-height: 90dvh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: 0 20px 80px #0007;
-}
-.file-history-dialog::backdrop {
-  background: #0009;
-}
-.file-history-dialog > header {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  flex: none;
-  background: var(--surface);
-}
-.file-history-dialog > p {
-  flex: none;
-}
-header,
-.header-actions,
-.pages,
-.restore-actions,
-.snapshot-switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.history-layout {
-  display: grid;
-  grid-template-columns: minmax(190px, 30%) minmax(0, 1fr);
-  flex: 1;
-  min-height: 0;
-  gap: 20px;
-  overflow: hidden;
-}
-.history-layout > nav {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-}
-.history-layout > section {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
-}
-.history-layout > section > h3,
-.snapshot-switch,
-.file-changes,
-.restore-actions {
-  flex: none;
-}
-.history-layout > section :deep(.file-manager) {
-  min-height: 0;
-  flex: 1;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.history-layout > nav .pages {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  background: var(--surface);
-}
-nav > button {
-  display: grid;
-  flex-shrink: 0;
-  overflow-wrap: anywhere;
-  width: 100%;
-  gap: 4px;
-  padding: 10px;
-  border: 0;
-  text-align: left;
-  background: transparent;
-}
-nav > button:focus-visible {
-  background: var(--primary-soft);
-  box-shadow: inset 3px 0 var(--primary);
-}
-nav > button.active {
-  background: var(--primary-soft);
-  color: var(--primary);
-}
-nav > button:not(.active):hover:not(:focus-visible) {
-  background: var(--primary-soft-hover);
-}
-.file-changes {
-  max-height: min(110px, 15dvh);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 0;
-  list-style: none;
-}
-.file-changes li {
-  padding: 4px 0;
-  border-bottom: 1px solid var(--border);
-  overflow-wrap: anywhere;
-}
-.snapshot-switch {
-  justify-content: flex-start;
-  margin: 8px 0;
-}
-.snapshot-switch button[aria-pressed='true'] {
-  color: var(--primary);
-  background: var(--primary-soft);
-}
-.restore-actions {
-  justify-content: flex-end;
-  margin-top: 12px;
-}
-@media (max-width: 700px) {
-  .file-history-dialog {
-    width: 95vw;
-    height: 90dvh;
-    max-height: 90dvh;
-    padding: 14px;
-  }
-  .file-history-dialog > header {
-    flex-wrap: wrap;
-  }
-  .file-history-dialog > header h2 {
-    flex: 1 1 auto;
-  }
-  .file-history-dialog > header .header-actions {
-    flex: 1 1 100%;
-    justify-content: space-between;
-  }
-  .history-layout {
-    display: flex;
-    flex-direction: column;
-  }
-  .history-layout > nav {
-    max-height: 25dvh;
-    flex: none;
-    border-bottom: 1px solid var(--border);
-  }
-  .history-layout > section {
-    flex: 1;
-  }
-}
-</style>
