@@ -19,6 +19,7 @@ export const API_ERROR_KEYS: Record<string, string> = {
   invalid_share_password: 'apiError.invalid_share_password',
   internal_error: 'apiError.internal_error',
   storage_error: 'apiError.storage_error',
+  database_error: 'apiError.database_error',
   rate_limited: 'apiError.rate_limited',
   request_too_large: 'apiError.request_too_large',
   upload_capacity_full: 'apiError.upload_capacity_full',

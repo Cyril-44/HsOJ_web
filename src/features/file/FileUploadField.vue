@@ -6,7 +6,8 @@ import { uploadBatches } from './upload-queue'
 import { createProblemFilesApi } from '../problem/problem-files-api'
 import { editorSessionKey } from '../problem/editor-session'
 import { inject } from 'vue'
-import { IMPORT_MAX_BYTES, importHosts } from './import-hosts'
+import { IMPORT_MAX_BYTES } from './import-hosts'
+import FileImportDomainLinks from './FileImportDomainLinks.vue'
 import type { StoredFile } from './types'
 import { notify } from '../../shared/notifications/notifications'
 import { createIdempotencyKey, getApiErrorMessage } from '../../shared/api/http'
@@ -119,7 +120,6 @@ const busy = computed(() => phase.value !== 'idle')
 
 /** 新建态只读取本地文件；已保存的目标支持链接导入。 */
 const linkAvailable = computed(() => props.target !== 'local')
-const siteLinks = computed(() => importHosts)
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const folderInput = ref<HTMLInputElement | null>(null)
@@ -568,14 +568,7 @@ async function submit() {
           </label>
           <div class="problem-upload-guidance">
             <span>{{ t('drive.uploadModes.hostGuidance') }}</span
-            ><a
-              v-for="host in siteLinks"
-              :key="host.id"
-              :href="host.siteUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              >{{ t(host.labelKey) }}</a
-            >
+            ><FileImportDomainLinks />
           </div>
         </template>
         <p v-if="uploadError" class="problem-upload-error" role="alert">
@@ -632,15 +625,7 @@ async function submit() {
         />
       </template>
       <template v-else>
-        <a
-          v-for="site in siteLinks"
-          :key="site.id"
-          :href="site.siteUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="upload-site-link"
-          >↗ {{ site.siteName || t(site.labelKey) }}</a
-        >
+        <FileImportDomainLinks class="upload-site-link" />
         <input
           v-model="url"
           type="url"
@@ -815,7 +800,7 @@ async function submit() {
 .upload-field--compact .upload-row > .upload-url {
   min-width: 160px;
 }
-.upload-field--compact .upload-site-link {
+.upload-field--compact .upload-site-link :deep(a) {
   padding: 4px 8px;
 }
 .upload-pick {
@@ -838,13 +823,13 @@ async function submit() {
 .upload-method {
   width: auto;
 }
-.upload-site-link {
+.upload-site-link :deep(a) {
   white-space: nowrap;
   color: var(--primary);
   text-decoration: none;
   font-size: 13px;
 }
-.upload-site-link:hover {
+.upload-site-link :deep(a:hover) {
   text-decoration: underline;
 }
 .upload-url {

@@ -71,6 +71,14 @@ export type LoginSettingsRevision = {
   createdAt: string
 }
 
+export type FileImportDomainsRevision = {
+  revisionNo: number
+  domains: string[]
+  changedBy: string
+  reason: string
+  createdAt: string
+}
+
 export type AuditEvent = {
   id: string
   source: string

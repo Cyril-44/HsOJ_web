@@ -9,6 +9,7 @@ import type {
   SiteAdminUser,
   LLMConfig,
   LoginSettingsRevision,
+  FileImportDomainsRevision,
 } from './types'
 
 export const adminLogApi = {
@@ -150,5 +151,20 @@ export const recaptchaAdminApi = {
         baseRevisionNo,
         reason,
       }),
+    ),
+}
+
+export const fileImportDomainsAdminApi = {
+  get: () =>
+    unwrapResponse<FileImportDomainsRevision>(http.get('/admin/file-import-domains')),
+  update: (domains: string[], baseRevisionNo: number, reason: string) =>
+    unwrapResponse<FileImportDomainsRevision>(http.put('/admin/file-import-domains', { domains, baseRevisionNo, reason })),
+  revisions: (before?: number) =>
+    unwrapResponse<{ items: FileImportDomainsRevision[]; nextBefore?: number }>(
+      http.get('/admin/file-import-domains/revisions', { params: { before } }),
+    ),
+  restore: (revisionNo: number, baseRevisionNo: number, reason: string) =>
+    unwrapResponse<FileImportDomainsRevision>(
+      http.post(`/admin/file-import-domains/revisions/${revisionNo}/restore`, { baseRevisionNo, reason }),
     ),
 }

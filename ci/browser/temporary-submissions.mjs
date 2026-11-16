@@ -34,6 +34,7 @@ try {
   else if(path==='/domains/0') data={id:'0',name:'HsOJ',kind:'root'}
   else if(path==='/domains/0/me') data={domainId:'0',userId:user.id,isMember:true,role:'owner',allowPermissions:[],denyPermissions:[],globalAllowPermissions:[],globalDenyPermissions:[]}
   else if(path==='/languages') data={items:[{language:'cpp',version:'17',displayName:'C++17'}]}
+  else if(path==='/files/import/domains') data={domains:['configured.example.org','tempfilestorage.link']}
   else if(path==='/submissions/temporary/files') {
     const form=await new Response(request.postDataBuffer(),{headers:{'Content-Type':request.headers()['content-type']}}).formData()
     const files=form.getAll('files')
@@ -60,13 +61,10 @@ try {
  await page.getByRole('button',{name:'添加排序字段',exact:true}).click()
  await page.waitForFunction(()=>document.querySelector('.sort-rule'))
  await page.getByRole('button',{name:'添加排序字段',exact:true}).click()
- await page.locator('.sort-rule').nth(1).locator('select').first().selectOption('peakMemoryKb')
- await page.waitForResponse(response=>{const u=new URL(response.url());return u.pathname==='/api/submissions'&&u.searchParams.get('sort')==='maxTimeMs:asc,peakMemoryKb:asc'})
- await page.getByRole('button',{name:'下一页',exact:true}).click()
- await page.waitForResponse(response=>new URL(response.url()).searchParams.get('page')==='2')
+ await Promise.all([page.waitForResponse(response=>{const u=new URL(response.url());return u.pathname==='/api/submissions'&&u.searchParams.get('sort')==='maxTimeMs:asc,peakMemoryKb:asc'}),page.locator('.sort-rule').nth(1).locator('select').first().selectOption('peakMemoryKb')])
+ await Promise.all([page.waitForResponse(response=>new URL(response.url()).searchParams.get('page')==='2'),page.getByRole('button',{name:'下一页',exact:true}).click()])
  assert.equal(requests.filter(r=>r.path==='/submissions').at(-1).params.sort,'maxTimeMs:asc,peakMemoryKb:asc')
- await page.locator('.sort-rule').first().locator('select').nth(1).selectOption('desc')
- await page.waitForResponse(response=>new URL(response.url()).searchParams.get('sort')==='maxTimeMs:desc,peakMemoryKb:asc')
+ await Promise.all([page.waitForResponse(response=>new URL(response.url()).searchParams.get('sort')==='maxTimeMs:desc,peakMemoryKb:asc'),page.locator('.sort-rule').first().locator('select').nth(1).selectOption('desc')])
  assert.equal(requests.filter(r=>r.path==='/submissions').at(-1).params.page,'1')
  await page.getByRole('link',{name:'新建临时提交',exact:true}).click()
  const upload=page.locator('input[type=file]'),run=page.getByRole('button',{name:'开始测试',exact:true})
@@ -82,9 +80,11 @@ try {
  await upload.setInputFiles([{name:'1.out',mimeType:'application/octet-stream',buffer:Buffer.from('2\n')},{name:'empty.in',mimeType:'application/octet-stream',buffer:Buffer.alloc(0)},{name:'empty.ans',mimeType:'application/octet-stream',buffer:Buffer.alloc(0)}])
  await page.waitForFunction(()=>!document.querySelector('.temporary-workspace button[type=submit]').disabled)
  await page.getByRole('button',{name:'从链接上传',exact:true}).click()
+ await page.locator('.file-host-links a').filter({hasText:'configured.example.org'}).waitFor()
  await page.locator('.temporary-link-dialog textarea').fill('https://zip4.tempfilestorage.link/public/fixture/checker.cpp')
- assert.equal(await page.locator('.file-host-links a').count(),5)
- assert.equal(await page.locator('.file-host-links a').filter({hasText:'tmpfile.link'}).getAttribute('href'),'https://tmpfile.link/')
+ assert.equal(await page.locator('.file-host-links a').count(),2)
+ assert.equal(await page.locator('.file-host-links a').filter({hasText:'configured.example.org'}).getAttribute('href'),'https://configured.example.org/')
+ assert.equal(await page.locator('.file-host-links a').filter({hasText:'0x0.st'}).count(),0,'obsolete hardcoded provider defaults are absent')
  await page.getByRole('button',{name:'导入文件',exact:true}).click()
  await linkReady
  await page.getByRole('progressbar',{name:'文件导入进度',exact:true}).waitFor()
@@ -127,7 +127,7 @@ try {
   assert.equal(posts[1].headers['x-recaptcha-token'],'fixture-token')
   assert.deepEqual(await page.evaluate(()=>window.__tokens),Array(6).fill('submission'))
  }
- assert.equal(requests.filter(r=>r.path.startsWith('/files')||r.path.startsWith('/problems/')).length,0,'no per-file uploads or fake problem reads')
+ assert.equal(requests.filter(r=>(r.path.startsWith('/files')&&r.path!=='/files/import/domains')||r.path.startsWith('/problems/')).length,0,'no per-file uploads or fake problem reads')
  // Interactive format infers its interactor and accepts an input without an answer.
  await page.goto(`${base}/submissions/temporary/new`)
  await page.locator('.execution-options select').selectOption('interactive')

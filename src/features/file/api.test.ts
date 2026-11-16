@@ -284,7 +284,17 @@ describe('upload boundaries', () => {
   })
 })
 describe('link import', () => {
-  it('accepts allowlisted hosts including subdomains, share pages and CDNs', () => {
+  it('loads configured domains through the authenticated no-store file API without CAPTCHA', async () => {
+    fetchMock.mockResolvedValue(json({ domains: ['uploads.customer.example'] }))
+    await expect(fileApi.importDomains()).resolves.toEqual(['uploads.customer.example'])
+    const [url, options] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://api.test/files/import/domains')
+    expect(options.headers.Authorization).toBe('Bearer user-a')
+    expect(options.cache).toBe('no-store')
+    expect(options.headers['X-Recaptcha-Token']).toBeUndefined()
+    expect(captcha).not.toHaveBeenCalled()
+  })
+  it('accepts valid HTTPS URLs for configured custom domains', () => {
     for (const url of [
       'https://0x0.st/abcXYZ',
       'https://pixeldrain.com/u/abc',
@@ -294,13 +304,12 @@ describe('link import', () => {
       'https://tmpfile.link/d/abc',
       'https://d3.tfdl.net/a/b',
       'https://zip4.tempfilestorage.link/public/2026-10-20/540beb4b-a4ba-49a8-b45e-3a97a7c4bc94/space_schemes_organizer_draft_v1.zip',
+      'https://new-host.customer.example/file.zip',
+      'https://CUSTOMER.EXAMPLE./file.zip',
     ])
       expect(isValidImportUrl(url), url).toBe(true)
     for (const url of [
       'http://0x0.st/abcXYZ',
-      'https://evil.example/a',
-      'https://0x0.st.evil.example/a',
-      'https://zip4.tempfilestorage.link.evil.example/a',
       'https://user:password@zip4.tempfilestorage.link/a',
       'https://zip4.tempfilestorage.link:444/a',
       'not a url',
@@ -308,12 +317,12 @@ describe('link import', () => {
     ])
       expect(isValidImportUrl(url), url).toBe(false)
   })
-  it('rejects non-allowlisted links locally without network or CAPTCHA', async () => {
+  it('rejects malformed URLs locally without network or CAPTCHA', async () => {
     const error = await fileApi
-      .importFile({ category: 'assets', url: 'https://evil.example/a' })
+      .importFile({ category: 'assets', url: 'http://evil.example/a' })
       .catch((cause) => cause)
     expect(error.code).toBe('import_invalid_url')
-    expect(error.message).toContain('https')
+    expect(error.message).toMatch(/https/i)
     expect(fetchMock).not.toHaveBeenCalled()
     expect(captcha).not.toHaveBeenCalled()
   })
@@ -322,14 +331,14 @@ describe('link import', () => {
     await fileApi.importFile({
       category: 'testdata',
       problemSlug: 'sum',
-      url: 'https://pixeldrain.com/u/abc',
+      url: 'https://new-provider.customer.example/u/abc',
     })
     const [url, options] = fetchMock.mock.calls[0]
     expect(url).toBe('https://api.test/files/import')
     expect(JSON.parse(options.body)).toEqual({
       category: 'testdata',
       problemSlug: 'sum',
-      url: 'https://pixeldrain.com/u/abc',
+      url: 'https://new-provider.customer.example/u/abc',
     })
     expect(options.headers.Authorization).toBe('Bearer user-a')
     expect(options.headers['Idempotency-Key']).toBe('same-request-key')

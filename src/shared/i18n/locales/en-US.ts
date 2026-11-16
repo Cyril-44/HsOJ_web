@@ -1050,7 +1050,7 @@ export default {
       chooseFolder: 'Choose folder',
       linkLabel: 'File links',
       linkPlaceholder: 'Paste one supported direct link per line',
-      hostGuidance: 'Need to upload a file first? Supported hosts:',
+      hostGuidance: 'Need to upload a file first? Configured domains:',
       removeFile: 'Remove {name}',
       importing: 'Importing from links…',
     },
@@ -1263,6 +1263,7 @@ export default {
       file_share_download: 'Download shared files',
       problem_files: 'Problem file management',
       file_upload: 'Uploads and imports (excluding assets)',
+      file_import_domains_settings: 'External link domain settings',
       drive_write: 'Drive changes and restores',
       drive_read: 'Drive reads',
       problem_list: 'Problem, bank and tag lists',
@@ -1587,28 +1588,15 @@ export default {
       uploaded: 'Uploaded',
       failed: 'Failed; retry available',
     },
-    placeholder: 'https://0x0.st/… or a pixeldrain share link',
-    invalidUrl: 'Only https links on supported file hosts are accepted',
+    placeholder: 'https://files.example.org/…',
+    invalidUrl: 'Enter a valid HTTPS link with no credentials and the default port.',
     imported: 'Imported: {id}',
-    providerLabel: 'Provider',
+    providerLabel: 'Upload method',
     providerLink: 'Import from link',
-    providerPixeldrain: 'Pixeldrain',
-    providerFileio: 'file.io',
-    providerTmpfile: 'tmpfile.link',
-    providerSee: 's.ee',
-    provider0x0: '0x0.st',
     pickFile: 'Choose file',
     submitHost: 'Upload & import',
     tooLarge:
       'The file exceeds the 200 MB import limit; compress it or pick another.',
-    noteFileio:
-      'file.io links are one-time: the original link stops working once the server import succeeds.',
-    noteSee:
-      's.ee requires an API key, so browser upload is unavailable: upload on their site and paste the direct link.',
-    note0x0:
-      '0x0.st does not allow cross-origin browser uploads: upload on their site and paste the direct link.',
-    noteTmpfile:
-      'tmpfile.link does not send CORS headers either: upload on their site and paste the direct link.',
     providerDirect: 'Direct upload to server',
   },
   apiError: {
@@ -1630,6 +1618,7 @@ export default {
     invalid_share_password: 'The share password is incorrect. Try again.',
     internal_error: 'Internal server error; please retry later',
     storage_error: 'Storage backend error; please retry later',
+    database_error: 'Database error; please retry later',
     rate_limited: 'Too many requests; please slow down',
     request_too_large: 'The request body is too large',
     upload_capacity_full: 'Too many uploads are active. Try again after they finish.',
@@ -1641,7 +1630,7 @@ export default {
       'Already registered: you have signed up for this contest',
     invalid_credentials: 'Incorrect email or password',
     import_invalid_url:
-      'Only https direct links on supported file hosts are accepted',
+      'The link URL or its redirect destination is not allowed',
     import_html_page: 'Paste the direct download link, not a web page address',
     import_not_found:
       'The link has expired; upload again and generate a new one',
@@ -2079,6 +2068,14 @@ export default {
     logs: 'Logs',
     translate: 'Translations',
     trash: 'Recycle bin',
+  },
+  adminImportDomains: {
+    title: 'External Link Domains',
+    help: 'Allow HTTPS file links from these bare DNS domains. Subdomains are included. The initial URL and every redirect destination are checked. Leave the list empty to disable all link imports.',
+    domains: 'Allowed domains (one per line)', saveReason: 'Update allowed external link domains', revision: 'Revision {n}', dirty: 'Unsaved changes',
+    invalid: 'Enter bare DNS names using ASCII letters, numbers, dots and hyphens; use punycode for international names.', saved: 'Allowed domains saved.', restored: 'Revision restored as a new version.',
+    conflict: 'Settings changed since you loaded them. Your edits are intact; reload the current version before retrying.', reload: 'Reload current version', history: 'Revision history', restore: 'Restore this revision',
+    restoreReason: 'Restore allowed domain revision {n}', empty: 'No domains (link import disabled)',
   },
   adminTranslate: {
     title: 'Translation queue',

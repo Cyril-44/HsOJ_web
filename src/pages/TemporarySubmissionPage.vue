@@ -4,7 +4,7 @@ import { NModal, NSpin } from 'naive-ui'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { fileApi } from '../features/file/api'
-import { importHosts } from '../features/file/import-hosts'
+import FileImportDomainLinks from '../features/file/FileImportDomainLinks.vue'
 import { problemApi } from '../features/problem/api'
 import { submissionApi } from '../features/submission/api'
 import {
@@ -761,18 +761,7 @@ onMounted(() => {
           <p class="link-guide">
             {{ $t('temporarySubmission.linkGuide') }}
           </p>
-          <nav
-            class="file-host-links"
-            :aria-label="$t('temporarySubmission.fromLink')"
-          >
-            <a
-              v-for="host in importHosts"
-              :key="host.id"
-              :href="host.siteUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-            >{{ host.siteName }} ↗</a>
-          </nav>
+          <FileImportDomainLinks class="file-host-links" />
           <label>{{ $t('temporarySubmission.linkHint')
           }}<textarea
             v-model="links"
@@ -1077,7 +1066,7 @@ select {
   gap: 8px;
   margin-bottom: 16px;
 }
-.file-host-links a {
+.file-host-links :deep(a) {
   padding: 5px 10px;
   background: var(--primary-soft);
   border-radius: 4px;

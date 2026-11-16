@@ -334,6 +334,15 @@ export type DownloadEntry = { name: string } & (
   | { directory: true; fileId?: never; text?: never }
 )
 export const fileApi = {
+  async importDomains(): Promise<string[]> {
+    const response = await fileJson<{ domains?: unknown }>(
+      '/files/import/domains',
+      { action: null },
+    )
+    return Array.isArray(response.domains)
+      ? response.domains.filter((domain): domain is string => typeof domain === 'string')
+      : []
+  },
   async batch(entries: DownloadEntry[]): Promise<Blob> {
     const response = await fileRequest('/files/download-batch', {
       method: 'POST',
@@ -456,19 +465,7 @@ export function isRasterImage(blob: Blob) {
   ].includes(blob.type.toLowerCase().split(';')[0])
 }
 
-/**
- * 外链导入的前端预检白名单（仅 UX 优化；权威校验在后端，未收录域名以
- * 后端 import_invalid_url 为准）。pixeldrain 分享页链接合法（后端解析直链）。
- */
-const IMPORT_URL_HOSTS = [
-  '0x0.st',
-  'pixeldrain.com',
-  'file.io',
-  's.ee',
-  'tmpfile.link',
-  'tfdl.net',
-  'tempfilestorage.link',
-]
+/** Format-only preflight; the server owns configured-domain and destination checks. */
 export function isValidImportUrl(url: string): boolean {
   try {
     const parsed = new URL(url.trim())
@@ -479,10 +476,7 @@ export function isValidImportUrl(url: string): boolean {
       (parsed.port && parsed.port !== '443')
     )
       return false
-    const host = parsed.hostname.toLowerCase()
-    return IMPORT_URL_HOSTS.some(
-      (allowed) => host === allowed || host.endsWith(`.${allowed}`),
-    )
+    return Boolean(parsed.hostname)
   } catch {
     return false
   }

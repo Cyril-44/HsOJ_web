@@ -15,7 +15,7 @@ import {
   FileRequestError,
   isValidImportUrl,
 } from '../features/file/api'
-import { importHosts } from '../features/file/import-hosts'
+import FileImportDomainLinks from '../features/file/FileImportDomainLinks.vue'
 import FileManager from '../features/file-manager/FileManager.vue'
 import {
   clearFileManagerClipboard,
@@ -1186,14 +1186,7 @@ onBeforeUnmount(() => {
                 </label>
                 <div class="drive-host-guidance">
                   <span>{{ $t('drive.uploadModes.hostGuidance') }}</span>
-                  <a
-                    v-for="host in importHosts"
-                    :key="host.id"
-                    :href="host.siteUrl"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    >{{ $t(host.labelKey) }}</a
-                  >
+                  <FileImportDomainLinks />
                 </div>
               </template>
               <template v-else>

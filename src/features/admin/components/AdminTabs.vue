@@ -11,6 +11,9 @@
         $t('adminRecaptcha.title')
       }}
     </RouterLink>
+    <RouterLink to="/admin/file-import-domains">
+      {{ $t('adminImportDomains.title') }}
+    </RouterLink>
     <RouterLink to="/admin/users">
       {{ $t('adminTabs.users') }}
     </RouterLink>

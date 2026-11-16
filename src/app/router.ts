@@ -275,6 +275,11 @@ const routes: RouteRecordRaw[] = [
             meta: { title: 'adminRecaptcha.title', authRequired: true },
           },
           {
+            path: 'file-import-domains',
+            component: () => import('../pages/AdminFileImportDomainsPage.vue'),
+            meta: { title: 'adminImportDomains.title', authRequired: true },
+          },
+          {
             path: 'logs',
             component: AdminLogsPage,
             meta: { title: 'adminLogs.title', authRequired: true },
