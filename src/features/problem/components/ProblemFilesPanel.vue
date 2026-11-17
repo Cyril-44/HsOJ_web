@@ -138,6 +138,7 @@ function onBackgroundUploadFinished(event: Event) {
 }
 
 function navigate(directory: string) {
+  onPointerUp()
   currentDir.value = directory
   selectedIds.value = []
 }
@@ -819,7 +820,13 @@ let pointerId = -1
 let dragStart: { x: number; y: number; entry: FileManagerEntry } | null = null
 let suppressClick = false
 function startPointerDrag(event: PointerEvent) {
-  if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey)
+  if (
+    !event.isPrimary ||
+    event.button !== 0 ||
+    event.shiftKey ||
+    event.ctrlKey ||
+    event.metaKey
+  )
     return
   const target = event.target as HTMLElement
   if (target.closest('button, input, a, [role=button]')) return
@@ -828,6 +835,11 @@ function startPointerDrag(event: PointerEvent) {
     (candidate) => candidate.path === row?.dataset.filePath,
   )
   if (!entry) return
+  if (event.pointerType !== 'touch') {
+    event.preventDefault()
+    window.getSelection()?.removeAllRanges()
+    row?.focus({ preventScroll: true })
+  }
   pointerId = event.pointerId
   dragStart = { x: event.clientX, y: event.clientY, entry }
   window.addEventListener('pointermove', onPointerMove)

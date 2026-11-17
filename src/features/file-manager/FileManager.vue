@@ -355,6 +355,10 @@ function onDrop(event: DragEvent) {
 }
 
 function startDrag(event: DragEvent, entry: FileManagerEntry) {
+  if (!props.draggable) {
+    event.preventDefault()
+    return
+  }
   const entries = selected.value.has(entry.id)
     ? visibleActionEntries()
     : [entry]

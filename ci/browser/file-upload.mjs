@@ -454,6 +454,31 @@ try {
   await row('1.in').click()
   await row('3.in').click({ modifiers: ['Control'] })
   assert.deepEqual(await selectedPaths(), ['1.in', '3.in'])
+  await panel
+    .locator('.file-manager-breadcrumbs')
+    .getByRole('button', { name: '根目录', exact: true })
+    .click()
+  assert.deepEqual(await selectedPaths(), [], 'breadcrumb clears row selection')
+  const nativeDragResult = await row('1.in').evaluate((element) => {
+    const filename = element.querySelector('.file-manager-name-text')
+    const range = document.createRange()
+    range.selectNodeContents(filename)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    const event = new DragEvent('dragstart', {
+      bubbles: true,
+      cancelable: true,
+      dataTransfer: new DataTransfer(),
+    })
+    return {
+      allowed: element.dispatchEvent(event),
+      rangeCount: selection?.rangeCount,
+    }
+  })
+  assert.equal(nativeDragResult.allowed, false, 'disabled native dragging is canceled')
+  assert.equal(nativeDragResult.rangeCount, 1, 'regression begins with a stale text range')
+  assert.deepEqual(await selectedPaths(), [], 'native drag does not select a row')
   assert.equal(
     await page.locator('.problem-files-ghost').count(),
     0,
@@ -473,8 +498,20 @@ try {
     'none',
     'test file names cannot be selected as text',
   )
+  await row('1.in').click()
+  await row('3.in').click({ modifiers: ['Control'] })
+  await row('1.in').evaluate((element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element.querySelector('.file-manager-name-text'))
+    window.getSelection()?.addRange(range)
+  })
   await page.mouse.move(dragX, dragY)
   await page.mouse.down()
+  assert.equal(
+    await page.evaluate(() => window.getSelection()?.rangeCount ?? 0),
+    0,
+    'pointer initiation clears a stale native text range',
+  )
   assert.equal(await page.locator('.problem-files-ghost').count(), 0)
   await page.mouse.move(groupTarget.x + 30, groupTarget.y + 35, { steps: 6 })
   await page.locator('.problem-files-ghost').waitFor()
@@ -561,6 +598,13 @@ try {
   // Cut does not mutate on intent or failure; successful paste moves the file
   // and clears only the matching clipboard nonce.
   await page.getByRole('button', { name: '根目录', exact: true }).click()
+  assert.deepEqual(
+    await panel.locator('[data-entry-kind][aria-selected="true"]').evaluateAll(
+      (rows) => rows.map((row) => row.dataset.entryPath),
+    ),
+    [],
+    'returning from a nested directory leaves every row unselected',
+  )
   await row('2.in').click({ button: 'right' })
   await page.getByRole('menuitem', { name: '剪切', exact: true }).click()
   assert(
