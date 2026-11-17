@@ -460,10 +460,19 @@ try {
     'modified clicks must not start dragging',
   )
 
-  const dragSource = await row('1.in').boundingBox()
+  const dragName = await row('1.in')
+    .locator('.file-manager-name-text')
+    .boundingBox()
   const groupTarget = await page.locator('.group-card').boundingBox()
-  const dragX = dragSource.x + 12
-  const dragY = dragSource.y + dragSource.height / 2
+  const dragX = dragName.x + 3
+  const dragY = dragName.y + dragName.height / 2
+  assert.equal(
+    await row('1.in')
+      .locator('.file-manager-name-text')
+      .evaluate((element) => getComputedStyle(element).userSelect),
+    'none',
+    'test file names cannot be selected as text',
+  )
   await page.mouse.move(dragX, dragY)
   await page.mouse.down()
   assert.equal(await page.locator('.problem-files-ghost').count(), 0)
@@ -471,6 +480,11 @@ try {
   await page.locator('.problem-files-ghost').waitFor()
   assert.deepEqual(await selectedPaths(), ['1.in', '3.in'])
   await page.mouse.up()
+  assert.equal(
+    await page.evaluate(() => window.getSelection()?.toString() ?? ''),
+    '',
+    'dragging from a filename does not create a native text selection',
+  )
   await page.locator('.case-table-row[data-key]').first().waitFor()
   assert.equal(
     await page.locator('.case-table-row[data-key]').count(),

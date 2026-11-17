@@ -1092,6 +1092,10 @@ defineExpose({ isDragging, selectedFiles, files, reload })
   min-width: 0;
   border-radius: 0;
 }
+.problem-files-panel :deep(.file-manager-row[data-entry-kind='file']) {
+  -webkit-user-select: none;
+  user-select: none;
+}
 .problem-files-head,
 .problem-files-form-actions {
   display: flex;
