@@ -74,6 +74,9 @@ export default {
     restoreConfirm: 'Restore revision #{revisionNo} as a new current version?',
   },
   social: {
+    enableChatNotifications: 'Enable chat notifications',
+    chatNotificationTitle: 'HsOJ new message',
+    chatNotificationBody: 'Open Chat to view it.',
     noConversations:
       'No conversations yet. Search for a user to start chatting.',
     noMessages: 'No messages yet',

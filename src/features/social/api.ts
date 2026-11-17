@@ -98,9 +98,18 @@ export const chatApi = {
     unwrapResponse<Page<Conversation>>(
       http.get('/chat/conversations', { params: { page } }),
     ),
-  messages: (id: string, before = 0, q = '') =>
+  messages: (
+    id: string,
+    before = 0,
+    q = '',
+    pageSize?: number,
+    signal?: AbortSignal,
+  ) =>
     unwrapResponse<{ items: Message[]; nextBefore: number }>(
-      http.get(`/chat/conversations/${id}/messages`, { params: { before, q } }),
+      http.get(`/chat/conversations/${id}/messages`, {
+        params: { before, q, ...(pageSize ? { pageSize } : {}) },
+        signal,
+      }),
     ),
   send: (recipientId: string, body: string, clientId: string) =>
     unwrapResponse<Message>(
@@ -164,6 +173,10 @@ export async function listenChat(
   signal: AbortSignal,
   changed: () => void,
   connection: (online: boolean) => void,
+  notice: (value: {
+    conversationId: string
+    sequence: number
+  }) => void = () => {},
 ) {
   let delay = 500
   let refreshed = false
@@ -204,6 +217,25 @@ export async function listenChat(
         for (const raw of decoder.push(part.value)) {
           const event = JSON.parse(raw) as { sync?: boolean; notice?: string }
           if (event.sync || event.notice) changed()
+          if (event.notice) {
+            try {
+              const value = JSON.parse(event.notice) as {
+                conversationId?: unknown
+                sequence?: unknown
+              }
+              if (
+                typeof value.conversationId === 'string' &&
+                Number.isSafeInteger(value.sequence) &&
+                Number(value.sequence) > 0
+              )
+                notice({
+                  conversationId: value.conversationId,
+                  sequence: Number(value.sequence),
+                })
+            } catch {
+              // Malformed or legacy notices still refresh normal chat views.
+            }
+          }
         }
       }
     } catch {

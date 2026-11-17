@@ -54,6 +54,7 @@ let releaseLive,
     releaseLive = resolve
   }),
   liveSent = false
+let nextLiveNotices = []
 const currentUser = () =>
   viewer
     ? {
@@ -80,6 +81,21 @@ try {
     localStorage.setItem('oj.accessToken', token)
     localStorage.setItem('oj.locale', 'zh-CN')
     localStorage.setItem('oj.theme', 'dark')
+    window.__chatNotifications = []
+    class ChatTestNotification {
+      static permission = 'default'
+      static requestPermission = async () => {
+        ChatTestNotification.permission = 'granted'
+        return 'granted'
+      }
+      constructor(title, options) {
+        this.title = title
+        this.options = options
+        window.__chatNotifications.push(this)
+      }
+      close() {}
+    }
+    window.Notification = ChatTestNotification
   }, token)
   await context.route(/\/api\//, async (route) => {
     const request = route.request(),
@@ -179,6 +195,19 @@ try {
         failedConnections++
         return failure(503, 'live_unavailable')
       }
+      if (liveSent && nextLiveNotices.length) {
+        const notices = nextLiveNotices
+        nextLiveNotices = []
+        return route.fulfill({
+          contentType: 'text/event-stream',
+          body: notices
+            .map(
+              (sequence) =>
+                `event: chat.changed\ndata: ${JSON.stringify({ notice: JSON.stringify({ conversationId: id(11), sequence }) })}\n\n`,
+            )
+            .join(''),
+        })
+      }
       if (liveSent)
         return route.fulfill({
           contentType: 'text/event-stream',
@@ -188,7 +217,11 @@ try {
       liveSent = true
       return route.fulfill({
         contentType: 'text/event-stream',
-        body: 'event: chat.changed\ndata: {"notice":"new"}\n\n',
+        body: [
+          `event: chat.changed\ndata: ${JSON.stringify({ notice: JSON.stringify({ conversationId: id(11), sequence: 2 }) })}\n\n`,
+          `event: chat.changed\ndata: ${JSON.stringify({ notice: JSON.stringify({ conversationId: id(11), sequence: 2 }) })}\n\n`,
+          `event: chat.changed\ndata: ${JSON.stringify({ notice: JSON.stringify({ conversationId: id(11), sequence: 3 }) })}\n\n`,
+        ].join(''),
       })
     } else if (path === '/chat/conversations')
       data = {
@@ -201,10 +234,18 @@ try {
       data = emptyChat ? null : conversation()
     else if (path === `/chat/conversations/${id(11)}/messages`) {
       const q = url.searchParams.get('q') ?? ''
+      const before = Number(url.searchParams.get('before') ?? 0)
+      const pageSize = Number(url.searchParams.get('pageSize') ?? 0)
+      let items = [...messages]
+        .reverse()
+        .filter(
+          (item) =>
+            item.body.toLowerCase().includes(q.toLowerCase()) &&
+            (!before || item.sequence < before),
+        )
+      if (pageSize) items = items.slice(0, pageSize)
       data = {
-        items: [...messages]
-          .reverse()
-          .filter((item) => item.body.toLowerCase().includes(q.toLowerCase())),
+        items,
         nextBefore: 0,
       }
     } else if (path === '/chat/messages') {
@@ -496,11 +537,74 @@ try {
     body: 'Live arrival',
     createdAt: now,
   })
+  messages.push({
+    id: id(63),
+    conversationId: id(11),
+    sequence: ++sequence,
+    senderId: owner.id,
+    clientId: id(64),
+    body: 'My own message',
+    createdAt: now,
+  })
+  await page.getByRole('button', { name: '启用聊天通知' }).click()
+  await page.waitForFunction(() => window.Notification.permission === 'granted')
   releaseLive()
   await page
     .locator('.chat-message')
     .getByText('Live arrival', { exact: true })
     .waitFor()
+  await page.waitForTimeout(250)
+  assert.equal(
+    await page.evaluate(() => window.__chatNotifications.length),
+    0,
+    'foreground messages and own messages must not show system notifications',
+  )
+  await page.waitForTimeout(600)
+  assert.equal(
+    await page.evaluate(() => window.__chatNotifications.length),
+    0,
+    'chat.sync reconnect events must not show system notifications',
+  )
+  messages.push({
+    id: id(65),
+    conversationId: id(11),
+    sequence: ++sequence,
+    senderId: id(2),
+    clientId: id(66),
+    body: 'Background arrival',
+    createdAt: now,
+  })
+  messages.push({
+    id: id(67),
+    conversationId: id(11),
+    sequence: ++sequence,
+    senderId: owner.id,
+    clientId: id(68),
+    body: 'Another own message',
+    createdAt: now,
+  })
+  nextLiveNotices = [sequence - 1, sequence - 1, sequence]
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hasFocus', { value: () => false })
+  })
+  await page
+    .locator('.chat-message')
+    .getByText('Another own message', { exact: true })
+    .waitFor()
+  await page.waitForTimeout(250)
+  assert.equal(
+    await page.evaluate(() => window.__chatNotifications.length),
+    1,
+    'duplicate and own-message notices must not create notifications',
+  )
+  assert.equal(
+    await page.evaluate(() => window.__chatNotifications[0].options.body),
+    '打开聊天查看消息。',
+  )
+  assert.equal(
+    await page.evaluate(() => window.__chatNotifications[0].options.tag),
+    `hsoj-chat-${id(11)}-${sequence - 1}`,
+  )
   assert.match(await page.locator('.cm-content').innerText(), /Unsent draft/)
   failSend = true
   await page.getByRole('button', { name: '发送', exact: true }).click()

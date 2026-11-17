@@ -74,6 +74,9 @@ export default {
     restoreConfirm: '将修订 #{revisionNo} 恢复为新的当前版本？',
   },
   social: {
+    enableChatNotifications: '启用聊天通知',
+    chatNotificationTitle: 'HsOJ 新消息',
+    chatNotificationBody: '打开聊天查看消息。',
     noConversations: '暂无会话，搜索用户开始聊天',
     noMessages: '暂无消息',
     resizeChat: '拖动调整聊天记录与消息输入区域高度',

@@ -16,7 +16,11 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { getApiErrorMessage } from '../shared/api/http'
-import { dismissNotification, notify, useNotificationMessage } from '../shared/notifications/notifications'
+import {
+  dismissNotification,
+  notify,
+  useNotificationMessage,
+} from '../shared/notifications/notifications'
 const auth = useAuthStore(),
   route = useRoute(),
   router = useRouter()
@@ -89,6 +93,17 @@ const messages = ref<Message[]>([]),
   sending = ref(false),
   offline = ref(false)
 const error = useNotificationMessage('error')
+const notificationPermission = ref(
+  typeof window !== 'undefined' && 'Notification' in window
+    ? Notification.permission
+    : 'unsupported',
+)
+const canRequestNotifications = computed(
+  () =>
+    notificationPermission.value === 'default' &&
+    window.isSecureContext &&
+    'Notification' in window,
+)
 const visibleConversations = computed(
   () =>
     conversations.value?.items.filter(
@@ -102,6 +117,64 @@ let generation = 0,
 let pending: { peer: string; body: string; key: string } | undefined
 let connectionNotice: number | undefined
 const drafts = new Map<string, string>()
+const handledNotices = new Set<string>()
+function canShowChatNotification(userId: string) {
+  return (
+    auth.user?.id === userId &&
+    !controller.signal.aborted &&
+    (document.hidden || !document.hasFocus()) &&
+    window.isSecureContext &&
+    'Notification' in window &&
+    Notification.permission === 'granted'
+  )
+}
+async function enableNotifications() {
+  if (!canRequestNotifications.value) return
+  try {
+    notificationPermission.value = await Notification.requestPermission()
+  } catch {
+    notificationPermission.value = Notification.permission
+  }
+}
+async function handleChatNotice(notice: {
+  conversationId: string
+  sequence: number
+}) {
+  const userId = auth.user?.id
+  if (!userId) return
+  const key = `${notice.conversationId}:${notice.sequence}`
+  if (handledNotices.has(key)) return
+  handledNotices.add(key)
+  if (handledNotices.size > 200)
+    handledNotices.delete(handledNotices.values().next().value!)
+  if (!canShowChatNotification(userId)) return
+  try {
+    const result = await chatApi.messages(
+      notice.conversationId,
+      notice.sequence + 1,
+      '',
+      1,
+      controller.signal,
+    )
+    const message = result.items.find(
+      (item) => item.sequence === notice.sequence,
+    )
+    if (!message || message.senderId === userId || !canShowChatNotification(userId))
+      return
+    const notification = new Notification(t('social.chatNotificationTitle'), {
+      body: t('social.chatNotificationBody'),
+      tag: `hsoj-chat-${notice.conversationId}-${notice.sequence}`,
+    })
+    notification.onclick = () => {
+      window.focus()
+      if (!controller.signal.aborted && auth.user?.id === userId)
+        void router.replace({ query: { user: message.senderId } })
+      notification.close()
+    }
+  } catch {
+    // Notification lookup is best effort and must not affect the chat stream.
+  }
+}
 onBeforeUnmount(() => {
   generation++
   controller.abort()
@@ -264,6 +337,7 @@ onMounted(() => {
       }
       offline.value = !value
     },
+    (notice) => void handleChatNotice(notice),
   )
 })
 onBeforeUnmount(() =>
@@ -281,6 +355,14 @@ onBeforeUnmount(() =>
         aria-live="polite"
         >{{ $t('social.offline') }}</span
       >
+      <button
+        v-if="canRequestNotifications"
+        class="secondary"
+        type="button"
+        @click="enableNotifications"
+      >
+        {{ $t('social.enableChatNotifications') }}
+      </button>
     </div>
     <div class="chat-layout">
       <aside class="card conversation-list">
