@@ -16,6 +16,7 @@ const oldRevision = { id: id(3), revisionNo: 1, verdict: 'wrong_answer', verdict
 let current = { ...oldRevision, id: id(4), revisionNo: 2, verdict: 'compile_error', verdictCode: 'compile_error', message: compiler, compileOutput: { preview: compiler, truncated: true, bytes: 5000, fileId: id(9) }, cases: [{ ...caseResult, verdict: 'compile_error', verdictCode: 'compile_error', message: compiler, artifacts: undefined }] }
 let denyInput = false, failPreview = true
 const previewRequests = []
+const testdataDownloads = []
 const browser = await chromium.launch({ headless: true })
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
@@ -30,12 +31,16 @@ try {
     else if (path === `/submissions/${id(2)}`) data = { id: id(2), problemSlug: 'preview-fixture', userId: user.id, user, language: 'cpp/20', sourceAvailable: true, source: '', currentRevisionId: current.id, currentRevision: current, revisions: [oldRevision, current] }
     else if (path.endsWith('/result')) data = current
     else if (path === '/problems/preview-fixture') data = { slug: 'preview-fixture', currentRevision: { branches: [], languages: [{ language: 'cpp', version: '20' }] } }
+    else if (path.includes('/testdata/')) {
+      testdataDownloads.push(path)
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', headers: { 'Content-Disposition': "attachment; filename*=UTF-8''safe%20input.in" }, body: 'authorized test data' })
+    }
     else if (path.endsWith('/previews')) {
       previewRequests.push(path)
       if (failPreview) { failPreview = false; return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unavailable', message: 'Temporary preview failure' } }) }) }
       const historical = path.includes(`/revisions/${oldRevision.id}/`)
       data = { artifacts: {
-        input: denyInput ? { status: 'forbidden', bytes: 5000, truncated: false } : { status: 'ready', preview: historical ? 'original input' : 'i'.repeat(1023), bytes: 5000, truncated: true },
+        input: denyInput ? { status: 'forbidden', bytes: 5000, truncated: false } : { status: 'ready', downloadable: true, preview: historical ? 'original input' : 'i'.repeat(1023), bytes: 5000, truncated: true },
         output: { status: 'ready', preview: 'o'.repeat(1024), bytes: 4096, truncated: true },
         answer: { status: 'ready', preview: '', bytes: 0, truncated: false },
         checkerOutput: { status: 'ready', preview: checkerPreview, bytes: checkerMessage.length, truncated: true },
@@ -104,6 +109,10 @@ try {
   await page.getByText('original input', { exact: true }).waitFor()
   await assertSingleChecker()
   assert(previewRequests.at(-1).includes(`/revisions/${oldRevision.id}/`), 'history fetched current files')
+  const historicalDownload = page.waitForEvent('download')
+  await page.locator('.case-artifact').filter({ hasText: '输入' }).getByRole('button', { name: '下载测试数据' }).click()
+  assert.equal((await historicalDownload).suggestedFilename(), 'preview-fixture_case_1.in')
+  assert.equal(testdataDownloads.at(-1), `/submissions/${id(2)}/revisions/${oldRevision.id}/cases/${id(5)}/testdata/input`)
   denyInput = true
   await page.reload()
   await page.locator('.case-row').click()

@@ -191,6 +191,12 @@ export type BatchProblemGrants = {
   reason: string
 }
 
+export type ProblemACL = {
+  revision: number
+  items: ProblemGrant[]
+  testdataDownloadsEnabled: boolean
+}
+
 export type ProblemCreateRequest = {
   grants?: ProblemGrantInput[]
   slug: string

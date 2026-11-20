@@ -83,7 +83,7 @@ try {
     if (path === `/domains/${teamId}`) return envelope(route, { id: teamId, kind: 'team', name: 'URL Paging Team' })
     if (path === `/domains/${teamId}/me`) return envelope(route, { domainId: teamId, userId: user.id, isMember: true, role: 'owner', allowPermissions: [], denyPermissions: [] })
     if (path === `/users/${user.id}/profile`) return envelope(route, { userId: user.id, displayName: user.displayName, bio: '', signature: '', avatarUrl: '', updatedAt: '2026-11-05T08:00:00Z' })
-    if (path === '/submissions') {
+    if (path === '/submissions' || path === '/admin/submissions') {
       if (page === 8 && url.searchParams.get('keep') === 'late') {
         await latePageResponse
         return envelope(route, { items: [], total: 75, page, pageSize })
@@ -316,6 +316,27 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('page'), '2')
   assert.equal(new URL(page.url()).searchParams.get('operationsPage'), '3')
   assert.deepEqual(requestsFor('/admin/operations', 3).map((item) => item.page), [3, 3])
+
+  const beforeAdminSubmissions = requests.length
+  await page.goto(`${base}/admin/submissions?page=3&keep=admin-submissions#results`)
+  await submissionRow(3).waitFor()
+  assert.equal(await page.locator('.page-heading').count(), 0, 'admin page has no duplicate heading')
+  assert.equal(await page.locator('.submission-scope-options').count(), 0, 'admin page has no public/mine scope tabs')
+  const initialAdminSubmissionRequest = requests.slice(beforeAdminSubmissions).find((item) => item.path === '/admin/submissions')
+  assert.equal(initialAdminSubmissionRequest?.page, 3)
+  assert.equal(initialAdminSubmissionRequest?.params.scope, undefined)
+  assert.equal(requests.slice(beforeAdminSubmissions).some((item) => item.path === '/submissions'), false, 'admin listing never falls back to the public endpoint')
+  await page.getByRole('searchbox', { name: '题目名称 / slug / 提交 ID…' }).fill('P2048')
+  await page.getByRole('searchbox', { name: '提交人搜索' }).fill('Alice')
+  await page.getByRole('button', { name: '搜索', exact: true }).click()
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('page') === '1')
+  const filteredAdminSubmissionRequest = requests.findLast((item) => item.path === '/admin/submissions')
+  assert.equal(filteredAdminSubmissionRequest?.params.q, 'P2048')
+  assert.equal(filteredAdminSubmissionRequest?.params.user, 'Alice')
+  assert.equal(filteredAdminSubmissionRequest?.page, 1)
+  assert.equal(filteredAdminSubmissionRequest?.params.scope, undefined)
+  assert.equal(new URL(page.url()).searchParams.get('keep'), 'admin-submissions')
+  assert.equal(new URL(page.url()).hash, '#results')
 
   assert.deepEqual(
     requests.filter((item) => item.path === '/submissions').map((item) => item.page).slice(0, 11),

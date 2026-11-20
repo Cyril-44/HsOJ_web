@@ -1768,6 +1768,10 @@ export default {
     disableSitewide: '停用全站访问',
     replaceGlobalDeny: '现有的全站查看拒绝规则将被替换为查看授予。',
     refreshRules: '重新加载规则',
+    testdataDownloads: '允许已授权的查看者下载测试数据',
+    enableTestdataDownloads: '开启测试数据下载',
+    disableTestdataDownloads: '关闭测试数据下载',
+    testdataDownloadsHint: '需要同时拥有题目和提交记录的查看权限；此设置也适用于已有的评测结果快照。',
   },
   grants: {
     batchDelete: '撤销所选（{count}）',
@@ -1835,6 +1839,7 @@ export default {
     duplicateFiles: '同一测试点不能同时提供两份输入或答案文件。',
   },
   submission: {
+    adminOnly: '仅平台管理员可以查看所有提交。',
     submittedAt: '提交时间',
     sharing: {
       title: '可见性',
@@ -1950,7 +1955,7 @@ export default {
       emptyFile: '（空文件）',
       retryPreview: '重新加载预览',
       testdataDownloadsDisabled:
-        '输入和答案仅提供预览；下载测试文件需要题目编辑权限。',
+        '当前提交仅提供输入和答案预览。',
     },
     reasons: {
       submit: '提交代码',
@@ -1983,6 +1988,7 @@ export default {
     label: '管理后台导航',
     platform: '平台设置',
     users: '用户管理',
+    submissions: '提交记录',
     logs: '日志',
     translate: '翻译队列',
     trash: '回收站',

@@ -13,8 +13,8 @@ const revision = { id: id(3), revisionNo: 1, typeCode: 'traditional', typeConfig
 const problem = { id: id(4), slug: 'grants-fixture', ownerId: user.id, bank, bankId: bank.id, currentRevision: revision, currentRevisionId: revision.id, permissions: { edit: true, assignPermissions: true } }
 const rule = (n, subjectKind, subjectId, permission, effect = 'allow', extra = {}) => ({ id: id(n), subjectKind, subjectId, permission, effect, expiresAt: null, domainRoles: [], ...extra })
 let acl = [rule(101, 'domain', rootId, 'view'), rule(102, 'domain', rootId, 'edit'), rule(103, 'user', id(11), 'view'), rule(104, 'user', id(12), 'edit', 'deny'), rule(105, 'user', id(13), 'view', 'allow', { expiresAt: '2020-01-01T00:00:00Z' }), rule(106, 'domain', id(51), 'edit', 'allow', { domainRoles: ['admin'] })]
-let aclVersion = 1, serial = 200, conflict = false, failWrite = false, failTeamSearch = true
-const writes = [], reads = [], errors = []
+let aclVersion = 1, serial = 200, conflict = false, failWrite = false, failTeamSearch = true, testdataDownloadsEnabled = false
+const writes = [], settingsWrites = [], reads = [], errors = []
 let startOld, releaseOld
 const oldStarted = new Promise(resolve => { startOld = resolve })
 const oldGate = new Promise(resolve => { releaseOld = resolve })
@@ -37,7 +37,16 @@ try {
     else if (path === '/problem-types') data = { items: [{ code: 'traditional', displayName: '传统题', isEnabled: true }] }
     else if (path === '/languages') data = { items: [] }
     else if (path === '/problems/grants-fixture/editor') data = problem
-    else if (path === '/problems/grants-fixture/acl') {
+    else if (path === '/problems/grants-fixture/acl/settings' && method === 'PATCH') {
+      const body = request.postDataJSON()
+      settingsWrites.push(body)
+      assert.equal(body.expectedRevision, aclVersion)
+      assert.equal(body.testdataDownloadsEnabled, true)
+      assert.equal(body.reason, '允许协作者下载题目测试数据')
+      testdataDownloadsEnabled = body.testdataDownloadsEnabled
+      aclVersion++
+      data = { revision: aclVersion, items: acl, testdataDownloadsEnabled }
+    } else if (path === '/problems/grants-fixture/acl') {
       if (method === 'POST') {
         const body = request.postDataJSON()
         writes.push(body)
@@ -55,7 +64,7 @@ try {
         }
         aclVersion++
       }
-      data = { revision: aclVersion, items: acl }
+      data = { revision: aclVersion, items: acl, testdataDownloadsEnabled }
     } else if (path === '/admin/users' || path === '/users') {
       const q = url.searchParams.get('q') || '', page = Number(url.searchParams.get('page') || 1), size = Number(url.searchParams.get('pageSize'))
       assert.equal(size, 10)
@@ -73,13 +82,25 @@ try {
   page.setDefaultTimeout(12000)
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(`${base}/problems/grants-fixture/edit?tab=grants`)
-  const panel = page.locator('.problem-grants-panel'), tables = panel.locator('.grant-group'), scope = panel.locator('button.sitewide-button')
+  const panel = page.locator('.problem-grants-panel'), tables = panel.locator('.grant-group'), scope = panel.locator('button.sitewide-button').first()
   await tables.nth(1).getByText('算法团队', { exact: true }).waitFor()
   assert.equal(await scope.innerText(), '停用全站访问')
   assert.equal(await panel.locator('.owner-summary strong').innerText(), user.displayName)
   assert.equal(await panel.locator('.owner-summary input, .owner-summary select').count(), 0)
   assert.equal(await scope.evaluate(button => button.classList.contains('sitewide-enabled')), true)
   assert.equal(await scope.getAttribute('aria-pressed'), 'true')
+  const testdataSetting = panel.locator('.testdata-download-setting')
+  const testdataButton = testdataSetting.getByRole('button', { name: '开启测试数据下载', exact: true })
+  assert.equal(await testdataSetting.getByText('需要同时拥有题目和提交记录的查看权限；此设置也适用于已有的评测结果快照。', { exact: true }).count(), 1)
+  await testdataButton.click()
+  const settingPopover = page.locator('.reason-panel')
+  await settingPopover.locator('input').fill('允许协作者下载题目测试数据')
+  const settingMutation = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/acl/settings') && response.request().method() === 'PATCH')
+  await settingPopover.locator('input').press('Enter')
+  await settingMutation
+  assert.equal(settingsWrites.length, 1)
+  assert.equal(testdataDownloadsEnabled, true)
+  assert.equal(await testdataSetting.locator('button.sitewide-button').getAttribute('aria-pressed'), 'true')
   assert.equal(await tables.count(), 2)
   assert.equal(await panel.locator('.grants-form').count(), 0)
   assert.equal(reads.some(item => ['/teams', '/users', '/admin/users'].includes(item.path)), false, 'Search directories load only when the add panel is used')
@@ -89,7 +110,7 @@ try {
   await tables.first().getByRole('checkbox', { name: '选择全部个人协作规则', exact: true }).uncheck()
 
   await scope.click()
-  let reasonPopover = page.locator('.reason-panel')
+  let reasonPopover = page.locator('.reason-panel').last()
   await reasonPopover.waitFor()
   await reasonPopover.getByRole('button', { name: '取消', exact: true }).click()
   assert.equal(await scope.evaluate(button => button.classList.contains('sitewide-enabled')), true)

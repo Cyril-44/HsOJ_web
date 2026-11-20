@@ -466,6 +466,7 @@ const selectedCase = computed(() =>
             :failed="previewsFailed(item.caseId)"
             :problem-slug="problemSlug"
             :submission-id="submissionId"
+            :revision-id="revisionId"
             :testdata-downloads="testdataDownloads"
             @retry="retryPreviews(item.caseId)"
           />
@@ -521,6 +522,7 @@ const selectedCase = computed(() =>
         :failed="previewsFailed(selectedCase.caseId)"
         :problem-slug="problemSlug"
         :submission-id="submissionId"
+        :revision-id="revisionId"
         :testdata-downloads="testdataDownloads"
         @retry="retryPreviews(selectedCase.caseId)"
       />

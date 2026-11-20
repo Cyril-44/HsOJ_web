@@ -8,6 +8,7 @@ const auth = useAuthStore()
 const route = useRoute()
 const isAdmin = computed(() => auth.user?.role === 'admin')
 const denialKey = computed(() => {
+  if (route.meta.adminContext === true) return 'submission.adminOnly'
   if (route.path === '/admin/problems/trash') return 'trash.adminOnly'
   if (route.path === '/admin/problem-banks') return 'adminBanks.adminOnly'
   return 'adminLogs.adminOnly'

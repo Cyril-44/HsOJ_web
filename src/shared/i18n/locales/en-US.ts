@@ -1850,6 +1850,10 @@ export default {
     replaceGlobalDeny:
       'The current sitewide view denial will be replaced with a view grant.',
     refreshRules: 'Reload rules',
+    testdataDownloads: 'Allow authorized viewers to download test data',
+    enableTestdataDownloads: 'Enable test data downloads',
+    disableTestdataDownloads: 'Disable test data downloads',
+    testdataDownloadsHint: 'View permission for both the problem and submission is required. This setting applies to existing result snapshots.',
   },
   grants: {
     batchDelete: 'Revoke selected ({count})',
@@ -1918,6 +1922,7 @@ export default {
     duplicateFiles: 'Each test case accepts only one input and one answer.',
   },
   submission: {
+    adminOnly: 'Only platform administrators can view all submissions.',
     submittedAt: 'Submitted',
     sharing: {
       title: 'Visibility',
@@ -2035,7 +2040,7 @@ export default {
       emptyFile: '(empty file)',
       retryPreview: 'Reload previews',
       testdataDownloadsDisabled:
-        'Input and answer are preview-only; downloading test files requires problem edit access.',
+        'Input and answer are available as previews for this submission.',
     },
     reasons: {
       submit: 'Submit code',
@@ -2070,6 +2075,7 @@ export default {
     label: 'Administration navigation',
     platform: 'Platform settings',
     users: 'Users',
+    submissions: 'Submissions',
     logs: 'Logs',
     translate: 'Translations',
     trash: 'Recycle bin',

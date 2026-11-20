@@ -536,10 +536,7 @@ async function downloadCompileOutput() {
             :submission-id="submission.id"
             :revision-id="shownRevision.id"
             :testdata-downloads="
-              (!submission.contestId ||
-                submission.contestId ===
-                  '00000000-0000-0000-0000-000000000000') &&
-              !viewingRevision
+              submission.temporary && !viewingRevision
             "
           />
 

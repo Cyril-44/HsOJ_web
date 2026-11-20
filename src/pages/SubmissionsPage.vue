@@ -4,6 +4,7 @@ import { NSelect } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { submissionApi } from '../features/submission/api'
+import { adminSubmissionApi } from '../features/submission/admin-api'
 import type { SubmissionView } from '../features/submission/types'
 import SubmissionTable from '../features/submission/components/SubmissionTable.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
@@ -21,6 +22,7 @@ const scope = ref<ScopeTab>('public')
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
+const isAdminContext = computed(() => route.meta.adminContext === true)
 
 const keyword = ref('')
 const userQuery = ref('')
@@ -87,8 +89,8 @@ const {
   kind: 'submissions',
   urlSync: { route, router },
   fetchPage: (target, size) =>
-    submissionApi.listPaged({
-      ...(scope.value === 'public' ? { scope: 'public' } : {}),
+    (isAdminContext.value ? adminSubmissionApi : submissionApi).listPaged({
+      ...(!isAdminContext.value && scope.value === 'public' ? { scope: 'public' } : {}),
       q: keyword.value.trim() || undefined,
       user: userQuery.value.trim() || undefined,
       status: statuses.value.length ? [...statuses.value] : undefined,
@@ -143,7 +145,7 @@ onMounted(async () => {
 
 <template>
   <section class="page">
-    <div class="page-heading">
+    <div v-if="!isAdminContext" class="page-heading">
       <div>
         <h1>{{ $t('nav.submissions') }}</h1>
       </div>
@@ -158,7 +160,7 @@ onMounted(async () => {
     <DirectoryPanel>
       <template #filters>
         <SearchPanel embedded class="submission-filter-panel" @submit="loadSubmissions">
-          <template #above>
+          <template v-if="!isAdminContext" #above>
             <div class="submission-scope-options" role="group" :aria-label="$t('nav.submissions')">
               <button
                 v-for="tab in SCOPE_TABS"

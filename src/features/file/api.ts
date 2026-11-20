@@ -449,10 +449,15 @@ export async function downloadFile(
   category?: FileCategory,
 ) {
   const blob = await fileApi.blob(id, category)
+  await downloadBlob(blob, name || id)
+}
+
+/** Save an already authenticated response body with the normal managed URL lifecycle. */
+export async function downloadBlob(blob: Blob, name: string) {
   const url = createResourceUrl(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = name || id
+  anchor.download = name || 'download'
   document.body.append(anchor)
   anchor.click()
   anchor.remove()

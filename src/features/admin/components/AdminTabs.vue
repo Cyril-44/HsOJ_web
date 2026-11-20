@@ -17,6 +17,9 @@
     <RouterLink to="/admin/users">
       {{ $t('adminTabs.users') }}
     </RouterLink>
+    <RouterLink to="/admin/submissions">
+      {{ $t('adminTabs.submissions') }}
+    </RouterLink>
     <RouterLink to="/admin/logs">
       {{ $t('adminTabs.logs') }}
     </RouterLink>

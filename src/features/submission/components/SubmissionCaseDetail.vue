@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { notify } from '../../../shared/notifications/notifications'
 import { getApiErrorMessage } from '../../../shared/api/http'
-import { downloadFile } from '../../file/api'
+import { downloadBlob, downloadFile } from '../../file/api'
+import { submissionApi } from '../api'
 import { useI18n } from 'vue-i18n'
 import type {
   SubmissionArtifact,
@@ -16,6 +17,7 @@ const props = defineProps<{
   failed?: boolean
   problemSlug: string
   submissionId: string
+  revisionId: string
   testdataDownloads?: boolean
 }>()
 
@@ -79,16 +81,25 @@ function artifactsOf(item: SubmissionCaseResult) {
   )
 }
 
-/** Input and answer previews use the submission-bound API; UUID downloads require problem edit access. */
+/** Test data uses a per-artifact server capability; temporary legacy files use UUID downloads. */
 function downloadable(item: SubmissionCaseResult, key: string): boolean {
-  if (
-    !item.artifacts?.[
-      key as keyof NonNullable<SubmissionCaseResult['artifacts']>
-    ]?.fileId
+  const artifact = item.artifacts?.[
+    key as keyof NonNullable<SubmissionCaseResult['artifacts']>
+  ]
+  if (!artifact) return false
+  if (!['input', 'answer'].includes(key)) return Boolean(artifact.fileId)
+  // This capability comes from the authenticated, submission-bound preview
+  // response and is scoped to this exact pinned revision/artifact.
+  if (props.previews?.artifacts[key as keyof SubmissionCasePreview['artifacts']]?.downloadable)
+    return true
+  // Keep the existing owner/admin raw-file path for current revisions.
+  return props.testdataDownloads === true && Boolean(artifact.fileId)
+}
+
+function testdataDownloadUnavailable(): boolean {
+  return props.testdataDownloads === false && !(['input', 'answer'] as const).some(
+    (key) => props.previews?.artifacts[key]?.downloadable,
   )
-    return false
-  if (props.testdataDownloads !== false) return true
-  return !['input', 'answer'].includes(key)
 }
 
 function filenameSafe(value: string): string {
@@ -126,8 +137,23 @@ async function download(
   item: SubmissionCaseResult,
   key: string,
 ) {
-  if (!artifact.fileId) return
+  const testdataAuthorized = ['input', 'answer'].includes(key) && Boolean(
+    props.previews?.artifacts[key as keyof SubmissionCasePreview['artifacts']]?.downloadable,
+  )
+  if (!testdataAuthorized && !artifact.fileId) return
   try {
+    if (testdataAuthorized) {
+      const response = await submissionApi.downloadTestdata(
+        props.submissionId,
+        props.revisionId,
+        item.caseId,
+        key as 'input' | 'answer',
+      )
+      const blob = await response.blob()
+      await downloadBlob(blob, downloadName(item, key))
+      return
+    }
+    if (!artifact.fileId) return
     await downloadFile(
       artifact.fileId,
       downloadName(item, key),
@@ -157,7 +183,7 @@ function formatBytes(bytes?: number): string {
       }}
     </p>
     <p
-      v-if="props.testdataDownloads === false"
+      v-if="testdataDownloadUnavailable()"
       class="muted history-download-note"
     >
       {{ $t('submission.artifact.testdataDownloadsDisabled') }}

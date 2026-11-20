@@ -1,7 +1,7 @@
 import { SubmissionEventDecoder } from './live'
 import { answerForm } from './answer-files'
 import type { TemporaryUploadedFile } from './temporary-files'
-import { UPLOAD_TIMEOUT_MS } from '../file/api'
+import { fileRequest, UPLOAD_TIMEOUT_MS } from '../file/api'
 import {
   apiBaseUrl,
   getValidAccessToken,
@@ -89,6 +89,16 @@ export const submissionApi = {
         `/submissions/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revisionId)}/cases/${encodeURIComponent(caseId)}/previews`,
         { signal },
       ),
+    ),
+  downloadTestdata: (
+    id: string,
+    revisionId: string,
+    caseId: string,
+    kind: 'input' | 'answer',
+  ) =>
+    fileRequest(
+      `/submissions/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revisionId)}/cases/${encodeURIComponent(caseId)}/testdata/${kind}`,
+      { action: 'file_download' },
     ),
   rejudgeProblem: (slug: string, reason: string) =>
     unwrapResponse<{ queued: number }>(

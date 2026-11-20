@@ -35,6 +35,7 @@ const auth = useAuthStore()
 const { names, resolve } = useUserNames()
 const grants = ref<ResourceGrant[]>([])
 const revision = ref(0)
+const testdataDownloadsEnabled = ref(false)
 const loading = ref(false)
 const loaded = ref(false)
 const saving = ref(false)
@@ -183,9 +184,11 @@ async function resolveTeam(id: string) {
     resolvingTeams.delete(id)
   }
 }
-function apply(result: { revision: number; items: ResourceGrant[] }) {
+function apply(result: { revision: number; items: ResourceGrant[]; testdataDownloadsEnabled?: boolean }) {
   grants.value = result.items
   revision.value = result.revision
+  if (result.testdataDownloadsEnabled !== undefined)
+    testdataDownloadsEnabled.value = result.testdataDownloadsEnabled
   now.value = Date.now()
   selectedIds.value = selectedIds.value.filter((id) =>
     grants.value.some((item) => item.id === id),
@@ -236,6 +239,28 @@ async function save(reason: string) {
     people.value = []
     teams.value = []
     adding.value = false
+    notify(t('workspaceUpdates.grantsSaved'), 'success')
+  } catch (e) {
+    if (mounted && slug === props.slug) error.value = getApiErrorMessage(e)
+  } finally {
+    if (mounted && slug === props.slug) saving.value = false
+  }
+}
+
+async function setTestdataDownloads(enabled: boolean, reason: string) {
+  if (props.resource === 'contest' || disabled.value) return
+  const slug = props.slug
+  saving.value = true
+  error.value = ''
+  try {
+    const result = await problemApi.updateACLSettings(slug, {
+      expectedRevision: revision.value,
+      testdataDownloadsEnabled: enabled,
+      reason: reason.trim(),
+    })
+    if (!mounted || slug !== props.slug) return
+    apply(result)
+    emit('updated')
     notify(t('workspaceUpdates.grantsSaved'), 'success')
   } catch (e) {
     if (mounted && slug === props.slug) error.value = getApiErrorMessage(e)
@@ -410,6 +435,18 @@ onBeforeUnmount(() => {
         :disabled="canStartAction"
         @run="requestScope"
       />
+      <div v-if="resource !== 'contest'" class="testdata-download-setting">
+        <span class="summary-label">{{ t('problemAccess.testdataDownloads') }}</span>
+        <ReasonAction
+          :action-label="t(testdataDownloadsEnabled ? 'problemAccess.disableTestdataDownloads' : 'problemAccess.enableTestdataDownloads')"
+          :auto-reason="t(testdataDownloadsEnabled ? 'problemAccess.disableTestdataDownloads' : 'problemAccess.enableTestdataDownloads')"
+          :button-class="testdataDownloadsEnabled ? 'sitewide-button sitewide-enabled' : 'sitewide-button'"
+          :aria-pressed="testdataDownloadsEnabled"
+          :disabled="disabled || !!pending"
+          @run="setTestdataDownloads(!testdataDownloadsEnabled, $event)"
+        />
+        <p class="muted testdata-download-hint">{{ t('problemAccess.testdataDownloadsHint') }}</p>
+      </div>
       <div
         v-if="loaded"
         class="collaboration-summary"
@@ -663,6 +700,16 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--surface);
+}
+.testdata-download-setting {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  max-width: 420px;
+}
+.testdata-download-hint {
+  margin: 0;
+  font-size: 12px;
 }
 .owner-summary {
   display: flex;

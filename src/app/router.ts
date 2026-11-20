@@ -285,6 +285,11 @@ const routes: RouteRecordRaw[] = [
             meta: { title: 'adminLogs.title', authRequired: true },
           },
           {
+            path: 'submissions',
+            component: SubmissionsPage,
+            meta: { title: 'nav.submissions', authRequired: true, adminContext: true },
+          },
+          {
             path: 'translate',
             component: AdminTranslatePage,
             meta: { title: 'adminTranslate.title', authRequired: true },

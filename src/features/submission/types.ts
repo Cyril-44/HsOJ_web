@@ -33,6 +33,8 @@ export type SubmissionCasePreview = {
       keyof SubmissionArtifacts,
       {
         status: 'ready' | 'forbidden' | 'unavailable'
+        /** Server-authorized full download for this artifact and pinned revision. */
+        downloadable?: boolean
         preview?: string
         bytes: number
         truncated: boolean

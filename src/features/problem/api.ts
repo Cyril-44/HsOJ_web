@@ -16,6 +16,7 @@ import type {
   BatchProblemGrants,
   TranslationTask,
   DeletedProblemSummary,
+  ProblemACL,
 } from './types'
 
 type List<T> = { items: T[] }
@@ -140,11 +141,18 @@ export const problemApi = {
       ),
     ),
   grants: (slug: string) =>
-    unwrapResponse<{ revision: number; items: ProblemGrant[] }>(
+    unwrapResponse<ProblemACL>(
       http.get(`/problems/${slug}/acl`),
     ),
+  updateACLSettings: (
+    slug: string,
+    payload: { expectedRevision: number; testdataDownloadsEnabled: boolean; reason: string },
+  ) =>
+    unwrapResponse<ProblemACL>(
+      http.patch(`/problems/${encodeURIComponent(slug)}/acl/settings`, payload),
+    ),
   batchGrants: (slug: string, payload: BatchProblemGrants) =>
-    unwrapResponse<{ revision: number; items: ProblemGrant[] }>(
+    unwrapResponse<Partial<ProblemACL> & Pick<ProblemACL, 'revision' | 'items'>>(
       http.post(`/problems/${slug}/acl`, payload),
     ),
 }
