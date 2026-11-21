@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const auth = vi.hoisted(() => ({ token: vi.fn(), refresh: vi.fn() }))
+const captcha = vi.hoisted(() => ({ resolveHeaders: vi.fn() }))
 vi.mock('../../shared/api/http', () => ({
   apiBaseUrl: '/api',
   http: {},
@@ -8,6 +9,9 @@ vi.mock('../../shared/api/http', () => ({
   createIdempotencyKey: vi.fn(),
   getValidAccessToken: auth.token,
   refreshAccessToken: auth.refresh,
+}))
+vi.mock('../../shared/api/recaptcha', () => ({
+  resolveRecaptchaHeaders: captcha.resolveHeaders,
 }))
 import { listenChat } from './api'
 
@@ -30,6 +34,9 @@ beforeEach(() => {
   vi.useFakeTimers()
   auth.token.mockReset().mockResolvedValue('access')
   auth.refresh.mockReset().mockResolvedValue('fresh')
+  captcha.resolveHeaders
+    .mockReset()
+    .mockResolvedValue({ action: null, headers: {} })
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -119,5 +126,28 @@ describe('chat connection status', () => {
     stream.close()
     await done
     expect(connection.mock.calls).toEqual([[true]])
+  })
+
+  it('attaches resolved reCAPTCHA headers when /chat/events verification is enabled', async () => {
+    const stream = openStream(),
+      controller = new AbortController(),
+      connection = vi.fn(),
+      request = vi.fn().mockResolvedValueOnce(stream.response)
+    captcha.resolveHeaders.mockResolvedValue({
+      action: 'read',
+      headers: { 'X-Recaptcha-Proof': 'chat-read-proof' },
+    })
+    vi.stubGlobal('fetch', request)
+    const done = listenChat(controller.signal, vi.fn(), connection)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(captcha.resolveHeaders).toHaveBeenCalledWith('/chat/events', 'GET')
+    expect(request.mock.calls[0]?.[1]?.headers).toMatchObject({
+      Authorization: 'Bearer access',
+      Accept: 'text/event-stream',
+      'X-Recaptcha-Proof': 'chat-read-proof',
+    })
+    controller.abort()
+    stream.close()
+    await done
   })
 })

@@ -5,8 +5,10 @@ import {
   unwrapResponse,
   apiBaseUrl,
 } from '../../shared/api/http'
-import { recaptchaHeaders } from '../../shared/api/recaptcha'
-import { resolveRecaptchaPolicy } from '../../shared/domain/recaptcha-settings'
+import {
+  isRecaptchaRetryError,
+  resolveRecaptchaHeaders,
+} from '../../shared/api/recaptcha'
 import { responseData } from '../../shared/api/response'
 import {
   subscribeUploadStream,
@@ -311,14 +313,11 @@ export const driveApi = {
     const body = JSON.stringify(payload)
     let captchaRetried = false
     for (;;) {
-      const captchaAction = await resolveRecaptchaPolicy(
+      const { headers: captcha } = await resolveRecaptchaHeaders(
         DRIVE_SHARES,
         'POST',
-        { force: captchaRetried },
+        captchaRetried,
       )
-      const captcha = captchaAction
-        ? await recaptchaHeaders(captchaAction, captchaRetried)
-        : {}
       const response = await fetch(`${apiBaseUrl}${DRIVE_SHARES}`, {
         method: 'POST',
         headers: {
@@ -340,14 +339,7 @@ export const driveApi = {
       } catch {
         // responseData below creates a useful HTTP error for non-JSON bodies.
       }
-      if (
-        !captchaRetried &&
-        [
-          'recaptcha_required',
-          'recaptcha_failed',
-          'recaptcha_unavailable',
-        ].includes(code)
-      ) {
+      if (!captchaRetried && isRecaptchaRetryError(response.status, code)) {
         captchaRetried = true
         continue
       }
@@ -366,10 +358,29 @@ export const driveApi = {
 
   /** Public capability metadata: no bearer token, no protected contents. */
   publicShare: async (token: string) => {
-    const response = await fetch(
-      `${apiBaseUrl}/personal/shares/${encodeURIComponent(token)}`,
-      { credentials: 'omit', cache: 'no-store', redirect: 'error' },
-    )
+    const path = `/personal/shares/${encodeURIComponent(token)}`
+    const send = async (forceCaptcha = false) => {
+      const { headers: captcha } = await resolveRecaptchaHeaders(
+        path,
+        'GET',
+        forceCaptcha,
+      )
+      return fetch(`${apiBaseUrl}${path}`, {
+        headers: captcha,
+        credentials: 'omit',
+        cache: 'no-store',
+        redirect: 'error',
+      })
+    }
+    let response = await send()
+    if (response.status === 403) {
+      const payload = (await response
+        .clone()
+        .json()
+        .catch(() => ({}))) as { error?: { code?: string } }
+      if (isRecaptchaRetryError(response.status, payload.error?.code, false))
+        response = await send(true)
+    }
     return responseData<PublicDriveShare>(
       await response.text(),
       response.status,
@@ -390,14 +401,11 @@ export const driveApi = {
     }
     const send = async (forceCaptcha = false) => {
       throwIfAborted()
-      const captchaAction = await resolveRecaptchaPolicy(
+      const { headers: captcha } = await resolveRecaptchaHeaders(
         path,
         'POST',
-        { force: forceCaptcha },
+        forceCaptcha,
       )
-      const captcha = captchaAction
-        ? await recaptchaHeaders(captchaAction, forceCaptcha)
-        : {}
       throwIfAborted()
       return fetch(`${apiBaseUrl}${path}`, {
         method: 'POST',
@@ -417,11 +425,7 @@ export const driveApi = {
         .catch(() => ({}))) as {
         error?: { code?: string }
       }
-      if (
-        ['recaptcha_required', 'recaptcha_failed'].includes(
-          payload.error?.code ?? '',
-        )
-      )
+      if (isRecaptchaRetryError(response.status, payload.error?.code, false))
         response = await send(true)
     }
     if (!response.ok) {

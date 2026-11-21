@@ -2,6 +2,7 @@ import { SubmissionEventDecoder } from './live'
 import { answerForm } from './answer-files'
 import type { TemporaryUploadedFile } from './temporary-files'
 import { fileRequest, UPLOAD_TIMEOUT_MS } from '../file/api'
+import { resolveRecaptchaHeaders } from '../../shared/api/recaptcha'
 import {
   apiBaseUrl,
   getValidAccessToken,
@@ -204,17 +205,21 @@ export async function subscribeSubmissionEvents(
     try {
       const token = await getValidAccessToken()
       if (signal.aborted) break
-      const response = await fetch(
-        `${apiBaseUrl}/submissions/${encodeURIComponent(id)}/events`,
-        {
-          headers: {
-            Accept: 'text/event-stream',
-            Authorization: `Bearer ${token ?? ''}`,
-          },
-          credentials: 'include',
-          signal,
-        },
+      const streamPath = `/submissions/${encodeURIComponent(id)}/events`
+      const { headers: captcha } = await resolveRecaptchaHeaders(
+        streamPath,
+        'GET',
       )
+      if (signal.aborted) break
+      const response = await fetch(`${apiBaseUrl}${streamPath}`, {
+        headers: {
+          Accept: 'text/event-stream',
+          Authorization: `Bearer ${token ?? ''}`,
+          ...captcha,
+        },
+        credentials: 'include',
+        signal,
+      })
       if (response.status === 401 && token) {
         await response.body?.cancel()
         await refreshAccessToken(token)

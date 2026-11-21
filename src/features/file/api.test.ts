@@ -435,7 +435,7 @@ describe('multipart upload transport', () => {
     expect(resolveRecaptchaPolicy).toHaveBeenCalledWith(
       '/problems/sum/files',
       'POST',
-      { force: false, exempt: undefined },
+      { force: false },
     )
   })
   it('verifies once for a whole batch and handles HTML 413 without retrying', async () => {

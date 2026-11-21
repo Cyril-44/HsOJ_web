@@ -85,3 +85,13 @@ it('handles a proxy HTML response during proof exchange and allows a later retry
     'X-Recaptcha-Proof': 'server-read-proof',
   })
 })
+
+it('uses a direct V3 token for unauthenticated reads without calling read-proof exchange', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => null })
+  const { recaptchaHeaders } = await import('./recaptcha')
+  await expect(recaptchaHeaders('read')).resolves.toEqual({
+    'X-Recaptcha-Token': 'one-use-google-token',
+  })
+  expect(execute).toHaveBeenCalledWith('read')
+  expect(fetch).not.toHaveBeenCalled()
+})

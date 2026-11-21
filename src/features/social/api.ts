@@ -6,6 +6,7 @@ import {
   refreshAccessToken,
   unwrapResponse,
 } from '../../shared/api/http'
+import { resolveRecaptchaHeaders } from '../../shared/api/recaptcha'
 import { SubmissionEventDecoder } from '../submission/live'
 
 export type Page<T> = {
@@ -184,12 +185,17 @@ export async function listenChat(
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
     try {
       const token = await getValidAccessToken()
+      const { headers: captcha } = await resolveRecaptchaHeaders(
+        '/chat/events',
+        'GET',
+      )
       const response = await fetch(`${apiBaseUrl}/chat/events`, {
         signal,
         credentials: 'include',
         headers: {
           Authorization: `Bearer ${token ?? ''}`,
           Accept: 'text/event-stream',
+          ...captcha,
         },
       })
       if (response.status === 401 && token && !refreshed) {

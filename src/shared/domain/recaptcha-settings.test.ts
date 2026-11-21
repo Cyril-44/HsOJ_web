@@ -65,11 +65,21 @@ beforeEach(() => {
   vi.unstubAllGlobals()
 })
 describe('server-owned verification policy', () => {
-  it('does not fetch policy for contract-fixed auth bootstrap requests', async () => {
+  it('skips policy bootstrap only for the five system-reserved endpoints', async () => {
     const fetcher = vi.fn()
     vi.stubGlobal('fetch', fetcher)
-    expect(isFixedRecaptchaExempt('/auth/me', 'GET')).toBe(true)
-    expect(await resolveRecaptchaPolicy('/auth/me', 'GET')).toBeNull()
+    for (const [method, path] of [
+      ['GET', '/healthz'],
+      ['GET', '/auth/recaptcha-policy'],
+      ['POST', '/auth/recaptcha/read'],
+      ['POST', '/auth/refresh'],
+      ['POST', '/auth/logout'],
+    ] as const) {
+      expect(isFixedRecaptchaExempt(path, method)).toBe(true)
+      expect(await resolveRecaptchaPolicy(path, method)).toBeNull()
+    }
+    expect(isFixedRecaptchaExempt('/auth/me', 'GET')).toBe(false)
+    expect(isFixedRecaptchaExempt('/personal/files', 'POST')).toBe(false)
     expect(fetcher).not.toHaveBeenCalled()
   })
 

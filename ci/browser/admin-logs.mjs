@@ -228,9 +228,11 @@ try {
   await page.goto(`${base}/admin/logs`)
   const settings = page.locator('.audit-settings')
   await settings.locator('summary').click()
-  const settingRow = settings.locator('.audit-setting-row').filter({ hasText: 'problem_update' })
-  await settingRow.waitFor()
-  await settingRow.getByRole('checkbox').uncheck()
+  const settingChip = settings.locator('[data-operation-id="problem_update"]')
+  await settingChip.waitFor()
+  assert.equal(await settingChip.getAttribute('aria-label'), 'PATCH /problems/{slug} · problem_update')
+  await settingChip.click()
+  assert.equal(await settingChip.getAttribute('aria-pressed'), 'false')
   const settingsSave = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/admin/logs/settings' && request.method() === 'PUT')
   await settings.getByRole('button', { name: '保存', exact: true }).click()
   await settingsSave
@@ -260,8 +262,24 @@ try {
     name: '操作记录',
     exact: true,
   })
+  const operationFilter = auditPanel.locator('.operation-filter')
+  const operationSearch = operationFilter.getByPlaceholder('搜索路径、方法或操作 ID')
+  const openOperationFilter = async () => {
+    if (!(await operationFilter.evaluate((element) => element.open)))
+      await operationFilter.locator('summary').click()
+    await operationFilter.locator('.op-tree').waitFor()
+  }
+  const clearOperations = async () => {
+    await openOperationFilter()
+    const clear = operationFilter.locator('.op-tree-toolbar').getByRole('button', { name: '清空', exact: true })
+    if (await clear.isEnabled()) await clear.click()
+  }
+  // Search narrows the tree; the method button after the path toggles the exact operation.
   const selectOperation = async (operationId) => {
-    await auditPanel.locator('.operation-filter select').selectOption(operationId)
+    await clearOperations()
+    await operationSearch.fill(operationId)
+    await operationFilter.locator(`[data-operation-id="${operationId}"]`).click()
+    await operationSearch.fill('')
   }
   await auditPanel
     .locator('.log-summary')
@@ -320,7 +338,19 @@ try {
   assert.equal(await auditPanel.getByText('User Drive event', { exact: true }).count(), 0)
   assert.equal(await auditPanel.getByText('User account event', { exact: true }).count(), 0)
   assert.equal(await auditPanel.getByText('Literal prefix event', { exact: true }).count(), 0)
-  await auditPanel.locator('.operation-filter select').selectOption([])
+  // Same method/path operations stay distinguishable and multi-select in catalog order.
+  assert.match(await operationFilter.locator('[data-operation-id="auth_login_failed"]').textContent(), /POST\s*auth_login_failed/)
+  await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).searchParams.get('operationIds') === 'auth_login,auth_login_failed'),
+    operationFilter.locator('[data-operation-id="auth_login_failed"]').click(),
+  ])
+  assert.equal(await operationFilter.locator('.op-tag').count(), 2, 'selected operations are shown as removable tags')
+  assert.equal(await operationFilter.locator('.operation-filter-count').textContent(), '已选 2 项')
+  await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).searchParams.get('operationIds') === 'auth_login'),
+    operationFilter.getByRole('button', { name: '移除 POST /auth/login · auth_login_failed', exact: true }).click(),
+  ])
+  await clearOperations()
   await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 1\b/ }).waitFor()
   await auditPanel.getByRole('button', { name: '下一页', exact: true }).click()
   await auditPanel
@@ -381,9 +411,9 @@ try {
   await page.locator('.log-type-menu:visible').waitFor({ state: 'hidden' })
   await auditPanel.waitFor({ state: 'visible' })
   assert.equal(await operationPanel.isVisible(), false)
-  await auditPanel.locator('.operation-filter select').selectOption('unmatched_method')
+  await selectOperation('unmatched_method')
   await auditPanel.getByText('暂无数据', { exact: true }).waitFor()
-  await auditPanel.locator('.operation-filter select').selectOption([])
+  await clearOperations()
   await auditPanel
     .locator('.log-summary')
     .filter({ hasText: /^Audit entry 1\b/ })
@@ -484,7 +514,7 @@ try {
   )
   assert.deepEqual(errors, [])
   console.log(
-    'Compact logs: exclusive tabs; exact method/path operations filter; preserved pages and actor/time filters; loading, empty and retry states; no rollback action; keyboard, themes, mobile and admin boundary',
+    'Compact logs: exclusive tabs; exact method/path operation tree filter with search, multi-select and tags; preserved pages and actor/time filters; loading, empty and retry states; no rollback action; keyboard, themes, mobile and admin boundary',
   )
 } finally {
   await browser.close()

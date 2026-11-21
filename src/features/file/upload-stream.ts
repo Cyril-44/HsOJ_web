@@ -1,4 +1,5 @@
 import { apiBaseUrl, getValidAccessToken } from '../../shared/api/http'
+import { resolveRecaptchaHeaders } from '../../shared/api/recaptcha'
 export type UploadProgressEvent = {
   phase:
     | 'queued'
@@ -55,18 +56,21 @@ export async function openUploadStream(
   const timer = setTimeout(abort, 10_000)
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   try {
-    const response = await fetch(
-      `${apiBaseUrl}/uploads/${encodeURIComponent(uploadId)}/events`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'text/event-stream',
-        },
-        credentials: 'include',
-        cache: 'no-store',
-        signal: controller.signal,
-      },
+    const streamPath = `/uploads/${encodeURIComponent(uploadId)}/events`
+    const { headers: captcha } = await resolveRecaptchaHeaders(
+      streamPath,
+      'GET',
     )
+    const response = await fetch(`${apiBaseUrl}${streamPath}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'text/event-stream',
+        ...captcha,
+      },
+      credentials: 'include',
+      cache: 'no-store',
+      signal: controller.signal,
+    })
     if (
       !response.ok ||
       !response.body ||

@@ -103,21 +103,13 @@ function templateMatches(template: string, concretePath: string): boolean {
 }
 
 const fixedExemptOperations: Array<{ method: string; path: string }> = [
-  { method: 'GET', path: '/auth/me' },
-  { method: 'GET', path: '/auth/capabilities' },
+  { method: 'GET', path: '/healthz' },
+  { method: 'GET', path: '/auth/recaptcha-policy' },
   { method: 'POST', path: '/auth/refresh' },
   { method: 'POST', path: '/auth/logout' },
-  { method: 'GET', path: '/auth/recaptcha-policy' },
-  { method: 'GET', path: '/healthz' },
-  { method: 'GET', path: '/i18n/locales' },
-  { method: 'GET', path: '/i18n/translations' },
-  { method: 'GET', path: '/site-pages/{page}' },
-  { method: 'GET', path: '/personal/files/import/domains' },
-  { method: 'GET', path: '/personal/files/{id}/download-url' },
-  { method: 'POST', path: '/personal/files' },
 ]
 
-/** Operations explicitly exempted by the HTTP contract; skip policy bootstrap for them. */
+/** System-reserved endpoints permanently excluded from configurable CAPTCHA toggling. */
 export function isFixedRecaptchaExempt(path: string, method: string): boolean {
   const cleanPath = path.split(/[?#]/, 1)[0] ?? path
   const verb = method.toUpperCase()
@@ -134,8 +126,6 @@ export function isFixedRecaptchaExempt(path: string, method: string): boolean {
 export type ResolveRecaptchaPolicyOptions = {
   /** Re-fetch before retrying an explicit CAPTCHA rejection. */
   force?: boolean
-  /** This payload/category is explicitly exempt under the route contract. */
-  exempt?: boolean
 }
 
 /** Resolve a request against exact OpenAPI method/path rows, preferring literal routes. */
@@ -170,7 +160,7 @@ export async function resolveRecaptchaPolicy(
   method: string,
   options: ResolveRecaptchaPolicyOptions = {},
 ): Promise<string | null> {
-  if (options.exempt || isFixedRecaptchaExempt(path, method)) return null
+  if (isFixedRecaptchaExempt(path, method)) return null
   const force = options.force ?? false
   const cached =
     !force &&

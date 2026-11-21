@@ -74,12 +74,14 @@ try {
   assert.equal(await audit.getByRole('columnheader', { name: 'IP 地址', exact: true }).count(), 0)
   assert.equal(await audit.locator('.log-ip').count(), 0, 'raw IP is never exposed in its own column')
   assert.equal(await page.locator('.audit-settings').count(), 1)
-  const operationSelect = audit.locator('.operation-filter select')
-  const options = await operationSelect.locator('option').allTextContents()
-  assert(options.some((option) => option.includes('POST /problems/{slug}/files')))
+  const operationFilter = audit.locator('.operation-filter')
+  await operationFilter.locator('summary').click()
+  const operationChip = (id) => operationFilter.locator(`[data-operation-id="${id}"]`)
+  const clearOperations = () => operationFilter.locator('.op-tree-toolbar').getByRole('button', { name: '清空', exact: true }).click()
+  assert.equal(await operationChip('problem_file').getAttribute('aria-label'), 'POST /problems/{slug}/files · problem_file')
   await Promise.all([
     page.waitForResponse((response) => new URL(response.url()).searchParams.get('operationIds') === 'auth_login'),
-    operationSelect.selectOption('auth_login'),
+    operationChip('auth_login').click(),
   ])
   await summary('Foreign login').waitFor()
   assert.equal(reads.at(-1).operationIds, 'auth_login')
@@ -89,13 +91,13 @@ try {
     '192.0.2.10 · 内网地址',
     '198.51.100.7 · 位置未知',
   ]) await audit.getByText(text, { exact: true }).first().waitFor()
-  await operationSelect.selectOption([])
+  await clearOperations()
   await summary('Problem file event 1').waitFor()
-  await operationSelect.selectOption('user_profile')
+  await operationChip('user_profile').click()
   await summary('Profile update').waitFor()
   await audit.getByText('203.0.113.20 · 北京市 (Fixture Net)', { exact: true }).waitFor()
   await audit.getByText('203.0.113.21 · Fixture Country', { exact: true }).waitFor()
-  await operationSelect.selectOption([])
+  await clearOperations()
   await summary('Problem file event 1').waitFor()
   await audit.getByRole('button', { name: '下一页', exact: true }).click()
   await summary('Problem file event 60').waitFor()

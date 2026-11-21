@@ -14,7 +14,11 @@ const catalog = [
   make('file_share_download', 'files', 'POST', '/personal/shares/{token}/download', 'file_download'), make('post_write', 'content', 'POST', '/blogs', 'content_publish'),
   make('team_manage', 'teams', 'POST', '/teams', 'team_write'), make('recaptcha_settings', 'admin', 'PUT', '/admin/recaptcha', 'admin'),
 ]
-const groups = ['account', 'search', 'read', 'problems', 'judge', 'files', 'content', 'teams', 'admin']
+const serverCatalog = [
+  ...catalog,
+  { operationId: 'get_healthz', family: 'healthz', method: 'GET', path: '/healthz', captcha: null },
+  { operationId: 'get_auth_recaptcha_policy', family: 'auth', method: 'GET', path: '/auth/recaptcha-policy', captcha: null },
+]
 const initial = { revisionNo: 1, enabled: Object.fromEntries(catalog.map(o => [o.operationId, true])) }
 const requests = [], errors = []
 let llm = { provider: 'codex', baseUrl: '', model: '', apiKey: '' }
@@ -49,7 +53,7 @@ try {
       assert.match(path, /^\/auth\/recaptcha\/[a-z0-9_-]+$/)
       data = { proof: `proof-${path.split('/').at(-1)}`, expiresIn: 60 }
     }
-    else if (path === '/auth/recaptcha-policy' || path === '/admin/recaptcha' && method === 'GET') data = { revision: current, catalog, deploymentEnabled: true }
+    else if (path === '/auth/recaptcha-policy' || path === '/admin/recaptcha' && method === 'GET') data = { revision: current, catalog: serverCatalog, deploymentEnabled: true }
     else if (path === '/admin/recaptcha' && method === 'PUT') {
       const payload = request.postDataJSON()
       assert(payload.reason.trim())
@@ -87,12 +91,41 @@ try {
   assert.equal(requests.filter(r => r.path === '/admin/llm' && r.method === 'PUT').length, writesBefore)
 
   await page.getByRole('link', { name: 'reCAPTCHA 验证', exact: true }).click()
-  await page.locator('.captcha-group').last().waitFor()
-  assert.equal(await page.locator('.captcha-group').count(), 9)
-  const operation = id => page.locator('.captcha-operation').filter({ hasText: id }).getByRole('checkbox')
-  await operation('login').uncheck()
-  await operation('problem_list').uncheck()
-  await operation('recaptcha_settings').uncheck()
+  const chips = page.locator('.op-tree [data-operation-id]')
+  await chips.last().waitFor()
+  assert.equal(await chips.count(), catalog.length)
+  assert.equal(await page.locator('.op-tree [aria-disabled="true"]').count(), 0, 'system-reserved operations are hidden rather than greyed out')
+  const operation = id => page.locator(`.op-tree [data-operation-id="${id}"]`)
+  const pressed = async id => (await operation(id).getAttribute('aria-pressed')) === 'true'
+  const setOperation = async (id, on) => {
+    if (await pressed(id) !== on) await operation(id).click()
+    assert.equal(await pressed(id), on, `${id} selection`)
+  }
+  const states = async ids => Promise.all(ids.map(pressed))
+  assert.equal(await operation('login').locator('sup').textContent(), 'V2', 'V2 operations are marked on their method button')
+  assert.equal(await operation('problem_edit').getAttribute('aria-label'), 'PATCH /problems/{slug}/editor · problem_edit')
+  // Shift-click selects a continuous range in tree order.
+  await operation('post_write').click()
+  await operation('problem_read').click({ modifiers: ['Shift'] })
+  assert.deepEqual(await states(['post_write', 'drive_write', 'file_share_download', 'problem_list', 'problem_read', 'problem_edit']), [false, false, false, false, false, true])
+  // Dragging across method buttons applies the first button's new state.
+  await operation('post_write').hover()
+  await page.mouse.down()
+  await operation('drive_write').hover()
+  await operation('file_share_download').hover()
+  await page.mouse.up()
+  assert.deepEqual(await states(['post_write', 'drive_write', 'file_share_download', 'problem_list']), [true, true, true, false])
+  // A folder checkbox selects its whole branch; search filters by method.
+  await page.getByRole('checkbox', { name: '选择 /problems 下的全部 API', exact: true }).check()
+  assert.deepEqual(await states(['problem_list', 'problem_read', 'problem_edit']), [true, true, true])
+  await page.getByPlaceholder('搜索路径、方法或操作 ID').fill('patch')
+  assert.equal(await chips.count(), 1)
+  await page.getByPlaceholder('搜索路径、方法或操作 ID').fill('')
+  assert.equal(await chips.count(), catalog.length)
+  assert.equal(await page.getByRole('button', { name: '保存', exact: true }).isDisabled(), true, 'restored selection is not dirty')
+  await setOperation('login', false)
+  await setOperation('problem_list', false)
+  await setOperation('recaptcha_settings', false)
   const saveResponse = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/admin/recaptcha') && request.method() === 'PUT')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   const reasonPanel = page.getByRole('dialog', { name: '操作原因' })
@@ -121,22 +154,22 @@ try {
 
   await page.goto(`${base}/admin`)
   await page.getByRole('link', { name: 'reCAPTCHA 验证', exact: true }).click()
-  await page.locator('.captcha-group').last().waitFor()
+  await chips.last().waitFor()
   assert.equal(await page.locator('.captcha-revision, [aria-label="策略修订历史"]').count(), 0, 'removed policy history/restore UI is absent')
   assert(!requests.some(r => /\/admin\/recaptcha\/.*(?:history|restore|revisions)/.test(r.path)), 'removed settings restores are not requested')
   conflict = true
   const writesBeforeConflict = requests.filter(r => r.path === '/admin/recaptcha' && r.method === 'PUT').length
-  await operation('login').check()
+  await setOperation('login', true)
   await page.getByRole('button', { name: '保存', exact: true }).click()
   const conflictReason = page.getByRole('dialog', { name: '操作原因' }).last()
   await conflictReason.getByRole('button', { name: '确认操作', exact: true }).click()
   await conflictReason.waitFor({ state: 'detached' })
   await page.locator('.stack-form [role="alert"]').waitFor()
   assert.equal(requests.filter(r => r.path === '/admin/recaptcha' && r.method === 'PUT').length, writesBeforeConflict + 1, 'conflict save reaches the API')
-  assert.equal(await operation('login').isChecked(), true, 'a conflict keeps the editable selection')
+  assert.equal(await pressed('login'), true, 'a conflict keeps the editable selection')
   await page.setViewportSize({ width: 390, height: 844 })
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'policy settings overflow mobile viewport')
   await page.screenshot({ path: '/tmp/hsoj-recaptcha-settings-mobile.png', fullPage: true })
   assert.deepEqual(errors, [])
-  console.log('Admin settings: exact operation catalog; current-policy verification; conflict retention; V2 login/register toggle; disabled list exemption; model defaults/non-empty; removed history restore; mobile')
+  console.log('Admin settings: exact operation tree with range/drag/branch selection and search; current-policy verification; conflict retention; V2 login/register toggle; disabled list exemption; model defaults/non-empty; removed history restore; mobile')
 } finally { await browser.close() }

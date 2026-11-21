@@ -6,7 +6,10 @@ import {
   refreshAccessToken,
 } from '../../shared/api/http'
 import { sameAuthSession } from '../../shared/auth/token'
-import { recaptchaHeaders } from '../../shared/api/recaptcha'
+import {
+  isRecaptchaRetryError,
+  resolveRecaptchaHeaders,
+} from '../../shared/api/recaptcha'
 import {
   ApiResponseError as FileRequestError,
   responseData,
@@ -14,7 +17,6 @@ import {
   responseError,
 } from '../../shared/api/response'
 export { ApiResponseError as FileRequestError } from '../../shared/api/response'
-import { resolveRecaptchaPolicy } from '../../shared/domain/recaptcha-settings'
 import { i18n } from '../../shared/i18n'
 import {
   createResourceUrl,
@@ -83,8 +85,6 @@ export async function fileRequest(
   options: {
     method?: string
     payload?: unknown
-    /** Explicit category exemption declared by the operation contract. */
-    captchaExempt?: boolean
     /** 外链导入等慢请求需要放宽超时（默认 30s）。 */
     timeoutMs?: number
     signal?: AbortSignal
@@ -124,15 +124,15 @@ export async function fileRequest(
     let authRetried = false
     let captchaRetried = false
     for (;;) {
-      const selected = await resolveRecaptchaPolicy(
-        path,
-        options.method ?? 'GET',
-        { force: captchaRetried, exempt: options.captchaExempt },
-      )
+      const { action: selected, headers: captcha } =
+        await resolveRecaptchaHeaders(
+          path,
+          options.method ?? 'GET',
+          captchaRetried,
+        )
       delete headers['X-Recaptcha-Token']
       delete headers['X-Recaptcha-Proof']
-      if (selected)
-        Object.assign(headers, await recaptchaHeaders(selected, captchaRetried))
+      Object.assign(headers, captcha)
       checkSession()
       const response = await fetch(`${apiBaseUrl}${path}`, {
         method: options.method ?? 'GET',
@@ -166,9 +166,7 @@ export async function fileRequest(
       if (
         !captchaRetried &&
         selected &&
-        ((response.status === 403 &&
-          ['recaptcha_failed', 'recaptcha_required'].includes(code)) ||
-          (response.status === 503 && code === 'recaptcha_unavailable'))
+        isRecaptchaRetryError(response.status, code)
       ) {
         captchaRetried = true
         continue
@@ -194,7 +192,6 @@ export async function multipartJson<T>(
   form: FormData,
   onProgress: (percent: number) => void = () => undefined,
   options: {
-    captchaExempt?: boolean
     headers?: Record<string, string>
     onRevision?: (revision: number, baseRevision?: number) => void
     onProgressDetails?: (loaded: number, total?: number) => void
@@ -218,13 +215,8 @@ export async function multipartJson<T>(
   let captchaRetried = false
   for (;;) {
     options.signal?.throwIfAborted()
-    const selected = await resolveRecaptchaPolicy(path, 'POST', {
-      force: captchaRetried,
-      exempt: options.captchaExempt,
-    })
-    const captcha = selected
-      ? await recaptchaHeaders(selected, captchaRetried)
-      : {}
+    const { action: selected, headers: captcha } =
+      await resolveRecaptchaHeaders(path, 'POST', captchaRetried)
     checkSession()
     options.signal?.throwIfAborted()
     const result = await new Promise<{ status: number; body: string }>(
@@ -301,9 +293,7 @@ export async function multipartJson<T>(
     if (
       selected &&
       !captchaRetried &&
-      ((result.status === 403 &&
-        ['recaptcha_required', 'recaptcha_failed'].includes(code ?? '')) ||
-        (result.status === 503 && code === 'recaptcha_unavailable'))
+      isRecaptchaRetryError(result.status, code)
     ) {
       captchaRetried = true
       continue
@@ -318,9 +308,6 @@ function idPath(id: string) {
   )
     throw new Error(i18n.global.t('files.invalidId'))
   return `/personal/files/${id}`
-}
-function assetPath(id: string) {
-  return `${idPath(id)}/raw`
 }
 export type DownloadEntry = { name: string } & (
   | { fileId: string; text?: never; directory?: never }
@@ -418,7 +405,6 @@ export const fileApi = {
       '/personal/files/upload',
       form,
       onProgress,
-      { captchaExempt: payload.category === 'assets' },
     )
   },
   /**
@@ -435,7 +421,6 @@ export const fileApi = {
     return fileJson<StoredFile>('/personal/files/import', {
       method: 'POST',
       payload,
-      captchaExempt: payload.category === 'assets',
       timeoutMs: UPLOAD_TIMEOUT_MS,
       signal,
     })
@@ -443,12 +428,10 @@ export const fileApi = {
   pointer: (id: string) =>
     fileJson<FileDownload>(`${idPath(id)}/download-url`),
   async blob(id: string, category?: FileCategory) {
+    void category
     const token = sessionToken()
     const generation = resourceGeneration.value
-    const response = await fileRequest(
-      category === 'assets' ? assetPath(id) : `${idPath(id)}/raw`,
-      { captchaExempt: category === 'assets' },
-    )
+    const response = await fileRequest(`${idPath(id)}/raw`)
     const blob = await response.blob()
     if (
       generation !== resourceGeneration.value ||

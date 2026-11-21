@@ -1,4 +1,4 @@
-import { recaptchaHeaders } from './recaptcha'
+import { isRecaptchaRetryError, recaptchaHeaders } from './recaptcha'
 import axios, { type InternalAxiosRequestConfig } from 'axios'
 import { assertUploadSize } from '../files/payload'
 import { clearFileResources } from '../files/resources'
@@ -357,7 +357,7 @@ http.interceptors.response.use(
         config &&
         !config._captchaRetry &&
         config._captchaPath &&
-        (code === 'recaptcha_required' || code === 'recaptcha_failed')
+        isRecaptchaRetryError(error.response.status, code, false)
       ) {
         // token 缺失/失效（例如慢网下获取失败后裸发）：现场重取一次再重试。
         config._captchaRetry = true

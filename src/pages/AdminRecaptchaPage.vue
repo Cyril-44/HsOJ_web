@@ -4,6 +4,11 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { recaptchaAdminApi } from '../features/admin/api'
 import ReasonAction from '../shared/components/ReasonAction.vue'
+import OperationTreeSelect from '../features/admin/components/OperationTreeSelect.vue'
+import {
+  applySelection,
+  type OperationTreeItem,
+} from '../features/admin/operation-tree'
 import { getApiErrorMessage } from '../shared/api/http'
 import {
   setRecaptchaSettings,
@@ -20,20 +25,39 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const success = ref('')
-const groups = computed(() => {
-  const grouped = new Map<string, RecaptchaOperation[]>()
-  for (const operation of settings.value?.catalog ?? []) {
-    const family = operation.family || 'other'
-    grouped.set(family, [...(grouped.get(family) ?? []), operation])
-  }
-  return [...grouped.entries()]
+const configurableOperations = computed(() =>
+  (settings.value?.catalog ?? []).filter(
+    (
+      operation,
+    ): operation is RecaptchaOperation & {
+      captcha: NonNullable<RecaptchaOperation['captcha']>
+    } => Boolean(operation.captcha),
+  ),
+)
+const treeItems = computed<OperationTreeItem[]>(() =>
+  configurableOperations.value.map((operation) => ({
+    operationId: operation.operationId,
+    method: operation.method,
+    path: operation.path,
+    family: operation.family,
+    badge: operation.captcha.version === 2 ? 'V2' : undefined,
+    detail: `${operation.captcha.action} · V${operation.captcha.version}`,
+  })),
+)
+const policyIds = computed(() =>
+  treeItems.value.map((item) => item.operationId),
+)
+const selectedIds = computed<string[]>({
+  get: () => policyIds.value.filter((id) => enabled.value[id]),
+  set: (ids) => {
+    enabled.value = applySelection(enabled.value, policyIds.value, ids)
+  },
 })
 const dirty = computed(() =>
-  settings.value?.catalog.some(
+  configurableOperations.value.some(
     (operation) =>
-      operation.captcha &&
       enabled.value[operation.operationId] !==
-        settings.value?.revision.enabled[operation.operationId],
+      settings.value?.revision.enabled[operation.operationId],
   ),
 )
 
@@ -41,9 +65,8 @@ function defaultEnabled(operation: RecaptchaOperation) {
   return operation.captcha?.defaultEnabled ?? false
 }
 function setDefaults() {
-  for (const operation of settings.value?.catalog ?? [])
-    if (operation.captcha)
-      enabled.value[operation.operationId] = defaultEnabled(operation)
+  for (const operation of configurableOperations.value)
+    enabled.value[operation.operationId] = defaultEnabled(operation)
 }
 
 async function load() {
@@ -115,40 +138,14 @@ watch(allowed, (value) => value && void load(), { immediate: true })
       <p v-if="success" class="status-card success" role="status">
         {{ success }}
       </p>
-      <div class="captcha-groups">
-        <fieldset
-          v-for="[family, operations] in groups"
-          :key="family"
-          :disabled="saving"
-          class="captcha-group"
-        >
-          <legend>{{ family }}</legend>
-          <div
-            v-for="operation in operations"
-            :key="operation.operationId"
-            class="captcha-operation"
-          >
-            <label v-if="operation.captcha" class="checkbox-label">
-              <input v-model="enabled[operation.operationId]" type="checkbox" />
-              <span
-                >{{ operation.operationId
-                }}<small class="muted"
-                  >{{ operation.captcha.action }} · V{{
-                    operation.captcha.version
-                  }}</small
-                ></span
-              >
-            </label>
-            <span v-else class="muted"
-              >{{ operation.operationId }} ·
-              {{ $t('adminRecaptcha.exempt') }}</span
-            >
-            <code class="operation-route"
-              >{{ operation.method.toUpperCase() }} {{ operation.path }}</code
-            >
-          </div>
-        </fieldset>
-      </div>
+      <OperationTreeSelect
+        v-model="selectedIds"
+        class="captcha-tree"
+        :items="treeItems"
+        :label="$t('adminRecaptcha.title')"
+        :disabled="saving"
+      />
+      <p class="muted captcha-legend">{{ $t('adminRecaptcha.legend') }}</p>
       <p class="muted">
         {{ $t('adminRecaptcha.revision', { n: settings.revision.revisionNo }) }}
       </p>
@@ -173,42 +170,8 @@ watch(allowed, (value) => value && void load(), { immediate: true })
 </template>
 
 <style scoped>
-.captcha-groups {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: 12px;
-}
-.captcha-group {
-  min-width: 0;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.captcha-group legend {
-  padding: 0 5px;
-  font-weight: 700;
-}
-.captcha-operation {
-  display: grid;
-  gap: 2px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-}
-.captcha-operation:last-child {
-  border-bottom: 0;
-}
-.captcha-operation .checkbox-label {
-  align-items: flex-start;
-  gap: 8px;
-}
-.captcha-operation small {
-  display: block;
-  font-size: 0.72rem;
-}
-.operation-route {
-  overflow-wrap: anywhere;
-  white-space: normal;
-  font-size: 0.72rem;
+.captcha-legend {
+  margin: -6px 0 0;
+  font-size: 0.76rem;
 }
 </style>

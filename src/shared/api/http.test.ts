@@ -3,7 +3,10 @@ vi.mock('../domain/recaptcha-settings', async (importOriginal) => {
     await importOriginal<typeof import('../domain/recaptcha-settings')>()
   return { ...actual, resolveRecaptchaPolicy: vi.fn(async () => null) }
 })
-vi.mock('./recaptcha', () => ({ recaptchaHeaders: vi.fn().mockResolvedValue({}) }))
+vi.mock('./recaptcha', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./recaptcha')>()
+  return { ...actual, recaptchaHeaders: vi.fn().mockResolvedValue({}) }
+})
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, AxiosHeaders, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
 import { createIdempotencyKey, http } from './http'
@@ -220,18 +223,18 @@ describe('懒刷新与跨标签协调', () => {
     expect(calls.filter((c) => c.path === '/submissions')).toHaveLength(1)
   })
 
-  it('/auth/me skips CAPTCHA policy bootstrap', async () => {
+  it('system-reserved session endpoints skip CAPTCHA policy bootstrap', async () => {
     const { resolveRecaptchaPolicy } = await import(
       '../domain/recaptcha-settings'
     )
     vi.mocked(resolveRecaptchaPolicy).mockClear()
     const calls = installAdapter(() => ({
       status: 200,
-      body: { data: { id: 'user-1' } },
+      body: { data: { loggedOut: true } },
     }))
 
-    await expect(http.get('/auth/me')).resolves.toMatchObject({ status: 200 })
-    expect(calls.map((call) => call.path)).toEqual(['/auth/me'])
+    await expect(http.post('/auth/logout')).resolves.toMatchObject({ status: 200 })
+    expect(calls.map((call) => call.path)).toEqual(['/auth/logout'])
     expect(resolveRecaptchaPolicy).not.toHaveBeenCalled()
   })
 

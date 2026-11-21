@@ -13,6 +13,8 @@ import { useUserNames } from '../shared/user-names/useUserNames'
 import OperationHistoryPanel from '../features/admin/components/OperationHistoryPanel.vue'
 import AdminLogTable from '../features/admin/components/AdminLogTable.vue'
 import AdminLogFilters from '../features/admin/components/AdminLogFilters.vue'
+import OperationTreeSelect from '../features/admin/components/OperationTreeSelect.vue'
+import { applySelection } from '../features/admin/operation-tree'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { getApiErrorMessage } from '../shared/api/http'
@@ -52,6 +54,20 @@ const selectedOperationIds = computed<string[]>({
     }
   },
 })
+const settingsSelected = computed<string[]>({
+  get: () =>
+    (settings.value?.catalog ?? [])
+      .map((operation) => operation.operationId)
+      .filter((id) => enabled.value[id]),
+  set: (ids) => {
+    enabled.value = applySelection(
+      enabled.value,
+      (settings.value?.catalog ?? []).map((operation) => operation.operationId),
+      ids,
+    )
+  },
+})
+const operationFilterOpen = ref(false)
 const anonymousActorID = '00000000-0000-0000-0000-000000000000'
 const { resolve: resolveUserName } = useUserNames()
 
@@ -175,22 +191,13 @@ watch(
           {{ settingsError }}
         </p>
         <p v-if="settingsLoading" role="status">{{ $t('common.loading') }}</p>
-        <fieldset
-          v-else-if="settings"
-          :disabled="settingsSaving"
-          class="audit-setting-list"
-        >
-          <label
-            v-for="operation in settings.catalog"
-            :key="operation.operationId"
-            class="audit-setting-row"
-          >
-            <input v-model="enabled[operation.operationId]" type="checkbox" />
-            <span
-              ><strong>{{ operation.operationId }}</strong
-              ><small>{{ operation.method }} {{ operation.path }}</small></span
-            >
-          </label>
+        <div v-else-if="settings" class="audit-setting-list">
+          <OperationTreeSelect
+            v-model="settingsSelected"
+            :items="settings.catalog"
+            :label="$t('adminLogs.settings')"
+            :disabled="settingsSaving"
+          />
           <div class="admin-toolbar">
             <span class="muted">{{
               $t('adminLogs.settingsRevision', { n: settings.revisionNo })
@@ -203,7 +210,7 @@ watch(
               {{ $t('common.save') }}
             </button>
           </div>
-        </fieldset>
+        </div>
       </details>
       <div
         class="tabs log-tabs"
@@ -246,22 +253,45 @@ watch(
           :actions="[]"
           :show-types="false"
         />
-        <label class="operation-filter">
-          {{ $t('adminLogs.operations') }}
-          <select
-            v-model="selectedOperationIds"
-            multiple
-            :aria-label="$t('adminLogs.operations')"
-          >
-            <option
-              v-for="operation in catalog"
-              :key="operation.operationId"
-              :value="operation.operationId"
+        <details
+          class="operation-filter"
+          :open="operationFilterOpen"
+          @toggle="
+            operationFilterOpen = ($event.target as HTMLDetailsElement).open
+          "
+        >
+          <summary>
+            <span class="operation-filter-title">{{
+              $t('adminLogs.operations')
+            }}</span>
+            <span
+              class="operation-filter-count"
+              :class="{ active: selectedOperationIds.length }"
+              >{{
+                selectedOperationIds.length
+                  ? $t('adminLogs.operationsSelected', {
+                      n: selectedOperationIds.length,
+                    })
+                  : $t('adminLogs.operationsAll')
+              }}</span
             >
-              {{ operation.method }} {{ operation.path }}
-            </option>
-          </select>
-        </label>
+            <button
+              v-if="selectedOperationIds.length"
+              type="button"
+              class="operation-filter-reset"
+              @click.prevent.stop="selectedOperationIds = []"
+            >
+              {{ $t('operationTree.clear') }}
+            </button>
+          </summary>
+          <OperationTreeSelect
+            v-if="operationFilterOpen"
+            v-model="selectedOperationIds"
+            :items="catalog"
+            :label="$t('adminLogs.operations')"
+            show-selected
+          />
+        </details>
         <div v-if="isLoading" class="log-state" role="status">
           {{ $t('common.loading') }}
         </div>
@@ -359,45 +389,67 @@ watch(
 }
 .audit-setting-list {
   display: grid;
-  gap: 5px;
+  gap: 10px;
   margin: 12px 0 0;
-  padding: 0;
-  border: 0;
-}
-.audit-setting-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  padding: 6px 8px;
-  border-radius: 6px;
-}
-.audit-setting-row:hover {
-  background: var(--surface-muted);
-}
-.audit-setting-row span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.audit-setting-row small {
-  display: block;
-  color: var(--muted);
-  font-family: var(--font-mono, monospace);
-  font-size: 0.72rem;
 }
 .operation-filter {
-  display: grid;
-  gap: 5px;
   margin: 8px 0;
-  font-size: 0.8rem;
 }
-.operation-filter select {
-  width: 100%;
-  min-height: 80px;
-  padding: 6px;
+.operation-filter summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: inherit;
+  border-radius: 8px;
+  background: var(--surface-raised);
+  font-size: 0.82rem;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.operation-filter summary::-webkit-details-marker {
+  display: none;
+}
+.operation-filter summary::before {
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  content: '';
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+.operation-filter[open] summary::before {
+  transform: rotate(45deg);
+}
+.operation-filter[open] summary {
+  margin-bottom: 8px;
+}
+.operation-filter-title {
+  font-weight: 600;
+}
+.operation-filter-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+.operation-filter-count.active {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.operation-filter-reset {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 0.76rem;
+  cursor: pointer;
 }
 .log-tabs {
   margin: 0 -16px;
