@@ -10,6 +10,7 @@ import {
   type OperationTreeItem,
 } from '../features/admin/operation-tree'
 import { getApiErrorMessage } from '../shared/api/http'
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import {
   setRecaptchaSettings,
   type RecaptchaOperation,
@@ -23,8 +24,8 @@ const settings = ref<RecaptchaSettings>()
 const enabled = ref<Record<string, boolean>>({})
 const loading = ref(false)
 const saving = ref(false)
-const error = ref('')
-const success = ref('')
+const error = useNotificationMessage('error')
+const success = useNotificationMessage('success')
 const configurableOperations = computed(() =>
   (settings.value?.catalog ?? []).filter(
     (
@@ -112,17 +113,6 @@ watch(allowed, (value) => value && void load(), { immediate: true })
 
 <template>
   <section class="page">
-    <div class="page-heading admin-toolbar">
-      <button
-        v-if="allowed"
-        type="button"
-        class="secondary"
-        :disabled="loading || saving"
-        @click="load"
-      >
-        {{ $t('common.retry') }}
-      </button>
-    </div>
     <div v-if="!allowed" class="card status-card">
       {{ $t('adminLogs.adminOnly') }}
     </div>
@@ -133,10 +123,6 @@ watch(allowed, (value) => value && void load(), { immediate: true })
       <p class="muted">{{ $t('adminRecaptcha.hint') }}</p>
       <p v-if="!settings.deploymentEnabled" role="status">
         {{ $t('adminRecaptcha.deploymentDisabled') }}
-      </p>
-      <p v-if="error" class="status-card error" role="alert">{{ error }}</p>
-      <p v-if="success" class="status-card success" role="status">
-        {{ success }}
       </p>
       <OperationTreeSelect
         v-model="selectedIds"

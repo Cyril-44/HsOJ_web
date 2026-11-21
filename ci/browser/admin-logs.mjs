@@ -227,6 +227,7 @@ try {
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(`${base}/admin/logs`)
   const settings = page.locator('.audit-settings')
+  assert.equal(await page.locator('.page-heading.admin-toolbar').count(), 0, 'logs page has no top retry toolbar')
   await settings.locator('summary').click()
   const settingChip = settings.locator('[data-operation-id="problem_update"]')
   await settingChip.waitFor()
@@ -236,6 +237,7 @@ try {
   const settingsSave = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/admin/logs/settings' && request.method() === 'PUT')
   await settings.getByRole('button', { name: '保存', exact: true }).click()
   await settingsSave
+  await page.locator('.notification-success').filter({ hasText: '审计记录设置已保存' }).waitFor()
   assert.equal(writes.at(-1).path, '/admin/logs/settings')
   assert.deepEqual(writes.at(-1).body, { catalog: operationCatalog, enabled: { ...settingsEnabled }, revisionNo: 1 })
   assert.equal(settingsEnabled.problem_update, false, 'audit settings update is saved by operation ID')
@@ -397,14 +399,17 @@ try {
   assert.equal(await operationPanel.getByRole('button', { name: /回滚/ }).count(), 0, 'operation history has no rollback action')
   assert.equal(writes.some((write) => write.path.endsWith('/rollback')), false)
   failOperations = true
-  await page
-    .locator('.admin-toolbar')
-    .getByRole('button', { name: '重试', exact: true })
+  await operationPanel
+    .getByRole('button', { name: '下一页', exact: true })
     .click()
   await operationPanel.getByRole('alert').waitFor()
   failOperations = false
   await operationPanel
     .getByRole('button', { name: '重试', exact: true })
+    .click()
+  await operationPanel.getByText('Operation reason 53', { exact: true }).waitFor()
+  await operationPanel
+    .getByRole('button', { name: '上一页', exact: true })
     .click()
   await operationPanel.getByText('Operation reason 1', { exact: true }).waitFor()
   await auditTab.click()
@@ -419,13 +424,15 @@ try {
     .filter({ hasText: /^Audit entry 1\b/ })
     .waitFor()
   failAudit = true
-  await page
-    .locator('.admin-toolbar')
-    .getByRole('button', { name: '重试', exact: true })
-    .click()
+  await auditPanel.getByRole('button', { name: '下一页', exact: true }).click()
   await auditPanel.getByRole('alert').waitFor()
   failAudit = false
   await auditPanel.getByRole('button', { name: '重试', exact: true }).click()
+  await auditPanel
+    .locator('.log-summary')
+    .filter({ hasText: /^Audit entry 53\b/ })
+    .waitFor()
+  await auditPanel.getByRole('button', { name: '上一页', exact: true }).click()
   await auditPanel
     .locator('.log-summary')
     .filter({ hasText: /^Audit entry 1\b/ })

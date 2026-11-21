@@ -18,6 +18,7 @@ import { applySelection } from '../features/admin/operation-tree'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { getApiErrorMessage } from '../shared/api/http'
+import { useNotificationMessage } from '../shared/notifications/notifications'
 import { auditIpLine } from '../features/admin/log-presentation'
 
 const auth = useAuthStore()
@@ -27,16 +28,14 @@ const { t, locale } = useI18n()
 const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
 const activeTab = ref<'audit' | 'operations'>('audit')
 const operationsVisited = ref(false)
-const operationsPanel = ref<InstanceType<typeof OperationHistoryPanel> | null>(
-  null,
-)
 const tabId = useId()
 const filters = ref<LogFilters>({})
 const catalog = ref<AdminLogSettings['catalog']>([])
 const settings = ref<AdminLogSettings>()
 const enabled = ref<Record<string, boolean>>({})
 const settingsLoading = ref(false)
-const settingsError = ref('')
+const settingsError = useNotificationMessage('error')
+const settingsSuccess = useNotificationMessage('success')
 const settingsSaving = ref(false)
 const settingsDirty = computed(() =>
   settings.value?.catalog.some(
@@ -109,10 +108,6 @@ async function moveTab(event: KeyboardEvent, target?: 'audit' | 'operations') {
   await nextTick()
   tabList?.querySelector<HTMLElement>('[aria-selected=true]')?.focus()
 }
-function refresh() {
-  if (activeTab.value === 'operations') void operationsPanel.value?.reload()
-  else void load()
-}
 async function loadSettings() {
   if (settingsLoading.value || settingsSaving.value) return
   settingsLoading.value = true
@@ -130,6 +125,7 @@ async function saveSettings() {
   if (!settings.value || !settingsDirty.value || settingsSaving.value) return
   settingsSaving.value = true
   settingsError.value = ''
+  settingsSuccess.value = ''
   try {
     settings.value = await adminLogSettingsApi.update(
       settings.value.catalog,
@@ -137,6 +133,7 @@ async function saveSettings() {
       settings.value.revisionNo,
     )
     enabled.value = { ...settings.value.enabled }
+    settingsSuccess.value = t('adminLogs.settingsSaved')
   } catch (cause) {
     settingsError.value = getApiErrorMessage(cause)
   } finally {
@@ -164,16 +161,6 @@ watch(
 
 <template>
   <section class="page admin-logs">
-    <div class="page-heading admin-toolbar">
-      <button
-        v-if="isPlatformAdmin"
-        class="secondary"
-        type="button"
-        @click="refresh"
-      >
-        {{ $t('common.retry') }}
-      </button>
-    </div>
     <div v-if="!isPlatformAdmin" class="card status-card">
       {{ $t('adminLogs.adminOnly') }}
     </div>
@@ -187,9 +174,6 @@ watch(
         "
       >
         <summary>{{ $t('adminLogs.settings') }}</summary>
-        <p v-if="settingsError" class="status-card error" role="alert">
-          {{ settingsError }}
-        </p>
         <p v-if="settingsLoading" role="status">{{ $t('common.loading') }}</p>
         <div v-else-if="settings" class="audit-setting-list">
           <OperationTreeSelect
@@ -368,7 +352,7 @@ watch(
         role="tabpanel"
         :aria-labelledby="`${tabId}-operations-tab`"
       >
-        <OperationHistoryPanel v-if="operationsVisited" ref="operationsPanel" />
+        <OperationHistoryPanel v-if="operationsVisited" />
       </div>
     </section>
   </section>

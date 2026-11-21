@@ -56,8 +56,6 @@ type Page = Paged<AuditEvent> & {
   selectTab: (tab: 'audit' | 'operations') => void
   activeTab: Ref<string>
   operationsVisited: Ref<boolean>
-  operationsPanel: Ref<{ reload: () => void } | null>
-  refresh: () => void
   filters: Ref<LogFilters>
 }
 type History = Paged<AdminOperation>
@@ -156,7 +154,7 @@ beforeEach(() => {
 })
 
 describe('log tabs and history', () => {
-  it('keeps audit filters and pages while switching tabs and refreshes the selected view', async () => {
+  it('keeps audit filters and pages while switching tabs', async () => {
     const page = setup<Page>(AdminLogsPage)
     await page.load(2)
     page.filters.value = { operationIds: 'update_problem' }
@@ -169,15 +167,11 @@ describe('log tabs and history', () => {
     await page.load(2)
     page.selectTab('operations')
     expect(page.operationsVisited.value).toBe(true)
-    const reload = vi.fn()
-    page.operationsPanel.value = { reload }
-    page.refresh()
-    expect(reload).toHaveBeenCalledOnce()
     page.selectTab('audit')
     expect(page.page.value).toBe(2)
     expect(page.filters.value.operationIds).toBe('update_problem')
     expect(page.events.value).toEqual([event])
-    page.refresh()
+    await page.load()
     expect(api.events.mock.calls.at(-1)?.[0]).toMatchObject({
       page: 2,
       operationIds: 'update_problem',

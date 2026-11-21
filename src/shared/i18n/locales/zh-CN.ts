@@ -1148,6 +1148,7 @@ export default {
     title: '站点日志',
     auditTab: '审计日志',
     settings: '审计记录设置',
+    settingsSaved: '审计记录设置已保存',
     settingsRevision: '版本 #{n}',
     operations: 'API 操作',
     operationsAll: '全部',

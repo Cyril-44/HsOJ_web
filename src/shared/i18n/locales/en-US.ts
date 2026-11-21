@@ -1198,6 +1198,7 @@ export default {
     title: 'Site logs',
     auditTab: 'Audit log',
     settings: 'Audit logging settings',
+    settingsSaved: 'Audit logging settings saved',
     settingsRevision: 'Revision #{n}',
     operations: 'API operations',
     operationsAll: 'All',

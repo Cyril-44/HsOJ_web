@@ -95,6 +95,7 @@ try {
   await chips.last().waitFor()
   assert.equal(await chips.count(), catalog.length)
   assert.equal(await page.locator('.op-tree [aria-disabled="true"]').count(), 0, 'system-reserved operations are hidden rather than greyed out')
+  assert.equal(await page.getByRole('button', { name: '重试', exact: true }).count(), 0, 'recaptcha page has no top retry button')
   const operation = id => page.locator(`.op-tree [data-operation-id="${id}"]`)
   const pressed = async id => (await operation(id).getAttribute('aria-pressed')) === 'true'
   const setOperation = async (id, on) => {
@@ -133,6 +134,8 @@ try {
   await reasonPanel.waitFor({ state: 'detached' })
   await saveResponse
   await page.getByText('版本 #2', { exact: true }).waitFor()
+  await page.locator('.notification-success').filter({ hasText: '验证策略已保存' }).waitFor()
+  assert.equal(await page.locator('.stack-form .status-card.success').count(), 0, 'save confirmation uses NotificationCenter instead of inline card')
   assert.equal(current.revisionNo, 2)
   assert.equal(initial.enabled.login, true, 'save must preserve initial selections')
   assert.equal(current.enabled.login, false)
@@ -164,7 +167,7 @@ try {
   const conflictReason = page.getByRole('dialog', { name: '操作原因' }).last()
   await conflictReason.getByRole('button', { name: '确认操作', exact: true }).click()
   await conflictReason.waitFor({ state: 'detached' })
-  await page.locator('.stack-form [role="alert"]').waitFor()
+  await page.locator('.notification-error[role="alert"]').last().waitFor()
   assert.equal(requests.filter(r => r.path === '/admin/recaptcha' && r.method === 'PUT').length, writesBeforeConflict + 1, 'conflict save reaches the API')
   assert.equal(await pressed('login'), true, 'a conflict keeps the editable selection')
   await page.setViewportSize({ width: 390, height: 844 })
