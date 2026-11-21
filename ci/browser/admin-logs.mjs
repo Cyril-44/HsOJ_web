@@ -102,11 +102,33 @@ const operations = Array.from({ length: 53 }, (_, index) => ({
   reason: `Operation reason ${index + 1}`,
   rows: index + 1,
   occurredAt: '2026-10-25T00:00:00Z',
+  restorable: false,
 }))
+const operationCatalog = [
+  { operationId: 'problem_update', method: 'PATCH', path: '/problems/{slug}', family: 'problems' },
+  { operationId: 'permission_batch', method: 'POST', path: '/admin/users/permissions', family: 'admin' },
+  { operationId: 'auth_login', method: 'POST', path: '/auth/login', family: 'account' },
+  { operationId: 'auth_login_failed', method: 'POST', path: '/auth/login', family: 'account' },
+  { operationId: 'profile_update', method: 'PATCH', path: '/personal/profile', family: 'account' },
+  { operationId: 'drive_upload', method: 'POST', path: '/personal/drive/entries', family: 'files' },
+  { operationId: 'drive_other', method: 'POST', path: '/personal/drive/other', family: 'files' },
+  { operationId: 'unmatched_method', method: 'DELETE', path: '/fixture/empty', family: 'other' },
+]
+for (const event of audit) {
+  event.operationId = event.source === 'problem' ? 'problem_update'
+    : event.source === 'permissions' ? 'permission_batch'
+      : event.action === 'login_failure' ? 'auth_login_failed'
+        : event.action === 'login_success' ? 'auth_login'
+          : event.action === 'profile_update' ? 'profile_update'
+            : event.action === 'drive_upload' ? 'drive_upload' : 'drive_other'
+  event.type = event.source ?? 'user'
+  const operation = operationCatalog.find((item) => item.operationId === event.operationId)
+  event.detail = { ...(event.detail ?? {}), method: operation.method, path: event.summary, outcome: 'success' }
+}
 let failAudit = false,
   failOperations = false,
-  conflict = false,
-  rollbackGate
+  settingsRevision = 1,
+  settingsEnabled = Object.fromEntries(operationCatalog.map((item) => [item.operationId, true]))
 const reads = [],
   writes = [],
   errors = []
@@ -130,6 +152,7 @@ try {
     if (path === '/auth/me') data = actor
     else if (path === '/auth/refresh')
       data = { user: actor, accessToken: token }
+    else if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, groups: [], revision: { revisionNo: 1, enabled: {} }, catalog: [] }
     else if (path === '/domains/0')
       data = { id: '0', name: 'HsOJ', kind: 'root' }
     else if (path === '/domains/0/me')
@@ -141,7 +164,17 @@ try {
         denyPermissions: [],
       }
     else if (path === `/users/${actor.id}/profile`) data = actor
-    else if (path === '/admin/logs' || path === '/admin/operations') {
+    else if (path === '/admin/logs/settings') {
+      if (method === 'PUT') {
+        const body = request.postDataJSON()
+        writes.push({ path, body })
+        assert.equal(body.revisionNo, settingsRevision)
+        assert.deepEqual(body.catalog, operationCatalog)
+        settingsRevision++
+        settingsEnabled = { ...body.enabled }
+      }
+      data = { catalog: operationCatalog, enabled: settingsEnabled, revisionNo: settingsRevision }
+    } else if (path === '/admin/logs' || path === '/admin/operations') {
       reads.push({
         ...Object.fromEntries(url.searchParams),
         path,
@@ -156,7 +189,7 @@ try {
           contentType: 'application/json',
           body: JSON.stringify({ error: { code: 'database_error' } }),
         })
-      const groups = url.searchParams.get('groups')?.split(',') ?? []
+      const operationIds = url.searchParams.get('operationIds')?.split(',') ?? []
       const sources = url.searchParams.get('sources')?.split(',') ?? []
       const actions = url.searchParams.get('actions')?.split(',') ?? []
       const actors = url.searchParams.get('actorIds')?.split(',') ?? []
@@ -164,26 +197,11 @@ try {
       const from = url.searchParams.get('from'),
         to = url.searchParams.get('to')
       const items = all.filter((event) => {
-        const eventSources = event.sources ?? [event.source]
-        const accountSecurity =
-          eventSources.some((source) => source === 'auth') ||
-          (event.source === 'user' && !event.action.startsWith('drive_'))
-        const driveOperations =
-          event.source === 'user' && event.action.startsWith('drive_')
         return (
-          ((!groups.length && !sources.length && !actions.length) ||
-            groups.some((group) =>
-              group === 'account_security'
-                ? accountSecurity
-                : group === 'drive_operations'
-                  ? driveOperations
-                  : false,
-            ) ||
-            eventSources.some(
-              (source) =>
-                sources.includes(source) ||
-                actions.includes(`${source}:${event.action}`),
-            )) &&
+          ((!operationIds.length && !sources.length && !actions.length) ||
+            operationIds.includes(event.operationId) ||
+            (event.sources ?? [event.source]).some((source) => sources.includes(source)) ||
+            (event.sources ?? [event.source]).some((source) => actions.includes(`${source}:${event.action}`))) &&
           (!actors.length || actors.includes(event.actorId)) &&
           (!from || new Date(event.occurredAt) >= new Date(from)) &&
           (!to || new Date(event.occurredAt) < new Date(to))
@@ -191,48 +209,14 @@ try {
       })
       const page = Number(url.searchParams.get('page') || 1),
         size = Number(url.searchParams.get('pageSize') || 50)
-      const availableActions = [
-        ...new Map(
-          all.flatMap((event) =>
-            (event.sources ?? [event.source]).map((source) => [
-              `${source}:${event.action}`,
-              { source, action: event.action },
-            ]),
-          ),
-        ).values(),
-      ]
       data = {
         items: items.slice((page - 1) * size, page * size),
         total: items.length,
         availableSources: ['problem', 'permissions', 'blog', 'auth', 'user'],
-        availableActions,
-        availableGroups: ['account_security', 'drive_operations'],
+        availableActions: [],
+        catalog: operationCatalog,
       }
     } else if (path === '/admin/users') data = { items: [actor], total: 1 }
-    else if (path.endsWith('/rollback') && method === 'POST') {
-      const body = request.postDataJSON()
-      assert(body.reason.trim())
-      writes.push({ path, body })
-      if (rollbackGate) await rollbackGate
-      if (conflict)
-        return route.fulfill({
-          status: 409,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            error: {
-              code: 'history_conflict',
-              message: 'Data changed after this operation',
-            },
-          }),
-        })
-      // Model the backend's immutable history: append a new record, keep the old one.
-      operations.unshift({
-        ...operations[0],
-        id: id(999),
-        reason: 'New rollback record',
-      })
-      data = { restored: true }
-    }
     await route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({ data }),
@@ -242,6 +226,17 @@ try {
   page.setDefaultTimeout(12000)
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(`${base}/admin/logs`)
+  const settings = page.locator('.audit-settings')
+  await settings.locator('summary').click()
+  const settingRow = settings.locator('.audit-setting-row').filter({ hasText: 'problem_update' })
+  await settingRow.waitFor()
+  await settingRow.getByRole('checkbox').uncheck()
+  const settingsSave = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/admin/logs/settings' && request.method() === 'PUT')
+  await settings.getByRole('button', { name: '保存', exact: true }).click()
+  await settingsSave
+  assert.equal(writes.at(-1).path, '/admin/logs/settings')
+  assert.deepEqual(writes.at(-1).body, { catalog: operationCatalog, enabled: { ...settingsEnabled }, revisionNo: 1 })
+  assert.equal(settingsEnabled.problem_update, false, 'audit settings update is saved by operation ID')
   const adminNav = page.getByRole('navigation', { name: '管理后台导航' })
   await adminNav.getByRole('link', { name: '日志' }).waitFor()
   assert(
@@ -254,7 +249,7 @@ try {
   )
   const auditTab = page.getByRole('tab', { name: '审计日志', exact: true })
   const operationsTab = page.getByRole('tab', {
-    name: '操作历史与回滚',
+    name: '操作记录',
     exact: true,
   })
   const auditPanel = page.getByRole('tabpanel', {
@@ -262,26 +257,11 @@ try {
     exact: true,
   })
   const operationPanel = page.getByRole('tabpanel', {
-    name: '操作历史与回滚',
+    name: '操作记录',
     exact: true,
   })
-  const toggleLogOption = async (panel, label) => {
-    const menu = page.locator('.log-type-menu:visible')
-    const trigger = panel.locator('.log-type-trigger')
-    if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
-      await menu.waitFor({ state: 'hidden' })
-      await trigger.click()
-      await menu.waitFor()
-    }
-    await page
-      .locator('.log-type-option')
-      .filter({
-        has: page.locator('.log-option-label').filter({ hasText: label }),
-      })
-      .first()
-      .click()
-    await page.keyboard.press('Escape')
-    await menu.waitFor({ state: 'hidden' })
+  const selectOperation = async (operationId) => {
+    await auditPanel.locator('.operation-filter select').selectOption(operationId)
   }
   await auditPanel
     .locator('.log-summary')
@@ -332,36 +312,16 @@ try {
     '未认证用户',
   )
   await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        new URL(response.url()).searchParams.get('groups') ===
-        'account_security',
-    ),
-    toggleLogOption(auditPanel, '账号安全'),
+    page.waitForResponse((response) => new URL(response.url()).searchParams.get('operationIds') === 'auth_login'),
+    selectOperation('auth_login'),
   ])
-  await auditPanel
-    .locator('.log-summary-main')
-    .filter({ hasText: /^Login audit entry\b/ })
-    .waitFor()
-  assert.equal(reads.at(-1).groups, 'account_security')
-  assert.equal(reads.at(-1).sources, undefined)
-  assert.equal(
-    await auditPanel.getByText('User Drive event', { exact: true }).count(),
-    0,
-  )
-  assert.equal(
-    await auditPanel.getByText('User account event', { exact: true }).count(),
-    1,
-  )
-  assert.equal(
-    await auditPanel.getByText('Literal prefix event', { exact: true }).count(),
-    1,
-  )
-  await toggleLogOption(auditPanel, '账号安全')
-  await auditPanel
-    .locator('.log-summary')
-    .filter({ hasText: /^Audit entry 1\b/ })
-    .waitFor()
+  await auditPanel.locator('.log-summary-main').filter({ hasText: /^Login audit entry\b/ }).waitFor()
+  assert.equal(reads.at(-1).operationIds, 'auth_login')
+  assert.equal(await auditPanel.getByText('User Drive event', { exact: true }).count(), 0)
+  assert.equal(await auditPanel.getByText('User account event', { exact: true }).count(), 0)
+  assert.equal(await auditPanel.getByText('Literal prefix event', { exact: true }).count(), 0)
+  await auditPanel.locator('.operation-filter select').selectOption([])
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 1\b/ }).waitFor()
   await auditPanel.getByRole('button', { name: '下一页', exact: true }).click()
   await auditPanel
     .locator('.log-summary')
@@ -390,13 +350,10 @@ try {
     .locator('.log-summary')
     .filter({ hasText: /^Audit entry 53\b/ })
     .waitFor()
-  await toggleLogOption(auditPanel, '权限变更')
-  await auditPanel
-    .locator('.log-summary')
-    .filter({ hasText: /^Audit entry 2\b/ })
-    .waitFor()
+  await selectOperation('permission_batch')
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 2\b/ }).waitFor()
   assert.equal(reads.at(-1).page, 1)
-  assert.equal(reads.at(-1).sources, 'permissions')
+  assert.equal(reads.at(-1).operationIds, 'permission_batch')
   await operationsTab.click()
   await operationPanel
     .getByText('Operation reason 53', { exact: true })
@@ -407,61 +364,8 @@ try {
   await operationPanel
     .getByText('Operation reason 1', { exact: true })
     .waitFor()
-  let releaseRollback
-  rollbackGate = new Promise((resolve) => {
-    releaseRollback = resolve
-  })
-  const rollbackButton = operationPanel
-    .getByRole('button', { name: '回滚此操作', exact: true })
-    .first()
-  await rollbackButton.click()
-  const reasonPanel = page.getByRole('dialog', { name: '操作原因' })
-  await reasonPanel.waitFor()
-  assert.equal(writes.length, 0, 'first activation must only open reason entry')
-  await page.keyboard.press('Escape')
-  await reasonPanel.waitFor({ state: 'hidden' })
-  assert.equal(writes.length, 0, 'Escape must cancel without running the action')
-  await rollbackButton.click()
-  const reasonEntry = page.getByRole('dialog', { name: '操作原因' })
-  await reasonEntry.locator('input').fill('Fixture rollback reason')
-  const rollbackStarted = page.waitForRequest((request) =>
-    request.url().endsWith('/rollback'),
-  )
-  await page.keyboard.press('Enter')
-  await rollbackStarted
-  assert(
-    await operationPanel
-      .getByRole('button', { name: '回滚此操作', exact: true })
-      .first()
-      .isDisabled(),
-  )
-  releaseRollback()
-  await operationPanel
-    .getByText('New rollback record', { exact: true })
-    .waitFor()
-  assert.equal(writes.length, 1)
-  assert(
-    await operationPanel
-      .getByText('Operation reason 1', { exact: true })
-      .isVisible(),
-  )
-  conflict = true
-  await operationPanel
-    .getByRole('button', { name: '回滚此操作', exact: true })
-    .first()
-    .click()
-  await page.getByRole('dialog', { name: '操作原因' }).locator('input').fill('Fixture conflict reason')
-  await page.keyboard.press('Enter')
-  await page
-    .locator('.notification-error')
-    .filter({ hasText: /后续|历史|Data changed/ })
-    .waitFor()
-  assert(
-    await operationPanel
-      .getByText('New rollback record', { exact: true })
-      .isVisible(),
-  )
-  conflict = false
+  assert.equal(await operationPanel.getByRole('button', { name: /回滚/ }).count(), 0, 'operation history has no rollback action')
+  assert.equal(writes.some((write) => write.path.endsWith('/rollback')), false)
   failOperations = true
   await page
     .locator('.admin-toolbar')
@@ -472,17 +376,14 @@ try {
   await operationPanel
     .getByRole('button', { name: '重试', exact: true })
     .click()
-  await operationPanel
-    .getByText('New rollback record', { exact: true })
-    .waitFor()
+  await operationPanel.getByText('Operation reason 1', { exact: true }).waitFor()
   await auditTab.click()
   await page.locator('.log-type-menu:visible').waitFor({ state: 'hidden' })
   await auditPanel.waitFor({ state: 'visible' })
   assert.equal(await operationPanel.isVisible(), false)
-  await toggleLogOption(auditPanel, '权限变更')
-  await toggleLogOption(auditPanel, '博客操作')
+  await auditPanel.locator('.operation-filter select').selectOption('unmatched_method')
   await auditPanel.getByText('暂无数据', { exact: true }).waitFor()
-  await toggleLogOption(auditPanel, '博客操作')
+  await auditPanel.locator('.operation-filter select').selectOption([])
   await auditPanel
     .locator('.log-summary')
     .filter({ hasText: /^Audit entry 1\b/ })
@@ -499,27 +400,14 @@ try {
     .locator('.log-summary')
     .filter({ hasText: /^Audit entry 1\b/ })
     .waitFor()
-  // Select one child, combine date/operator filters, and keep codes untranslated.
+  // Select one operation by its exact method/path catalog id, then combine date/operator filters.
   await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        new URL(response.url()).searchParams.get('actions') ===
-        'problem:UpdateProblem',
-    ),
-    toggleLogOption(auditPanel, 'UpdateProblem'),
+    page.waitForResponse((response) => new URL(response.url()).searchParams.get('operationIds') === 'problem_update'),
+    selectOperation('problem_update'),
   ])
-  await auditPanel
-    .locator('.log-summary')
-    .filter({ hasText: /^Audit entry 1\b/ })
-    .waitFor()
-  assert.equal(reads.at(-1).actions, 'problem:UpdateProblem')
-  assert.equal(
-    await auditPanel
-      .locator('.log-type')
-      .filter({ hasText: 'UpdateProblem' })
-      .count(),
-    14,
-  )
+  await auditPanel.locator('.log-summary').filter({ hasText: /^Audit entry 1\b/ }).waitFor()
+  assert.equal(reads.at(-1).operationIds, 'problem_update')
+  assert(await auditPanel.locator('.log-type').filter({ hasText: 'problem' }).count() > 0)
   await auditPanel.getByPlaceholder('开始日期').fill('2026-10-25')
   await auditPanel.getByPlaceholder('结束日期').fill('2026-10-25')
   await auditPanel.locator('.actor-select').click()
@@ -558,16 +446,14 @@ try {
   await operationPanel
     .getByRole('button', { name: '清除筛选', exact: true })
     .click()
-  await operationPanel
-    .getByText('New rollback record', { exact: true })
-    .waitFor()
+  await operationPanel.getByText('Operation reason 1', { exact: true }).waitFor()
   await auditTab.click()
   await auditTab.focus()
   await page.keyboard.press('ArrowRight')
   await page.waitForFunction(
     () =>
       document.activeElement?.getAttribute('aria-selected') === 'true' &&
-      document.activeElement?.textContent.includes('操作历史'),
+      document.activeElement?.textContent.includes('操作记录'),
   )
   await page.screenshot({ path: '/tmp/hsoj-logs-desktop.png', fullPage: true })
   await page.getByRole('button', { name: '切换明暗主题', exact: true }).click()
@@ -598,7 +484,7 @@ try {
   )
   assert.deepEqual(errors, [])
   console.log(
-    'Compact logs: exclusive tabs; shared table style; preserved filters/pages; loading, empty and retry states; immutable rollback and conflict handling; keyboard, themes, mobile and admin boundary',
+    'Compact logs: exclusive tabs; exact method/path operations filter; preserved pages and actor/time filters; loading, empty and retry states; no rollback action; keyboard, themes, mobile and admin boundary',
   )
 } finally {
   await browser.close()

@@ -1,4 +1,8 @@
-vi.mock('../domain/recaptcha-settings', () => ({ resolveRecaptchaPolicy: vi.fn(async (_path, _method, fallback) => fallback) }))
+vi.mock('../domain/recaptcha-settings', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../domain/recaptcha-settings')>()
+  return { ...actual, resolveRecaptchaPolicy: vi.fn(async () => null) }
+})
 vi.mock('./recaptcha', () => ({ recaptchaHeaders: vi.fn().mockResolvedValue({}) }))
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, AxiosHeaders, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
@@ -214,6 +218,21 @@ describe('懒刷新与跨标签协调', () => {
     expect(refreshCalls).toBe(1)
     // 只发出一次业务请求（无 401 后的重放）。
     expect(calls.filter((c) => c.path === '/submissions')).toHaveLength(1)
+  })
+
+  it('/auth/me skips CAPTCHA policy bootstrap', async () => {
+    const { resolveRecaptchaPolicy } = await import(
+      '../domain/recaptcha-settings'
+    )
+    vi.mocked(resolveRecaptchaPolicy).mockClear()
+    const calls = installAdapter(() => ({
+      status: 200,
+      body: { data: { id: 'user-1' } },
+    }))
+
+    await expect(http.get('/auth/me')).resolves.toMatchObject({ status: 200 })
+    expect(calls.map((call) => call.path)).toEqual(['/auth/me'])
+    expect(resolveRecaptchaPolicy).not.toHaveBeenCalled()
   })
 
   it('过期 access 遇到临时断网不清会话，也不发送失效的业务请求', async () => {

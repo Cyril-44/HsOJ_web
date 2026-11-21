@@ -28,7 +28,8 @@ try {
     if (!pathname.startsWith('/api/')) return route.continue()
     const path = pathname.replace(/^\/api/, '')
     let data = { items: [] }
-    if (path === '/auth/me') data = user
+    if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    else if (path === '/auth/me') data = user
     else if (path === '/auth/refresh') data = { user, accessToken: token }
     else if (path === `/problems/${problem.slug}`) data = problem
     else if (path === `/contests/${contest.id}`) data = contest

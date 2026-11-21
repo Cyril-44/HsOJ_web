@@ -4,8 +4,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { teamApi } from '../features/team/api'
 import type { TeamProfile } from '../features/team/types'
-import { useDomain } from '../shared/domain/useDomain'
-import { useDomainStore } from '../shared/domain/stores/domain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
+import { useTeamStore } from '../shared/domain/stores/team'
 import { roleLabelKey } from '../shared/domain/role-catalog'
 import { getApiErrorMessage } from '../shared/api/http'
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
@@ -14,14 +14,15 @@ import TeamJoin from '../features/social/TeamJoin.vue'
 import AvatarSourceField from '../features/file/AvatarSourceField.vue'
 import AvatarImage from '../features/file/AvatarImage.vue'
 import { isAvatarSourceValid } from '../features/file/avatar-source'
+import TeamProfileHistoryDialog from '../features/team/TeamProfileHistoryDialog.vue'
 
 /**
  * 团队主页：档案（图标/名称/签名/加入策略）、我的角色、快捷入口。
  * 档案编辑（owner/super_admin）走 PATCH /teams/{id}（designed 契约）。
  */
-const { domainId, profile, role } = useDomain()
+const { teamId, profile, teamRole } = useWorkspace()
 const { t } = useI18n()
-const domainStore = useDomainStore()
+const teamStore = useTeamStore()
 
 const isEditing = ref(false)
 const editName = ref('')
@@ -32,22 +33,23 @@ const iconUploading = ref(false)
 const errorMessage = useNotificationMessage('error')
 const actionMessage = useNotificationMessage('success', true)
 const memberCount = ref<number | null>(null)
+const profileHistory = ref<InstanceType<typeof TeamProfileHistoryDialog>>()
 
 const shown = computed<TeamProfile | undefined>(
   () =>
-    (profile.value ?? domainStore.profileOf(domainId.value)) as
+    (profile.value ?? teamStore.profileOf(teamId.value ?? '')) as
       | TeamProfile
       | undefined,
 )
 
 const canEditProfile = computed(
-  () => role.value === 'owner' || role.value === 'super_admin',
+  () => teamRole.value === 'owner' || teamRole.value === 'super_admin',
 )
-watch(domainId, () => { iconUploading.value = false })
+watch(teamId, () => { iconUploading.value = false })
 
 async function loadCount() {
   try {
-    const list = await teamApi.members(domainId.value)
+    const list = await teamApi.members(teamId.value ?? '')
     memberCount.value = list.total
   } catch {
     memberCount.value = null
@@ -71,12 +73,13 @@ async function saveProfile() {
   errorMessage.value = ''
   actionMessage.value = ''
   try {
-    const updated = await teamApi.updateProfile(domainId.value, {
+    const updated = await teamApi.updateProfile(teamId.value ?? '', {
       name: editName.value.trim() || undefined,
       description: editDescription.value.trim(),
       iconUrl: editIconUrl.value.trim(),
+      reason: t('team.reasons.updateProfile'),
     })
-    domainStore.putProfile(updated)
+    teamStore.putProfile(updated)
     isEditing.value = false
     actionMessage.value = 'team.profileSaved'
   } catch (error: unknown) {
@@ -91,22 +94,22 @@ onMounted(loadCount)
 
 <template>
   <section class="page team-home">
-    <h1 class="sr-only">{{ shown?.name ?? domainId }}</h1>
+    <h1 class="sr-only">{{ shown?.name ?? teamId }}</h1>
     <div class="card team-home-card">
       <div class="team-home-head">
         <AvatarImage :source="shown?.iconUrl" :label="shown?.name" class="team-home-icon">
           <span class="team-home-icon team-home-icon--fallback">{{ (shown?.name ?? 'T').slice(0, 1).toUpperCase() }}</span>
         </AvatarImage>
         <div class="team-home-meta">
-          <strong class="team-home-title">{{ shown?.name ?? domainId }}</strong>
+          <strong class="team-home-title">{{ shown?.name ?? teamId }}</strong>
           <p class="team-home-facts">
-            <span class="mono team-home-uuid">{{ domainId }}</span>
+            <span class="mono team-home-uuid">{{ teamId }}</span>
             <span
               v-if="memberCount !== null"
               class="muted"
             >· {{ $t('team.memberCount', { n: memberCount }) }}</span>
             <span class="muted">· {{ $t('team.joinType') }}: {{ $t(shown?.joinType==='open' ? 'social.openJoin' : shown?.joinType==='invite' ? 'social.requestJoin' : 'social.closedJoin') }}</span>
-            <span class="muted">· {{ $t(roleLabelKey(role)) }}</span>
+            <span class="muted">· {{ $t(roleLabelKey(teamRole)) }}</span>
           </p>
         </div>
         <button
@@ -116,6 +119,14 @@ onMounted(loadCount)
           @click="beginEdit"
         >
           {{ $t('team.editProfile') }}
+        </button>
+        <button
+          v-if="canEditProfile && !isEditing"
+          class="secondary"
+          type="button"
+          @click="profileHistory?.show()"
+        >
+          {{ $t('contentHistory.title') }}
         </button>
       </div>
 
@@ -153,7 +164,7 @@ onMounted(loadCount)
         </div>
         <div class="team-icon-source">
           <span>{{ $t('team.iconUrl') }}</span>
-          <AvatarSourceField :key="domainId" v-model="editIconUrl" :input-label="$t('team.iconUrl')" :disabled="isSaving" @uploading="iconUploading = $event" />
+          <AvatarSourceField :key="teamId" v-model="editIconUrl" :input-label="$t('team.iconUrl')" :disabled="isSaving" @uploading="iconUploading = $event" />
         </div>
         <div class="button-row">
           <button
@@ -173,6 +184,12 @@ onMounted(loadCount)
         </div>
       </form>
     </div>
+    <TeamProfileHistoryDialog
+      ref="profileHistory"
+      :team-id="teamId ?? ''"
+      :can-restore="canEditProfile"
+      @restored="teamStore.putProfile($event)"
+    />
 
     <TeamJoin />
   </section>

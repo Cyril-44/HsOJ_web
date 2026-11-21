@@ -71,37 +71,28 @@ onBeforeUnmount(() => {
           :now="Date.now()"
         />
         <form @submit.prevent="accept">
-          <label>{{ t('contest.access.password')
-          }}<input
-            v-model="password"
-            type="password"
-            autocomplete="off"
-            required
-            maxlength="72"
-            :disabled="busy"
-          ></label>
+          <label
+            >{{ t('contest.access.password')
+            }}<input
+              v-model="password"
+              type="password"
+              autocomplete="off"
+              required
+              maxlength="72"
+              :disabled="busy"
+          /></label>
           <p class="muted">
             {{ t('contest.access.acceptHint') }}
           </p>
-          <button
-            class="primary"
-            :disabled="busy || !password"
-          >
+          <button class="primary" :disabled="busy || !password">
             {{ t(busy ? 'common.loading' : 'contest.access.accept') }}
           </button>
         </form>
       </template>
-      <p
-        v-if="error"
-        role="alert"
-      >
+      <p v-if="error" role="alert">
         {{ error }}
       </p>
-      <button
-        v-if="!preview && !loading"
-        class="secondary"
-        @click="load"
-      >
+      <button v-if="!preview && !loading" class="secondary" @click="load">
         {{ t('common.retry') }}
       </button>
     </div>

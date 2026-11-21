@@ -10,7 +10,7 @@ import { getApiErrorMessage } from '../../../shared/api/http'
 import PaginationBar from '../../../shared/components/PaginationBar.vue'
 
 export type GrantSubjectOption = { id: string; label: string }
-const props = defineProps<{ kind: 'user' | 'domain' }>()
+const props = defineProps<{ kind: 'user' | 'team' }>()
 const model = defineModel<GrantSubjectOption[]>({ required: true })
 const emit = defineEmits<{ resolved: [items: GrantSubjectOption[]] }>()
 const { t } = useI18n()
@@ -48,7 +48,7 @@ async function load(target = 1) {
       pageSize,
     }
     let result: { items: GrantSubjectOption[]; total: number }
-    if (props.kind === 'domain') {
+    if (props.kind === 'team') {
       const response = await teamApi.list(params)
       result = {
         items: response.items.map((item) => ({
@@ -116,7 +116,8 @@ function toggle(item: GrantSubjectOption) {
 }
 function outside(event: MouseEvent) {
   // A page click can replace its own loading/result DOM before bubbling here.
-  if (root.value && !event.composedPath().includes(root.value)) open.value = false
+  if (root.value && !event.composedPath().includes(root.value))
+    open.value = false
 }
 // Close after the target's click; collapsing on mousedown moves the form
 // before mouseup and can swallow checkbox/button clicks below the results.
@@ -134,15 +135,8 @@ onBeforeUnmount(() => {
     @keydown.esc.stop.prevent="open = false"
   >
     <div class="subject-search">
-      <svg
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <circle
-          cx="10.5"
-          cy="10.5"
-          r="6.5"
-        />
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="10.5" cy="10.5" r="6.5" />
         <path d="m16 16 4 4" />
       </svg>
       <input
@@ -154,12 +148,9 @@ onBeforeUnmount(() => {
         :aria-controls="resultsId"
         @focus="show"
         @keydown.enter.prevent
-      >
+      />
     </div>
-    <div
-      v-if="model.length"
-      class="subject-chips"
-    >
+    <div v-if="model.length" class="subject-chips">
       <button
         v-for="item in model"
         :key="item.id"
@@ -176,23 +167,13 @@ onBeforeUnmount(() => {
       class="subject-results"
       :aria-busy="loading"
     >
-      <p
-        v-if="error"
-        role="alert"
-      >
+      <p v-if="error" role="alert">
         {{ error }}
-        <button
-          type="button"
-          class="small-button"
-          @click="load(page)"
-        >
+        <button type="button" class="small-button" @click="load(page)">
           {{ t('common.retry') }}
         </button>
       </p>
-      <p
-        v-else-if="loading"
-        class="muted"
-      >
+      <p v-else-if="loading" class="muted">
         {{ t('common.loading') }}
       </p>
       <template v-else>
@@ -207,20 +188,14 @@ onBeforeUnmount(() => {
               type="checkbox"
               :checked="selected.has(item.id)"
               @change="toggle(item)"
-            >
-            <span
-              class="subject-avatar"
-              aria-hidden="true"
-            >{{
+            />
+            <span class="subject-avatar" aria-hidden="true">{{
               item.label.slice(0, 1)
             }}</span>
             <span class="subject-name">{{ item.label }}</span>
             <span class="mono muted">{{ item.id.slice(0, 8) }}</span>
           </label>
-          <p
-            v-if="!items.length"
-            class="muted"
-          >
+          <p v-if="!items.length" class="muted">
             {{ t('problemAccess.noMatches') }}
           </p>
         </div>

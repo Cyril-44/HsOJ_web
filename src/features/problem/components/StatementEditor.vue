@@ -18,6 +18,11 @@ import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 import StatementPdfEditor from './StatementPdfEditor.vue'
 import StatementSample from './StatementSample.vue'
 import StatementRenderer from './StatementRenderer.vue'
+import type { AttachmentScope } from '../../../shared/files/attachment-scope'
+const props = defineProps<{ slug?: string }>()
+const attachmentScope = computed<AttachmentScope | undefined>(() =>
+  props.slug ? { slug: props.slug, editor: true } : undefined,
+)
 const model = defineModel<BranchDraft>({ required: true })
 const { t } = useI18n()
 const current = computed(() => activeDraft(model.value))
@@ -351,17 +356,29 @@ onBeforeUnmount(() => {
     <StatementRenderer
       v-if="preview"
       :content="{ ...current, statementMode: model.mode }"
+      :attachment-scope="attachmentScope"
     />
     <template v-else>
       <template v-if="model.mode === 'standard' || model.mode === 'markdown'">
         <label>{{ $t('problem.statement') }}</label
-        ><MarkdownEditor v-model="current.statement" />
+        ><MarkdownEditor
+          v-model="current.statement"
+          :attachment-scope="attachmentScope"
+        />
       </template>
       <template v-if="model.mode === 'standard'">
         <label>{{ $t('problem.input') }}</label
-        ><MarkdownEditor v-model="current.inputSpec" height="220px" />
+        ><MarkdownEditor
+          v-model="current.inputSpec"
+          height="220px"
+          :attachment-scope="attachmentScope"
+        />
         <label>{{ $t('problem.output') }}</label
-        ><MarkdownEditor v-model="current.outputSpec" height="220px" />
+        ><MarkdownEditor
+          v-model="current.outputSpec"
+          height="220px"
+          :attachment-scope="attachmentScope"
+        />
         <h3>{{ $t('statement.samples') }}</h3>
         <p class="muted">
           {{ $t('statement.samplesNote') }}
@@ -421,7 +438,11 @@ onBeforeUnmount(() => {
                   {{ $t('statement.removeConfirm') }}
                 </NPopconfirm>
               </div>
-              <StatementSample :sample="sample" editing />
+              <StatementSample
+                :sample="sample"
+                editing
+                :attachment-scope="attachmentScope"
+              />
             </div>
           </section>
         </TransitionGroup>
@@ -432,11 +453,16 @@ onBeforeUnmount(() => {
           {{ $t('statement.addSample') }}
         </button>
         <label>{{ $t('statement.constraints') }}</label
-        ><MarkdownEditor v-model="current.constraints" height="220px" />
+        ><MarkdownEditor
+          v-model="current.constraints"
+          height="220px"
+          :attachment-scope="attachmentScope"
+        />
       </template>
       <StatementPdfEditor
         v-else-if="model.mode === 'pdf'"
         v-model="current.pdfFileId"
+        :attachment-scope="attachmentScope"
       />
       <template v-else-if="model.mode === 'custom'">
         <div v-if="!current.sections?.length" class="empty-sections">
@@ -543,12 +569,19 @@ onBeforeUnmount(() => {
               <MarkdownEditor
                 v-if="section.type === 'markdown'"
                 v-model="section.markdown"
+                :attachment-scope="attachmentScope"
               />
               <StatementPdfEditor
                 v-else-if="section.type === 'pdf'"
                 v-model="section.pdfFileId"
+                :attachment-scope="attachmentScope"
               />
-              <StatementSample v-else :sample="section.sample" editing />
+              <StatementSample
+                v-else
+                :sample="section.sample"
+                editing
+                :attachment-scope="attachmentScope"
+              />
             </div>
           </section>
         </TransitionGroup>

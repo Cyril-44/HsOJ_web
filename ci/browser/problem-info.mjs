@@ -20,7 +20,7 @@ try {
     const path = url.pathname.slice(4)
     let data = { items: [] }
     if (path === '/auth/me') data = actor
-    else if (path === '/security/recaptcha-policy') data = { revision: { revisionNo: 1, enabled: { fixture: false } }, catalog: [{ id: 'fixture', group: 'read', action: 'read', version: 3, methods: ['GET', 'POST'], pattern: '^/.*$', defaultEnabled: false }], groups: ['read'], deploymentEnabled: false }
+    else if (path === '/auth/recaptcha-policy') data = { revision: { revisionNo: 1, enabled: { fixture: false } }, catalog: [{ operationId: 'fixture', family: 'read', method: 'GET', path: '/problems/{slug}', captcha: { version: 3, action: 'read', defaultEnabled: false, availability: 'enabled' } }], groups: ['read'], deploymentEnabled: false }
     else if (path === '/auth/refresh') data = { user: actor, accessToken: token }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: actor.id, role: 'member', allowPermissions: ['discussion.create'], denyPermissions: [] }

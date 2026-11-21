@@ -2,9 +2,9 @@ import type { Directive, DirectiveBinding } from 'vue'
 import router from '../../app/router'
 import { useAuthStore } from '../../features/auth/stores/auth'
 import { i18n } from '../i18n'
-import { checkPermissions, type PermissionOverrides } from './permission'
-import { useDomainStore } from './stores/domain'
-import { GLOBAL_DOMAIN_ID, type PermissionCode } from './types'
+import { checkPermissions, mergePermissionOverrides, type PermissionOverrides } from './permission'
+import { useTeamStore } from './stores/team'
+import type { PermissionRole, PermissionCode } from './types'
 
 const DISPLAY_NONE = 'v-permission-hidden'
 
@@ -18,28 +18,26 @@ function evaluate(binding: DirectiveBinding<unknown>): boolean {
   const codes = toCodes(binding.value)
   if (codes.length === 0) return true
   const auth = useAuthStore()
-  const domainStore = useDomainStore()
+  const teamStore = useTeamStore()
 
   // 指令运行在路由组件树内，直接读当前路由判断域作用域。
   const current = router.currentRoute.value
-  const teamUuid = current.params.teamUuid
-  const kind =
-    typeof teamUuid === 'string' && teamUuid.length > 0
-      ? 'team'
-      : ((current.meta.domainKind as string | undefined) ?? 'global')
-
-  let role: Parameters<typeof checkPermissions>[1] = 'guest'
+  const teamId = current.params.teamUuid
+  let role: PermissionRole = 'guest'
   let overrides: PermissionOverrides = {}
-  {
-    const domainId =
-      kind === 'team' && typeof teamUuid === 'string'
-        ? teamUuid
-        : GLOBAL_DOMAIN_ID
-    const membership = domainStore.membershipOf(domainId, auth.user?.id)
+  if (typeof teamId === 'string' && teamId.length > 0) {
+    const membership = teamStore.membershipOf(teamId, auth.user?.id)
     role = membership?.role ?? 'guest'
+    overrides = mergePermissionOverrides(
+      { allow: auth.user?.allowPermissions, deny: auth.user?.denyPermissions },
+      { allow: membership?.allowPermissions, deny: membership?.denyPermissions },
+    )
+  } else {
+    const siteRole = auth.user?.role
+    role = siteRole === 'admin' ? 'super_admin' : siteRole === 'moderator' ? 'admin' : (auth.isAuthenticated ? 'member' : 'guest')
     overrides = {
-      allow: membership?.allowPermissions,
-      deny: membership?.denyPermissions,
+      allow: auth.user?.siteAllowPermissions,
+      deny: auth.user?.siteDenyPermissions,
     }
   }
 

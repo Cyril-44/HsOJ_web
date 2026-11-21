@@ -14,9 +14,11 @@ import time
 
 class API(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
+    seen_paths = []
 
     def do_POST(self):
-        if self.path == '/files/upload':
+        API.seen_paths.append(self.path)
+        if self.headers.get('X-Test-Auth') == '1':
             body = b'{"error":{"code":"unauthorized"}}'
             self.send_response(401)
             self.send_header('Content-Type', 'application/json')
@@ -26,9 +28,13 @@ class API(BaseHTTPRequestHandler):
             self.wfile.write(body)
             self.close_connection = True
             return
+        if self.path == '/problems/fixture/files/import':
+            # The fixture config lowers the general API read timeout so this
+            # succeeds only when the extended upload location matches.
+            time.sleep(.15)
         size = int(self.headers['Content-Length'])
         assert len(self.rfile.read(size)) == size
-        body = json.dumps({'data': {'size': size}}).encode()
+        body = json.dumps({'data': {'path': self.path, 'size': size}}).encode()
         self.send_response(201)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
@@ -57,6 +63,7 @@ def main():
         site = site.replace('listen [::]:81;', '')
         site = site.replace('root /srv/HsOJ;', f'root {root};')
         site = site.replace('127.0.0.1:8080', f'127.0.0.1:{backend.server_port}')
+        site = site.replace('proxy_read_timeout 3600s;', 'proxy_read_timeout 50ms;')
         config = root / 'nginx.conf'
         config.write_text(f'''pid {root}/nginx.pid;
 error_log {root}/error.log;
@@ -71,7 +78,10 @@ scgi_temp_path {root}/scgi;
 {site}
 }}
 ''')
-        subprocess.run([nginx, '-p', str(root), '-c', str(config), '-t'], check=True, capture_output=True)
+        try:
+            subprocess.run([nginx, '-p', str(root), '-c', str(config), '-t'], check=True, capture_output=True)
+        except subprocess.CalledProcessError as error:
+            raise RuntimeError(error.stderr.decode(errors='replace')) from error
         process = subprocess.Popen([nginx, '-p', str(root), '-c', str(config), '-g', 'daemon off;'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         try:
             for _ in range(100):
@@ -83,15 +93,31 @@ scgi_temp_path {root}/scgi;
             else:
                 raise RuntimeError('Temporary proxy did not start')
             conn = HTTPConnection('127.0.0.1', port, timeout=10)
-            conn.request('POST', '/api/problems/fixture/files', body=b'x' * (2 << 20))
-            response = conn.getresponse()
-            assert response.status == 201
-            assert json.loads(response.read())['data']['size'] == 2 << 20
+            upload_paths = [
+                '/api/personal/files',
+                '/api/personal/files/upload',
+                '/api/personal/files/import',
+                '/api/problems/fixture/files',
+                '/api/problems/fixture/files/import',
+                '/api/problems/fixture/attachments',
+                '/api/contests/contest-1/problems/A/attachments',
+                '/api/personal/drive/entries',
+                '/api/submissions/temporary/files',
+            ]
+            for path in upload_paths:
+                body = b'x' * (2 << 20) if path.endswith('/upload') else b'fixture'
+                conn.request('POST', path, body=body)
+                response = conn.getresponse()
+                assert response.status == 201, (path, response.status)
+                result = json.loads(response.read())['data']
+                assert result['path'] == path.removeprefix('/api')
+                assert result['size'] == len(body)
             conn.close()
 
             # With request buffering disabled, auth is checked before file bytes.
             conn = HTTPConnection('127.0.0.1', port, timeout=10)
-            conn.putrequest('POST', '/api/files/upload')
+            conn.putrequest('POST', '/api/personal/files/upload')
+            conn.putheader('X-Test-Auth', '1')
             conn.putheader('Content-Length', str(2 << 20))
             conn.endheaders()
             response = conn.getresponse()
@@ -101,7 +127,7 @@ scgi_temp_path {root}/scgi;
 
             # Exercise a proxy-generated 413 without sending a huge body.
             conn = HTTPConnection('127.0.0.1', port, timeout=10)
-            conn.putrequest('POST', '/api/files/upload')
+            conn.putrequest('POST', '/api/personal/files/upload')
             conn.putheader('Content-Length', str((204 << 20) + 1))
             conn.endheaders()
             response = conn.getresponse()
@@ -113,12 +139,13 @@ scgi_temp_path {root}/scgi;
             backend.shutdown()
             backend.server_close()
             conn = HTTPConnection('127.0.0.1', port, timeout=10)
-            conn.request('POST', '/api/files/upload', body=b'fixture')
+            conn.request('POST', '/api/personal/files/upload', body=b'fixture')
             response = conn.getresponse()
             assert response.status == 503
             assert json.loads(response.read())['error']['code'] == 'service_unavailable'
             conn.close()
-            print('Proxy: 2 MiB upload forwarded; oversize and unavailable API return JSON')
+            assert set(upload_paths) <= {f'/api{path}' for path in API.seen_paths}
+            print('Proxy: long upload routes forwarded; oversize and unavailable API return JSON')
         finally:
             process.terminate()
             try:

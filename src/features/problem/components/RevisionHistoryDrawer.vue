@@ -3,16 +3,22 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../api'
 import type {
+  LocalizedContent,
   ProblemEditorSnapshot,
-  ProblemHistoryDetail,
-  ProblemRevision,
+  ProblemHistorySection,
+  SectionRevision,
 } from '../types'
-import StatementRenderer from './StatementRenderer.vue'
-import TestdataScoreSummary from './TestdataScoreSummary.vue'
 import HistoryRestoreAction from './HistoryRestoreAction.vue'
 import IconButton from '../../../shared/components/IconButton.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
+import StatementRenderer from './StatementRenderer.vue'
 
+const sections: ProblemHistorySection[] = [
+  'statement',
+  'config',
+  'testdata',
+  'acl',
+]
 const props = defineProps<{
   open: boolean
   problem: ProblemEditorSnapshot | null
@@ -21,44 +27,66 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   close: []
-  restore: [revision: ProblemRevision, reason: string]
+  restore: [
+    section: ProblemHistorySection,
+    revision: SectionRevision,
+    reason: string,
+  ]
 }>()
 const { t } = useI18n()
 const dialog = ref<HTMLDialogElement>()
-const items = ref<ProblemRevision[]>([])
-const detail = ref<ProblemHistoryDetail>()
+const section = ref<ProblemHistorySection>('statement')
+const pages = ref<Record<ProblemHistorySection, number>>({
+  statement: 1,
+  config: 1,
+  testdata: 1,
+  acl: 1,
+})
+const totals = ref<Record<ProblemHistorySection, number>>({
+  statement: 0,
+  config: 0,
+  testdata: 0,
+  acl: 0,
+})
+const items = ref<SectionRevision[]>([])
+const detail = ref<SectionRevision>()
 const selectedId = ref('')
-const page = ref(1),
-  total = ref(0)
-const loading = ref(false),
-  error = ref('')
-const tab = ref<'statement' | 'config' | 'testdata'>('statement')
-const branch = ref('')
-let generation = 0,
-  inspection = 0
-const selectedContent = computed(
+const loading = ref(false)
+const error = ref('')
+let generation = 0
+let inspection = 0
+const page = computed(() => pages.value[section.value])
+const total = computed(() => totals.value[section.value])
+const sectionLabel = (value: ProblemHistorySection) => {
+  if (value === 'statement') return t('problem.statement')
+  if (value === 'config') return t('problemEditor.editorTabs.config')
+  if (value === 'testdata') return t('problemEditor.editorTabs.testdata')
+  return t('problemEditor.editorTabs.grants')
+}
+const branches = computed(() =>
+  Array.isArray(detail.value?.data.branches)
+    ? (detail.value.data.branches as LocalizedContent[])
+    : [],
+)
+const selectedBranch = ref('')
+const branchContent = computed(
   () =>
-    detail.value?.revision.branches.find(
-      (item) => item.branch === branch.value,
-    ) ?? detail.value?.revision.branches[0],
+    branches.value.find((item) => item.branch === selectedBranch.value) ??
+    branches.value[0],
 )
-const scores = computed(() =>
-  (detail.value?.testdata?.groups ?? []).map((group) => ({
-    name: group.name,
-    score: group.score ?? 0,
-    scoringType: group.scoringType ?? 'sum',
-    caseCount: group.cases?.length ?? 0,
-    dependencyGroupNames: group.dependencyGroupNames,
-  })),
-)
+
 async function inspect(id: string) {
   const request = ++inspection
   selectedId.value = id
   try {
-    const value = await problemApi.historyDetail(props.slug, id)
+    const value = await problemApi.sectionHistoryDetail(
+      props.slug,
+      section.value,
+      id,
+    )
     if (request !== inspection || !props.open) return
     detail.value = value
-    branch.value = value.revision.branches[0]?.branch ?? ''
+    selectedBranch.value = branches.value[0]?.branch ?? ''
   } catch (cause) {
     if (request === inspection) error.value = getApiErrorMessage(cause)
   }
@@ -68,31 +96,44 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const result = await problemApi.history(props.slug, {
+    const result = await problemApi.sectionHistory(props.slug, section.value, {
       page: page.value,
       pageSize: 20,
     })
     if (request !== generation || !props.open) return
     items.value = result.items
-    total.value = result.total
-    if (result.items.length)
-      await inspect(
-        result.items.some((item) => item.id === selectedId.value)
-          ? selectedId.value
-          : result.items[0].id,
-      )
-    else detail.value = undefined
+    totals.value[section.value] = result.total
+    const current = result.items.find((item) => item.id === selectedId.value)
+    if (current) await inspect(current.id)
+    else if (result.items[0]) await inspect(result.items[0].id)
+    else {
+      selectedId.value = ''
+      detail.value = undefined
+    }
   } catch (cause) {
     if (request === generation) error.value = getApiErrorMessage(cause)
   } finally {
     if (request === generation) loading.value = false
   }
 }
+function selectSection(value: ProblemHistorySection) {
+  if (section.value === value) return
+  inspection++
+  items.value = []
+  section.value = value
+  selectedId.value = ''
+  detail.value = undefined
+  void load()
+}
+function turn(delta: number) {
+  pages.value[section.value] += delta
+  void load()
+}
 watch(
   [() => props.open, () => props.slug],
   async ([open]) => {
     if (open) {
-      page.value = 1
+      pages.value = { statement: 1, config: 1, testdata: 1, acl: 1 }
       await nextTick()
       if (!dialog.value?.open) dialog.value?.showModal()
       void load()
@@ -105,15 +146,11 @@ watch(
   { immediate: true },
 )
 watch(
-  () => props.problem?.currentRevisionId,
+  () => props.problem?.sectionVersions?.[section.value],
   () => {
     if (props.open) void load()
   },
 )
-function turn(delta: number) {
-  page.value += delta
-  void load()
-}
 </script>
 
 <template>
@@ -130,42 +167,27 @@ function turn(delta: number) {
   >
     <header class="history-header">
       <h2>{{ t('problemEditor.historyToggle') }}</h2>
-      <div class="history-actions">
-        <HistoryRestoreAction
-          v-if="detail"
-          :key="`${slug}:${detail.revision.id}`"
-          :revision="detail.revision.revisionNo"
-          :disabled="
-            loading || detail.revision.id !== selectedId || Boolean(restoringId)
-          "
-          :auto-reason="`恢复题目修订 #${detail.revision.revisionNo}`"
-          @run="emit('restore', detail!.revision, $event)"
-        /><IconButton @click="emit('close')" />
-      </div>
+      <IconButton @click="emit('close')" />
     </header>
-    <p
-      v-if="error"
-      role="alert"
-    >
-      {{ error }}
+    <nav class="history-tabs" role="tablist" aria-label="修订区段">
       <button
+        v-for="item in sections"
+        :key="item"
         type="button"
-        @click="load"
+        role="tab"
+        :aria-selected="section === item"
+        @click="selectSection(item)"
       >
-        {{ t('common.retry') }}
+        {{ sectionLabel(item) }}
       </button>
+    </nav>
+    <p v-if="error" role="alert">
+      {{ error }}
+      <button type="button" @click="load">{{ t('common.retry') }}</button>
     </p>
-    <p
-      v-if="loading"
-      role="status"
-    >
-      {{ t('common.loading') }}
-    </p>
+    <p v-if="loading" role="status">{{ t('common.loading') }}</p>
     <div class="history-columns">
-      <nav
-        aria-label="修订列表"
-        class="history-list"
-      >
+      <nav aria-label="修订列表" class="history-list">
         <button
           v-for="item in items"
           :key="item.id"
@@ -173,94 +195,66 @@ function turn(delta: number) {
           :class="{ active: item.id === selectedId }"
           @click="inspect(item.id)"
         >
-          <strong>#{{ item.revisionNo }} · {{ item.action }}</strong><span>{{ item.reason }}</span><small>{{ new Date(item.createdAt).toLocaleString() }}</small>
+          <strong>#{{ item.version }}</strong
+          ><span>{{ item.reason }}</span
+          ><small>{{ new Date(item.createdAt).toLocaleString() }}</small>
         </button>
         <div class="history-pages">
           <IconButton
             icon="previous"
             :disabled="page <= 1 || loading"
             @click="turn(-1)"
-          /><span>{{ page }} / {{ Math.max(1, Math.ceil(total / 20)) }}</span><IconButton
+          /><span>{{ page }} / {{ Math.max(1, Math.ceil(total / 20)) }}</span
+          ><IconButton
             icon="next"
             :disabled="page * 20 >= total || loading"
             @click="turn(1)"
           />
         </div>
       </nav>
-      <section
-        v-if="detail"
-        class="history-preview"
-      >
-        <div
-          class="history-tabs"
-          role="tablist"
-        >
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="tab === 'statement'"
-            @click="tab = 'statement'"
-          >
-            {{ t('problem.statement') }}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="tab === 'config'"
-            @click="tab = 'config'"
-          >
-            {{ t('problemEditor.editorTabs.config') }}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="tab === 'testdata'"
-            @click="tab = 'testdata'"
-          >
-            {{ t('problemEditor.editorTabs.testdata') }}
-          </button>
-        </div>
+      <section v-if="detail" class="history-preview">
+        <header class="history-actions">
+          <strong>{{ sectionLabel(section) }} #{{ detail.version }}</strong>
+          <HistoryRestoreAction
+            :key="`${section}:${detail.id}`"
+            :revision="detail.version"
+            :disabled="
+              loading || detail.id !== selectedId || Boolean(restoringId)
+            "
+            :auto-reason="`恢复${sectionLabel(section)}修订 #${detail.version}`"
+            @run="emit('restore', section, detail!, $event)"
+          />
+        </header>
         <div class="history-preview-body">
-          <template v-if="tab === 'statement'">
+          <template v-if="section === 'statement'">
             <select
-              v-if="detail.revision.branches.length > 1"
-              v-model="branch"
+              v-if="branches.length > 1"
+              v-model="selectedBranch"
+              aria-label="题面分支"
             >
               <option
-                v-for="item in detail.revision.branches"
+                v-for="item in branches"
                 :key="item.branch"
                 :value="item.branch"
               >
-                {{ item.branch }} · {{ item.title }}
+                {{ item.branch }}
               </option>
             </select>
             <StatementRenderer
-              v-if="selectedContent"
-              :content="selectedContent"
+              v-if="branchContent"
+              :content="branchContent"
+              :attachment-scope="{ slug, editor: true }"
             />
+            <pre v-else>{{ JSON.stringify(detail.data, null, 2) }}</pre>
           </template>
-          <dl v-else-if="tab === 'config'">
-            <dt>{{ t('problemEditor.fields.type') }}</dt>
-            <dd>{{ detail.revision.typeCode }}</dd>
-            <dt>{{ t('problemEditor.fields.timeLimit') }}</dt>
-            <dd>{{ detail.revision.timeLimitMs }} ms</dd>
-            <dt>{{ t('problemEditor.fields.memoryLimit') }}</dt>
-            <dd>{{ detail.revision.memoryLimitKb }} KiB</dd>
-            <dt>{{ t('problemEditor.fields.tags') }}</dt>
-            <dd>{{ detail.tags.join(' · ') }}</dd>
-            <dt>{{ t('problemEditor.fields.languages') }}</dt>
-            <dd>
-              {{
-                detail.languages
-                  .map((item) => `${item.language} ${item.version}`)
-                  .join(' · ')
-              }}
-            </dd>
-          </dl>
-          <TestdataScoreSummary
-            v-else
-            :groups="scores"
-          />
+          <template v-else-if="section === 'testdata'">
+            <p>Testdata revision: {{ detail.data.testdataRevisionId }}</p>
+            <p>File manifest: {{ detail.data.fileManifestId }}</p>
+            <pre>{{
+              JSON.stringify(detail.data.draft ?? detail.data, null, 2)
+            }}</pre>
+          </template>
+          <pre v-else>{{ JSON.stringify(detail.data, null, 2) }}</pre>
         </div>
       </section>
     </div>
@@ -269,139 +263,97 @@ function turn(delta: number) {
 
 <style scoped>
 .revision-drawer {
-  position: fixed;
-  inset: 0 0 0 auto;
-  width: min(1100px, 96vw);
-  height: 100dvh;
-  max-height: 100dvh;
-  max-width: 100vw;
-  margin: 0;
-  padding: 20px;
-  border: 0;
-  background: var(--surface);
+  width: min(1000px, calc(100vw - 2rem));
+  max-height: min(85vh, 900px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem;
   color: var(--text);
-  box-shadow: -8px 0 30px #0004;
-  overflow: hidden;
-}
-.revision-drawer[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  background: var(--surface);
 }
 .revision-drawer::backdrop {
-  background: #0009;
+  background: rgb(0 0 0 / 45%);
 }
 .history-header,
-.history-pages,
-.history-tabs {
+.history-actions,
+.history-pages {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-}
-.history-columns {
-  display: grid;
-  grid-template-columns: minmax(200px, 27%) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  flex: 1;
-  min-height: 0;
-  gap: 20px;
-}
-.history-header,
-.revision-drawer > p {
-  flex-shrink: 0;
-}
-.history-list,
-.history-preview-body {
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-}
-.history-preview {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-.history-preview-body {
-  flex: 1;
-  padding-top: 14px;
-}
-.history-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.history-header h2 {
-  margin: 0;
-  font-size: 1.1rem;
-}
-.history-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.history-list > button {
-  display: grid;
-  flex-shrink: 0;
-  overflow-wrap: anywhere;
-  text-align: left;
-  gap: 4px;
-  padding: 10px;
-  border: 0;
-  background: transparent;
-}
-.history-list > button.active {
-  background: var(--primary-soft);
-  color: var(--primary);
-}
-.history-list > button {
-  transition:
-    background-color 140ms,
-    box-shadow 140ms;
-}
-.history-list > button:focus-visible {
-  background: var(--primary-soft);
-  box-shadow: inset 3px 0 var(--primary);
-}
-.history-list > button:not(.active):hover:not(:focus-visible) {
-  background: var(--primary-soft-hover);
-}
-.history-list small {
-  opacity: 0.65;
-}
-.history-pages {
-  position: sticky;
-  bottom: 0;
-  flex-shrink: 0;
-  margin-top: auto;
-  padding: 8px 0;
-  background: var(--surface);
+  gap: 0.75rem;
 }
 .history-tabs {
-  flex: none;
-  justify-content: start;
+  display: flex;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
   border-bottom: 1px solid var(--border);
 }
 .history-tabs button {
   border: 0;
-  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  padding: 0.65rem 0.8rem;
+  color: inherit;
   background: transparent;
-  padding: 10px 14px;
-  color: var(--muted);
-  border-bottom: 3px solid transparent;
+  cursor: pointer;
 }
 .history-tabs button[aria-selected='true'] {
+  border-color: var(--primary);
   color: var(--primary);
-  border-bottom-color: var(--primary);
 }
-@media (max-width: 700px) {
+.history-columns {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.6fr);
+  gap: 1rem;
+  min-height: 420px;
+}
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  overflow: auto;
+}
+.history-list > button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  text-align: left;
+  padding: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.history-list > button.active {
+  border-color: var(--primary);
+  background: var(--surface-muted);
+}
+.history-list small {
+  opacity: 0.7;
+}
+.history-pages {
+  margin-top: auto;
+  padding-top: 0.5rem;
+}
+.history-preview {
+  min-width: 0;
+  overflow: auto;
+}
+.history-preview-body {
+  max-height: 65vh;
+  overflow: auto;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0.75rem;
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+@media (max-width: 650px) {
   .history-columns {
     grid-template-columns: 1fr;
-    grid-template-rows: minmax(0, 30%) minmax(0, 1fr);
   }
 }
 </style>

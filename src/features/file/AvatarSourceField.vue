@@ -107,7 +107,7 @@ async function chooseFile() {
     )
       return
     if (!result?.id) throw new Error(t('profileImage.uploadFailed'))
-    uploadDraft.value = `/files/${result.id}/raw`
+    uploadDraft.value = `/assets/${result.id}`
     updateValue(uploadDraft.value)
   } catch (cause) {
     error.value =

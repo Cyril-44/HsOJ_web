@@ -4,6 +4,7 @@ vi.mock('./useRecaptcha', () => ({
   isRecaptchaV3Configured: () => true,
 }))
 import {
+  isFixedRecaptchaExempt,
   loadRecaptchaSettings,
   recaptchaSettings,
   resolveRecaptchaPolicy,
@@ -12,7 +13,6 @@ import {
 } from './recaptcha-settings'
 const fixture = (): RecaptchaSettings => ({
   deploymentEnabled: true,
-  groups: ['search', 'judge'],
   revision: {
     id: 'r',
     revisionNo: 2,
@@ -23,31 +23,40 @@ const fixture = (): RecaptchaSettings => ({
   },
   catalog: [
     {
-      id: 'problem_list',
-      group: 'search',
-      action: 'search',
-      version: 3,
-      methods: ['GET'],
-      pattern: '^/problems$',
-      defaultEnabled: true,
+      operationId: 'problem_list',
+      family: 'search',
+      method: 'GET',
+      path: '/problems',
+      captcha: {
+        action: 'search',
+        version: 3,
+        defaultEnabled: true,
+        availability: 'available',
+      },
     },
     {
-      id: 'submission',
-      group: 'judge',
-      action: 'submission',
-      version: 3,
-      methods: ['POST'],
-      pattern: '^/submissions$',
-      defaultEnabled: true,
+      operationId: 'submission',
+      family: 'judge',
+      method: 'POST',
+      path: '/submissions',
+      captcha: {
+        action: 'submission',
+        version: 3,
+        defaultEnabled: true,
+        availability: 'available',
+      },
     },
     {
-      id: 'login',
-      group: 'account',
-      action: 'auth',
-      version: 2,
-      methods: ['POST'],
-      pattern: '^/auth/login$',
-      defaultEnabled: true,
+      operationId: 'login',
+      family: 'account',
+      method: 'POST',
+      path: '/auth/login',
+      captcha: {
+        action: 'auth',
+        version: 2,
+        defaultEnabled: true,
+        availability: 'available',
+      },
     },
   ],
 })
@@ -56,6 +65,14 @@ beforeEach(() => {
   vi.unstubAllGlobals()
 })
 describe('server-owned verification policy', () => {
+  it('does not fetch policy for contract-fixed auth bootstrap requests', async () => {
+    const fetcher = vi.fn()
+    vi.stubGlobal('fetch', fetcher)
+    expect(isFixedRecaptchaExempt('/auth/me', 'GET')).toBe(true)
+    expect(await resolveRecaptchaPolicy('/auth/me', 'GET')).toBeNull()
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
   it('loads once for concurrent transports, skips disabled operations and preserves V2', async () => {
     const fetcher = vi
       .fn()
@@ -65,15 +82,13 @@ describe('server-owned verification policy', () => {
     vi.stubGlobal('fetch', fetcher)
     expect(
       await Promise.all([
-        resolveRecaptchaPolicy('/problems?page=2', 'GET', 'search'),
-        resolveRecaptchaPolicy('/submissions', 'post', 'submission'),
+        resolveRecaptchaPolicy('/problems?page=2', 'GET'),
+        resolveRecaptchaPolicy('/submissions', 'post'),
       ]),
     ).toEqual([null, 'submission'])
     expect(fetcher).toHaveBeenCalledOnce()
-    expect(await resolveRecaptchaPolicy('/auth/login', 'POST', null)).toBeNull()
-    expect(await resolveRecaptchaPolicy('/unknown', 'POST', 'admin')).toBe(
-      'admin',
-    )
+    expect(await resolveRecaptchaPolicy('/auth/login', 'POST')).toBeNull()
+    expect(await resolveRecaptchaPolicy('/unknown', 'POST')).toBeNull()
   })
   it('fails closed on bootstrap failure and permits a subsequent retry', async () => {
     const fetcher = vi
@@ -82,11 +97,11 @@ describe('server-owned verification policy', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ data: fixture() })))
     vi.stubGlobal('fetch', fetcher)
     await expect(
-      resolveRecaptchaPolicy('/submissions', 'post', 'submission'),
+      resolveRecaptchaPolicy('/submissions', 'post'),
     ).rejects.toThrow('offline')
-    expect(
-      await resolveRecaptchaPolicy('/submissions', 'post', 'submission'),
-    ).toBe('submission')
+    expect(await resolveRecaptchaPolicy('/submissions', 'post')).toBe(
+      'submission',
+    )
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
   it('rechecks a cached enabled policy before acquiring tokens when another tab disabled it', async () => {
@@ -100,14 +115,12 @@ describe('server-owned verification policy', () => {
     expect(
       await Promise.all(
         Array.from({ length: 20 }, () =>
-          resolveRecaptchaPolicy('/problems', 'GET', 'search'),
+          resolveRecaptchaPolicy('/problems', 'GET'),
         ),
       ),
     ).toEqual(Array(20).fill(null))
     expect(fetcher).toHaveBeenCalledOnce()
-    await expect(
-      resolveRecaptchaPolicy('/problems', 'GET', 'search'),
-    ).resolves.toBeNull()
+    await expect(resolveRecaptchaPolicy('/problems', 'GET')).resolves.toBeNull()
     expect(fetcher).toHaveBeenCalledOnce()
   })
   it('revalidates stale selections and never overwrites a newer admin save with an older fetch', async () => {
@@ -135,8 +148,6 @@ describe('server-owned verification policy', () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       new Response(JSON.stringify({ data: latest })),
     )
-    expect(await resolveRecaptchaPolicy('/problems', 'get', 'search')).toBe(
-      'search',
-    )
+    expect(await resolveRecaptchaPolicy('/problems', 'get')).toBe('search')
   })
 })

@@ -67,21 +67,18 @@ try {
       languages: url.searchParams.getAll('language'),
     })
     if (path === '/auth/me') return envelope(route, user)
+    if (path === '/auth/recaptcha-policy') return envelope(route, { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] })
     if (path === '/auth/refresh') return envelope(route, { user, accessToken: token })
     if (path === '/auth/capabilities') return envelope(route, { registrationEnabled: true })
-    if (path === '/languages')
+    if (path === '/problems/catalog/languages')
       return envelope(route, {
         items: [
           { language: 'cpp', version: '17', displayName: 'C++ 17' },
           { language: 'go', version: '', displayName: 'Go' },
         ],
       })
-    if (path === '/domains/0') return envelope(route, { id: '0', name: 'HsOJ', kind: 'global', countdowns: [] })
-    if (path === '/domains/0/me') return envelope(route, { domainId: '0', userId: user.id, role: 'owner', allowPermissions: [], denyPermissions: [] })
-    if (path === `/domains/${teamId}`) return envelope(route, { id: teamId, name: 'URL Paging Team', kind: 'team' })
-    if (path === `/domains/${teamId}/me`) return envelope(route, { domainId: teamId, userId: user.id, isMember: true, role: 'owner', allowPermissions: [], denyPermissions: [] })
-    if (path === `/domains/${teamId}`) return envelope(route, { id: teamId, kind: 'team', name: 'URL Paging Team' })
-    if (path === `/domains/${teamId}/me`) return envelope(route, { domainId: teamId, userId: user.id, isMember: true, role: 'owner', allowPermissions: [], denyPermissions: [] })
+    if (path === `/teams/${teamId}`) return envelope(route, { id: teamId, name: 'URL Paging Team' })
+    if (path === `/teams/${teamId}/me`) return envelope(route, { teamId: teamId, userId: user.id, isMember: true, role: 'owner', allowPermissions: [], denyPermissions: [] })
     if (path === `/users/${user.id}/profile`) return envelope(route, { userId: user.id, displayName: user.displayName, bio: '', signature: '', avatarUrl: '', updatedAt: '2026-11-05T08:00:00Z' })
     if (path === '/submissions' || path === '/admin/submissions') {
       if (page === 8 && url.searchParams.get('keep') === 'late') {
@@ -96,7 +93,6 @@ try {
     if (path === '/contests/00000000-0000-4000-8000-000000000030') {
       return envelope(route, {
         id: '00000000-0000-4000-8000-000000000030',
-        domainId: '0',
         name: 'URL paging contest',
         startsAt: '2026-11-01T00:00:00Z',
         endsAt: '2026-11-02T00:00:00Z',
@@ -116,17 +112,23 @@ try {
       const operation = path.endsWith('/operations')
       const item = operation
         ? { id: `operation-${page}`, sources: ['problem'], actorId: user.id, action: 'UpdateProblem', reason: 'Fixture', occurredAt: '2026-11-05T08:00:00Z', rows: 1, restorable: false }
-        : { id: `audit-${page}`, source: 'problem', action: 'UpdateProblem', actorId: user.id, summary: `Audit page ${page}`, reason: 'Fixture', occurredAt: '2026-11-05T08:00:00Z' }
-      return envelope(route, {
+        : { id: `audit-${page}`, operationId: 'fixture-operation', type: 'Fixture request', actorId: user.id, detail: { method: 'GET', path: `/fixture/audit/page-${page}`, outcome: 'success' }, statusCode: 200, requestId: `request-${page}`, occurredAt: '2026-11-05T08:00:00Z' }
+      const result = {
         items: [item],
         total: 251,
         page,
         pageSize,
-        availableSources: ['problem'],
-        availableActions: [{ source: 'problem', action: 'UpdateProblem' }],
-        availableGroups: [],
-      })
+      }
+      if (operation) {
+        result.availableSources = ['problem']
+        result.availableActions = [{ source: 'problem', action: 'UpdateProblem' }]
+      } else {
+        result.catalog = [{ operationId: 'fixture-operation', method: 'GET', path: '/fixture/{id}', family: 'fixture', captcha: null }]
+      }
+      return envelope(route, result)
     }
+    if (path === '/admin/logs/settings')
+      return envelope(route, { catalog: [], enabled: {}, revisionNo: 1 })
     return envelope(route, { items: [], total: 0, page, pageSize })
   })
 
@@ -299,10 +301,10 @@ try {
   assert.equal(new URL(page.url()).hash, '#contest')
 
   await page.goto(`${base}/admin/logs?page=2&operationsPage=3&keep=admin#logs`)
-  await page.getByText('Audit page 2').waitFor()
+  await page.getByText('/fixture/audit/page-2').waitFor()
   assert.equal(requestsFor('/admin/logs', 2).length, 1)
   assert.equal(requestsFor('/admin/operations', 3).length, 0, 'operations tab stays lazy')
-  await page.getByRole('tab', { name: '操作历史与回滚' }).click()
+  await page.getByRole('tab', { name: '操作记录' }).click()
   await page.getByText('UpdateProblem').last().waitFor()
   assert.equal(requestsFor('/admin/operations', 3).length, 1)
   await page.getByRole('button', { name: '第 4 页', exact: true }).click()

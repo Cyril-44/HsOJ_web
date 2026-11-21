@@ -33,7 +33,6 @@ import type {
  */
 const props = withDefaults(
   defineProps<{
-    domainId: string
     contestId: string
     format: ContestFormat
     timing: ScoreboardTiming
@@ -119,7 +118,7 @@ async function loadBoard() {
   isLoading.value = !board.value
   errorMessage.value = ''
   try {
-    board.value = await contestApi.scoreboard(props.domainId, props.contestId)
+    board.value = await contestApi.scoreboard(props.contestId)
     hiddenCode.value = ''
   } catch (error: unknown) {
     const code = extractErrorCode(error)

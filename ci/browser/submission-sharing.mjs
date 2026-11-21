@@ -23,9 +23,7 @@ try {
     if (request.method() === 'GET') reads.push(path)
     let data = { items: [] }
     if (path === '/auth/me') data = user
-    else if (path === '/security/recaptcha-policy') data = { deploymentEnabled: false, groups: [], revision: { revisionNo: 1, enabled: {} }, catalog: [] }
-    else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
-    else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, role: 'member', allowPermissions: [], denyPermissions: [] }
+    else if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, groups: [], revision: { revisionNo: 1, enabled: {} }, catalog: [] }
     else if (path === `/users/${user.id}/profile`) data = { userId: user.id, displayName: user.displayName }
     else if (path === '/submissions') data = { items: [view()], total: 1, page: 1, pageSize: 50 }
     else if (path === `/submissions/${id(2)}`) data = view()

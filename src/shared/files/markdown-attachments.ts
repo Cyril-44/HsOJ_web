@@ -1,5 +1,5 @@
-import { nextTick, onScopeDispose, watch, type Ref } from 'vue'
-import { downloadFile, fileApi } from '../../features/file/api'
+import { nextTick, onScopeDispose, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
+import { downloadBlob, downloadFile, fileApi } from '../../features/file/api'
 import { getApiErrorMessage } from '../api/http'
 import { notify } from '../notifications/notifications'
 import {
@@ -8,6 +8,7 @@ import {
   resourceGeneration,
 } from './resources'
 import { isSafeRasterImageType } from './markdown-assets'
+import type { AttachmentScope } from './attachment-scope'
 
 type AttachmentResource = { type: 'image'; url: string } | { type: 'file' }
 
@@ -16,7 +17,7 @@ type AttachmentResource = { type: 'image'; url: string } | { type: 'file' }
  * DOMPurify has already replaced internal resources with inert anchors; this
  * composable hydrates only those anchors with safe, owned blob object URLs.
  */
-export function useMarkdownAttachments(root: Ref<HTMLElement | null>) {
+export function useMarkdownAttachments(root: Ref<HTMLElement | null>, scope?: MaybeRefOrGetter<AttachmentScope | undefined>) {
   let generation = 0
   let lastHtml = ''
   let disposed = false
@@ -84,8 +85,10 @@ export function useMarkdownAttachments(root: Ref<HTMLElement | null>) {
     if (pending) return pending
 
     const fetchGeneration = generation
-    const request = fileApi
-      .blob(id, 'assets')
+    const currentScope = toValue(scope)
+    const request = (currentScope
+      ? fileApi.attachmentBlob(id, currentScope)
+      : fileApi.blob(id, 'assets'))
       .then((blob): AttachmentResource => {
         if (
           disposed ||
@@ -214,7 +217,9 @@ export function useMarkdownAttachments(root: Ref<HTMLElement | null>) {
     const name = link.dataset.fileName || id
     if (link.dataset.fileImage !== 'true') {
       try {
-        await downloadFile(id, name, 'assets')
+        if (scope && toValue(scope))
+          await downloadBlob(await fileApi.attachmentBlob(id, toValue(scope)!), name)
+        else await downloadFile(id, name, 'assets')
       } catch (error) {
         notify(getApiErrorMessage(error), 'error')
       }
@@ -233,7 +238,9 @@ export function useMarkdownAttachments(root: Ref<HTMLElement | null>) {
       const resource = await load(id)
       if (resource.type === 'file') {
         tab?.close()
-        await downloadFile(id, name, 'assets')
+        if (scope && toValue(scope))
+          await downloadBlob(await fileApi.attachmentBlob(id, toValue(scope)!), name)
+        else await downloadFile(id, name, 'assets')
         return
       }
       if (tab?.closed) return
@@ -269,6 +276,8 @@ export function useMarkdownAttachments(root: Ref<HTMLElement | null>) {
     },
     { flush: 'sync' },
   )
+  if (scope)
+    watch(() => toValue(scope), invalidate, { deep: true, flush: 'sync' })
   onScopeDispose(() => {
     disposed = true
     generation++

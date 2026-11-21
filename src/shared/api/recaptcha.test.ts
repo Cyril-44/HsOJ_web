@@ -31,7 +31,7 @@ it('normalizes a trailing slash in the API prefix for read proof exchange', asyn
   const { recaptchaHeaders } = await import('./recaptcha')
   await recaptchaHeaders('search')
   expect(fetch).toHaveBeenCalledWith(
-    '/api/security/recaptcha/search',
+    '/api/auth/recaptcha/search',
     expect.any(Object),
   )
 })

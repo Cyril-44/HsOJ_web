@@ -1,18 +1,20 @@
 import { shallowRef } from 'vue'
-import {
-  isRecaptchaV2Configured,
-  isRecaptchaV3Configured,
-} from './useRecaptcha'
 import { responseData, responseError } from '../api/response'
 
-export type RecaptchaOperation = {
-  id: string
-  group: string
-  action: string
+export type RecaptchaPolicy = {
   version: number
-  methods: string[]
-  pattern: string
+  action: string
   defaultEnabled: boolean
+  availability?: string
+}
+
+/** One OpenAPI operation. `captcha: null` is an explicit exemption. */
+export type RecaptchaOperation = {
+  operationId: string
+  method: string
+  path: string
+  family: string
+  captcha?: RecaptchaPolicy | null
 }
 export type RecaptchaRevision = {
   id: string
@@ -25,24 +27,25 @@ export type RecaptchaRevision = {
 export type PublicRecaptchaSettings = {
   revision: Pick<RecaptchaRevision, 'revisionNo' | 'enabled'>
   catalog: RecaptchaOperation[]
-  groups: string[]
   deploymentEnabled: boolean
 }
-export type RecaptchaSettings = PublicRecaptchaSettings & {
+export type RecaptchaSettings = Omit<PublicRecaptchaSettings, 'revision'> & {
   revision: RecaptchaRevision
 }
+
 export const recaptchaSettings = shallowRef<PublicRecaptchaSettings>()
 let pending: Promise<PublicRecaptchaSettings> | undefined
 let generation = 0
 let loadedAt = 0
-// Browser bootstrap only; every server request reads the current PostgreSQL revision.
 const policyLifetimeMs = 30_000
+
 export function setRecaptchaSettings(value: PublicRecaptchaSettings) {
   generation += 1
   loadedAt = Date.now()
   recaptchaSettings.value = value
 }
-/** Bootstrap is public and never requests a CAPTCHA of its own. No failure fallback. */
+
+/** The public catalog is fetched without a token and has no guessed fallback. */
 export async function loadRecaptchaSettings(
   force = false,
 ): Promise<PublicRecaptchaSettings> {
@@ -58,7 +61,7 @@ export async function loadRecaptchaSettings(
     const base = (
       import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8080'
     ).replace(/\/+$/, '')
-    const response = await fetch(`${base}/security/recaptcha-policy`, {
+    const response = await fetch(`${base}/auth/recaptcha-policy`, {
       credentials: 'include',
       cache: 'no-store',
       redirect: 'error',
@@ -69,7 +72,7 @@ export async function loadRecaptchaSettings(
       response.status,
     )
     if (
-      !value?.catalog?.length ||
+      !Array.isArray(value?.catalog) ||
       !value.revision?.enabled ||
       typeof value.deploymentEnabled !== 'boolean'
     )
@@ -86,50 +89,105 @@ export async function loadRecaptchaSettings(
     pending = undefined
   }
 }
+
+function templateMatches(template: string, concretePath: string): boolean {
+  const pattern = template
+    .split('/')
+    .map((segment) =>
+      /^\{[^/]+\}$/.test(segment) || /^:[^/]+$/.test(segment)
+        ? '[^/]+'
+        : segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+    )
+    .join('/')
+  return new RegExp(`^${pattern}/?$`).test(concretePath)
+}
+
+const fixedExemptOperations: Array<{ method: string; path: string }> = [
+  { method: 'GET', path: '/auth/me' },
+  { method: 'GET', path: '/auth/capabilities' },
+  { method: 'POST', path: '/auth/refresh' },
+  { method: 'POST', path: '/auth/logout' },
+  { method: 'GET', path: '/auth/recaptcha-policy' },
+  { method: 'GET', path: '/healthz' },
+  { method: 'GET', path: '/i18n/locales' },
+  { method: 'GET', path: '/i18n/translations' },
+  { method: 'GET', path: '/site-pages/{page}' },
+  { method: 'GET', path: '/personal/files/import/domains' },
+  { method: 'GET', path: '/personal/files/{id}/download-url' },
+  { method: 'POST', path: '/personal/files' },
+]
+
+/** Operations explicitly exempted by the HTTP contract; skip policy bootstrap for them. */
+export function isFixedRecaptchaExempt(path: string, method: string): boolean {
+  const cleanPath = path.split(/[?#]/, 1)[0] ?? path
+  const verb = method.toUpperCase()
+  return (
+    fixedExemptOperations.some(
+      (operation) =>
+        operation.method === verb &&
+        templateMatches(operation.path, cleanPath),
+    ) ||
+    (verb === 'POST' && /^\/auth\/recaptcha\/[^/]+\/?$/.test(cleanPath))
+  )
+}
+
+export type ResolveRecaptchaPolicyOptions = {
+  /** Re-fetch before retrying an explicit CAPTCHA rejection. */
+  force?: boolean
+  /** This payload/category is explicitly exempt under the route contract. */
+  exempt?: boolean
+}
+
+/** Resolve a request against exact OpenAPI method/path rows, preferring literal routes. */
 export function findRecaptchaOperation(
   settings: PublicRecaptchaSettings,
   path: string,
   method: string,
 ) {
-  path = path.split(/[?#]/, 1)[0] ?? path
-  if (path === '/domains/0' || /\/(me|scoreboard|events)$/.test(path))
-    return undefined
-  return settings.catalog.find(
-    (o) =>
-      o.methods.includes(method.toUpperCase()) &&
-      new RegExp(o.pattern).test(path),
-  )
+  const cleanPath = path.split(/[?#]/, 1)[0] ?? path
+  const verb = method.toUpperCase()
+  return settings.catalog
+    .filter(
+      (operation) =>
+        operation.method.toUpperCase() === verb &&
+        templateMatches(operation.path, cleanPath),
+    )
+    .sort((a, b) => {
+      const literals = (value: string) =>
+        value
+          .split('/')
+          .filter(
+            (segment) =>
+              !/^\{[^/]+\}$/.test(segment) && !/^:[^/]+$/.test(segment),
+          ).length
+      return literals(b.path) - literals(a.path)
+    })[0]
 }
+
+/** Nil captcha and absent catalog operations are exempt; no local defaults are guessed. */
 export async function resolveRecaptchaPolicy(
   path: string,
   method: string,
-  fallback: string | null,
-  force = false,
+  options: ResolveRecaptchaPolicyOptions = {},
 ): Promise<string | null> {
-  if (
-    /^\/(auth\/(me|refresh|logout)|i18n|security|ws)(\/|$)/.test(path) ||
-    path === '/domains/0'
-  )
-    return fallback
-  if (!isRecaptchaV3Configured() && !isRecaptchaV2Configured()) return fallback
-  // A cached enabled flag must not start a Google request after an admin
-  // disabled the operation in another tab. Revalidate that decision first;
-  // cached disabled flags remain cheap and the API enforces any later enable.
+  if (options.exempt || isFixedRecaptchaExempt(path, method)) return null
+  const force = options.force ?? false
   const cached =
     !force &&
     recaptchaSettings.value &&
     Date.now() - loadedAt < policyLifetimeMs
   let settings = await loadRecaptchaSettings(force)
-  let op = findRecaptchaOperation(settings, path, method)
-  if (
-    cached &&
-    settings.deploymentEnabled &&
-    (op ? op.version === 3 && settings.revision.enabled[op.id] : fallback)
-  ) {
-    settings = await loadRecaptchaSettings(true)
-    op = findRecaptchaOperation(settings, path, method)
+  let operation = findRecaptchaOperation(settings, path, method)
+  const enabled = (value: PublicRecaptchaSettings) => {
+    if (!value.deploymentEnabled || !operation?.captcha) return false
+    return value.revision.enabled[operation.operationId] === true
   }
-  if (!settings.deploymentEnabled) return null
-  if (!op) return fallback
-  return op.version === 3 && settings.revision.enabled[op.id] ? op.action : null
+  if (cached && enabled(settings)) {
+    settings = await loadRecaptchaSettings(true)
+    operation = findRecaptchaOperation(settings, path, method)
+  }
+  if (!settings.deploymentEnabled || !operation?.captcha) return null
+  if (operation.captcha.version !== 3) return null
+  if (settings.revision.enabled[operation.operationId] !== true) return null
+  return operation.captcha.action || null
 }

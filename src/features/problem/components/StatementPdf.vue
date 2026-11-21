@@ -9,8 +9,12 @@ import {
 } from '../../../shared/files/resources'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { cdnProvider, getAssetCdn } from '../../../shared/assets/cdn'
+import type { AttachmentScope } from '../../../shared/files/attachment-scope'
 
-const props = defineProps<{ fileId: string }>()
+const props = defineProps<{
+  fileId: string
+  attachmentScope?: AttachmentScope
+}>()
 const { t } = useI18n()
 const frame = ref<HTMLIFrameElement>()
 const url = ref(''),
@@ -50,8 +54,7 @@ function initialize(event: Event) {
   options.set('enableXfa', false)
   options.set('isEvalSupported', false)
   options.set('annotationEditorMode', -1)
-  if (source.hsojPdfWorker)
-    options.set('workerSrc', source.hsojPdfWorker)
+  if (source.hsojPdfWorker) options.set('workerSrc', source.hsojPdfWorker)
   void (async () => {
     try {
       await source.PDFViewerApplication.initializedPromise
@@ -85,7 +88,9 @@ async function load() {
   const run = generation
   loading.value = true
   try {
-    const blob = await fileApi.blob(props.fileId, 'assets')
+    const blob = props.attachmentScope
+      ? await fileApi.attachmentBlob(props.fileId, props.attachmentScope)
+      : await fileApi.blob(props.fileId, 'assets')
     if (run !== generation) return
     if (blob.type.split(';')[0].toLowerCase() !== 'application/pdf')
       throw new Error(t('statement.pdfOnly'))
@@ -97,7 +102,7 @@ async function load() {
     }
   }
 }
-watch(() => props.fileId, load, { immediate: true })
+watch(() => [props.fileId, props.attachmentScope], load, { immediate: true })
 watch(cdnProvider, () => {
   // The selected provider is read by the vendored viewer during bootstrap.
   // Reloading also releases the previous authenticated Blob URL.
@@ -123,15 +128,9 @@ onBeforeUnmount(() => {
     <p v-if="loading">
       {{ $t('common.loading') }}
     </p>
-    <p
-      v-if="error"
-      role="alert"
-    >
+    <p v-if="error" role="alert">
       {{ error }}
-      <button
-        type="button"
-        @click="load"
-      >
+      <button type="button" @click="load">
         {{ $t('common.retry') }}
       </button>
     </p>

@@ -7,7 +7,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NAlert, NButton, NCard, NSelect, NInput, NModal, NTag } from 'naive-ui'
 import { adminApi } from '../api'
-import type { BatchPermissionsResult } from '../types'
+import type { BatchPermissionsResult, PermissionTarget } from '../types'
 import {
   buildPermissionUpdate,
   type PermissionDraft,
@@ -18,15 +18,15 @@ import {
   permissionCodeLabelKey,
   roleLabelKey,
 } from '../../../shared/domain/role-catalog'
-import type { DomainRole, PermissionCode } from '../../../shared/domain/types'
-import { useDomainStore } from '../../../shared/domain/stores/domain'
+import type { PermissionRole, PermissionCode } from '../../../shared/domain/types'
+import { useTeamStore } from '../../../shared/domain/stores/team'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import ReasonAction from '../../../shared/components/ReasonAction.vue'
 
 export type PermissionTargetRow = {
   userId: string
   displayName: string
-  role: DomainRole
+  role: PermissionRole
   allowPermissions?: PermissionCode[]
   denyPermissions?: PermissionCode[]
   defaultPermissions?: PermissionCode[]
@@ -37,8 +37,8 @@ const props = withDefaults(
   defineProps<{
     show: boolean
     targets: PermissionTargetRow[]
-    domainId: string
-    currentRole: DomainRole
+    permissionTarget: PermissionTarget
+    currentRole: PermissionRole
     preset?: 'shutdown-discussion' | 'reset-default'
   }>(),
   { preset: undefined },
@@ -50,7 +50,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const domainStore = useDomainStore()
+const teamStore = useTeamStore()
 
 const draft = ref<PermissionDraft>({})
 const search = ref('')
@@ -173,22 +173,23 @@ async function submitChanges(reason: string) {
         deny: row.denyPermissions,
       }),
     )
-    const result = await adminApi.batchUpdatePermissions(props.domainId, {
+    const result = await adminApi.batchUpdatePermissions(props.permissionTarget, {
       updates,
       reason: reason.trim(),
-      scope: 'domain',
     })
     notify(
       t('permissions.dialog.applied', { count: result.items.length }),
       'success',
     )
     for (const item of result.items) {
-      domainStore.patchMembershipOverrides(
-        props.domainId,
-        item.userId,
-        item.allowPermissions,
-        item.denyPermissions,
-      )
+      if (props.permissionTarget.kind === 'team') {
+        teamStore.patchMembershipOverrides(
+          props.permissionTarget.teamId,
+          item.userId,
+          item.allowPermissions,
+          item.denyPermissions,
+        )
+      }
     }
     emit('applied', result)
   } catch (error: unknown) {
@@ -199,7 +200,7 @@ async function submitChanges(reason: string) {
 }
 
 function roleTagType(
-  role: DomainRole,
+  role: PermissionRole,
 ): 'warning' | 'error' | 'info' | 'default' {
   if (role === 'owner') return 'warning'
   if (role === 'super_admin') return 'error'

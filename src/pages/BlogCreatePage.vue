@@ -4,11 +4,12 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { getApiErrorMessage } from '../shared/api/http'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import PermissionGuard from '../shared/components/PermissionGuard.vue'
 const router = useRouter()
 const { t: i18nT } = useI18n()
-const { apiDomainId, domainPath, kind, isPersonalWorkspace } = useDomain()
+const { teamId, isTeamWorkspace, workspacePath, isPersonalWorkspace } =
+  useWorkspace()
 const isCreating = ref(false)
 const createError = useNotificationMessage('error')
 import { postApi } from '../features/article/api'
@@ -16,7 +17,10 @@ import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
 import { blogContext } from '../shared/domain/content-context'
 import { validateSlug } from '../shared/forms/validation'
 const visibilityConcept = computed(() =>
-  blogContext(kind.value, isPersonalWorkspace.value),
+  blogContext(
+    isTeamWorkspace.value ? 'team' : 'site',
+    isPersonalWorkspace.value,
+  ),
 )
 const slug = ref('')
 const title = ref('')
@@ -37,13 +41,13 @@ async function createPost() {
   createError.value = ''
   try {
     const result = await postApi.create({
-      domainId: apiDomainId.value,
+      teamId: teamId.value,
       slug: slug.value.trim(),
       title: title.value.trim(),
       body: body.value,
       visibility: formVisibility.value,
     })
-    await router.push(domainPath(`/blogs/${result.post.slug}`))
+    await router.push(workspacePath(`/blogs/${result.post.slug}`))
   } catch (error: unknown) {
     createError.value = getApiErrorMessage(error)
   } finally {
@@ -55,7 +59,7 @@ async function createPost() {
   <section class="page">
     <div class="content-actionbar">
       <span class="content-tabs"
-        ><RouterLink :to="domainPath('/blogs')">{{
+        ><RouterLink :to="workspacePath('/blogs')">{{
           $t('blog.title')
         }}</RouterLink
         ><span aria-hidden="true">/</span

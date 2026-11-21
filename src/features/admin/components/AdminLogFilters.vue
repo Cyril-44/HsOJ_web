@@ -28,6 +28,7 @@ const props = defineProps<{
   sources: string[]
   actions: LogActionOption[]
   groups?: string[]
+  showTypes?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: LogFilters] }>()
 const { t } = useI18n()
@@ -313,7 +314,7 @@ function reset() {
 <template>
   <div class="log-filters">
     <div class="filter-row">
-      <div class="log-type-filter">
+      <div v-if="props.showTypes !== false" class="log-type-filter">
         <span>{{ $t('adminLogs.sources') }}</span>
         <div class="log-type-select">
           <NPopover

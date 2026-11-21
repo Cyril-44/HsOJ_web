@@ -1,7 +1,7 @@
 import DOMPurify from 'dompurify'
 import { apiBaseUrl } from '../api/http'
 
-/** Recognize only our backend UUID endpoints; never forward credentials to arbitrary links. */
+/** Recognize canonical asset refs and scoped attachment URIs, never arbitrary URLs. */
 export function assetId(source: string): string | null {
   try {
     const url = new URL(source, window.location.origin)
@@ -15,7 +15,7 @@ export function assetId(source: string): string | null {
         ? url.pathname.slice(prefix.length)
         : url.pathname
     return (
-      /^\/files\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(?:raw|download-url)$/i.exec(
+      /^\/assets\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(
         path,
       )?.[1] ?? null
     )

@@ -6,7 +6,7 @@ import { problemApi } from '../api'
 import type { BatchProblemGrants, ProblemGrant } from '../types'
 import { contestApi } from '../../contest/api'
 type ResourceGrant = Omit<ProblemGrant, 'problemId'>
-import { domainApi } from '../../../shared/domain/api'
+import { teamApi } from '../../team/api'
 import { useAuthStore } from '../../auth/stores/auth'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { notify } from '../../../shared/notifications/notifications'
@@ -29,7 +29,6 @@ const client = computed(() =>
     ? { grants: contestApi.acl, batchGrants: contestApi.batchACL }
     : problemApi,
 )
-const rootDomain = '00000000-0000-0000-0000-000000000000'
 const { t } = useI18n()
 const auth = useAuthStore()
 const { names, resolve } = useUserNames()
@@ -42,7 +41,7 @@ const saving = ref(false)
 const error = ref('')
 const historyOpen = ref(false)
 const adding = ref(false)
-const targetKind = ref<'user' | 'domain'>('user')
+const targetKind = ref<'user' | 'team'>('user')
 const people = ref<GrantSubjectOption[]>([])
 const teams = ref<GrantSubjectOption[]>([])
 const teamNames = ref(new Map<string, string>())
@@ -50,7 +49,7 @@ const pickedNames = ref(new Map<string, string>())
 const resolvingTeams = new Set<string>()
 const permissions = ref<('view' | 'edit')[]>(['view'])
 const effect = ref<'allow' | 'deny'>('allow')
-const domainRoles = ref<string[]>([])
+const teamRoles = ref<string[]>([])
 const expiresAt = ref('')
 const selectedIds = ref<string[]>([])
 const now = ref(Date.now())
@@ -61,14 +60,10 @@ const userRules = computed(() =>
   grants.value.filter((item) => item.subjectKind === 'user'),
 )
 const teamRules = computed(() =>
-  grants.value.filter(
-    (item) => item.subjectKind === 'domain' && item.subjectId !== rootDomain,
-  ),
+  grants.value.filter((item) => item.subjectKind === 'team'),
 )
 const globalRules = computed(() =>
-  grants.value.filter(
-    (item) => item.subjectKind === 'domain' && item.subjectId === rootDomain,
-  ),
+  grants.value.filter((item) => item.subjectKind === 'sitewide'),
 )
 const active = (item: ResourceGrant) =>
   !item.expiresAt || Date.parse(item.expiresAt) > now.value
@@ -88,7 +83,8 @@ const personalCount = computed(
     new Set(
       userRules.value
         .filter((item) => active(item) && item.effect === 'allow')
-        .map((item) => item.subjectId),
+        .map((item) => item.subjectId)
+        .filter((id): id is string => Boolean(id)),
     ).size,
 )
 const teamCount = computed(
@@ -96,7 +92,8 @@ const teamCount = computed(
     new Set(
       teamRules.value
         .filter((item) => active(item) && item.effect === 'allow')
-        .map((item) => item.subjectId),
+        .map((item) => item.subjectId)
+        .filter((id): id is string => Boolean(id)),
     ).size,
 )
 const denialCount = computed(
@@ -139,7 +136,7 @@ const picked = computed({
 })
 const subjects = computed(() => [
   ...people.value.map((item) => ({ kind: 'user' as const, id: item.id })),
-  ...teams.value.map((item) => ({ kind: 'domain' as const, id: item.id })),
+  ...teams.value.map((item) => ({ kind: 'team' as const, id: item.id })),
 ])
 const validExpiry = computed(
   () =>
@@ -160,7 +157,7 @@ const ready = computed(
 const disabled = computed(() => saving.value || loading.value || !loaded.value)
 
 function rememberSubjects(items: GrantSubjectOption[]) {
-  if (targetKind.value === 'domain')
+  if (targetKind.value === 'team')
     teamNames.value = new Map([
       ...teamNames.value,
       ...items.map((item) => [item.id, item.label] as const),
@@ -175,7 +172,7 @@ async function resolveTeam(id: string) {
   if (teamNames.value.has(id) || resolvingTeams.has(id)) return
   resolvingTeams.add(id)
   try {
-    const result = await domainApi.profile(id)
+    const result = await teamApi.profile(id)
     if (mounted && result.name)
       teamNames.value = new Map([...teamNames.value, [id, result.name]])
   } catch {
@@ -184,7 +181,11 @@ async function resolveTeam(id: string) {
     resolvingTeams.delete(id)
   }
 }
-function apply(result: { revision: number; items: ResourceGrant[]; testdataDownloadsEnabled?: boolean }) {
+function apply(result: {
+  revision: number
+  items: ResourceGrant[]
+  testdataDownloadsEnabled?: boolean
+}) {
   grants.value = result.items
   revision.value = result.revision
   if (result.testdataDownloadsEnabled !== undefined)
@@ -194,9 +195,13 @@ function apply(result: { revision: number; items: ResourceGrant[]; testdataDownl
     grants.value.some((item) => item.id === id),
   )
   for (const item of grants.value) {
-    if (item.subjectKind === 'user' && !pickedNames.value.has(item.subjectId))
+    if (
+      item.subjectKind === 'user' &&
+      item.subjectId &&
+      !pickedNames.value.has(item.subjectId)
+    )
       resolve(item.subjectId)
-    else if (item.subjectKind === 'domain' && item.subjectId !== rootDomain)
+    else if (item.subjectKind === 'team' && item.subjectId)
       void resolveTeam(item.subjectId)
   }
 }
@@ -226,7 +231,7 @@ async function save(reason: string) {
       expectedRevision: revision.value,
       subjects: subjects.value,
       permissions: [...permissions.value],
-      domainRoles: teams.value.length ? [...domainRoles.value] : [],
+      teamRoles: teams.value.length ? [...teamRoles.value] : [],
       effect: effect.value,
       expiresAt: expiresAt.value
         ? new Date(expiresAt.value).toISOString()
@@ -275,6 +280,11 @@ type PendingAction =
 const pending = ref<PendingAction | null>(null)
 const actionReason = ref('')
 const actionError = ref('')
+function cancelAction() {
+  pending.value = null
+  actionReason.value = ''
+  actionError.value = ''
+}
 const canStartAction = computed(() => disabled.value || !!pending.value)
 const actionTitle = computed(() =>
   pending.value?.kind === 'scope'
@@ -293,19 +303,25 @@ async function runAction(action: PendingAction, reason: string) {
   await confirmAction()
 }
 function requestScope(reason: string) {
-  void runAction({
-    kind: 'scope',
-    enabled: !sitewide.value,
-    version: revision.value,
-  }, reason)
+  void runAction(
+    {
+      kind: 'scope',
+      enabled: !sitewide.value,
+      version: revision.value,
+    },
+    reason,
+  )
 }
 function requestRevoke(ids: string[], reason: string) {
   if (ids.length > 0 && ids.length <= 200)
-    void runAction({
-      kind: 'revoke',
-      ids: [...ids],
-      version: revision.value,
-    }, reason)
+    void runAction(
+      {
+        kind: 'revoke',
+        ids: [...ids],
+        version: revision.value,
+      },
+      reason,
+    )
 }
 async function retryAction() {
   if (!pending.value || saving.value) return
@@ -332,7 +348,7 @@ async function confirmAction() {
     }
     if (action.kind === 'revoke') payload.revokeIds = action.ids
     else if (action.enabled) {
-      payload.subjects = [{ kind: 'domain', id: rootDomain }]
+      payload.subjects = [{ kind: 'sitewide' }]
       payload.permissions = ['view']
       payload.effect = 'allow'
       payload.expiresAt = null
@@ -342,7 +358,7 @@ async function confirmAction() {
         .map((item) => item.id)
       if (!payload.revokeIds.length) {
         saving.value = false
-      pending.value = null
+        pending.value = null
         return
       }
     }
@@ -399,64 +415,91 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section
-    class="problem-grants-panel"
-    :aria-busy="saving || loading"
-  >
+  <section class="problem-grants-panel" :aria-busy="saving || loading">
     <div class="access-overview">
       <div class="owner-summary">
-        <span
-          class="owner-avatar"
-          aria-hidden="true"
-        >{{
+        <span class="owner-avatar" aria-hidden="true">{{
           ownerName.slice(0, 1)
         }}</span>
         <div>
-          <span class="summary-label">{{
-                                        t(
-                                          resource === 'contest'
-                                            ? 'contest.access.owner'
-                                            : 'problemAccess.owner',
-                                        )
-                                      }}
+          <span class="summary-label"
+            >{{
+              t(
+                resource === 'contest'
+                  ? 'contest.access.owner'
+                  : 'problemAccess.owner',
+              )
+            }}
             <span class="immutable-label">{{
               t('problemAccess.immutable')
-            }}</span></span><strong :title="ownerId">{{ ownerName }}</strong>
+            }}</span></span
+          ><strong :title="ownerId">{{ ownerName }}</strong>
         </div>
       </div>
       <div class="scope-summary">
-        <span class="summary-label">{{ t('problemAccess.scope') }}</span><strong>{{ loaded ? scopeLabel : '—' }}</strong>
+        <span class="summary-label">{{ t('problemAccess.scope') }}</span
+        ><strong>{{ loaded ? scopeLabel : '—' }}</strong>
       </div>
       <ReasonAction
-        :action-label="t(sitewide ? 'problemAccess.disableSitewide' : 'problemAccess.enableSitewide')"
-        :auto-reason="t(sitewide ? 'problemAccess.disablePublic' : 'problemAccess.enablePublic')"
-        :button-class="sitewide ? 'sitewide-button sitewide-enabled' : 'sitewide-button'"
+        :action-label="
+          t(
+            sitewide
+              ? 'problemAccess.disableSitewide'
+              : 'problemAccess.enableSitewide',
+          )
+        "
+        :auto-reason="
+          t(
+            sitewide
+              ? 'problemAccess.disablePublic'
+              : 'problemAccess.enablePublic',
+          )
+        "
+        :button-class="
+          sitewide ? 'sitewide-button sitewide-enabled' : 'sitewide-button'
+        "
         :aria-pressed="sitewide"
         :disabled="canStartAction"
         @run="requestScope"
       />
       <div v-if="resource !== 'contest'" class="testdata-download-setting">
-        <span class="summary-label">{{ t('problemAccess.testdataDownloads') }}</span>
+        <span class="summary-label">{{
+          t('problemAccess.testdataDownloads')
+        }}</span>
         <ReasonAction
-          :action-label="t(testdataDownloadsEnabled ? 'problemAccess.disableTestdataDownloads' : 'problemAccess.enableTestdataDownloads')"
-          :auto-reason="t(testdataDownloadsEnabled ? 'problemAccess.disableTestdataDownloads' : 'problemAccess.enableTestdataDownloads')"
-          :button-class="testdataDownloadsEnabled ? 'sitewide-button sitewide-enabled' : 'sitewide-button'"
+          :action-label="
+            t(
+              testdataDownloadsEnabled
+                ? 'problemAccess.disableTestdataDownloads'
+                : 'problemAccess.enableTestdataDownloads',
+            )
+          "
+          :auto-reason="
+            t(
+              testdataDownloadsEnabled
+                ? 'problemAccess.disableTestdataDownloads'
+                : 'problemAccess.enableTestdataDownloads',
+            )
+          "
+          :button-class="
+            testdataDownloadsEnabled
+              ? 'sitewide-button sitewide-enabled'
+              : 'sitewide-button'
+          "
           :aria-pressed="testdataDownloadsEnabled"
           :disabled="disabled || !!pending"
           @run="setTestdataDownloads(!testdataDownloadsEnabled, $event)"
         />
-        <p class="muted testdata-download-hint">{{ t('problemAccess.testdataDownloadsHint') }}</p>
+        <p class="muted testdata-download-hint">
+          {{ t('problemAccess.testdataDownloadsHint') }}
+        </p>
       </div>
-      <div
-        v-if="loaded"
-        class="collaboration-summary"
-      >
+      <div v-if="loaded" class="collaboration-summary">
         <span>{{
           t('problemAccess.peopleCount', { count: personalCount })
-        }}</span><span>{{ t('problemAccess.teamsCount', { count: teamCount }) }}</span><span
-          v-if="denialCount"
-          class="denial-note"
-        >{{
+        }}</span
+        ><span>{{ t('problemAccess.teamsCount', { count: teamCount }) }}</span
+        ><span v-if="denialCount" class="denial-note">{{
           t('problemAccess.denialsCount', { count: denialCount })
         }}</span>
       </div>
@@ -467,11 +510,7 @@ onBeforeUnmount(() => {
     <p v-if="globalViewDenied" class="denial-note">
       {{ t('problemAccess.replaceGlobalDeny') }}
     </p>
-    <p
-      v-if="error"
-      role="alert"
-      class="error-text"
-    >
+    <p v-if="error" role="alert" class="error-text">
       {{ error }}
       <button
         type="button"
@@ -492,16 +531,11 @@ onBeforeUnmount(() => {
         @click="adding = !adding"
       >
         <span aria-hidden="true">＋</span>{{ t('problemAccess.addRule')
-        }}<span
-          class="caret"
-          :class="{ expanded: adding }"
-          aria-hidden="true"
-        >⌄</span>
+        }}<span class="caret" :class="{ expanded: adding }" aria-hidden="true"
+          >⌄</span
+        >
       </button>
-      <span
-        v-if="selectedIds.length"
-        class="selected-count"
-      >{{
+      <span v-if="selectedIds.length" class="selected-count">{{
         t('grants.selectedCount', { count: selectedIds.length })
       }}</span>
       <ReasonAction
@@ -529,11 +563,13 @@ onBeforeUnmount(() => {
     >
       <fieldset :disabled="saving || !!pending">
         <div class="rule-target-row">
-          <label>{{ t('problemAccess.ruleType')
-          }}<select v-model="targetKind">
-            <option value="user">{{ t('workspaceUpdates.people') }}</option>
-            <option value="domain">{{ t('workspaceUpdates.teams') }}</option>
-          </select></label>
+          <label
+            >{{ t('problemAccess.ruleType')
+            }}<select v-model="targetKind">
+              <option value="user">{{ t('workspaceUpdates.people') }}</option>
+              <option value="team">{{ t('workspaceUpdates.teams') }}</option>
+            </select></label
+          >
           <div class="target-picker">
             <GrantSubjectPicker
               :key="targetKind"
@@ -543,10 +579,7 @@ onBeforeUnmount(() => {
             />
           </div>
         </div>
-        <div
-          v-if="subjects.length"
-          class="target-summary"
-        >
+        <div v-if="subjects.length" class="target-summary">
           {{
             t('problemAccess.selectedTargets', {
               people: people.length,
@@ -556,62 +589,52 @@ onBeforeUnmount(() => {
         </div>
         <div class="rule-options">
           <div class="permission-options">
-            <span>{{ t('grants.permission') }}</span><label><input
-              v-model="permissions"
-              type="checkbox"
-              value="view"
-            >{{
-              t('workspaceUpdates.view')
-            }}</label><label><input
-              v-model="permissions"
-              type="checkbox"
-              value="edit"
-            >{{
-              t('workspaceUpdates.edit')
-            }}</label>
+            <span>{{ t('grants.permission') }}</span
+            ><label
+              ><input v-model="permissions" type="checkbox" value="view" />{{
+                t('workspaceUpdates.view')
+              }}</label
+            ><label
+              ><input v-model="permissions" type="checkbox" value="edit" />{{
+                t('workspaceUpdates.edit')
+              }}</label
+            >
           </div>
-          <label>{{ t('grants.effect')
-          }}<select v-model="effect">
-            <option value="allow">{{ t('permissions.allow') }}</option>
-            <option value="deny">{{ t('permissions.deny') }}</option>
-          </select></label>
-          <label>{{ t('grants.expiresAt')
-          }}<input
-            v-model="expiresAt"
-            type="datetime-local"
-          ></label>
+          <label
+            >{{ t('grants.effect')
+            }}<select v-model="effect">
+              <option value="allow">{{ t('permissions.allow') }}</option>
+              <option value="deny">{{ t('permissions.deny') }}</option>
+            </select></label
+          >
+          <label
+            >{{ t('grants.expiresAt')
+            }}<input v-model="expiresAt" type="datetime-local"
+          /></label>
         </div>
-        <label
-          v-if="teams.length"
-          class="domain-role-field"
-        >{{ t('problemScope.domainRoles')
-        }}<NSelect
-          v-model:value="domainRoles"
-          multiple
-          :disabled="saving"
-          :options="
-            ['member', 'admin', 'super_admin', 'owner'].map((value) => ({
-              value,
-              label: t(`role.${value}`),
-            }))
-          "
+        <label v-if="teams.length" class="team-role-field"
+          >{{ t('problemScope.domainRoles')
+          }}<NSelect
+            v-model:value="teamRoles"
+            multiple
+            :disabled="saving"
+            :options="
+              ['member', 'admin', 'super_admin', 'owner'].map((value) => ({
+                value,
+                label: t(`role.${value}`),
+              }))
+            "
         /></label>
-        <p
-          v-if="!validExpiry"
-          class="error-text"
-        >
+        <p v-if="!validExpiry" class="error-text">
           {{ t('problemAccess.invalidExpiry') }}
         </p>
         <div class="form-actions">
           <span class="muted">{{
             t('workspaceUpdates.targetCount', { count: subjects.length })
-          }}</span><button
-            type="button"
-            class="secondary"
-            @click="adding = false"
-          >
-            {{ t('common.cancel') }}
-          </button><ReasonAction
+          }}</span
+          ><button type="button" class="secondary" @click="adding = false">
+            {{ t('common.cancel') }}</button
+          ><ReasonAction
             :action-label="t('permissions.apply')"
             :auto-reason="t('problemAccess.addRule')"
             button-class="primary"
@@ -621,16 +644,10 @@ onBeforeUnmount(() => {
         </div>
       </fieldset>
     </form>
-    <p
-      v-if="loading && !loaded"
-      class="muted"
-    >
+    <p v-if="loading && !loaded" class="muted">
       {{ t('common.loading') }}
     </p>
-    <div
-      v-if="loaded"
-      class="grant-tables"
-    >
+    <div v-if="loaded" class="grant-tables">
       <ProblemGrantTable
         v-model:selected="selectedIds"
         :title="t('problemAccess.peopleRules')"
@@ -668,16 +685,33 @@ onBeforeUnmount(() => {
           {{ actionError }}
         </p>
         <p v-else class="muted">{{ t('problemAccess.refreshRules') }}</p>
-        <p class="pending-reason"><span>{{ t('grants.reason') }}:</span> {{ actionReason }}</p>
+        <p class="pending-reason">
+          <span>{{ t('grants.reason') }}:</span> {{ actionReason }}
+        </p>
       </div>
       <div class="pending-actions">
-        <button type="button" class="primary" :disabled="saving || loading" @click="retryAction">
+        <button
+          type="button"
+          class="primary"
+          :disabled="saving || loading"
+          @click="retryAction"
+        >
           {{ t('common.retry') }}
         </button>
-        <button type="button" class="secondary" :disabled="saving || loading" @click="refreshAction">
+        <button
+          type="button"
+          class="secondary"
+          :disabled="saving || loading"
+          @click="refreshAction"
+        >
           {{ t('problemAccess.refreshRules') }}
         </button>
-        <button type="button" class="secondary" :disabled="saving" @click="pending = null; actionReason = ''; actionError = ''">
+        <button
+          type="button"
+          class="secondary"
+          :disabled="saving"
+          @click="cancelAction"
+        >
           {{ t('common.cancel') }}
         </button>
       </div>
@@ -936,7 +970,7 @@ fieldset {
 .rule-options > label input {
   width: 190px;
 }
-.domain-role-field {
+.team-role-field {
   max-width: 520px;
 }
 .reason-field {

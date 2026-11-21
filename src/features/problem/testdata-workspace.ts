@@ -53,7 +53,6 @@ export const testdataWorkspaceApi = {
   preview: (slug: string, id: string) =>
     fileJson<TestdataPreview>(
       `/problems/${encodeURIComponent(slug)}/testdata/files/${encodeURIComponent(id)}/preview`,
-      { action: 'file_read' },
     ),
 }
 export function workspaceFromSnapshot(

@@ -110,7 +110,6 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
             path,
             form,
             onProgress,
-            'problem_write',
             { headers, onRevision: acknowledge, onProgressDetails, signal },
           )
           return result.items
@@ -119,7 +118,7 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
         }
       }),
     history: (slug: string, page = 1) =>
-      problemApi.history(slug, { kind: 'files', page, pageSize: 20 }),
+      problemApi.sectionHistory(slug, 'testdata', { page, pageSize: 20 }),
     historyFiles: (
       slug: string,
       revisionId: string,
@@ -131,7 +130,7 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
         source: 'before' | 'after'
       }>(
         http.get(
-          `${base(slug)}/history/${encodeURIComponent(revisionId)}/files`,
+          `${base(slug)}/history/testdata/${encodeURIComponent(revisionId)}/files`,
           { params: { source } },
         ),
       ),
@@ -151,7 +150,7 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
     ) =>
       write<{ items: ProblemFileEntry[] }>(
         'post',
-        `${base(slug)}/history/${encodeURIComponent(revisionId)}/files/restore`,
+        `${base(slug)}/history/testdata/${encodeURIComponent(revisionId)}/files/restore`,
         request,
       ),
     removeMany: (slug: string, fileIds: string[], reason: string) =>

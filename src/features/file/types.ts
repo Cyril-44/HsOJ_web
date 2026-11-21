@@ -6,7 +6,7 @@ export type FileUpload = FileContent & { contentType?: string } & (
     | { category: 'testdata'; problemSlug: string }
     | { category: 'assets'; problemSlug?: never }
   )
-/** 外链导入（POST /files/import）：链接交由服务端拉取转存。 */
+/** 外链导入（POST /personal/files/import）：链接交由服务端拉取转存。 */
 export type FileImport = {
   url: string
   name?: string

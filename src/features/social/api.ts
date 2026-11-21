@@ -160,10 +160,10 @@ export const admissionApi = {
           }),
     ),
   invitation: (id: string) =>
-    unwrapResponse<TeamInvitation>(http.get(`/team-invitations/${id}`)),
+    unwrapResponse<TeamInvitation>(http.get(`/teams/invitations/${id}`)),
   accept: (id: string) =>
     unwrapResponse<{ teamId: string }>(
-      http.post(`/team-invitations/${id}/accept`, {}),
+      http.post(`/teams/invitations/${id}/accept`, {}),
     ),
 }
 

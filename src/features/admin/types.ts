@@ -9,11 +9,12 @@ export type BatchPermissionUpdate = {
 }
 
 export type BatchPermissionsRequest = {
-  /** 覆盖作用域：仅本域或全站。 */
-  scope?: 'domain' | 'global'
   updates: BatchPermissionUpdate[]
   reason: string
 }
+
+export type PermissionTarget =
+  { kind: 'team'; teamId: string } | { kind: 'site' }
 
 export type UserPermissionOverride = {
   userId: string
@@ -81,18 +82,17 @@ export type FileImportDomainsRevision = {
 
 export type AuditEvent = {
   id: string
-  source: string
-  action: string
-  actorId: string
-  targetType?: string
-  targetId?: string
-  summary: string
-  reason?: string
+  operationId: string
+  type: string
   detail?: Record<string, unknown> & {
+    method?: string
+    path?: string
+    outcome?: string
     ip?: string
-    flow?: string
-    rotation?: string
   }
+  actorId?: string
+  statusCode?: number
+  requestId?: string
   ipLocation?:
     | {
         kind: 'location'
@@ -108,12 +108,32 @@ export type AuditEvent = {
 
 export type LogActionOption = { source: string; action: string }
 export type LogFilters = {
+  operationIds?: string
   sources?: string
   actions?: string
   groups?: string
   actorIds?: string
   from?: string
   to?: string
+}
+
+export type AdminOperationCatalogItem = {
+  operationId: string
+  method: string
+  path: string
+  family: string
+  captcha?: {
+    version: number
+    action: string
+    defaultEnabled: boolean
+    availability?: string
+  } | null
+}
+
+export type AdminLogSettings = {
+  catalog: AdminOperationCatalogItem[]
+  enabled: Record<string, boolean>
+  revisionNo: number
 }
 
 export type AdminOperation = {

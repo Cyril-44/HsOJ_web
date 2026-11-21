@@ -4,9 +4,10 @@ import { assertUploadSize } from '../files/payload'
 import { clearFileResources } from '../files/resources'
 import { sameAuthSession, tokenUsable } from '../auth/token'
 import { i18n } from '../i18n'
-import { isRecaptchaV3Configured } from '../domain/useRecaptcha'
-import { resolveRecaptchaPolicy } from '../domain/recaptcha-settings'
-import { recaptchaPolicy } from '../domain/recaptcha-policy'
+import {
+  isFixedRecaptchaExempt,
+  resolveRecaptchaPolicy,
+} from '../domain/recaptcha-settings'
 import { API_ERROR_REASON_KEYS, apiErrorMessageKey } from './error-codes'
 
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
@@ -97,22 +98,20 @@ http.interceptors.request.use(async (config) => {
     (!basePath || target.pathname.startsWith(`${basePath}/`))
   ) {
     const path = target.pathname.slice(basePath.length)
-    const action = await resolveRecaptchaPolicy(
-      path,
-      method || 'get',
-      recaptchaPolicy(path, method || 'get'),
-    )
-    ;(config as CaptchaRetryConfig)._captchaPath = path
-    ;(config as CaptchaRetryConfig)._captchaAction =
-      action ?? recaptchaPolicy(path, method || 'get') ?? undefined
-    if (
-      action &&
-      !config.headers['X-Recaptcha-Token'] &&
-      !config.headers['X-Recaptcha-Proof']
-    ) {
-      const headers = await recaptchaHeaders(action)
-      for (const [key, value] of Object.entries(headers))
-        config.headers.set(key, value)
+    const requestMethod = method || 'get'
+    if (!isFixedRecaptchaExempt(path, requestMethod)) {
+      const action = await resolveRecaptchaPolicy(path, requestMethod)
+      ;(config as CaptchaRetryConfig)._captchaPath = path
+      ;(config as CaptchaRetryConfig)._captchaAction = action ?? undefined
+      if (
+        action &&
+        !config.headers['X-Recaptcha-Token'] &&
+        !config.headers['X-Recaptcha-Proof']
+      ) {
+        const headers = await recaptchaHeaders(action)
+        for (const [key, value] of Object.entries(headers))
+          config.headers.set(key, value)
+      }
     }
   }
   return config
@@ -327,7 +326,7 @@ export function getApiErrorMessage(
     if (
       (apiError?.code === 'recaptcha_required' ||
         apiError?.code === 'recaptcha_failed') &&
-      !isRecaptchaV3Configured()
+          !import.meta.env.VITE_RECAPTCHA_V3_SITE_KEY?.trim()
     ) {
       return i18n.global.t('apiError.recaptcha_frontend_unconfigured') as string
     }
@@ -366,8 +365,7 @@ http.interceptors.response.use(
           const action = await resolveRecaptchaPolicy(
             config._captchaPath ?? '',
             config.method ?? 'get',
-            config._captchaAction ?? null,
-            true,
+            { force: true },
           )
           const fresh = action ? await recaptchaHeaders(action, true) : {}
           if (Object.keys(fresh).length) {

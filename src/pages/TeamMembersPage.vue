@@ -25,7 +25,7 @@ import { admissionApi } from '../features/social/api'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import { outranks, roleLabelKey } from '../shared/domain/role-catalog'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
@@ -33,7 +33,7 @@ import { useNotificationMessage } from '../shared/notifications/notifications'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 const { t } = useI18n(),
   auth = useAuthStore(),
-  { domainId, role } = useDomain()
+  { teamId, teamRole } = useWorkspace()
 const members = ref<TeamMember[]>([]),
   blacklist = ref<BlacklistEntry[]>([])
 const loading = ref(false),
@@ -49,10 +49,10 @@ const error = useNotificationMessage('error'),
 const canManage = computed(
   () =>
     auth.user?.role === 'admin' ||
-    ['owner', 'super_admin', 'admin'].includes(role.value),
+    ['owner', 'super_admin', 'admin'].includes(teamRole.value),
 )
 const effectiveRole = computed(() =>
-  auth.user?.role === 'admin' ? ('owner' as const) : role.value,
+  auth.user?.role === 'admin' ? ('owner' as const) : teamRole.value,
 )
 const roles = computed(() =>
   ['member', 'admin', 'super_admin', 'owner'].map((value) => ({
@@ -100,11 +100,11 @@ function refreshMembers() {
   searchDebounce.cancel()
   void load()
 }
-let resettingDomain = false
+let resettingTeam = false
 watch(
   roleFilter,
   () => {
-    if (!resettingDomain) submitSearch()
+    if (!resettingTeam) submitSearch()
   },
   { flush: 'sync' },
 )
@@ -112,15 +112,15 @@ watch(page, () => {
   searchDebounce.cancel()
   void load()
 })
-watch(domainId, () => {
-  resettingDomain = true
+watch(teamId, () => {
+  resettingTeam = true
   searchDebounce.cancel()
   const resetPage = page.value !== 1
   if (resetPage) page.value = 1
   keyword.value = ''
   roleFilter.value = 'all'
   searchDebounce.cancel()
-  resettingDomain = false
+  resettingTeam = false
   if (!resetPage) void load()
   void loadRequests()
 })
@@ -132,7 +132,7 @@ async function load() {
   loading.value = true
   try {
     const result = await teamApi.members(
-      domainId.value,
+      teamId.value ?? '',
       {
         q: keyword.value.trim() || undefined,
         role: roleFilter.value === 'all' ? undefined : roleFilter.value,
@@ -152,20 +152,20 @@ async function load() {
   }
 }
 async function loadRequests() {
-  const id = domainId.value
+  const id = teamId.value ?? ''
   try {
     const result = await admissionApi.requests(id, 1, 'pending')
-    if (!disposed && domainId.value === id) pendingCount.value = result.total
+    if (!disposed && teamId.value === id) pendingCount.value = result.total
   } catch (cause) {
     if (!disposed) error.value = getApiErrorMessage(cause)
   }
 }
 async function loadBlacklist() {
   if (!canManage.value) return
-  const id = domainId.value
+  const id = teamId.value ?? ''
   try {
     const result = await teamApi.blacklist(id)
-    if (!disposed && domainId.value === id) blacklist.value = result.items
+    if (!disposed && teamId.value === id) blacklist.value = result.items
   } catch (cause) {
     error.value = getApiErrorMessage(cause)
   }
@@ -206,7 +206,7 @@ function changeRole(user: AdminUserRow, next: Exclude<TeamRole, 'owner'>) {
   if (next === user.role) return
   void run(
     () =>
-      teamApi.addMember(domainId.value, {
+      teamApi.addMember(teamId.value ?? '', {
         userId: user.userId,
         role: next,
         reason: t('team.reasons.changeRole'),
@@ -226,7 +226,7 @@ watch(addOpen, (open) => {
 async function addMember(reason: string) {
   if (!addUser.value || !reason.trim()) return
   await run(async () => {
-    await teamApi.addMember(domainId.value, {
+    await teamApi.addMember(teamId.value ?? '', {
       userId: addUser.value,
       role: addRole.value,
       reason: reason.trim(),
@@ -279,7 +279,7 @@ const blacklistColumns = computed<DataTableColumns<BlacklistEntry>>(() => [
         buttonClass: 'secondary',
         onRun: (reason: string) =>
           run(
-            () => teamApi.unblacklistUser(domainId.value, row.userId, reason),
+            () => teamApi.unblacklistUser(teamId.value ?? '', row.userId, reason),
             'team.unblacklisted',
           ),
       }),
@@ -321,7 +321,7 @@ onMounted(() => {
       </nav>
       <UserPermissionManagement
         v-if="tab === 'members'"
-        :domain-id="domainId"
+        :permission-target="{ kind: 'team', teamId: teamId ?? '' }"
         :users="rows"
         :current-role="effectiveRole"
         :current-user-id="auth.user?.id ?? ''"
@@ -386,7 +386,7 @@ onMounted(() => {
                 (reason) =>
                   run(
                     () =>
-                      teamApi.removeMember(domainId, user.userId, { reason }),
+                      teamApi.removeMember(teamId!, user.userId, { reason }),
                     'team.memberRemoved',
                   )
               "
@@ -399,7 +399,7 @@ onMounted(() => {
                 (reason) =>
                   run(
                     () =>
-                      teamApi.removeMember(domainId, user.userId, {
+                      teamApi.removeMember(teamId!, user.userId, {
                         reason,
                         alsoBlacklist: true,
                       }),

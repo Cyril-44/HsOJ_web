@@ -6,6 +6,7 @@ import type {
   PasswordChangeRequest,
   PasswordChangeResponse,
   PreferencesUpdate,
+  PreferencesRevision,
   ProfileRevision,
   ProfileUpdate,
   PrivilegedReason,
@@ -36,17 +37,32 @@ export const authApi = {
   me: () => unwrapResponse<User>(http.get('/auth/me')),
   logout: () => http.post('/auth/logout').then(() => undefined),
   updateProfile: (payload: ProfileUpdate) =>
-    unwrapResponse<ProfileRevision>(http.patch('/auth/profile', payload)),
+    unwrapResponse<ProfileRevision>(http.patch('/personal/profile', payload)),
   profileRevisions: () =>
     unwrapResponse<{ items: ProfileRevision[] }>(
-      http.get('/auth/profile/revisions'),
+      http.get('/personal/profile/revisions'),
     ),
   restoreProfileRevision: (revisionId: string, payload: PrivilegedReason) =>
     unwrapResponse<ProfileRevision>(
-      http.post(`/auth/profile/revisions/${revisionId}/restore`, payload),
+      http.post(`/personal/profile/revisions/${revisionId}/restore`, payload),
     ),
   updatePreferences: (payload: PreferencesUpdate) =>
-    unwrapResponse<User>(http.patch('/auth/preferences', payload)),
+    unwrapResponse<User>(http.patch('/personal/preferences', payload)),
+  preferencesHistory: () =>
+    unwrapResponse<{ items: PreferencesRevision[] }>(
+      http.get('/personal/preferences/history'),
+    ),
+  preferencesHistoryDetail: (revisionId: string) =>
+    unwrapResponse<PreferencesRevision>(
+      http.get(`/personal/preferences/history/${encodeURIComponent(revisionId)}`),
+    ),
+  restorePreferencesHistory: (revisionId: string, reason: string) =>
+    unwrapResponse<PreferencesRevision>(
+      http.post(
+        `/personal/preferences/history/${encodeURIComponent(revisionId)}/restore`,
+        { reason },
+      ),
+    ),
   changeEmail: (payload: EmailChangeRequest) =>
     unwrapResponse<AuthResponse>(http.patch('/auth/email', payload)),
   changePassword: (payload: PasswordChangeRequest) =>
@@ -69,27 +85,4 @@ export const authApi = {
       total: number
       nextCursor?: string
     }>(http.get('/users', { params: query })),
-}
-
-/** 域用户目录（后台权限页数据源）：q 搜索 + offset 分页。 */
-export const domainUsersApi = {
-  list: (
-    domainId: string,
-    query: { q?: string; page?: number; pageSize?: number } = {},
-  ) =>
-    unwrapResponse<{
-      items: Array<{
-        userId: string
-        role: string
-        displayName: string
-        email?: string
-      }>
-      total: number
-      page: number
-      pageSize: number
-    }>(
-      http.get(`/domains/${encodeURIComponent(domainId)}/users`, {
-        params: query,
-      }),
-    ),
 }

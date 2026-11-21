@@ -26,24 +26,25 @@ try{
   if(!url.pathname.startsWith('/api/'))return route.continue()
   requests.push(path)
   let data={items:[]}
-  if(path==='/auth/me')data=user
+  if(path==='/auth/recaptcha-policy')data={deploymentEnabled:false,revision:{revisionNo:1,enabled:{}},catalog:[]}
+  else if(path==='/auth/me')data=user
   else if(path==='/auth/refresh')data={user,accessToken:token}
   else if(path==='/domains/0')data={id:'0',name:'HsOJ',kind:'root'}
   else if(path==='/domains/0/me')data={domainId:'0',userId:user.id,role:'owner',allowPermissions:[],denyPermissions:[]}
-  else if(path==='/problem-banks')data={items:[bank]}
-  else if(path==='/problem-types')data={items:['traditional','communication','interactive'].map(code=>({code,displayName:code,isEnabled:true}))}
-  else if(path==='/languages')data={items:[{language:'cpp',version:'17'}]}
+  else if(path==='/problems/catalog/banks')data={items:[bank]}
+  else if(path==='/problems/catalog/types')data={items:['traditional','communication','interactive'].map(code=>({code,displayName:code,isEnabled:true}))}
+  else if(path==='/problems/catalog/languages')data={items:[{language:'cpp',version:'17'}]}
   else if(path==='/problems/communication-fixture/editor'){
    if(method==='PATCH'){const body=request.postDataJSON();writes.push(body);problem={...problem,currentRevision:{...problem.currentRevision,...body,revisionNo:problem.currentRevision.revisionNo+1}};data={version:problem.currentRevision.revisionNo,revisionId:problem.currentRevisionId,publishedRevisionId:id(4),updatedAt:new Date().toISOString()}}
    else data=problem
-  }else if(path==='/files/upload'&&method==='POST'){
+  }else if(path==='/personal/files/upload'&&method==='POST'){
    assert(request.postDataBuffer().toString().includes('interactor_shared_source.cpp'))
    await uploadRelease
    data={id:id(30),category:'testdata',size:32}
   }else if(path.endsWith('/editor/testdata'))data={version:1,typeCode:problem.currentRevision.typeCode,subtaskMode:false,groups:[],reason:'Fixture'}
   else if(path==='/problems/communication-fixture/files')data={items:files}
-  else if(path.startsWith('/files/')&&path.endsWith('/raw')){
-   const fileId=path.split('/')[2]
+  else if(path.startsWith('/personal/files/')&&path.endsWith('/raw')){
+   const fileId=path.split('/')[3]
    if(fileId===id(20)&&holdA){holdA=false;startedA();await aRelease}
    return route.fulfill({contentType:'text/plain',body:sources.get(fileId)||'fixture'})
   }else if(path===`/submissions/${id(50)}`){
@@ -64,7 +65,7 @@ try{
  await Promise.race([aReady,new Promise((_,reject)=>setTimeout(()=>reject(new Error(JSON.stringify({requests,errors}))),15000))])
  await selector.selectOption('shared_source')
  await waitCode(sources.get(id(21)))
- const staleResponse=page.waitForResponse(response=>new URL(response.url()).pathname===`/api/files/${id(20)}/raw`)
+ const staleResponse=page.waitForResponse(response=>new URL(response.url()).pathname===`/api/personal/files/${id(20)}/raw`)
  releaseA()
  await staleResponse
  assert.equal(await code.inputValue(),sources.get(id(21)),'late A download replaced shared interactor')
@@ -73,13 +74,13 @@ try{
   await waitCode(sources.get(id(n)))
   assert(await config.locator('.judge-asset strong').getByText(`interactor_${mode}.cpp`,{exact:true}).isVisible())
  }
- const uploadStarted=page.waitForRequest(request=>new URL(request.url()).pathname==='/api/files/upload')
+ const uploadStarted=page.waitForRequest(request=>new URL(request.url()).pathname==='/api/personal/files/upload')
  await code.fill(sources.get(id(21))+'\n// edit before switching')
  await uploadStarted
  await selector.selectOption('single_source')
  await waitCode(sources.get(id(22)))
  assert(await page.getByRole('button',{name:'保存草稿',exact:true}).isEnabled(),'switching while uploading left the editor locked')
- const uploadFinished=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/files/upload')
+ const uploadFinished=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/personal/files/upload')
  releaseUpload()
  await(await uploadFinished).finished()
  assert.equal(await code.inputValue(),sources.get(id(22)),'stale upload replaced the active mode')

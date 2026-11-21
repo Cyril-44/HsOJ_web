@@ -10,12 +10,12 @@ import { selectContent } from '../features/problem/statement'
 import ProblemSubmissionEditor from '../features/submission/components/ProblemSubmissionEditor.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
 
 const route = useRoute()
 const { locale } = useLocale()
-const { domainPath } = useDomain()
+const { workspacePath } = useWorkspace()
 const contestId = computed(() => String(route.params.contestId ?? ''))
 const contestLabel = computed(() => String(route.params.problemLabel ?? ''))
 const inContest = computed(() => Boolean(contestId.value && contestLabel.value))
@@ -68,7 +68,7 @@ onBeforeUnmount(() => {
     <RouterLink
       class="back-link"
       :to="
-        domainPath(
+        workspacePath(
           inContest
             ? contestProblemPath(contestId, contestLabel)
             : `/problems/${route.params.slug}`,

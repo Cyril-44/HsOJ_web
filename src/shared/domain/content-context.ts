@@ -1,7 +1,7 @@
-import type { DomainKind } from './types'
+import type { WorkspaceKind } from './types'
 
 /** Defaults for blogs; individual workspaces are owner-filtered views. */
-export function blogContext(kind: DomainKind, personalWorkspace: boolean) {
+export function blogContext(kind: WorkspaceKind, personalWorkspace: boolean) {
   return {
     postVisibility: personalWorkspace
       ? ('private' as const)

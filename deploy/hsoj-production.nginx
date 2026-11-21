@@ -55,7 +55,7 @@ server {
         # These paths are POST-only, so the extended response timeout does not
         # change read/list request behavior. This nested regex inherits the API
         # body's limits, streaming, proxy headers, and error handling.
-        location ~ ^/api/(files(?:/(?:upload|import))?|submissions/temporary/files)$ {
+        location ~ ^/api/(?:personal/files(?:/(?:upload|import))?|problems/[^/]+/files(?:/import)?|problems/[^/]+/attachments|contests/[^/]+/problems/[^/]+/attachments|personal/drive/entries|submissions/temporary/files)$ {
             proxy_read_timeout 86400s;
             rewrite ^/api/(.*)$ /$1 break;
             proxy_pass http://127.0.0.1:8080;

@@ -5,13 +5,16 @@ import type { AdminOperation, AuditEvent, LogFilters } from './types'
 const api = vi.hoisted(() => ({
   events: vi.fn(),
   operations: vi.fn(),
-  rollback: vi.fn(),
+  settings: vi.fn(),
 }))
 const routerMocks = vi.hoisted(() => ({
   route: { path: '/admin/logs', query: {}, hash: '' },
   router: { push: vi.fn(), replace: vi.fn() },
 }))
-vi.mock('./api', () => ({ adminLogApi: api }))
+vi.mock('./api', () => ({
+  adminLogApi: api,
+  adminLogSettingsApi: { get: api.settings, update: vi.fn() },
+}))
 vi.mock('vue', async (original) => ({
   ...(await original<typeof import('vue')>()),
   onMounted: vi.fn(),
@@ -57,9 +60,7 @@ type Page = Paged<AuditEvent> & {
   refresh: () => void
   filters: Ref<LogFilters>
 }
-type History = Paged<AdminOperation> & {
-  restore: (id: string, reason: string) => Promise<void>
-}
+type History = Paged<AdminOperation>
 type FilterOption = {
   kind: 'group' | 'source' | 'action'
   value: string
@@ -124,10 +125,12 @@ function setup<T>(
 }
 const event = {
   id: 'event',
+  operationId: 'update_problem',
+  type: 'PATCH /problems/{problemId}',
+  detail: { method: 'PATCH', path: '/problems/123', outcome: 'success' },
   actorId: 'author',
-  source: 'problem',
-  action: 'UpdateProblem',
-  summary: 'Updated',
+  statusCode: 200,
+  requestId: 'request-1',
   occurredAt: '2026-10-25T00:00:00Z',
 }
 const operation = {
@@ -146,21 +149,22 @@ beforeEach(() => {
   api.events.mockResolvedValue({
     items: [event],
     total: 120,
-    availableSources: ['problem', 'permissions'],
+    catalog: [],
   })
   api.operations.mockResolvedValue({ items: [operation], total: 120 })
+  api.settings.mockResolvedValue({ catalog: [], enabled: {}, revisionNo: 1 })
 })
 
 describe('log tabs and history', () => {
   it('keeps audit filters and pages while switching tabs and refreshes the selected view', async () => {
     const page = setup<Page>(AdminLogsPage)
     await page.load(2)
-    page.filters.value = { sources: 'permissions' }
+    page.filters.value = { operationIds: 'update_problem' }
     await nextTick()
     await vi.waitFor(() => expect(page.page.value).toBe(1))
     expect(api.events.mock.calls.at(-1)?.[0]).toMatchObject({
       page: 1,
-      sources: 'permissions',
+      operationIds: 'update_problem',
     })
     await page.load(2)
     page.selectTab('operations')
@@ -171,12 +175,12 @@ describe('log tabs and history', () => {
     expect(reload).toHaveBeenCalledOnce()
     page.selectTab('audit')
     expect(page.page.value).toBe(2)
-    expect(page.filters.value.sources).toBe('permissions')
+    expect(page.filters.value.operationIds).toBe('update_problem')
     expect(page.events.value).toEqual([event])
     page.refresh()
     expect(api.events.mock.calls.at(-1)?.[0]).toMatchObject({
       page: 2,
-      sources: 'permissions',
+      operationIds: 'update_problem',
     })
   })
 
@@ -200,59 +204,35 @@ describe('log tabs and history', () => {
       }),
     )
     const slow = page.load(2)
-    page.filters.value = { sources: 'permissions' }
+    page.filters.value = { operationIds: 'update_problem' }
     await nextTick()
     await vi.waitFor(() => expect(page.page.value).toBe(1))
     release({
       items: [{ ...event, id: 'stale' }],
       total: 120,
-      availableSources: ['problem', 'permissions'],
+      catalog: [],
     })
     await slow
     expect(page.events.value).toEqual([event])
     expect(page.page.value).toBe(1)
   })
 
-  it('refreshes history after rollback, retains original records and prevents duplicate writes', async () => {
+  it('keeps operations history read only', async () => {
     const { default: component } = await vi.importActual<{ default: unknown }>(
       './components/OperationHistoryPanel.vue',
     )
     const history = setup<History>(component)
     await history.load()
-    let release!: () => void
-    api.rollback.mockReturnValueOnce(
-      new Promise<void>((resolve) => {
-        release = resolve
-      }),
-    )
-    api.operations.mockResolvedValueOnce({
-      items: [{ ...operation, id: 'rollback' }, operation],
-      total: 121,
-    })
-    const restoring = history.restore('original', 'Restore previous state')
-    await history.restore('original', 'Duplicate request')
-    expect(api.rollback).toHaveBeenCalledOnce()
-    expect(api.rollback).toHaveBeenCalledWith(
-      'original',
-      'Restore previous state',
-    )
-    release()
-    await restoring
-    expect(history.items.value.map((item) => item.id)).toEqual([
-      'rollback',
-      'original',
-    ])
+    expect(history.items.value).toEqual([operation])
+    expect('restore' in history).toBe(false)
   })
 
-  it('preserves history on rollback conflicts and recovers failed list requests', async () => {
+  it('recovers failed operation list requests', async () => {
     const { default: component } = await vi.importActual<{ default: unknown }>(
       './components/OperationHistoryPanel.vue',
     )
     const history = setup<History>(component)
     await history.load()
-    api.rollback.mockRejectedValueOnce(new Error('history_conflict'))
-    await history.restore('original', 'Restore previous state')
-    expect(history.items.value).toEqual([operation])
     api.operations.mockRejectedValueOnce(new Error('offline'))
     await history.load()
     expect(history.hasError.value).toBe(true)

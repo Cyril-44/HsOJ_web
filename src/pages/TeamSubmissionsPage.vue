@@ -4,14 +4,14 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import { getApiErrorMessage } from '../shared/api/http'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import SubmissionTable from '../features/submission/components/SubmissionTable.vue'
 
 /** 团队提交：服务端按团队成员流、个人/团队主体筛选并分页。 */
-const { domainId, role } = useDomain()
+const { teamId, teamRole } = useWorkspace()
 const route = useRoute()
 const router = useRouter()
 
@@ -40,7 +40,7 @@ const {
     submissionApi
       .listPaged({
         scope: 'team',
-        teamId: domainId.value,
+        teamId: teamId.value ?? '',
         subject: subjectFilter.value,
         page,
         pageSize,
@@ -58,7 +58,7 @@ function load() {
   return loadPage(1)
 }
 watch(subjectFilter, () => void loadPage(1))
-const canView = computed(() => role.value !== 'guest')
+const canView = computed(() => teamRole.value !== 'guest')
 
 watch(
   canView,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import { getApiErrorMessage } from '../shared/api/http'
 import { problemSetApi } from '../features/problem-set/api'
 import type { ProblemSetMetadata } from '../features/problem-set/types'
@@ -10,7 +10,7 @@ import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
 
-const { kind, domainId, domainPath, membership } = useDomain()
+const { isTeamWorkspace, teamId, workspacePath, membership } = useWorkspace()
 const route = useRoute()
 const router = useRouter()
 const inPersonalCenter = computed(
@@ -19,13 +19,13 @@ const inPersonalCenter = computed(
 const canCreate = computed(
   () =>
     inPersonalCenter.value ||
-    (kind.value === 'team' &&
+    (isTeamWorkspace.value &&
       membership.value !== undefined &&
       membership.value.role !== 'guest'),
 )
 function problemSetPath(id?: string) {
   const path = `/problem-sets${id ? `/${id}` : ''}`
-  if (kind.value === 'team') return domainPath(path)
+  if (isTeamWorkspace.value) return workspacePath(path)
   return inPersonalCenter.value ? `/user/mine${path}` : path
 }
 const items = ref<ProblemSetMetadata[]>([])
@@ -44,20 +44,20 @@ const pageSize = 20
 let listGeneration = 0
 async function load(target = page.value) {
   const generation = ++listGeneration
-  const requestedDomainId = domainId.value
+  const requestedTeamId = teamId.value
   loading.value = true
   error.value = ''
   try {
     const result = await problemSetApi.list({
-      ...(kind.value === 'team' ? { teamId: requestedDomainId } : {}),
-      ...(kind.value !== 'team'
+      ...(isTeamWorkspace.value && requestedTeamId ? { teamId: requestedTeamId } : {}),
+      ...(!isTeamWorkspace.value
         ? { scope: inPersonalCenter.value ? 'mine' : 'public' }
         : {}),
       page: target,
       ...(settledQuery.value ? { q: settledQuery.value } : {}),
       pageSize,
     })
-    if (generation !== listGeneration || requestedDomainId !== domainId.value)
+    if (generation !== listGeneration || requestedTeamId !== teamId.value)
       return
     items.value = result.items
     total.value = result.total
@@ -77,7 +77,7 @@ async function create() {
       name: name.value.trim(),
       description: description.value.trim(),
       isPublic: isPublic.value,
-      ...(kind.value === 'team' ? { teamId: domainId.value } : {}),
+      ...(isTeamWorkspace.value && teamId.value ? { teamId: teamId.value } : {}),
     })
     await router.push(problemSetPath(set.id))
   } catch (e) {
@@ -86,7 +86,7 @@ async function create() {
     saving.value = false
   }
 }
-watch([kind, domainId, inPersonalCenter], () => void load(1), {
+watch([isTeamWorkspace, teamId, inPersonalCenter], () => void load(1), {
   immediate: true,
 })
 const searchDebounce = useDebouncedSearch(query, 300, () => {
@@ -104,7 +104,7 @@ function searchNow() {
 <template>
   <section class="page problem-sets-page">
     <div class="page-heading">
-      <h1 v-if="!inPersonalCenter && kind !== 'team'">
+      <h1 v-if="!inPersonalCenter && !isTeamWorkspace">
         {{ $t('problemSet.title') }}
       </h1>
       <h1 v-else class="sr-only">{{ $t('problemSet.title') }}</h1>
@@ -121,11 +121,11 @@ function searchNow() {
         <SearchPanel embedded class="set-search" @submit="searchNow">
           <template #above>
             <p
-              v-if="kind === 'team' || inPersonalCenter"
+              v-if="isTeamWorkspace || inPersonalCenter"
               class="muted set-scope"
             >
               {{
-                kind === 'team'
+                isTeamWorkspace
                   ? $t('problemSet.teamScope')
                   : $t('problemSet.personalScope')
               }}
@@ -217,7 +217,7 @@ function searchNow() {
           <p>{{ set.description || $t('problemSet.noDescription') }}</p>
           <small>{{
             set.teamName ||
-              (kind === 'team'
+              (isTeamWorkspace
                 ? $t('problemSet.teamOwned')
                 : $t('problemSet.personalOwned'))
           }}

@@ -9,12 +9,16 @@ const admin = {
   displayName: 'Admin',
   role: 'admin',
   isActive: true,
+  siteAllowPermissions: [],
+  siteDenyPermissions: [],
 }
 const reader = {
   id: '00000000-0000-4000-8000-000000000002',
   displayName: 'Reader',
   role: 'user',
   isActive: true,
+  siteAllowPermissions: [],
+  siteDenyPermissions: [],
 }
 const pasteId = '00000000-0000-4000-8000-000000000099'
 const tokenFor = (user) =>
@@ -54,15 +58,12 @@ async function fixture(context, user, locale) {
     })
     let data = { items: [], total: 0, page: 1, pageSize: 20 }
     if (path === '/auth/me') data = user
-    else if (path === '/domains/0')
-      data = { id: '0', kind: 'global', name: 'HsOJ' }
-    else if (path === '/domains/0/me')
+    else if (path === '/auth/recaptcha-policy')
       data = {
-        domainId: '0',
-        isMember: true,
-        role: 'super_admin',
-        allowPermissions: [],
-        denyPermissions: [],
+        deploymentEnabled: false,
+        groups: [],
+        revision: { revisionNo: 1, enabled: {} },
+        catalog: [],
       }
     else if (path === '/admin/trash' && method === 'GET') {
       if (url.searchParams.get('type') === 'discussions') {
@@ -130,7 +131,10 @@ try {
     'Pastebin',
   ])
     await page.getByRole('tab', { name: label, exact: true }).waitFor()
-  await page.getByText('Fixture reason', { exact: true }).waitFor()
+  await page.getByText('Fixture reason', { exact: true }).waitFor().catch(async (error) => {
+    console.error({ calls, body: (await page.locator('body').innerText()).slice(-1800) })
+    throw error
+  })
 
   await page.getByRole('tab', { name: 'Discussions', exact: true }).click()
   await discussionWait

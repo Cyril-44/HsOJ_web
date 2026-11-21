@@ -14,7 +14,7 @@ export function isAuditLogGroupId(value: string): value is AuditLogGroupId {
 }
 
 export function auditLogGroup(
-  event: Pick<AuditEvent, 'source' | 'action'>,
+  event: { source: string; action: string },
 ): AuditLogGroupId | null {
   if (event.source === 'auth') return 'account_security'
   if (event.source !== 'user') return null
@@ -24,7 +24,7 @@ export function auditLogGroup(
 }
 
 export function auditLogTypeLabel(
-  event: Pick<AuditEvent, 'source' | 'action'>,
+  event: { source: string; action: string },
   t: Translator,
 ): string {
   const group = auditLogGroup(event)
@@ -72,7 +72,7 @@ function chinaParts(
 }
 
 export function auditIpLine(
-  event: Pick<AuditEvent, 'detail' | 'ipLocation'>,
+  event: { detail?: { ip?: string }; ipLocation?: AuditEvent['ipLocation'] },
   t: Translator,
   locale: string,
 ): string | null {

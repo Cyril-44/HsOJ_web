@@ -1,4 +1,6 @@
 import axios from 'axios'
+import { http, unwrapResponse } from '../../shared/api/http'
+import type { SiteHome } from './types'
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8080').replace(/\/+$/, '')
 
@@ -11,6 +13,14 @@ export type SitePageSlug =
 export interface SitePage {
   title: string
   body: string
+}
+
+export type { SiteHome } from './types'
+
+export const siteHomeApi = {
+  get: () => unwrapResponse<SiteHome>(http.get('/site-pages/home')),
+  update: (payload: SiteHome & { reason: string }) =>
+    unwrapResponse<SiteHome>(http.patch('/admin/site-pages/home', payload)),
 }
 
 export async function fetchSitePage(

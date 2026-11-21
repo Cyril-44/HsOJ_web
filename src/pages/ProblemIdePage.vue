@@ -13,7 +13,7 @@ import JudgeConfigInfo from '../features/problem/components/JudgeConfigInfo.vue'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import SplitPane from '../shared/components/SplitPane.vue'
 import ProblemSubmissionEditor from '../features/submission/components/ProblemSubmissionEditor.vue'
 
@@ -25,7 +25,7 @@ import ProblemSubmissionEditor from '../features/submission/components/ProblemSu
 const route = useRoute()
 const { t } = useI18n()
 const { locale } = useLocale()
-const { domainPath } = useDomain()
+const { workspacePath } = useWorkspace()
 const slug = computed(() => String(route.params.slug ?? ''))
 const problem = ref<ProblemDetail | null>(null)
 const isLoading = ref(true)
@@ -173,7 +173,7 @@ onBeforeUnmount(() => {
       <div class="ide-heading-title">
         <RouterLink
           class="back-link"
-          :to="domainPath(`/problems/${slug}`)"
+          :to="workspacePath(`/problems/${slug}`)"
         >
           ← {{ $t('problem.detail') }}
         </RouterLink>
@@ -236,6 +236,7 @@ onBeforeUnmount(() => {
           <StatementRenderer
             v-if="content"
             :content="content"
+            :attachment-scope="{ slug: problem.slug }"
           />
         </section>
       </template>

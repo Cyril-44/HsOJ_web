@@ -27,6 +27,7 @@ try {
     const path = url.pathname.replace(/^\/api/, '')
     let data = { items: [] }
     if (path === '/auth/me') data = user
+    else if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
     else if (path === '/auth/refresh') data = { user, accessToken: token }
     else if (path === `/submissions/${id(2)}`) data = { id: id(2), problemSlug: 'preview-fixture', userId: user.id, user, language: 'cpp/20', sourceAvailable: true, source: '', currentRevisionId: current.id, currentRevision: current, revisions: [oldRevision, current] }
     else if (path.endsWith('/result')) data = current

@@ -4,7 +4,7 @@ import { chromium } from 'playwright'
 const base = process.env.SMOKE_URL
 assert(base)
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`
-const actor = { id: id(1), role: 'user', displayName: 'Team owner', isActive: true, preferredLocale: 'zh-CN' }
+const actor = { id: id(1), role: 'user', displayName: 'Team owner', isActive: true, preferredLocale: 'zh-CN', siteAllowPermissions: [], siteDenyPermissions: [] }
 const team = { id: id(10), name: 'Directory fixture', kind: 'team', ownerId: actor.id, isPublic: true, joinType: 'invite' }
 let members = [{ userId: actor.id, displayName: actor.displayName, role: 'owner', isActive: true, defaultPermissions: [] }, ...Array.from({length: 54}, (_,i) => ({ userId: id(i+20), displayName: `Member ${String(i).padStart(2,'0')}`, role: i===0?'admin':'member', isActive: i!==1, defaultPermissions: i===0 ? ['problem.create', 'team.join'] : [] }))]
 const reads = [], writes = [], errors = []
@@ -18,15 +18,13 @@ try {
   if(!url.pathname.startsWith('/api/'))return route.continue()
   let data={items:[]}
   if(path==='/auth/me')data=actor
-  else if(path==='/security/recaptcha-policy')data={deploymentEnabled:false,groups:[],revision:{revisionNo:1,enabled:{}},catalog:[]}
-  else if(path==='/domains/0')data={id:'0',kind:'global',name:'HsOJ'}
-  else if(path==='/domains/0/me')data={domainId:'0',isMember:true,role:'member',allowPermissions:[],denyPermissions:[]}
-  else if(path===`/domains/${team.id}`)data=team
-  else if(path===`/domains/${team.id}/me`)data={domainId:team.id,isMember:true,role:'owner',allowPermissions:[],denyPermissions:[]}
+  else if(path==='/auth/recaptcha-policy')data={deploymentEnabled:false,groups:[],revision:{revisionNo:1,enabled:{}},catalog:[]}
+  else if(path===`/teams/${team.id}`)data=team
+  else if(path===`/teams/${team.id}/me`)data={teamId:team.id,isMember:true,role:'owner',allowPermissions:[],denyPermissions:[]}
   else if(path==='/users')data={items:[{id:id(90),displayName:'New teammate',isActive:true}],total:1,page:1,pageSize:20}
   else if(path===`/teams/${team.id}/join-requests`)data={items:[],total:2,page:1,pageSize:30}
   else if(path===`/teams/${team.id}/blacklist`)data={items:[]}
-  else if(path===`/teams/${team.id}/members`&&method==='GET'){
+  else if(path===`/teams/${team.id}/users`&&method==='GET'){
    const q=url.searchParams.get('q')||'',role=url.searchParams.get('role'),page=Number(url.searchParams.get('page')||1),size=Number(url.searchParams.get('pageSize')||50)
    reads.push({q,role,page,size})
    const filtered=members.filter(item=>(!q||`${item.displayName} ${item.userId}`.toLowerCase().includes(q.toLowerCase()))&&(!role||item.role===role)).sort((a,b)=>a.displayName.localeCompare(b.displayName))

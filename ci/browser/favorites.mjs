@@ -34,16 +34,17 @@ try {
     let data = {}
     if (path === '/auth/me') data = actor
     else if (path === '/auth/capabilities') data = { registrationEnabled: true }
-    else if (path === '/posts')
+    else if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    else if (path === '/blogs')
       data = { items: [], total: 0, page: 1, pageSize: 20 }
-    else if (path === '/favorites/status') {
+    else if (path === '/personal/favorites/status') {
       requests.push({
         method: 'GET',
         path,
         favoritePath: url.searchParams.get('path'),
       })
       data = { saved: favorite?.path === url.searchParams.get('path') }
-    } else if (path === '/favorites' && request.method() === 'PUT') {
+    } else if (path === '/personal/favorites' && request.method() === 'PUT') {
       const body = request.postDataJSON()
       requests.push({ method: 'PUT', path, body })
       favorite = body.saved
@@ -53,7 +54,7 @@ try {
         saved: Boolean(favorite),
         ...(favorite ? { item: favorite } : {}),
       }
-    } else if (path === '/favorites' && request.method() === 'GET') {
+    } else if (path === '/personal/favorites' && request.method() === 'GET') {
       requests.push({
         method: 'GET',
         path,
@@ -117,7 +118,7 @@ try {
   assert.equal(favorite.path, '/blogs?search=visible#recent')
   assert.equal(favorite.category, 'blog')
   assert.equal(
-    requests.filter((item) => item.path === '/favorites/status').length,
+    requests.filter((item) => item.path === '/personal/favorites/status').length,
     1,
   )
 
@@ -149,7 +150,7 @@ try {
     const url = new URL(response.url())
     return (
       response.request().method() === 'GET' &&
-      url.pathname === '/api/favorites' &&
+      url.pathname === '/api/personal/favorites' &&
       url.searchParams.get('q') === 'visible' &&
       url.searchParams.get('page') === '1'
     )
@@ -166,13 +167,13 @@ try {
   await page.waitForResponse(
     (response) =>
       response.request().method() === 'GET' &&
-      new URL(response.url()).pathname === '/api/favorites' &&
+      new URL(response.url()).pathname === '/api/personal/favorites' &&
       new URL(response.url()).searchParams.get('sort') === 'title',
   )
   assert(
     requests.some(
       (item) =>
-        item.path === '/favorites' &&
+        item.path === '/personal/favorites' &&
         item.query?.sort === 'title' &&
         item.query.order === 'asc',
     ),
@@ -197,7 +198,7 @@ try {
       unsafePath,
     )
     assert.equal(
-      requests.filter((item) => item.path === '/favorites/status').length,
+      requests.filter((item) => item.path === '/personal/favorites/status').length,
       1,
       `unsafe route does not reach status API: ${unsafePath}`,
     )
@@ -209,7 +210,7 @@ try {
     .getByRole('button', { name: '收藏当前页面', exact: true })
     .waitFor()
   assert.equal(
-    requests.filter((item) => item.path === '/favorites/status').length,
+    requests.filter((item) => item.path === '/personal/favorites/status').length,
     2,
   )
   await page.keyboard.press('Escape')

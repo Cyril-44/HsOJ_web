@@ -21,11 +21,11 @@ try {
   if(!url.pathname.startsWith('/api/'))return route.continue()
   let data={items:[]},headers={}
   if(path==='/auth/me')data=user
-  else if(path==='/security/recaptcha-policy')data={deploymentEnabled:false,revision:{revisionNo:1,enabled:{fixture:false}},groups:['read'],catalog:[{id:'fixture',group:'read',action:'read',version:3,methods:['GET','POST','PATCH'],pattern:'^/.*$',defaultEnabled:false}]}
+  else if(path==='/auth/recaptcha-policy')data={deploymentEnabled:false,revision:{revisionNo:1,enabled:{fixture:false}},groups:['read'],catalog:[{operationId:'fixture',family:'read',method:'GET',path:'/problems/{slug}',captcha:{version:3,action:'read',defaultEnabled:false,availability:'enabled'}}]}
   else if(path==='/domains/0')data={id:'0',name:'HsOJ',kind:'root'}
   else if(path==='/domains/0/me')data={domainId:'0',userId:user.id,role:'owner',allowPermissions:[],denyPermissions:[]}
-  else if(path==='/problem-banks')data={items:[bank]}
-  else if(path==='/problem-types')data={items:[{code:'traditional',displayName:'Traditional',isEnabled:true}]}
+  else if(path==='/problems/catalog/banks')data={items:[bank]}
+  else if(path==='/problems/catalog/types')data={items:[{code:'traditional',displayName:'Traditional',isEnabled:true}]}
   else if(path==='/problems/workspace-fixture/editor') {
    if(request.method()==='PATCH') {
     const body=request.postDataJSON();patches.push(body)

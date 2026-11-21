@@ -22,30 +22,35 @@ import {
   localDateTime,
 } from '../features/contest/rules'
 import type {
+  ContestConfigRevision,
   ContestCreateRequest,
   ContestFormat,
   ContestProblem,
 } from '../features/contest/types'
 import { getApiErrorMessage } from '../shared/api/http'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import ResourceGrantsPanel from '../features/problem/components/ProblemGrantsPanel.vue'
 import ContestInvitations from '../features/contest/components/ContestInvitations.vue'
+import ContestConfigHistory from '../features/contest/components/ContestConfigHistory.vue'
 
 const route = useRoute(),
   router = useRouter()
 const { t, locale } = useI18n()
-const { apiDomainId, domainPath, can } = useDomain()
-type EditorTab = 'format' | 'problems' | 'access' | 'invitations'
+const { teamId, isTeamWorkspace, workspacePath, can } = useWorkspace()
+type EditorTab = 'format' | 'problems' | 'access' | 'invitations' | 'history'
 const editorTab = ref<EditorTab>(
   Boolean(route.params.contestId) &&
-    (route.query.tab === 'access' || route.query.tab === 'invitations')
+    (route.query.tab === 'access' ||
+      route.query.tab === 'invitations' ||
+      route.query.tab === 'history')
     ? (route.query.tab as EditorTab)
     : Boolean(route.params.contestId) && route.query.tab === 'problems'
       ? 'problems'
       : 'format',
 )
 const createdBy = ref('')
+const contestData = ref<import('../features/contest/types').ContestRules>()
 const canAssignPermissions = ref(false)
 const id = computed(() => String(route.params.contestId ?? ''))
 const editing = computed(() => Boolean(id.value))
@@ -77,8 +82,8 @@ function moveTab(event: KeyboardEvent) {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
   const tabs = editing.value
     ? canAssignPermissions.value
-      ? ['format', 'problems', 'access', 'invitations']
-      : ['format', 'problems']
+      ? ['format', 'problems', 'access', 'invitations', 'history']
+      : ['format', 'problems', 'history']
     : ['format', 'problems']
   const current = tabs.indexOf(editorTab.value)
   const index =
@@ -182,6 +187,7 @@ watch(
     editable.value = !contestId
     canAssignPermissions.value = false
     createdBy.value = ''
+    contestData.value = undefined
     if (!contestId) {
       hydrating = true
       Object.assign(form.value, {
@@ -204,6 +210,7 @@ watch(
     try {
       const contest = await contestApi.detail(contestId)
       if (sequence !== contestLoadSequence) return
+      contestData.value = contest
       editable.value = contest.permissions?.manage === true
       canAssignPermissions.value =
         contest.permissions?.assignPermissions === true
@@ -284,10 +291,14 @@ async function save() {
     const result = editing.value
       ? await contestApi.update(id.value, {
           ...payload,
+          expectedRevision: contestData.value?.configVersion ?? 0,
           reason: f.reason.trim(),
         })
-      : await contestApi.create({ ...payload, domainId: apiDomainId.value })
-    await router.push(domainPath(`/contests/${result.id}`))
+      : await contestApi.create({
+          ...payload,
+          ...(isTeamWorkspace.value ? { teamId: teamId.value } : {}),
+        })
+    await router.push(workspacePath(`/contests/${result.id}`))
   } catch (cause) {
     error.value = getApiErrorMessage(cause)
   } finally {
@@ -299,13 +310,32 @@ function saveWithReason(reason: string) {
   const editorForm = document.getElementById('contest-editor-form')
   if (editorForm instanceof HTMLFormElement) editorForm.requestSubmit()
 }
+function onConfigRestored(revision: ContestConfigRevision) {
+  if (!contestData.value) return
+  contestData.value = {
+    ...contestData.value,
+    ...revision.config,
+    configVersion: revision.revision,
+  }
+  Object.assign(form.value, revision.config, {
+    problems: revision.config.problems.map((item) => ({ ...item })),
+    startsAt: localDateTime(revision.config.startsAt),
+    endsAt: localDateTime(revision.config.endsAt),
+    freezeMinutes: revision.config.freezeMinutes ?? 0,
+    penaltyMinutes: revision.config.penaltyMinutes ?? 0,
+    penaltyMode: revision.config.penaltyMode || 'score',
+    description: revision.config.description ?? '',
+    maxSubmissionsPerProblem: revision.config.maxSubmissionsPerProblem ?? 0,
+    reason: t('contest.editReason'),
+  })
+}
 </script>
 
 <template>
   <section class="page contest-editor">
     <RouterLink
       class="back-link"
-      :to="domainPath(editing ? `/contests/${id}` : '/contests')"
+      :to="workspacePath(editing ? `/contests/${id}` : '/contests')"
     >
       ← {{ $t('contest.list') }}
     </RouterLink>
@@ -332,8 +362,10 @@ function saveWithReason(reason: string) {
           @keydown="moveTab"
         >
           <button
-            v-for="tab in editing && canAssignPermissions
-              ? ['format', 'problems', 'access', 'invitations']
+            v-for="tab in editing
+              ? canAssignPermissions
+                ? ['format', 'problems', 'access', 'invitations', 'history']
+                : ['format', 'problems', 'history']
               : ['format', 'problems']"
             :id="`contest-editor-tab-${tab}`"
             :key="tab"
@@ -419,7 +451,9 @@ function saveWithReason(reason: string) {
                       "
                       :aria-expanded="helpFormat === format"
                       aria-controls="contest-format-guide"
-                      @click="helpFormat = helpFormat === format ? null : format"
+                      @click="
+                        helpFormat = helpFormat === format ? null : format
+                      "
                     >
                       <svg
                         viewBox="0 0 24 24"
@@ -491,7 +525,9 @@ function saveWithReason(reason: string) {
                 <label
                   >{{ $t('contest.penaltyMode')
                   }}<select v-model="form.penaltyMode">
-                    <option value="score">{{ $t('contest.fakePenalty') }}</option>
+                    <option value="score">
+                      {{ $t('contest.fakePenalty') }}
+                    </option>
                     <option value="submission_lock">
                       {{ $t('contest.realPenalty') }}
                     </option>
@@ -569,7 +605,9 @@ function saveWithReason(reason: string) {
                           maxlength="16"
                         />
                       </td>
-                      <td><ContestProblemSearch v-model="item.problemSlug" /></td>
+                      <td>
+                        <ContestProblemSearch v-model="item.problemSlug" />
+                      </td>
                       <td>
                         <input
                           v-model.number="item.points"
@@ -606,7 +644,10 @@ function saveWithReason(reason: string) {
         </form>
         <section
           v-if="
-            editing && editable && canAssignPermissions && editorTab === 'access'
+            editing &&
+            editable &&
+            canAssignPermissions &&
+            editorTab === 'access'
           "
           id="contest-editor-panel-access"
           class="editor-tab-panel inline-access-panel"
@@ -634,6 +675,19 @@ function saveWithReason(reason: string) {
           tabindex="0"
         >
           <ContestInvitations :contest-id="id" />
+        </section>
+        <section
+          v-if="editing && editable && editorTab === 'history' && contestData"
+          id="contest-editor-panel-history"
+          class="editor-tab-panel inline-access-panel"
+          role="tabpanel"
+          aria-labelledby="contest-editor-tab-history"
+          tabindex="0"
+        >
+          <ContestConfigHistory
+            :contest="contestData"
+            @restored="onConfigRestored"
+          />
         </section>
       </div>
     </template>

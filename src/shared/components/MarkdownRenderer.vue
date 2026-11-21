@@ -10,6 +10,7 @@ import CodeCopyButton from './CodeCopyButton.vue'
 import { configureMarkdownEditorAssets } from '../markdown/editor-assets'
 import { useTheme } from '../theme/useTheme'
 import { sanitizeMermaidSvg } from '../markdown/diagram-assets'
+import type { AttachmentScope } from '../files/attachment-scope'
 
 const MdPreview = defineAsyncComponent(async () => {
   const module = await import('md-editor-v3')
@@ -17,12 +18,12 @@ const MdPreview = defineAsyncComponent(async () => {
   return module.MdPreview
 })
 
-const props = defineProps<{ source: string }>()
+const props = defineProps<{ source: string; attachmentScope?: AttachmentScope }>()
 const previewId = `markdown-preview-${useId().replace(/[^a-zA-Z0-9_-]/g, '-')}`
 const root = ref<HTMLElement | null>(null)
 const rendered = shallowRef<Array<{ target: HTMLElement; source: string }>>([])
 let renderGeneration = 0
-const attachments = useMarkdownAttachments(root)
+const attachments = useMarkdownAttachments(root, () => props.attachmentScope)
 const { isDark } = useTheme()
 const editorTheme = () => (isDark.value ? 'dark' : 'light')
 

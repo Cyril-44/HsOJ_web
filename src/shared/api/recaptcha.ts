@@ -29,7 +29,7 @@ export async function recaptchaHeaders(
     const base = (
       import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8080'
     ).replace(/\/+$/, '')
-    const response = await fetch(`${base}/security/recaptcha/${action}`, {
+    const response = await fetch(`${base}/auth/recaptcha/${encodeURIComponent(action)}`, {
       method: 'POST',
       credentials: 'include',
       redirect: 'error',

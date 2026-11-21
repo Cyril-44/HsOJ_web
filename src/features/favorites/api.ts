@@ -125,7 +125,7 @@ export function isSafeFavoritePath(path: string): boolean {
 export const favoritesApi = {
   status: (path: string) =>
     unwrapResponse<{ saved: boolean }>(
-      http.get('/favorites/status', { params: { path } }),
+      http.get('/personal/favorites/status', { params: { path } }),
     ),
   save: (item: {
     path: string
@@ -134,8 +134,8 @@ export const favoritesApi = {
     saved: boolean
   }) =>
     unwrapResponse<{ saved: boolean; item?: FavoriteItem }>(
-      http.put('/favorites', item),
+      http.put('/personal/favorites', item),
     ),
   list: (query: FavoriteQuery) =>
-    unwrapResponse<FavoriteList>(http.get('/favorites', { params: query })),
+    unwrapResponse<FavoriteList>(http.get('/personal/favorites', { params: query })),
 }

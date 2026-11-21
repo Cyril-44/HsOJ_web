@@ -14,17 +14,17 @@ let readProblems = true
 let contest = {
   id: id(2), domainId: '0', name: 'Contest fixture', description: '**Contest introduction**',
   startsAt: new Date(Date.now() - 3600000).toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(),
-  format: 'fully_open', aclRevisionId: id(30), scoreBasis: 'best', scoreboardVisibility: 'live',
+  format: 'fully_open', aclRevisionId: id(30), configVersion: 4, scoreBasis: 'best', scoreboardVisibility: 'live',
   ownScoreVisible: true, freezeMinutes: 0, penaltyMinutes: 0, penaltyMode: 'score',
   maxSubmissionsPerProblem: 0, createdBy: user.id, createdAt: now,
   problems: [{ label: 'A', problemSlug: 'private-a', points: 100 }, { label: 'B', problemSlug: 'private-b', points: 100 }],
 }
 let acl = { id: id(30), contestId: id(2), revision: 1, changedBy: user.id, reason: 'initial', createdAt: now, items: [
- {id:id(31),contestId:id(2),subjectKind:'domain',subjectId:id(33),permission:'view',effect:'allow',expiresAt:null,createdBy:user.id,createdAt:now},
- {id:id(32),contestId:id(2),subjectKind:'domain',subjectId:'00000000-0000-0000-0000-000000000000',permission:'view',effect:'allow',expiresAt:null,createdBy:user.id,createdAt:now},
+ {id:id(31),contestId:id(2),subjectKind:'team',subjectId:id(33),permission:'view',effect:'allow',expiresAt:null,createdBy:user.id,createdAt:now},
+ {id:id(32),contestId:id(2),subjectKind:'sitewide',permission:'view',effect:'allow',expiresAt:null,createdBy:user.id,createdAt:now},
 ] }
 let invitations = [], invitationHistory = []
-const withPermissions = () => ({ ...contest, permissions: { manage: manager, assignPermissions, sitewide: acl.items.some(item => item.subjectId === '00000000-0000-0000-0000-000000000000'), registered: true, readProblems, submit: true, scoreboard: manager || !['csp','noi'].includes(contest.format) } })
+const withPermissions = () => ({ ...contest, permissions: { manage: manager, assignPermissions, sitewide: acl.items.some(item => item.subjectKind === 'sitewide'), registered: true, readProblems, submit: true, scoreboard: manager || !['csp','noi'].includes(contest.format) } })
 const problem = label => ({
   id: id(3), slug: `private-${label.toLowerCase()}`, ownerId: id(4), bankId: id(5),
   languages: [{ language: 'cpp', version: '17' }], revisions: [], grants: [], tags: [], permissions: { edit: false, assignPermissions: false },
@@ -48,22 +48,25 @@ try {
     localStorage.setItem('oj.submission.disableAdvancedEditor', 'true')
   }, token)
   await context.route(/\/api\//, async route => {
-    const request = route.request(), pathname = new URL(request.url()).pathname
+    const request = route.request(), url = new URL(request.url()), pathname = url.pathname
     if (!pathname.startsWith('/api/')) return route.continue()
     const path = pathname.replace(/^\/api/, ''), method = request.method()
     const body = request.postData() ? request.postDataJSON() : undefined
     if (method === 'GET') reads.push(path)
     else if (path !== '/auth/refresh') writes.push({ path, method, body })
     let data = { items: [] }
-    if (path === '/auth/me') data = user
+    if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    else if (path === '/auth/me') data = user
     else if (path === '/auth/refresh') data = { user, accessToken: token }
     else if (path === '/domains/0') data = { id: '0', kind: 'root', name: 'HsOJ' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, isMember: true, role: 'owner', allowPermissions: [], denyPermissions: [], globalAllowPermissions: [], globalDenyPermissions: [] }
+    else if(path===`/contests/${contest.id}/history/acl`) data={items:[{id:id(62),revision:1,changedBy:user.id,reason:'initial ACL',createdAt:now,items:acl.items}],total:1}
+    else if(path===`/contests/${contest.id}/history/acl/${id(62)}`) data={id:id(62),revision:1,changedBy:user.id,reason:'initial ACL',createdAt:now,items:acl.items}
     else if (path === `/contests/${contest.id}/acl`) {
       if(method==='POST') {
         assert.equal(body.expectedRevision,acl.revision)
         if(body.revokeIds) acl.items=acl.items.filter(item=>!body.revokeIds.includes(item.id))
-        else for(const subject of body.subjects) for(const permission of body.permissions) acl.items.push({id:id(40+acl.revision),contestId:contest.id,subjectKind:subject.kind,subjectId:subject.id,permission,effect:body.effect,expiresAt:null,createdBy:user.id,createdAt:now})
+        else for(const subject of body.subjects) for(const permission of body.permissions) acl.items.push({id:id(40+acl.revision),contestId:contest.id,subjectKind:subject.kind,...(subject.id?{subjectId:subject.id}:{}),permission,effect:body.effect,expiresAt:null,createdBy:user.id,createdAt:now})
         acl={...acl,revision:acl.revision+1}
       }
       data=acl
@@ -81,8 +84,16 @@ try {
       invitationHistory=[...invitationHistory,{...item,id:id(52),reason:body.reason,changedBy:user.id}]
       data=item
     }
-    else if(path===`/contest-invitations/${id(50)}`) data={id:id(50),contestId:contest.id,name:contest.name,format:contest.format,startsAt:contest.startsAt,endsAt:contest.endsAt}
-    else if(path===`/contest-invitations/${id(50)}/accept`) {
+    else if(path===`/contests/${contest.id}/history/config`) data={items:[{id:id(60),contestId:contest.id,revision:3,reason:'older configuration',createdAt:now}],total:1,page:Number(url.searchParams.get('page')||1),pageSize:20}
+    else if(path===`/contests/${contest.id}/history/config/${id(60)}`) data={id:id(60),contestId:contest.id,revision:3,reason:'older configuration',createdAt:now,config:{...contest,name:'Restored configuration'}}
+    else if(path===`/contests/${contest.id}/history/config/${id(60)}/restore`) {
+      assert.equal(body.expectedRevision,contest.configVersion)
+      assert.equal(body.reason,'restore contest configuration')
+      contest={...contest,name:'Restored configuration',configVersion:contest.configVersion+1}
+      data={id:id(61),contestId:contest.id,revision:contest.configVersion,reason:body.reason,createdAt:now,config:contest}
+    }
+    else if(path===`/contests/invitations/${id(50)}`) data={id:id(50),contestId:contest.id,name:contest.name,format:contest.format,startsAt:contest.startsAt,endsAt:contest.endsAt}
+    else if(path===`/contests/invitations/${id(50)}/accept`) {
       if(body.password!=='fixture-password') { await route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({error:{code:'invitation_password_invalid',message:'Wrong invitation password'}})});return }
       data={contestId:contest.id}
     } else if (path === `/contests/${contest.id}`) {
@@ -93,8 +104,8 @@ try {
     } else if (path.startsWith(`/contests/${contest.id}/problems/`)) data = { problem: problem(path.split('/').at(-1)) }
     else if (path === `/contests/${contest.id}/submissions`) data = { items: [submission()], total: 1, page: 1, pageSize: 50 }
     else if (path === '/problems') data = { items: [{ ...problem('A'), currentRevision: problem('A').currentRevision }], total: 1, page: 1, pageSize: 10 }
-    else if (path.endsWith('/scoreboard')) data = { contestId: contest.id, format: contest.format, generatedAt: now, entries: [{ rank: 1, userId: user.id, totalScore: 100, penaltyMinutes: 12, runtimeMs: 42, problems: [{ label: 'A', score: 100, isSolved: true, attempts: 1, penaltyMinutes: 12, runtimeMs: 42, submissionId: id(7) }] }], freeze: { isFrozen: false, bypassed: false } }
-    else if (path === '/languages') data = { items: [{ language: 'cpp', version: '17' }] }
+    else if (path === `/contests/${contest.id}/scoreboard`) data = { contestId: contest.id, format: contest.format, generatedAt: now, entries: [{ rank: 1, userId: user.id, totalScore: 100, penaltyMinutes: 12, runtimeMs: 42, problems: [{ label: 'A', score: 100, isSolved: true, attempts: 1, penaltyMinutes: 12, runtimeMs: 42, submissionId: id(7) }] }], freeze: { isFrozen: false, bypassed: false } }
+    else if (path === '/problems/catalog/languages') data = { items: [{ language: 'cpp', version: '17' }] }
     else if (path === `/contests/${contest.id}/submit`) {
       await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { code: 'testdata_unpublished', message: 'Fixture submission retained' } }) }); return
     } else if (path === `/submissions/${id(7)}`) data = submission()
@@ -253,7 +264,15 @@ try {
   manager = false
   contest.problems.push({ label: 'B', problemSlug: 'private-b', points: 100 })
   await page.reload()
-  await page.getByRole('tab', { name: '题目列表', exact: true }).click()
+  const problemsTab = page.locator('.contest-tabs').getByRole('tab', { name: '题目列表', exact: true })
+  await problemsTab.click()
+  await problemsTab.waitFor({ state: 'visible' })
+  const problemsTabSelected = await problemsTab.evaluate(async element => {
+    for (let attempt = 0; attempt < 30 && element.getAttribute('aria-selected') !== 'true'; attempt++)
+      await new Promise(resolve => setTimeout(resolve, 20))
+    return element.getAttribute('aria-selected') === 'true'
+  })
+  assert.equal(problemsTabSelected, true)
   const link = page.locator('.contest-problem-row').first()
   assert.equal(await link.getAttribute('href'), `/contests/${contest.id}/problems/A`)
   assert.equal(await page.getByRole('link', { name: '编辑比赛', exact: true }).count(), 0)
@@ -311,11 +330,26 @@ try {
   await page.locator('[data-contest-tab="access"]').click()
   await page.locator('[data-contest-tab="access"][aria-selected="true"]').waitFor()
   await page.locator('.problem-grants-panel').waitFor()
-  assert.equal(await page.locator('[data-contest-tab]').count(),4,'editor exposes format, problems, access and invitations tabs')
+  assert.equal(await page.locator('[data-contest-tab]').count(),5,'editor exposes format, problems, access, invitations and history tabs')
   assert.equal(await page.locator('.problem-grants-panel').evaluate(element=>element.closest('.contest-form')!==null),true,'access panel shares the editor card')
   assert.equal(await page.locator('#contest-editor-form .problem-grants-panel').count(),0,'access management remains outside the contest settings form')
+  await page.locator('[data-contest-tab="history"]').click()
+  const configHistory=page.locator('.contest-history')
+  const oldConfig=configHistory.getByRole('button').filter({hasText:'older configuration'})
+  await oldConfig.waitFor()
+  await oldConfig.click()
+  await configHistory.locator('.history-detail').getByRole('button',{name:'恢复此配置',exact:true}).click()
+  const configReason=page.locator('.reason-panel').last()
+  await configReason.locator('input').fill('restore contest configuration')
+  const configRestore=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith(`/history/config/${id(60)}/restore`))
+  await configReason.locator('input').press('Enter')
+  await configRestore
+  assert.equal(writes.at(-1).path,`/contests/${contest.id}/history/config/${id(60)}/restore`)
+  assert.deepEqual(writes.at(-1).body,{expectedRevision:4,reason:'restore contest configuration'})
+  await page.locator('[data-contest-tab="access"]').click()
   const aclWrites=()=>writes.filter(item=>item.path.endsWith('/acl'))
   const sitewideButton=page.locator('.problem-grants-panel .sitewide-button')
+  await page.waitForFunction(button=>button.getAttribute('aria-pressed')==='true'&&!button.disabled,await sitewideButton.elementHandle())
   assert.equal(await sitewideButton.getAttribute('aria-pressed'),'true')
   await sitewideButton.click()
   const aclReason=page.locator('.reason-panel').last()
@@ -329,6 +363,13 @@ try {
   assert(acl.items.some(item=>item.id===id(31)),'team collaboration retained after global rule revocation')
   await sitewideButton.waitFor({state:'visible'})
   assert.equal(await sitewideButton.getAttribute('aria-pressed'),'false')
+  await page.locator('.problem-grants-panel .history-button').click()
+  const aclHistory=page.getByRole('dialog',{name:'授权历史',exact:true})
+  await aclHistory.locator('.history-list button').filter({hasText:'initial ACL'}).waitFor()
+  assert(reads.includes(`/contests/${contest.id}/history/acl`),'contest ACL history uses its dedicated route')
+  assert(reads.includes(`/contests/${contest.id}/history/acl/${id(62)}`),'contest ACL history detail uses its dedicated route')
+  await page.keyboard.press('Escape')
+  await aclHistory.waitFor({state:'hidden'})
   await page.locator('[data-contest-tab="problems"]').click()
   await page.locator('[data-editor-tab="problems"]').waitFor()
   await page.locator('[data-contest-tab="format"]').click()
@@ -346,7 +387,7 @@ try {
   await reasonAction.waitFor({state:'hidden'})
   const share=invitationPanel.getByRole('link',{name:/邀请链接/})
   await share.waitFor()
-  assert.equal(await share.getAttribute('href'),`${base}/contest-invitations/${id(50)}`)
+  assert.equal(await share.getAttribute('href'),`${base}/contests/invitations/${id(50)}`)
   assert.equal(await invitationPanel.getByLabel('邀请密码',{exact:true}).inputValue(),'','password cleared after creation')
   assert(!await share.getAttribute('href').then(value=>value.includes('password')))
   await invitationPanel.getByRole('button',{name:'授权历史',exact:true}).click()
@@ -392,7 +433,7 @@ try {
   const inviteReadsBefore=reads.filter(path=>path===`/contests/${contest.id}/invitations`).length
   await page.goto(`${base}/contests/${contest.id}/edit`)
   await page.locator('.contest-editor-tabs').waitFor()
-  assert.equal(await page.locator('[data-contest-tab]').count(),2)
+  assert.equal(await page.locator('[data-contest-tab]').count(),3,'configuration history remains available to contest managers')
   assert.equal(await page.locator('[data-contest-tab="access"]').count(),0)
   assert.equal(await page.locator('[data-contest-tab="invitations"]').count(),0)
   assert.equal(reads.filter(path=>path===`/contests/${contest.id}/acl`).length,aclReadsBefore)

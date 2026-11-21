@@ -32,10 +32,10 @@ import type {
   PublicDriveShare,
 } from './types'
 
-const DRIVE_ENTRIES = '/drives/me/entries'
-const DRIVE_OPERATIONS = '/drives/me/operations'
-const DRIVE_HISTORY = '/drives/me/history'
-const DRIVE_SHARES = '/drives/me/shares'
+const DRIVE_ENTRIES = '/personal/drive/entries'
+const DRIVE_OPERATIONS = '/personal/drive/operations'
+const DRIVE_HISTORY = '/personal/drive/history'
+const DRIVE_SHARES = '/personal/drive/shares'
 
 export type DriveUploadPayload = {
   uploadId?: string
@@ -92,7 +92,7 @@ function validateUpload(payload: DriveUploadPayload) {
 }
 
 export const driveApi = {
-  drive: () => unwrapResponse<Drive>(http.get('/drives/me')),
+  drive: () => unwrapResponse<Drive>(http.get('/personal/drive')),
 
   entries: (query: DrivePageQuery = {}) =>
     unwrapResponse<DriveListResult>(http.get(DRIVE_ENTRIES, { params: query })),
@@ -138,7 +138,6 @@ export const driveApi = {
         {
           method: 'POST',
           payload: json,
-          action: 'file_write',
           timeoutMs: UPLOAD_TIMEOUT_MS,
           signal,
         },
@@ -194,7 +193,6 @@ export const driveApi = {
         path,
         form,
         undefined,
-        'file_write',
         { signal },
       )
     } finally {
@@ -208,11 +206,10 @@ export const driveApi = {
     signal?: AbortSignal,
   ) =>
     fileJson<DriveUploadResult>(
-      `/drives/me/uploads/${encodeURIComponent(operationId)}/resolve`,
+      `/personal/drive/uploads/${encodeURIComponent(operationId)}/resolve`,
       {
         method: 'POST',
         payload: { choices },
-        action: 'file_write',
         timeoutMs: UPLOAD_TIMEOUT_MS,
         signal,
       },
@@ -225,15 +222,13 @@ export const driveApi = {
         ...payload,
         operationId: payload.operationId ?? createIdempotencyKey(),
       },
-      action: 'file_write',
     }),
 
   /** One bounded ZIP request; the API expands selected directories securely. */
   downloadEntries: (entryIds: string[]) =>
-    fileRequest('/files/download-batch', {
+    fileRequest('/personal/files/download-batch', {
       method: 'POST',
       payload: { driveEntryIds: entryIds },
-      action: 'file_download',
       timeoutMs: 120_000,
     }).then((response) => response.blob()),
 
@@ -285,7 +280,7 @@ export const driveApi = {
   ) =>
     fileJson<{ revision: number }>(
       `${DRIVE_HISTORY}/${encodeURIComponent(operationId)}/restore`,
-      { method: 'POST', payload, action: 'file_write' },
+      { method: 'POST', payload },
     ),
 
   shares: (
@@ -319,8 +314,7 @@ export const driveApi = {
       const captchaAction = await resolveRecaptchaPolicy(
         DRIVE_SHARES,
         'POST',
-        'file_write',
-        captchaRetried,
+        { force: captchaRetried },
       )
       const captcha = captchaAction
         ? await recaptchaHeaders(captchaAction, captchaRetried)
@@ -367,14 +361,13 @@ export const driveApi = {
       {
         method: 'PATCH',
         payload: { revoked, ...(reason ? { reason } : {}) },
-        action: 'file_write',
       },
     ),
 
   /** Public capability metadata: no bearer token, no protected contents. */
   publicShare: async (token: string) => {
     const response = await fetch(
-      `${apiBaseUrl}/file-shares/${encodeURIComponent(token)}`,
+      `${apiBaseUrl}/personal/shares/${encodeURIComponent(token)}`,
       { credentials: 'omit', cache: 'no-store', redirect: 'error' },
     )
     return responseData<PublicDriveShare>(
@@ -389,7 +382,7 @@ export const driveApi = {
     password?: string,
     signal?: AbortSignal,
   ) => {
-    const path = `/file-shares/${encodeURIComponent(token)}/download`
+    const path = `/personal/shares/${encodeURIComponent(token)}/download`
     const body = JSON.stringify(password ? { password } : {})
     const throwIfAborted = () => {
       if (signal?.aborted)
@@ -400,8 +393,7 @@ export const driveApi = {
       const captchaAction = await resolveRecaptchaPolicy(
         path,
         'POST',
-        'file_download',
-        forceCaptcha,
+        { force: forceCaptcha },
       )
       const captcha = captchaAction
         ? await recaptchaHeaders(captchaAction, forceCaptcha)

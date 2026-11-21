@@ -162,7 +162,7 @@ watch(
         >
           <strong>#{{ item.revision }} · {{ item.actionLabel }}</strong>
           <span>
-            {{ t('fileHistory.fileCount', { count: item.fileCount }) }}<template v-if="item.reason"> · {{ item.reason }}</template>
+            <template v-if="item.fileCount !== undefined">{{ t('fileHistory.fileCount', { count: item.fileCount }) }}</template><template v-if="item.reason">{{ item.fileCount !== undefined ? ' · ' : '' }}{{ item.reason }}</template>
           </span>
           <small>{{ validDate(item.createdAt) }}</small>
         </button>

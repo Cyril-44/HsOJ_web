@@ -4,6 +4,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { authApi } from '../features/auth/api'
 import { useAuthStore } from '../features/auth/stores/auth'
+import type { PreferencesRevision } from '../features/auth/types'
 import { getApiErrorMessage } from '../shared/api/http'
 import {
   validateConfirmed,
@@ -49,6 +50,9 @@ const errorMessage = useNotificationMessage('error')
 const actionMessage = useNotificationMessage('success')
 const profileLoadError = useNotificationMessage('error')
 const editedProfileFields = new Set<ProfileField>()
+const preferencesHistory = ref<PreferencesRevision[]>([])
+const preferencesHistoryLoading = ref(false)
+const preferencesHistoryError = ref('')
 
 function isSaving(action: SettingsAction) {
   return busyAction.value === action
@@ -69,6 +73,7 @@ async function loadSettings() {
     locale.value = auth.user.preferredLocale
     setLocale(locale.value)
     await loadProfile()
+    await loadPreferencesHistory()
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -169,6 +174,18 @@ function saveProfile(reason: string) {
   )
 }
 
+async function loadPreferencesHistory() {
+  preferencesHistoryLoading.value = true
+  preferencesHistoryError.value = ''
+  try {
+    preferencesHistory.value = (await authApi.preferencesHistory()).items
+  } catch (error: unknown) {
+    preferencesHistoryError.value = getApiErrorMessage(error)
+  } finally {
+    preferencesHistoryLoading.value = false
+  }
+}
+
 function savePreferences() {
   void run(
     'preferences',
@@ -176,8 +193,29 @@ function savePreferences() {
       auth.user = await authApi.updatePreferences({
         preferredLocale: locale.value,
         defaultCodeOpen: defaultCodeOpen.value,
+        reason: t('profileRevision.manualSave'),
       })
       setLocale(locale.value)
+      await loadPreferencesHistory()
+    },
+    t('settings.messages.prefsSaved'),
+  )
+}
+
+function restorePreferences(revision: PreferencesRevision, reason: string) {
+  void run(
+    'preferences',
+    async () => {
+      await authApi.restorePreferencesHistory(revision.id, reason)
+      auth.user = {
+        ...auth.user!,
+        preferredLocale: revision.preferences.preferredLocale,
+        defaultCodeOpen: revision.preferences.defaultCodeOpen,
+      }
+      locale.value = revision.preferences.preferredLocale
+      defaultCodeOpen.value = revision.preferences.defaultCodeOpen
+      setLocale(locale.value)
+      await loadPreferencesHistory()
     },
     t('settings.messages.prefsSaved'),
   )
@@ -362,6 +400,32 @@ onMounted(loadSettings)
         >
           {{ savingLabel('preferences') }}
         </button>
+        <details class="preferences-history">
+          <summary>{{ $t('settings.preferencesHistory.title') }}</summary>
+          <p v-if="preferencesHistoryError" class="muted" role="alert">
+            {{ preferencesHistoryError }}
+            <button class="secondary" type="button" @click="loadPreferencesHistory">{{ $t('common.retry') }}</button>
+          </p>
+          <p v-else-if="preferencesHistoryLoading" class="muted">{{ $t('common.loading') }}</p>
+          <p v-else-if="!preferencesHistory.length" class="muted">{{ $t('settings.preferencesHistory.empty') }}</p>
+          <ol v-else class="preferences-history__list">
+            <li v-for="revision in preferencesHistory" :key="revision.id">
+              <div>
+                <strong>{{ $t('settings.preferencesHistory.revision', { number: revision.revisionNo }) }}</strong>
+                <span class="muted">{{ new Date(revision.createdAt).toLocaleString() }}</span>
+                <p>{{ revision.preferences.preferredLocale }} · {{ revision.preferences.defaultCodeOpen ? $t('settings.defaultCodeOpen') : $t('settings.preferencesHistory.codeClosed') }}</p>
+                <p v-if="revision.reason" class="muted">{{ revision.reason }}</p>
+              </div>
+              <ReasonAction
+                :action-label="$t('settings.preferencesHistory.restore')"
+                :auto-reason="$t('settings.preferencesHistory.restoreReason')"
+                button-class="secondary"
+                :disabled="busyAction !== null || preferencesHistoryLoading"
+                @run="restorePreferences(revision, $event)"
+              />
+            </li>
+          </ol>
+        </details>
       </form>
 
       <form class="card settings-card" @submit.prevent="changeEmail">
@@ -535,6 +599,39 @@ onMounted(loadSettings)
 .settings-submit {
   align-self: flex-start;
   min-width: 132px;
+}
+
+.preferences-history {
+  width: 100%;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.preferences-history summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.preferences-history__list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-left: 20px;
+}
+
+.preferences-history__list li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.preferences-history__list p {
+  margin: 4px 0;
+}
+
+.preferences-history__list .muted {
+  display: block;
 }
 
 @media (max-width: 760px) {

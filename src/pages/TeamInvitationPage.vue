@@ -2,8 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { admissionApi, type TeamInvitation } from '../features/social/api'
-import { domainApi, toMembership } from '../shared/domain/api'
-import { useDomainStore } from '../shared/domain/stores/domain'
+import { teamApi } from '../features/team/api'
+import { useTeamStore } from '../shared/domain/stores/team'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useNotificationMessage } from '../shared/notifications/notifications'
@@ -40,12 +40,16 @@ async function join() {
   try {
     const result = await admissionApi.accept(String(route.params.id))
     if (!disposed) {
-      const me = await domainApi.me(result.teamId),
+      const me = await teamApi.me(result.teamId),
         user = useAuthStore().user
       if (user)
-        useDomainStore().applyMembership(
-          toMembership(result.teamId, user.id, me),
-        )
+        useTeamStore().applyMembership({
+          teamId: result.teamId,
+          userId: user.id,
+          role: me.isMember ? (me.role ?? 'member') : 'guest',
+          allowPermissions: me.allowPermissions ?? [],
+          denyPermissions: me.denyPermissions ?? [],
+        })
       await router.push(`/team/${result.teamId}/home`)
     }
   } catch (cause) {

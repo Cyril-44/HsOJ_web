@@ -37,9 +37,9 @@ try {
     if (path === '/auth/me') data = user
     else if (path === '/auth/refresh') data = { user, accessToken: token }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
-    else if (path === '/security/recaptcha-policy') data = { revision: { revisionNo: 1, enabled: { fixture: false } }, catalog: [{ id: 'fixture', group: 'read', action: 'read', version: 3, methods: ['GET', 'POST'], pattern: '^/.*$', defaultEnabled: false }], groups: ['read'], deploymentEnabled: false }
+    else if (path === '/auth/recaptcha-policy') data = { revision: { revisionNo: 1, enabled: { fixture: false } }, catalog: [{ operationId: 'fixture', family: 'read', method: 'GET', path: '/problems/{slug}', captcha: { version: 3, action: 'read', defaultEnabled: false, availability: 'enabled' } }], groups: ['read'], deploymentEnabled: false }
     else if (path === '/teams') data = { items: [{ id: id(8), name: '训练团队', kind: 'team' }], total: 1 }
-    else if (path === '/languages') data = { items: languages.map(item => ({ ...item, displayName: item.language === 'cpp' ? `C++ ${item.version}` : 'Python 3' })) }
+    else if (path === '/problems/catalog/languages') data = { items: languages.map(item => ({ ...item, displayName: item.language === 'cpp' ? `C++ ${item.version}` : 'Python 3' })) }
     else if (path.startsWith('/problems/') && path.endsWith('/ide/run')) { const body = request.postDataJSON(); runs.push(body); data = { verdict: 'accepted', stdout: '3\n', stderr: '' } }
     else if (path.startsWith('/problems/')) data = problems.get(path.split('/')[2])
     else if (path === '/submissions' && request.method() === 'POST') {

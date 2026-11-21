@@ -5,19 +5,20 @@ const base = process.env.SMOKE_URL
 assert(base)
 const user = { id: '00000000-0000-4000-8000-000000000001', email: 'admin@example.com', displayName: 'Admin', role: 'admin', isActive: true, preferredLocale: 'zh-CN' }
 const token = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
-const make = (id, group, action, methods, pattern, version = 3) => ({ id, group, action, methods: methods.split(','), pattern: `^${pattern}$`, version, defaultEnabled: true })
+const make = (operationId, family, method, path, action = 'read', version = 3) => ({ operationId, family, method, path, captcha: { action, version, defaultEnabled: true, availability: 'enabled' } })
 const catalog = [
-  make('login', 'account', 'auth', 'POST', '/auth/login', 2), make('register', 'account', 'auth', 'POST', '/auth/register', 2),
-  make('problem_list', 'search', 'search', 'GET', '/problems'), make('problem_read', 'read', 'read', 'GET', '/problems/[^/]+'),
-  make('problem_edit', 'problems', 'problem_write', 'PATCH', '/problems/[^/]+/editor'), make('submission_create', 'judge', 'submission', 'POST', '/submissions'),
-  make('drive_write', 'files', 'file_write', 'POST,PATCH,PUT,DELETE', '/drives/.*'),
-  make('file_share_download', 'files', 'file_download', 'POST', '/file-shares/[^/]+/download'), make('post_write', 'content', 'content_publish', 'POST', '/posts'),
-  make('team_manage', 'teams', 'team_write', 'POST', '/teams'), make('recaptcha_settings', 'admin', 'admin', 'PUT,POST', '/admin/recaptcha(/.*)?'),
+  make('login', 'account', 'POST', '/auth/login', 'auth', 2), make('register', 'account', 'POST', '/auth/register', 'auth', 2),
+  make('problem_list', 'search', 'GET', '/problems', 'search'), make('problem_read', 'read', 'GET', '/problems/{slug}'),
+  make('problem_edit', 'problems', 'PATCH', '/problems/{slug}/editor', 'problem_write'), make('submission_create', 'judge', 'POST', '/submissions', 'submission'),
+  make('drive_write', 'files', 'POST', '/personal/drive/entries', 'file_write'),
+  make('file_share_download', 'files', 'POST', '/personal/shares/{token}/download', 'file_download'), make('post_write', 'content', 'POST', '/blogs', 'content_publish'),
+  make('team_manage', 'teams', 'POST', '/teams', 'team_write'), make('recaptcha_settings', 'admin', 'PUT', '/admin/recaptcha', 'admin'),
 ]
 const groups = ['account', 'search', 'read', 'problems', 'judge', 'files', 'content', 'teams', 'admin']
-const initial = { id: 'initial', revisionNo: 1, enabled: Object.fromEntries(catalog.map(o => [o.id, true])), changedBy: user.id, reason: 'Initial policy', createdAt: new Date().toISOString() }
-const revisions = [initial], requests = [], errors = []
+const initial = { revisionNo: 1, enabled: Object.fromEntries(catalog.map(o => [o.operationId, true])) }
+const requests = [], errors = []
 let llm = { provider: 'codex', baseUrl: '', model: '', apiKey: '' }
+let current = initial
 let conflict = false
 const browser = await chromium.launch({ headless: true })
 try {
@@ -38,24 +39,27 @@ try {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.slice(4), method = request.method()
     if (!url.pathname.startsWith('/api/')) return route.continue()
     requests.push({ path, method, headers: request.headers(), body: request.postData() ? request.postDataJSON() : undefined })
-    const current = revisions.at(-1)
     let data = { items: [] }
     if (path === '/auth/me') data = user
     else if (path === '/auth/capabilities') data = { registrationEnabled: true }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, role: 'owner', allowPermissions: [], denyPermissions: [] }
-    else if (path.startsWith('/security/recaptcha/')) data = { proof: `proof-${path.split('/').at(-1)}`, expiresIn: 60 }
-    else if (path === '/security/recaptcha-policy' || path === '/admin/recaptcha' && method === 'GET') data = { revision: current, catalog, groups, deploymentEnabled: true }
-    else if (path === '/admin/recaptcha/revisions') data = { items: [...revisions].reverse() }
-    else if (path === '/admin/recaptcha' && method === 'PUT' || path.endsWith('/restore') && path.startsWith('/admin/recaptcha/')) {
+    else if (path.startsWith('/auth/recaptcha/')) {
+      assert.equal(method, 'POST', 'proof transport is an explicit operation POST')
+      assert.match(path, /^\/auth\/recaptcha\/[a-z0-9_-]+$/)
+      data = { proof: `proof-${path.split('/').at(-1)}`, expiresIn: 60 }
+    }
+    else if (path === '/auth/recaptcha-policy' || path === '/admin/recaptcha' && method === 'GET') data = { revision: current, catalog, deploymentEnabled: true }
+    else if (path === '/admin/recaptcha' && method === 'PUT') {
       const payload = request.postDataJSON()
       assert(payload.reason.trim())
-      if (current.enabled.recaptcha_settings) assert.equal(request.headers()['x-recaptcha-token'], 'v3-admin', 'settings changes must use the old policy')
-      else assert.equal(request.headers()['x-recaptcha-token'], undefined)
+      if (current.enabled.recaptcha_settings)
+        assert.equal(request.headers()['x-recaptcha-token'], 'v3-admin', 'settings changes use the policy before changing it')
+      else
+        assert.equal(request.headers()['x-recaptcha-token'], undefined, 'a disabled operation does not verify itself')
       if (conflict || payload.baseRevisionNo !== current.revisionNo) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'history_conflict' } }) })
-      const enabled = path.endsWith('/restore') ? revisions.find(r => r.id === path.split('/').at(-2)).enabled : payload.enabled
-      data = { ...current, id: `revision-${revisions.length + 1}`, revisionNo: revisions.length + 1, enabled: { ...enabled }, reason: payload.reason }
-      revisions.push(data)
+      current = { revisionNo: current.revisionNo + 1, enabled: { ...payload.enabled } }
+      data = current
     } else if (path === '/admin/llm') {
       if (method === 'PUT') llm = request.postDataJSON()
       data = llm
@@ -72,7 +76,7 @@ try {
   assert.equal(await form.getByLabel('模型', { exact: true }).inputValue(), 'gpt-6-luna')
   assert.equal(await page.getByRole('heading', { name: '题库', exact: true }).count(), 0)
   assert.equal(await page.getByRole('heading', { name: '题型注册表', exact: true }).count(), 0)
-  assert(!requests.some(r => r.path === '/problem-banks' || r.path === '/problem-types'))
+  assert(!requests.some(r => r.path === '/problems/catalog/banks' || r.path === '/problems/catalog/types'))
   await form.getByRole('button', { name: '保存', exact: true }).click()
   await page.waitForFunction(() => document.querySelector('.notification-success'))
   assert.equal(llm.model, 'gpt-6-luna')
@@ -85,7 +89,7 @@ try {
   await page.getByRole('link', { name: 'reCAPTCHA 验证', exact: true }).click()
   await page.locator('.captcha-group').last().waitFor()
   assert.equal(await page.locator('.captcha-group').count(), 9)
-  const operation = id => page.locator('.captcha-operation').filter({ has: page.locator('small', { hasText: new RegExp(`^${id} ·`) }) }).getByRole('checkbox')
+  const operation = id => page.locator('.captcha-operation').filter({ hasText: id }).getByRole('checkbox')
   await operation('login').uncheck()
   await operation('problem_list').uncheck()
   await operation('recaptcha_settings').uncheck()
@@ -95,10 +99,13 @@ try {
   await reasonPanel.getByRole('button', { name: '确认操作', exact: true }).click()
   await reasonPanel.waitFor({ state: 'detached' })
   await saveResponse
-  await page.waitForFunction(() => document.querySelector('.captcha-revision')?.textContent.includes('#2'))
-  assert.equal(revisions.length, 2)
-  assert.equal(revisions[0].enabled.login, true, 'save must preserve initial selections')
-  assert.equal(revisions[1].enabled.login, false)
+  await page.getByText('版本 #2', { exact: true }).waitFor()
+  assert.equal(current.revisionNo, 2)
+  assert.equal(initial.enabled.login, true, 'save must preserve initial selections')
+  assert.equal(current.enabled.login, false)
+  const adminWrite = requests.find((request) => request.path === '/admin/recaptcha' && request.method === 'PUT')
+  assert(adminWrite, 'settings update reaches its exact route')
+  assert.equal(adminWrite.headers['x-recaptcha-token'], 'v3-admin', 'admin write obtains a Google token using the operation action')
   await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === '/api/problems'), page.goto(`${base}/problems`)])
   await page.getByText('暂无题目', { exact: true }).first().waitFor()
   const listRequest = requests.filter(r => r.path === '/problems').at(-1)
@@ -112,32 +119,24 @@ try {
   await page.getByRole('button', { name: 'Fixture checkbox' }).click()
   assert.equal(await page.getByRole('button', { name: '注册', exact: true }).isEnabled(), true)
 
-  await page.goto(`${base}/admin/recaptcha`)
-  await page.getByText('策略修订历史', { exact: true }).click()
-  const restoreRequest = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/restore') && request.method() === 'POST')
-  await page.locator('.captcha-revision').filter({ hasText: 'Initial policy' }).getByRole('button', { name: '恢复此版本', exact: true }).click()
-  const restoreReason = page.getByRole('dialog', { name: '操作原因' }).last()
-  await restoreReason.getByRole('button', { name: '确认操作', exact: true }).click()
-  await restoreReason.waitFor({ state: 'detached' })
-  await restoreRequest
-  await page.waitForFunction(() => document.querySelector('.captcha-revision')?.textContent.includes('#3'))
-  assert.equal(revisions.length, 3)
-  assert.equal(revisions[2].enabled.login, true)
-  assert.equal(revisions[1].enabled.login, false)
+  await page.goto(`${base}/admin`)
+  await page.getByRole('link', { name: 'reCAPTCHA 验证', exact: true }).click()
+  await page.locator('.captcha-group').last().waitFor()
+  assert.equal(await page.locator('.captcha-revision, [aria-label="策略修订历史"]').count(), 0, 'removed policy history/restore UI is absent')
+  assert(!requests.some(r => /\/admin\/recaptcha\/.*(?:history|restore|revisions)/.test(r.path)), 'removed settings restores are not requested')
   conflict = true
   const writesBeforeConflict = requests.filter(r => r.path === '/admin/recaptcha' && r.method === 'PUT').length
-  await operation('login').uncheck()
+  await operation('login').check()
   await page.getByRole('button', { name: '保存', exact: true }).click()
   const conflictReason = page.getByRole('dialog', { name: '操作原因' }).last()
   await conflictReason.getByRole('button', { name: '确认操作', exact: true }).click()
   await conflictReason.waitFor({ state: 'detached' })
-  await page.locator('.notification-error').waitFor()
+  await page.locator('.stack-form [role="alert"]').waitFor()
   assert.equal(requests.filter(r => r.path === '/admin/recaptcha' && r.method === 'PUT').length, writesBeforeConflict + 1, 'conflict save reaches the API')
-  assert.equal(revisions.length, 3)
-  assert.equal(await operation('login').isChecked(), false, 'a conflict keeps the editable selection')
+  assert.equal(await operation('login').isChecked(), true, 'a conflict keeps the editable selection')
   await page.setViewportSize({ width: 390, height: 844 })
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'policy settings overflow mobile viewport')
   await page.screenshot({ path: '/tmp/hsoj-recaptcha-settings-mobile.png', fullPage: true })
   assert.deepEqual(errors, [])
-  console.log('Admin settings: nine categories; child selection; old-policy verification; immutable restore/conflict; V2 login/register toggle; disabled V3 list; model defaults/non-empty; removed registry tables; mobile')
+  console.log('Admin settings: exact operation catalog; current-policy verification; conflict retention; V2 login/register toggle; disabled list exemption; model defaults/non-empty; removed history restore; mobile')
 } finally { await browser.close() }

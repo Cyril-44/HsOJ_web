@@ -9,16 +9,17 @@ import { inject } from 'vue'
 import { IMPORT_MAX_BYTES } from './import-hosts'
 import FileImportDomainLinks from './FileImportDomainLinks.vue'
 import type { StoredFile } from './types'
+import type { AttachmentScope } from '../../shared/files/attachment-scope'
 import { notify } from '../../shared/notifications/notifications'
 import { createIdempotencyKey, getApiErrorMessage } from '../../shared/api/http'
 
 /**
  * 全站统一上传组件（唯一上传入口，所有页面上传都走这里）：
  * - 方式只有两种：直接上传（同源流式 multipart / 注入管线）与输入链接
- *   （后端 /files/import 转存），文件站仅提供跳转链接；
+ *   （后端 /personal/files/import 转存），文件站仅提供跳转链接；
  * - `target` 决定直传管线：
- *   · assets       → POST /files/upload（category=assets，题图/附件）；
- *   · testdata     → POST /files/upload（category=testdata，评测源码）；
+ *   · assets       → POST /personal/files/upload（category=assets，题图/附件）；
+ *   · testdata     → POST /personal/files/upload（category=testdata，评测源码）；
  *   · problem-files→ POST /problems/{slug}/files（题目文件空间，返回
  *                    path + UUID；文件夹选择时保留相对路径）；
  *   · local        → 不上传，仅把所选文件回调给宿主（新建态本地读取）；
@@ -31,6 +32,15 @@ export type UploadedFile = {
   path?: string
   name?: string
   contentType?: string
+}
+function attachmentId(result: { fileId: string; reference: string }) {
+  const referenceId = /^\/assets\/([0-9a-f-]{36})$/i.exec(result.reference)?.[1]
+  const id = result.fileId
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+    throw new Error('Attachment service returned an invalid file id')
+  if (!referenceId || referenceId.toLowerCase() !== id.toLowerCase())
+    throw new Error('Attachment service returned mismatched file references')
+  return id
 }
 export type UploadTarget = 'assets' | 'testdata' | 'problem-files' | 'local'
 export type UploadVia = 'direct' | 'link'
@@ -58,6 +68,8 @@ const problemFilesApi = editingSession
 const props = withDefaults(
   defineProps<{
     target?: UploadTarget
+    /** Upload directly into a problem or contest attachment namespace. */
+    attachmentScope?: AttachmentScope
     /** testdata / problem-files 目标所属题目。 */
     problemSlug?: string
     /** problem-files 目标的上传目录（''=根）。 */
@@ -261,6 +273,15 @@ async function uploadOne(
   onProgress: (percent: number) => void,
 ): Promise<UploadedFile> {
   if (props.target === 'local') return { id: '', name: file.name }
+  if (props.attachmentScope) {
+    const attached = await fileApi.uploadAttachment(props.attachmentScope, file, onProgress)
+    const id = attachmentId(attached)
+    return {
+      id,
+      name: attached.file.name || file.name,
+      contentType: attached.file.contentType || file.type,
+    }
+  }
   const stored: UploadedStoredFile = await fileApi.uploadMultipart(
     props.target === 'testdata'
       ? { category: 'testdata', problemSlug: props.problemSlug, file }
@@ -297,6 +318,23 @@ async function transferLink(link: string): Promise<boolean> {
       queue.value = []
       emit('uploaded', entry, 'link')
       emit('completed', [entry])
+      return true
+    }
+    if (props.attachmentScope) {
+      const attached = await fileApi.importAttachment(props.attachmentScope, {
+        url: link, name: props.name, contentType: props.contentType,
+      }, linkController.signal)
+      const id = attachmentId(attached)
+      const uploaded = {
+        id,
+        name: attached.file.name || props.name || id,
+        contentType: attached.file.contentType || props.contentType,
+      }
+      notify(t('fileImport.imported', { id }), 'success')
+      url.value = ''
+      queue.value = []
+      emit('uploaded', uploaded, 'link')
+      emit('completed', [uploaded])
       return true
     }
     let stored: UploadedStoredFile

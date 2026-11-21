@@ -11,7 +11,7 @@ export type {
 
 export type Discussion = {
   id: string
-  domainId: string
+  teamId?: string
   authorId: string
   title: string
   body: string
@@ -28,7 +28,7 @@ export type Discussion = {
 
 export type DiscussionListItem = {
   id: string
-  domainId: string
+  teamId?: string
   authorId: string
   authorDisplayName?: string
   title: string
@@ -65,7 +65,7 @@ export type DiscussionListQuery = {
   q?: string
   sort?: 'createdAt' | 'updatedAt' | 'floorCount'
   order?: 'asc' | 'desc'
-  domainId?: string
+  teamId?: string
   authorId?: string
   pinned?: boolean
   createdFrom?: string
@@ -83,7 +83,7 @@ export type DiscussionListResult = {
 }
 
 export type DiscussionCreateRequest = {
-  domainId?: string
+  teamId?: string
   title: string
   body: string
 }

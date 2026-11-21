@@ -65,7 +65,7 @@ async function load(source: string) {
   if (!source) return
   const fileId = uploadedAvatarId(source)
   if (!fileId) {
-    if (source.startsWith('/files/')) return
+    if (source.startsWith('/assets/')) return
     if (isHttpImageUrl(source)) imageUrl.value = source
     return
   }

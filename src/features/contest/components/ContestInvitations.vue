@@ -36,13 +36,7 @@ async function showHistory(item: ContestInvitation, target = 1) {
   }
 }
 async function restore(reason: string) {
-  if (
-    !history.value ||
-    !restoring.value ||
-    busy.value ||
-    !reason.trim()
-  )
-    return
+  if (!history.value || !restoring.value || busy.value || !reason.trim()) return
   busy.value = true
   try {
     await contestApi.restoreInvitation(
@@ -71,7 +65,7 @@ const password = ref(''),
   invitationForm = ref<HTMLFormElement>()
 const editing = ref<ContestInvitation>()
 function link(item: ContestInvitation) {
-  return `${window.location.origin}/contest-invitations/${item.id}`
+  return `${window.location.origin}/contests/invitations/${encodeURIComponent(item.id)}`
 }
 async function load(target = page.value) {
   page.value = target
@@ -100,9 +94,7 @@ async function save(submittedReason: string) {
   try {
     const payload = {
       password: password.value || undefined,
-      expiresAt: expires.value
-        ? new Date(expires.value).toISOString()
-        : (null),
+      expiresAt: expires.value ? new Date(expires.value).toISOString() : null,
       reason: submittedReason,
       expectedRevision: editing.value?.revision,
       disabled: editing.value?.disabled ?? false,
@@ -123,7 +115,9 @@ async function save(submittedReason: string) {
     busy.value = false
   }
 }
-function requestRestore(revision: ContestInvitationRevision) { restoring.value = revision }
+function requestRestore(revision: ContestInvitationRevision) {
+  restoring.value = revision
+}
 async function toggle(item: ContestInvitation, submittedReason: string) {
   if (busy.value) return
   busy.value = true
@@ -154,31 +148,17 @@ onMounted(() => load())
 </script>
 
 <template>
-  <section
-    class="invitations"
-    :aria-busy="busy || loading"
-  >
+  <section class="invitations" :aria-busy="busy || loading">
     <p class="muted">
       {{ t('contest.access.inviteHint') }}
     </p>
-    <p
-      v-if="error"
-      role="alert"
-    >
+    <p v-if="error" role="alert">
       {{ error }}
-      <button
-        class="secondary"
-        :disabled="busy || loading"
-        @click="load()"
-      >
+      <button class="secondary" :disabled="busy || loading" @click="load()">
         {{ t('common.retry') }}
       </button>
     </p>
-    <form
-      ref="invitationForm"
-      class="invitation-form"
-      @submit.prevent
-    >
+    <form ref="invitationForm" class="invitation-form" @submit.prevent>
       <h3>
         {{
           t(
@@ -188,29 +168,28 @@ onMounted(() => load())
           )
         }}
       </h3>
-      <label>{{ t('contest.access.password')
-      }}<input
-        v-model="password"
-        type="password"
-        autocomplete="new-password"
-        :required="!editing"
-        minlength="8"
-        maxlength="72"
-        :disabled="busy"
-        :placeholder="
-          t(
-            editing
-              ? 'contest.access.keepPassword'
-              : 'contest.access.passwordHint',
-          )
-        "
-      ></label>
-      <label>{{ t('grants.expiresAt')
-      }}<input
-        v-model="expires"
-        type="datetime-local"
-        :disabled="busy"
-      ></label>
+      <label
+        >{{ t('contest.access.password')
+        }}<input
+          v-model="password"
+          type="password"
+          autocomplete="new-password"
+          :required="!editing"
+          minlength="8"
+          maxlength="72"
+          :disabled="busy"
+          :placeholder="
+            t(
+              editing
+                ? 'contest.access.keepPassword'
+                : 'contest.access.passwordHint',
+            )
+          "
+      /></label>
+      <label
+        >{{ t('grants.expiresAt')
+        }}<input v-model="expires" type="datetime-local" :disabled="busy"
+      /></label>
       <div class="form-actions">
         <button
           v-if="editing"
@@ -219,10 +198,16 @@ onMounted(() => load())
           :disabled="busy"
           @click="edit()"
         >
-          {{ t('common.cancel') }}
-        </button><ReasonAction
+          {{ t('common.cancel') }}</button
+        ><ReasonAction
           :action-label="t(busy ? 'common.saving' : 'common.save')"
-          :auto-reason="t(editing ? 'contest.access.resetInvitation' : 'contest.access.newInvitation')"
+          :auto-reason="
+            t(
+              editing
+                ? 'contest.access.resetInvitation'
+                : 'contest.access.newInvitation',
+            )
+          "
           button-class="primary"
           :disabled="busy"
           @run="save"
@@ -232,59 +217,55 @@ onMounted(() => load())
     <p v-if="loading">
       {{ t('common.loading') }}
     </p>
-    <p
-      v-else-if="!items.length"
-      class="muted"
-    >
+    <p v-else-if="!items.length" class="muted">
       {{ t('contest.access.noInvitations') }}
     </p>
-    <div
-      v-for="item in items"
-      :key="item.id"
-      class="invitation-row"
-    >
+    <div v-for="item in items" :key="item.id" class="invitation-row">
       <div class="invitation-info">
-        <a
-          :href="link(item)"
-          target="_blank"
-          rel="noopener"
-        >{{ t('contest.access.invitationLink') }}
-          <span class="mono">{{ item.id.slice(0, 8) }}</span></a><small>{{
-          t(
-            item.disabled
-              ? 'contest.access.disabled'
-              : item.expiresAt && Date.parse(item.expiresAt) <= Date.now()
-                ? 'problemAccess.expired'
-                : 'contest.access.enabled',
-          )
-        }}
+        <a :href="link(item)" target="_blank" rel="noopener"
+          >{{ t('contest.access.invitationLink') }}
+          <span class="mono">{{ item.id.slice(0, 8) }}</span></a
+        ><small
+          >{{
+            t(
+              item.disabled
+                ? 'contest.access.disabled'
+                : item.expiresAt && Date.parse(item.expiresAt) <= Date.now()
+                  ? 'problemAccess.expired'
+                  : 'contest.access.enabled',
+            )
+          }}
           ·
           {{
             item.expiresAt
               ? new Date(item.expiresAt).toLocaleString()
               : t('problemAccess.permanent')
           }}
-          · #{{ item.revision }}</small>
+          · #{{ item.revision }}</small
+        >
       </div>
       <div class="row-actions">
-        <button
-          :disabled="busy"
-          @click="copy(item)"
-        >
-          {{ t('contest.access.copyLink') }}
-        </button><button
-          :disabled="busy"
-          @click="showHistory(item)"
-        >
-          {{ t('problemScope.aclHistory') }}
-        </button><button
-          :disabled="busy"
-          @click="edit(item)"
-        >
-          {{ t('contest.access.resetInvitation') }}
-        </button><ReasonAction
-          :action-label="t(item.disabled ? 'contest.access.enable' : 'contest.access.disable')"
-          :auto-reason="t(item.disabled ? 'contest.access.enable' : 'contest.access.disable')"
+        <button :disabled="busy" @click="copy(item)">
+          {{ t('contest.access.copyLink') }}</button
+        ><button :disabled="busy" @click="showHistory(item)">
+          {{ t('problemScope.aclHistory') }}</button
+        ><button :disabled="busy" @click="edit(item)">
+          {{ t('contest.access.resetInvitation') }}</button
+        ><ReasonAction
+          :action-label="
+            t(
+              item.disabled
+                ? 'contest.access.enable'
+                : 'contest.access.disable',
+            )
+          "
+          :auto-reason="
+            t(
+              item.disabled
+                ? 'contest.access.enable'
+                : 'contest.access.disable',
+            )
+          "
           :button-class="item.disabled ? 'secondary' : 'danger'"
           :disabled="busy"
           @run="toggle(item, $event)"
@@ -297,10 +278,7 @@ onMounted(() => load())
       :disabled="busy || loading"
       @update:page="load"
     />
-    <section
-      v-if="history"
-      class="invitation-history"
-    >
+    <section v-if="history" class="invitation-history">
       <h3>
         {{ t('problemScope.aclHistory') }} ·
         {{ history.invitation.id.slice(0, 8) }}
@@ -310,15 +288,19 @@ onMounted(() => load())
         :key="revision.id"
         class="history-revision"
       >
-        <span>#{{ revision.revision }} · {{ revision.reason
-        }}<small>{{ new Date(revision.createdAt).toLocaleString() }} ·
-          {{
-            t(
-              revision.disabled
-                ? 'contest.access.disabled'
-                : 'contest.access.enabled',
-            )
-          }}</small></span><button
+        <span
+          >#{{ revision.revision }} · {{ revision.reason
+          }}<small
+            >{{ new Date(revision.createdAt).toLocaleString() }} ·
+            {{
+              t(
+                revision.disabled
+                  ? 'contest.access.disabled'
+                  : 'contest.access.enabled',
+              )
+            }}</small
+          ></span
+        ><button
           class="secondary"
           :disabled="busy || revision.revision === history.invitation.revision"
           @click="requestRestore(revision)"
@@ -332,10 +314,7 @@ onMounted(() => load())
         :disabled="busy"
         @update:page="showHistory(history!.invitation, $event)"
       />
-      <div
-        v-if="restoring"
-        class="toggle-confirm"
-      >
+      <div v-if="restoring" class="toggle-confirm">
         <p>
           {{
             t('contest.access.restoreHint', { revision: restoring.revision })
@@ -347,8 +326,8 @@ onMounted(() => load())
           :disabled="busy"
           @click="restoring = undefined"
         >
-          {{ t('common.cancel') }}
-        </button><ReasonAction
+          {{ t('common.cancel') }}</button
+        ><ReasonAction
           :action-label="t('common.confirm')"
           :auto-reason="t('common.restore')"
           button-class="primary"

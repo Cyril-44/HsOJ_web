@@ -19,7 +19,7 @@ const oldResult = { ...result, id: id(10), revisionNo: 1, status: 'failed', verd
 const writes = []
 const requests=[]
 let aclVersion = 25
-const aclEntry = number => ({ id: id(500 + number), revision: number, changedBy: user.id, createdAt: new Date().toISOString(), reason: `ACL snapshot ${number}`, items: [{ id: id(600 + number), subjectKind: 'domain', subjectId: team.id, domainRoles:['admin'], permission:'edit', effect:'allow' }] })
+const aclEntry = number => ({ id: id(500 + number), revision: number, changedBy: user.id, createdAt: new Date().toISOString(), reason: `ACL snapshot ${number}`, items: [{ id: id(600 + number), subjectKind: 'team', subjectId: team.id, teamRoles:['admin'], permission:'edit', effect:'allow' }] })
 let heldTagSearch
 let releaseTagSearch
 const browser = await chromium.launch({ headless: true })
@@ -34,11 +34,12 @@ try {
     const method = request.method()
     if (!['GET', 'HEAD'].includes(method) && path !== '/auth/refresh') writes.push({ path, body: request.postDataJSON() })
     let data = { items: [] }
-    if (path === '/auth/me') data = user
+    if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    else if (path === '/auth/me') data = user
     else if (path === '/auth/refresh') data = { user, accessToken: token }
-    else if (path === '/problem-banks') data = { items: [bank] }
-    else if (path === '/problem-types') data = { items: ['traditional','interactive','communication'].map(code => ({ code, displayName: code, isEnabled: true })) }
-    else if (path === '/tags') {
+    else if (path === '/problems/catalog/banks') data = { items: [bank] }
+    else if (path === '/problems/catalog/types') data = { items: ['traditional','interactive','communication'].map(code => ({ code, displayName: code, isEnabled: true })) }
+    else if (path === '/problems/catalog/tags') {
       const query = (new URL(request.url()).searchParams.get('q') || '').toLowerCase()
       let names = ['动态规划', '动态规划优化', '图论', 'DP'].filter(name => name.toLowerCase().includes(query))
       if (heldTagSearch?.query === query) {
@@ -58,6 +59,7 @@ try {
     else if (path === '/problems/editor-fixture/editor/testdata') data = draft
     else if (path === '/users') data = { items: [target] }
     else if (path === '/teams') data = { items: [team] }
+    else if (path === '/admin/users/permissions' && method === 'POST') data = { items: request.postDataJSON().updates.map(update => ({ userId: update.userId, allowPermissions: update.allow || [], denyPermissions: update.deny || [] })) }
     else if (path === '/admin/users') data = { items: [target], total: 1, page: 1, pageSize: 50 }
     else if (path === `/submissions/${id(7)}`) data = { id: id(7), userId: user.id, problemSlug: 'editor-fixture', language: 'cpp/17', currentRevision: result, revisions: [result, oldResult], sourceAvailable: false, codePermission: 'owner' }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
@@ -176,7 +178,7 @@ try {
   await tagOptions.filter({ hasText: '图论' }).waitFor()
   await tagField.fill('动态')
   await tagOptions.filter({ hasText: '动态规划优化' }).waitFor()
-  const staleTagResponse = page.waitForResponse(async response => new URL(response.url()).pathname === '/api/tags' && (await response.json()).data.items[0]?.name === '动态规划旧记录')
+  const staleTagResponse = page.waitForResponse(async response => new URL(response.url()).pathname === '/api/problems/catalog/tags' && (await response.json()).data.items[0]?.name === '动态规划旧记录')
   releaseTagSearch()
   await (await staleTagResponse).finished()
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -195,7 +197,7 @@ try {
   await grants.getByRole('button', { name: '添加权限规则', exact: true }).click()
   await grants.getByRole('searchbox', { name: '搜索用户名称', exact: true }).focus()
   await grants.locator('.subject-option').filter({ hasText: 'Reader' }).locator('input').check()
-  await grants.locator('.rule-target-row select').selectOption('domain')
+  await grants.locator('.rule-target-row select').selectOption('team')
   await grants.getByRole('searchbox', { name: '搜索团队名称', exact: true }).focus()
   await grants.locator('.subject-option').filter({ hasText: 'Review team' }).locator('input').check()
   await grants.locator('input[value=edit]').check()
@@ -206,7 +208,7 @@ try {
   await grants.locator('.grants-form').waitFor({ state: 'hidden' })
   const assignments = writes.filter(write => write.path.endsWith('/acl'))
   assert.equal(assignments.length, 1)
-  assert.deepEqual(assignments[0].body.subjects, [{ kind: 'user', id: target.id }, { kind: 'domain', id: team.id }])
+  assert.deepEqual(assignments[0].body.subjects, [{ kind: 'user', id: target.id }, { kind: 'team', id: team.id }])
   assert.deepEqual(assignments[0].body.permissions, ['view','edit'])
 
   console.log('Read-only versioned ACL history and server paging')
@@ -301,13 +303,13 @@ try {
   assert(await page.locator('.n-modal-mask').evaluate(node => getComputedStyle(node).backgroundColor.includes('0.6')))
   assert(await matrix.getByText('保持不变', { exact: true }).first().isVisible())
   await matrix.getByRole('button', { name: '重置为默认权限', exact: true }).click()
-  const permissionApplied = page.waitForRequest(request => request.url().endsWith('/batch-permissions') && request.method() === 'POST')
+  const permissionApplied = page.waitForRequest(request => new URL(request.url()).pathname === '/api/admin/users/permissions' && request.method() === 'POST')
   await matrix.getByRole('button', { name: '应用变更', exact: true }).click()
   const permissionReason = matrix.locator('.reason-panel')
   await permissionReason.locator('input').fill('Restore inherited permissions')
   await permissionReason.locator('.reason-submit').click()
   await permissionApplied
-  const permissionWrite = writes.find(write => write.path.endsWith('/batch-permissions'))
+  const permissionWrite = writes.find(write => write.path === '/admin/users/permissions')
   assert(permissionWrite, 'permission update missing')
   assert.deepEqual(new Set(permissionWrite.body.updates[0].clear), new Set(['contest.create','blog.create']))
   assert.deepEqual(permissionWrite.body.updates[0].allow, [])

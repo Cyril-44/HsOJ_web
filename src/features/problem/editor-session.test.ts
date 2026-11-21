@@ -11,6 +11,12 @@ vi.mock('../../shared/api/http', () => ({
 }))
 const ack = (version: number) => ({
   version,
+  sectionVersions: {
+    statement: version,
+    config: version,
+    testdata: version,
+    acl: version,
+  },
   revisionId: `r${version}`,
   publishedRevisionId: 'published',
   updatedAt: '',
@@ -67,7 +73,7 @@ describe('one whole-problem save queue', () => {
     expect(text).toBe('three')
     expect(saved).toBe('three')
     expect(requests.patch.mock.calls[1]![1]).toMatchObject({
-      expectedRevision: 2,
+      expectedRevisions: { statement: 2 },
       branches: [{ title: 'three' }],
     })
     session.dispose()
@@ -90,13 +96,14 @@ describe('one whole-problem save queue', () => {
     requests.post.mockResolvedValue(ack(6))
     await session.publish('publish')
     expect(requests.post.mock.calls[0]![1]).toMatchObject({
-      expectedRevision: 5,
+      expectedRevisions: { statement: 5, config: 5, testdata: 5 },
     })
     await session.fileWrite(async (headers, acknowledge) => {
       expect(headers['If-Match']).toBe('"6"')
       acknowledge(7)
     })
-    expect(session.version.value).toBe(7)
+    expect(session.version.value).toBe(6)
+    expect(session.sectionVersions.value.testdata).toBe(7)
     session.dispose()
   })
   it('preserves failed captures and retries with the same expected revision', async () => {
@@ -120,7 +127,7 @@ describe('one whole-problem save queue', () => {
     expect(accepted).toBe(1)
     expect(session.failed.value).toBe(false)
     expect(requests.patch.mock.calls[1]![1]).toMatchObject({
-      expectedRevision: 3,
+      expectedRevisions: { config: 3 },
     })
     session.dispose()
   })
@@ -160,6 +167,48 @@ describe('one whole-problem save queue', () => {
     expect(requests.get).toHaveBeenCalledWith('/problems/old-problem/editor')
     expect(headers?.['If-Match']).toBe('"21"')
     expect(session.version.value).toBe(12)
+    session.dispose()
+  })
+  it('restores each selected section using its own current section version', async () => {
+    const session = new ProblemEditorSession()
+    session.reset('task', 20, {
+      statement: 4,
+      config: 8,
+      testdata: 12,
+      acl: 16,
+    })
+    requests.post.mockResolvedValue(ack(21))
+    for (const [section, version] of [
+      ['statement', 4],
+      ['config', 8],
+      ['testdata', 12],
+      ['acl', 16],
+    ] as const) {
+      await session.restoreSection(
+        section,
+        `revision-${section}`,
+        version,
+        'restore',
+      )
+    }
+    expect(requests.post.mock.calls.map(([url, body]) => [url, body])).toEqual([
+      [
+        '/problems/task/history/statement/revision-statement/restore',
+        { expectedRevision: 4, reason: 'restore' },
+      ],
+      [
+        '/problems/task/history/config/revision-config/restore',
+        { expectedRevision: 8, reason: 'restore' },
+      ],
+      [
+        '/problems/task/history/testdata/revision-testdata/restore',
+        { expectedRevision: 12, reason: 'restore' },
+      ],
+      [
+        '/problems/task/history/acl/revision-acl/restore',
+        { expectedRevision: 16, reason: 'restore' },
+      ],
+    ])
     session.dispose()
   })
   it('continues an accepted file write after the editor detaches', async () => {
@@ -212,7 +261,8 @@ describe('one whole-problem save queue', () => {
     expect(session.version.value).toBe(10)
     uploads[0]!(11)
     await first
-    expect(session.version.value).toBe(12)
+    expect(session.version.value).toBe(10)
+    expect(session.sectionVersions.value.testdata).toBe(12)
     session.dispose()
   })
   it('does not advance across a foreign revision gap', async () => {
@@ -242,7 +292,8 @@ describe('one whole-problem save queue', () => {
     session.reset('elsewhere', 4)
     session.reset('task', 10)
     acknowledge(11, 10)
-    expect(session.version.value).toBe(11)
+    expect(session.version.value).toBe(10)
+    expect(session.sectionVersions.value.testdata).toBe(11)
     finishUpload()
     await upload
     session.dispose()

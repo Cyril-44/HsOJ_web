@@ -12,7 +12,7 @@ import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import ReplyList from '../shared/content/ReplyList.vue'
 import ReplyComposer from '../shared/content/ReplyComposer.vue'
 import ContentHistoryDrawer from '../shared/content/ContentHistoryDrawer.vue'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
@@ -24,7 +24,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const { domainPath, can } = useDomain()
+const { workspacePath, can } = useWorkspace()
 
 const slug = computed(() => String(route.params.slug ?? ''))
 const comments = computed(() => commentsApi(slug.value))
@@ -153,7 +153,7 @@ function retractPost(reason: string) {
     () => {
       if (post.value) post.value.deletedAt = new Date().toISOString()
       actionMessage.value = 'blog.retracted'
-      void router.push(domainPath('/blogs'))
+      void router.push(workspacePath('/blogs'))
     },
   )
 }
@@ -273,7 +273,7 @@ function formatTime(iso: string): string {
 
 <template>
   <section class="page">
-    <RouterLink class="back-link" :to="domainPath('/blogs')">
+    <RouterLink class="back-link" :to="workspacePath('/blogs')">
       ← {{ $t('blog.title') }}
     </RouterLink>
 
@@ -284,7 +284,7 @@ function formatTime(iso: string): string {
     <template v-else-if="post">
       <div class="content-actionbar">
         <span class="content-tabs"
-          ><RouterLink :to="domainPath('/blogs')">{{
+          ><RouterLink :to="workspacePath('/blogs')">{{
             $t('blog.title')
           }}</RouterLink
           ><span aria-hidden="true">/</span

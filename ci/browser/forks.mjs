@@ -29,12 +29,10 @@ try {
     const fail = () => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unavailable', message: 'Fixture retry' } }) })
     let data = { items: [] }
     if (path === '/auth/me') data = user
-    else if (path === '/security/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: { fixture: false } }, groups: ['read'], catalog: [{ id: 'fixture', group: 'read', action: 'read', version: 3, methods: ['GET', 'POST'], pattern: '^/.*$', defaultEnabled: false }] }
-    else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
-    else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, role: 'member', allowPermissions: [], denyPermissions: [] }
-    else if (path === '/languages') data = { items: [{ language: 'cpp', version: '17', displayName: 'C++17' }] }
-    else if (path === '/problem-types') data = { items: [{ code: 'traditional', displayName: '传统题', isEnabled: true }] }
-    else if (path === '/problem-banks') data = { items: [bank] }
+    else if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    else if (path === '/problems/catalog/languages') data = { items: [{ language: 'cpp', version: '17', displayName: 'C++17' }] }
+    else if (path === '/problems/catalog/types') data = { items: [{ code: 'traditional', displayName: '传统题', isEnabled: true }] }
+    else if (path === '/problems/catalog/banks') data = { items: [bank] }
     else if (path === '/problems/fork-fixture') data = problem
     else if (path === '/problems/fork-fixture/fork') {
       problemForks.push({ body: request.postDataJSON(), key: request.headers()['idempotency-key'] })
@@ -48,7 +46,7 @@ try {
       if (failTemporary) { failTemporary = false; return fail() }
       await temporaryResponse
       data = { typeCode: 'traditional', language: 'cpp/17', timeLimitMs: 2500, memoryLimitKb: 65536, files: copied }
-    } else if (path === `/files/${id(20)}/raw`) return route.fulfill({ contentType: 'text/plain', body: input })
+    } else if (path === `/personal/files/${id(20)}/raw`) return route.fulfill({ contentType: 'text/plain', body: input })
     else if (path === '/submissions/temporary/files') {
       const form = await new Response(request.postDataBuffer(), { headers: { 'Content-Type': request.headers()['content-type'] } }).formData()
       const batch = await Promise.all(form.getAll('files').map(async f => ({ name: f.name, bytes: Buffer.from(await f.arrayBuffer()) })))

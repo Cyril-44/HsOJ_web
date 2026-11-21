@@ -5,9 +5,8 @@ import UserPermissionManagement from '../features/admin/components/UserPermissio
 import type { AdminUserRow } from '../features/admin/types'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { teamApi } from '../features/team/api'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import { getApiErrorMessage } from '../shared/api/http'
-import AdminTabs from '../features/admin/components/AdminTabs.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
@@ -19,7 +18,7 @@ import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
  * 搜索防抖 300ms，翻页直接请求；权限矩阵等批量操作完成后仅刷新当前页。
  */
 const auth = useAuthStore()
-const { domainId, isGlobal, profile, role } = useDomain()
+const { teamId, profile, teamRole } = useWorkspace()
 
 const rows = ref<AdminUserRow[]>([])
 const isLoading = ref(true)
@@ -31,25 +30,26 @@ const total = ref(0)
 const pages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 
 const currentRole = computed(() =>
-  auth.user?.role === 'admin' ? ('owner' as const) : role.value,
+  auth.user?.role === 'admin' ? ('owner' as const) : teamRole.value,
 )
 let loadGeneration = 0
 
 async function loadUsers() {
   const run = ++loadGeneration
-  const requestedDomain = domainId.value
+  const requestedTeam = teamId.value
+  if (!requestedTeam) return
   const requestedPage = page.value
   const teamProfile = profile.value
   isLoading.value = true
   errorMessage.value = ''
   rows.value = []
   try {
-    const result = await teamApi.members(requestedDomain, {
+    const result = await teamApi.members(requestedTeam, {
       q: keyword.value.trim() || undefined,
       page: requestedPage,
       pageSize,
     })
-    if (run !== loadGeneration || requestedDomain !== domainId.value) return
+    if (run !== loadGeneration || requestedTeam !== teamId.value) return
     rows.value = result.items.map((user) => ({
       userId: user.userId,
       displayName: user.displayName || user.userId.slice(0, 8),
@@ -62,7 +62,7 @@ async function loadUsers() {
     }))
     total.value = result.total
   } catch (error: unknown) {
-    if (run === loadGeneration && requestedDomain === domainId.value)
+    if (run === loadGeneration && requestedTeam === teamId.value)
       errorMessage.value = getApiErrorMessage(error)
   } finally {
     if (run === loadGeneration) isLoading.value = false
@@ -86,7 +86,7 @@ watch(page, () => {
   searchDebounce.cancel()
   void loadUsers()
 })
-watch(domainId, () => {
+watch(teamId, () => {
   searchDebounce.cancel()
   if (page.value !== 1) page.value = 1
   else void loadUsers()
@@ -110,8 +110,6 @@ function refreshUsers() {
         {{ $t('common.retry') }}
       </button>
     </div>
-
-    <AdminTabs v-if="isGlobal" />
 
     <SearchPanel class="permissions-search" @submit="submitSearch">
       <template #search>
@@ -148,7 +146,7 @@ function refreshUsers() {
 
     <UserPermissionManagement
       v-else-if="!errorMessage"
-      :domain-id="domainId"
+      :permission-target="{ kind: 'team', teamId: teamId ?? '' }"
       :users="rows"
       :current-role="currentRole"
       :current-user-id="auth.user?.id ?? ''"

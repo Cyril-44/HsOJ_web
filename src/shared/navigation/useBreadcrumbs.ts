@@ -1,7 +1,7 @@
 import { computed, type ComputedRef } from 'vue'
 import { useRoute } from 'vue-router'
 import { i18n } from '../i18n'
-import { useDomainStore } from '../domain/stores/domain'
+import { useTeamStore } from '../domain/stores/team'
 
 export type Breadcrumb = {
   key: string
@@ -37,9 +37,9 @@ const ACTION_LABELS: Record<string, string> = {
   home: 'team.overview',
 }
 
-function domainBaseOf(segments: string[]): { base: string; offset: number; teamUuid?: string } {
+function workspaceBaseOf(segments: string[]): { base: string; offset: number; teamId?: string } {
   if (segments[0] === 'team' && segments[1]) {
-    return { base: `/team/${segments[1]}`, offset: 2, teamUuid: segments[1] }
+    return { base: `/team/${segments[1]}`, offset: 2, teamId: segments[1] }
   }
   if (segments[0] === 'personal') {
     return { base: '/personal', offset: 1 }
@@ -67,7 +67,7 @@ const DETAIL_LINK: Record<string, (base: string, detail: string) => string> = {
  */
 export function useBreadcrumbs(): ComputedRef<Breadcrumb[]> {
   const route = useRoute()
-  const domainStore = useDomainStore()
+  const teamStore = useTeamStore()
 
   return computed(() => {
     const t = (key: string) => i18n.global.t(key) as string
@@ -76,19 +76,19 @@ export function useBreadcrumbs(): ComputedRef<Breadcrumb[]> {
       { key: 'app', label: t('common.appName'), to: '/home' },
     ]
 
-    const { base, offset, teamUuid } = domainBaseOf(segments)
+    const { base, offset, teamId } = workspaceBaseOf(segments)
     const rest = segments.slice(offset)
 
-    if (teamUuid) {
-      const profile = domainStore.profileOf(teamUuid)
+    if (teamId) {
+      const profile = teamStore.profileOf(teamId)
       crumbs.push({
-        key: 'domain',
-        label: profile?.name ?? String(teamUuid).slice(0, 8),
+        key: 'team',
+        label: profile?.name ?? String(teamId).slice(0, 8),
         to: `${base}/home`,
       })
     } else if (base === '/personal') {
       crumbs.push({
-        key: 'domain',
+        key: 'personal',
         label: t('nav.personal'),
         to: '/personal/problems',
       })

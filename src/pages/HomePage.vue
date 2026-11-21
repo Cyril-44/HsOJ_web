@@ -2,15 +2,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
-import { domainApi } from '../shared/domain/api'
-import { GLOBAL_DOMAIN_ID, type DomainProfile } from '../shared/domain/types'
+import { siteHomeApi, type SiteHome } from '../features/site-pages/api'
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
 import HitokotoCard from '../features/home/components/HitokotoCard.vue'
 import CountdownCard from '../features/home/components/CountdownCard.vue'
 import HomeEditDialog from '../features/home/components/HomeEditDialog.vue'
 
 const auth = useAuthStore()
-const profile = ref<DomainProfile>()
+const profile = ref<SiteHome>()
 const loading = ref(true)
 const error = ref('')
 const editor = ref<InstanceType<typeof HomeEditDialog>>()
@@ -21,7 +20,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    profile.value = await domainApi.profile(GLOBAL_DOMAIN_ID)
+    profile.value = await siteHomeApi.get()
   } catch (cause) {
     error.value = getApiErrorMessage(cause)
   } finally {

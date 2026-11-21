@@ -8,6 +8,10 @@ export type User = {
   displayName: string
   preferredLocale: Locale
   role: UserRole
+  allowPermissions?: import('../../shared/domain/types').PermissionCode[]
+  denyPermissions?: import('../../shared/domain/types').PermissionCode[]
+  siteAllowPermissions?: import('../../shared/domain/types').PermissionCode[]
+  siteDenyPermissions?: import('../../shared/domain/types').PermissionCode[]
   defaultCodeOpen: boolean
   /** 账号是否启用（封禁为 false，登录/刷新会话立即失效）。 */
   isActive?: boolean
@@ -70,6 +74,16 @@ export type PrivilegedReason = {
 export type PreferencesUpdate = {
   preferredLocale?: Locale
   defaultCodeOpen?: boolean
+  reason?: string
+}
+
+export type PreferencesRevision = {
+  id: string
+  revisionNo: number
+  preferences: Pick<User, 'preferredLocale' | 'defaultCodeOpen'>
+  changedBy: string
+  reason?: string
+  createdAt: string
 }
 
 export type EmailChangeRequest = {

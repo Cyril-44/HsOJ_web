@@ -14,70 +14,76 @@ import type {
 
 export const postApi = {
   list: (query: PostListQuery = {}) =>
-    unwrapResponse<PostListResult>(http.get('/posts', { params: query })),
+    unwrapResponse<PostListResult>(http.get('/blogs', { params: query })),
 
   detail: (slug: string) =>
     unwrapResponse<{ post: Post; revisions: PostRevision[] }>(
-      http.get(`/posts/${slug}`),
+      http.get(`/blogs/${encodeURIComponent(slug)}`),
     ),
 
   create: (payload: PostCreateRequest) =>
     unwrapResponse<{ post: Post; revisions: PostRevision[] }>(
-      http.post('/posts', payload),
+      http.post('/blogs', payload),
     ),
 
   update: (slug: string, payload: PostUpdateRequest) =>
     unwrapResponse<{ post: Post; revisions: PostRevision[] }>(
-      http.patch(`/posts/${slug}`, payload),
+      http.patch(`/blogs/${encodeURIComponent(slug)}`, payload),
     ),
 
   retract: (slug: string, reason: string) =>
     unwrapResponse<unknown>(
-      http.delete(`/posts/${slug}`, { data: { reason } }),
+      http.delete(`/blogs/${encodeURIComponent(slug)}`, { data: { reason } }),
     ).then(() => undefined),
 
   restore: (slug: string, reason: string) =>
     unwrapResponse<{ post: Post; revisions: PostRevision[] }>(
-      http.post(`/posts/${slug}/restore`, { reason }),
+      http.post(`/blogs/${encodeURIComponent(slug)}/restore`, { reason }),
     ),
 
   revisions: (slug: string) =>
     unwrapResponse<PostRevisionPage>(
-      http.get(`/posts/${slug}/revisions`, {
+      http.get(`/blogs/${encodeURIComponent(slug)}/revisions`, {
         params: { page: 1, pageSize: 20 },
       }),
     ),
 
   revisionsPage: (slug: string, page: number) =>
     unwrapResponse<PostRevisionPage>(
-      http.get(`/posts/${slug}/revisions`, { params: { page, pageSize: 20 } }),
+      http.get(`/blogs/${encodeURIComponent(slug)}/revisions`, {
+        params: { page, pageSize: 20 },
+      }),
     ),
 
   revision: (slug: string, revisionNo: number) =>
     unwrapResponse<{ revision: PostRevision }>(
-      http.get(`/posts/${slug}/revisions/${revisionNo}`),
+      http.get(`/blogs/${encodeURIComponent(slug)}/revisions/${revisionNo}`),
     ),
 
   restoreRevision: (slug: string, revisionId: string, reason: string) =>
     unwrapResponse<{ post: Post; revisions: PostRevision[] }>(
-      http.post(`/posts/${slug}/revisions/${revisionId}/restore`, { reason }),
+      http.post(
+        `/blogs/${encodeURIComponent(slug)}/revisions/${revisionId}/restore`,
+        { reason },
+      ),
     ),
 
   moderate: (slug: string, payload: ModerationRequest) =>
     unwrapResponse<{ post: Post }>(
-      http.post(`/posts/${slug}/moderate`, payload),
+      http.post(`/blogs/${encodeURIComponent(slug)}/moderate`, payload),
     ),
 
   updateSettings: (slug: string, payload: PostSettingsRequest) =>
     unwrapResponse<{ isPinned: boolean; commentsLocked: boolean }>(
-      http.patch(`/posts/${slug}/settings`, payload),
+      http.patch(`/admin/blogs/${encodeURIComponent(slug)}/settings`, payload),
     ),
 }
 
-/** 博客评论（贴吧楼层模式）：/posts/{slug}/comments + /comments/{id}。 */
+/** 博客评论 preserve their blog parent in every API path. */
 export function commentsApi(slug: string) {
+  const base = `/blogs/${encodeURIComponent(slug)}/comments`
   return createReplyApi({
-    collectionUrl: `/posts/${slug}/comments`,
-    itemBase: '/comments',
+    collectionUrl: base,
+    itemBase: (id) => `${base}/${encodeURIComponent(id)}`,
   })
 }

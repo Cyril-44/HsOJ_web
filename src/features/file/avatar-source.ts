@@ -1,5 +1,5 @@
 export const uploadedAvatarPattern =
-  /^\/files\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/raw$/
+  /^\/assets\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
 
 export function uploadedAvatarId(source: string) {
   return uploadedAvatarPattern.exec(source)?.[1] ?? null

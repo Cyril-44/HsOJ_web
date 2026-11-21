@@ -22,7 +22,6 @@ try {
   localStorage.setItem('oj.accessToken',token);localStorage.setItem('oj.locale','zh-CN');localStorage.setItem('oj.theme','dark');localStorage.setItem('oj.submission.disableAdvancedEditor','true')
   window.__tokens = []
  },token)
- await context.route('https://www.recaptcha.net/recaptcha/api.js**',route => route.fulfill({contentType:'application/javascript',body:`window.grecaptcha={ready:cb=>cb(),render:()=>0,reset:()=>{},execute:async(key,{action})=>{window.__tokens.push(action);return 'fixture-token'}};window.__hsojRecaptchaOnload()`}))
  await context.route(/\/api\//,async route => {
   const request = route.request(), url = new URL(request.url())
   if(!url.pathname.startsWith('/api/')) return route.continue()
@@ -30,11 +29,9 @@ try {
   requests.push({path,method:request.method(),params:Object.fromEntries(url.searchParams)})
   let data = {items:[],total:0,page:1,pageSize:50}
   if(path==='/auth/me') data=user
-  else if(path==='/security/recaptcha-policy') data={deploymentEnabled:true,groups:['submissions'],revision:{revisionNo:1,enabled:{submission_create:true,temporary_files:true,read:false}},catalog:[{id:'temporary_files',group:'submissions',action:'submission',version:3,methods:['POST'],pattern:'^/submissions/temporary/files$',defaultEnabled:true},{id:'read',group:'read',action:'read',version:3,methods:['GET'],pattern:'.*',defaultEnabled:false},{id:'submission_create',group:'submissions',action:'submission',version:3,methods:['POST'],pattern:'^/submissions(/temporary)?$',defaultEnabled:true}]}
-  else if(path==='/domains/0') data={id:'0',name:'HsOJ',kind:'root'}
-  else if(path==='/domains/0/me') data={domainId:'0',userId:user.id,isMember:true,role:'owner',allowPermissions:[],denyPermissions:[],globalAllowPermissions:[],globalDenyPermissions:[]}
-  else if(path==='/languages') data={items:[{language:'cpp',version:'17',displayName:'C++17'}]}
-  else if(path==='/files/import/domains') data={domains:['configured.example.org','tempfilestorage.link']}
+  else if(path==='/auth/recaptcha-policy') data={deploymentEnabled:false,revision:{revisionNo:1,enabled:{}},catalog:[]}
+  else if(path==='/problems/catalog/languages') data={items:[{language:'cpp',version:'17',displayName:'C++17'}]}
+  else if(path==='/personal/files/import/domains') data={domains:['configured.example.org','tempfilestorage.link']}
   else if(path==='/submissions/temporary/files') {
     const form=await new Response(request.postDataBuffer(),{headers:{'Content-Type':request.headers()['content-type']}}).formData()
     const files=form.getAll('files')
@@ -52,7 +49,7 @@ try {
   else if(path===`/submissions/${temporary.id}`) data=temporary
   else if(path==='/submissions') data={items:[view(url.searchParams.get('page')==='2'?31:30)],total:101,page:Number(url.searchParams.get('page')||1),pageSize:50}
   else if(path==='/users') data={items:[{...user,id:id(Number(url.searchParams.get('page')||1)+50),displayName:'Server page user',signature:'',createdAt:now},{...user,id:id(200),displayName:'Suspended user',role:'user',isActive:false,signature:'Suspended account fixture',createdAt:now}],total:101,page:Number(url.searchParams.get('page')||1),pageSize:50}
-  else if(path==='/posts') data={items:[{id:id(60),slug:'server-post',title:'Server page blog',authorId:user.id,visibility:'public',createdAt:now,updatedAt:now}],total:41,page:Number(url.searchParams.get('page')||1),pageSize:20}
+  else if(path==='/blogs') data={items:[{id:id(60),slug:'server-post',title:'Server page blog',authorId:user.id,visibility:'public',createdAt:now,updatedAt:now}],total:41,page:Number(url.searchParams.get('page')||1),pageSize:20}
   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data})})
  })
  const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',error=>errors.push(error.message))
@@ -123,11 +120,9 @@ try {
  assert.equal(uploads[1].files.find(f=>f.name==='empty.in').bytes.length,0)
  assert(posts[1].headers['idempotency-key'])
  assert.equal(posts[1].headers['idempotency-key'],posts[0].headers['idempotency-key'],'same payload retry keeps its idempotency key')
- if(process.env.BROWSER_RECAPTCHA_SITE_KEY) {
-  assert.equal(posts[1].headers['x-recaptcha-token'],'fixture-token')
-  assert.deepEqual(await page.evaluate(()=>window.__tokens),Array(6).fill('submission'))
- }
- assert.equal(requests.filter(r=>(r.path.startsWith('/files')&&r.path!=='/files/import/domains')||r.path.startsWith('/problems/')).length,0,'no per-file uploads or fake problem reads')
+ assert.deepEqual(await page.evaluate(()=>window.__tokens),[],'disabled catalog does not execute CAPTCHA')
+ const unexpectedFileReads = requests.filter(r => ((r.path.startsWith('/files/') || r.path.startsWith('/personal/files/')) && r.path !== '/personal/files/import/domains') || (r.path.startsWith('/problems/') && !r.path.startsWith('/problems/catalog/')))
+ assert.equal(unexpectedFileReads.length,0,`temporary uploads stay batched without per-file or fake problem reads: ${JSON.stringify(unexpectedFileReads)}`)
  // Interactive format infers its interactor and accepts an input without an answer.
  await page.goto(`${base}/submissions/temporary/new`)
  await page.locator('.execution-options select').selectOption('interactive')
@@ -158,7 +153,7 @@ try {
  assert.equal(posts.at(-1).metadata.source,'int main() { return 0; }\n// edited in Monaco')
  assert.equal(posts.at(-1).metadata.sourceFileId,undefined)
  // The directories fetch only a page, never drain nextCursor or filter a local catalog.
- for(const [path,endpoint,label] of [['/users','/users','Server page user'],['/blogs','/posts','Server page blog']]) {
+ for(const [path,endpoint,label] of [['/users','/users','Server page user'],['/blogs','/blogs','Server page blog']]) {
   const before=requests.filter(r=>r.path===endpoint).length
   await page.goto(base+path);await page.getByText(label,{exact:false}).first().waitFor()
   assert.equal(requests.filter(r=>r.path===endpoint).length-before,1)

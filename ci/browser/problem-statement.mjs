@@ -45,10 +45,11 @@ try {
     requests.push(path)
     if (request.method() !== 'GET' && path !== '/auth/refresh') writes.push(path)
     let data = { items: [] }
-    if (path === '/auth/me') data = user
+    if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    else if (path === '/auth/me') data = user
     else if (path === '/auth/refresh') data = { user, accessToken: token }
-    else if (path === '/problem-banks') data = { items: [bank] }
-    else if (path === '/problem-types') data = { items: [{ code: 'traditional', displayName: '传统题', isEnabled: true }] }
+    else if (path === '/problems/catalog/banks') data = { items: [bank] }
+    else if (path === '/problems/catalog/types') data = { items: [{ code: 'traditional', displayName: '传统题', isEnabled: true }] }
     else if (path === '/problems/statement-smoke' && request.method() === 'PATCH') data = { version: ++problem.currentRevision.revisionNo, revisionId: problem.currentRevisionId, publishedRevisionId: problem.publishedRevisionId, updatedAt: new Date().toISOString() }
     else if (path === '/problems/statement-smoke') data = problem
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }

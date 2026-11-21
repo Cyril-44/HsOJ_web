@@ -10,7 +10,7 @@ import ContestSubmissions from '../features/contest/components/ContestSubmission
 import ContestScoreboard from '../features/contest/components/ContestScoreboard.vue'
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { getApiErrorMessage } from '../shared/api/http'
@@ -20,7 +20,7 @@ const route = useRoute(),
   router = useRouter(),
   auth = useAuthStore()
 const { t } = useI18n()
-const { domainPath } = useDomain()
+const { workspacePath } = useWorkspace()
 const id = computed<string>(() =>
   typeof route.params.contestId === 'string' ? route.params.contestId : '',
 )
@@ -42,12 +42,15 @@ const state = computed(() =>
 function problemLink(item: ContestRules['problems'][number]) {
   return state.value === 'ended'
     ? `/problems/${encodeURIComponent(item.problemSlug)}`
-    : domainPath(contestProblemPath(contest.value!.id, item.label))
+    : workspacePath(contestProblemPath(contest.value!.id, item.label))
 }
 const submissionProblemLinks = computed(() =>
   contest.value
     ? Object.fromEntries(
-        contest.value.problems.map((item) => [item.problemSlug, problemLink(item)]),
+        contest.value.problems.map((item) => [
+          item.problemSlug,
+          problemLink(item),
+        ]),
       )
     : {},
 )
@@ -60,12 +63,23 @@ const tabs = computed(() => [
     : []),
 ])
 const activeTab = computed(() =>
-  tabs.value.includes(String(route.query.tab))
-    ? String(route.query.tab)
-    : 'intro',
+  route.meta.contestScoreboardOnly && tabs.value.includes('scoreboard')
+    ? 'scoreboard'
+    : tabs.value.includes(String(route.query.tab))
+      ? String(route.query.tab)
+      : 'intro',
 )
 function selectTab(tab: string) {
-  void router.replace({ query: { ...route.query, tab } })
+  if (tab === 'scoreboard') {
+    void router.replace(workspacePath(`/contests/${id.value}/scoreboard`))
+  } else if (route.meta.contestScoreboardOnly) {
+    void router.replace({
+      path: workspacePath(`/contests/${id.value}`),
+      query: { ...route.query, tab },
+    })
+  } else {
+    void router.replace({ query: { ...route.query, tab } })
+  }
 }
 function onTabKey(event: KeyboardEvent) {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
@@ -121,7 +135,7 @@ async function retract(reason: string) {
   try {
     await contestApi.retract(id.value, reason)
     success.value = t('contest.retracted')
-    await router.push(domainPath('/contests'))
+    await router.push(workspacePath('/contests'))
   } catch (cause) {
     error.value = getApiErrorMessage(cause)
   }
@@ -150,16 +164,10 @@ watch(id, (resource) => {
 
 <template>
   <section class="page contest-detail">
-    <RouterLink
-      class="back-link"
-      :to="domainPath('/contests')"
-    >
+    <RouterLink class="back-link" :to="workspacePath('/contests')">
       ← {{ $t('contest.list') }}
     </RouterLink>
-    <div
-      v-if="loading"
-      class="card status-card"
-    >
+    <div v-if="loading" class="card status-card">
       {{ $t('common.loading') }}
     </div>
     <template v-else-if="contest">
@@ -193,7 +201,7 @@ watch(id, (resource) => {
           <RouterLink
             v-if="manager"
             class="management-button"
-            :to="domainPath(`/contests/${contest.id}/edit`)"
+            :to="workspacePath(`/contests/${contest.id}/edit`)"
           >
             {{ $t('contest.edit') }}
           </RouterLink>
@@ -245,10 +253,7 @@ watch(id, (resource) => {
               v-if="contest.description"
               :source="contest.description"
             />
-            <p
-              v-else
-              class="muted"
-            >
+            <p v-else class="muted">
               {{ $t('contest.noDescription') }}
             </p>
             <dl class="contest-rules">
@@ -284,10 +289,7 @@ watch(id, (resource) => {
                 )
               }}
             </p>
-            <p
-              v-if="contest.format === 'csp'"
-              class="contest-notice"
-            >
+            <p v-if="contest.format === 'csp'" class="contest-notice">
               {{ $t('contest.resultsHidden') }}
             </p>
           </template>
@@ -298,17 +300,16 @@ watch(id, (resource) => {
             >
               {{ $t('contest.problemsUnavailable') }}
             </p>
-            <div
-              v-else
-              class="contest-problem-list"
-            >
+            <div v-else class="contest-problem-list">
               <RouterLink
                 v-for="item in contest.problems"
                 :key="item.label"
                 class="contest-problem-row"
                 :to="problemLink(item)"
               >
-                <strong class="mono">{{ item.label }}</strong><span>{{ item.problemSlug }}</span><small>{{ item.points ?? 100 }} pts</small>
+                <strong class="mono">{{ item.label }}</strong
+                ><span>{{ item.problemSlug }}</span
+                ><small>{{ item.points ?? 100 }} pts</small>
               </RouterLink>
             </div>
           </template>
@@ -319,7 +320,6 @@ watch(id, (resource) => {
           />
           <ContestScoreboard
             v-else-if="activeTab === 'scoreboard'"
-            :domain-id="contest.domainId"
             :contest-id="contest.id"
             :format="contest.format"
             :timing="{
@@ -334,11 +334,7 @@ watch(id, (resource) => {
         </div>
       </div>
     </template>
-    <button
-      v-else
-      class="secondary"
-      @click="() => load()"
-    >
+    <button v-else class="secondary" @click="() => load()">
       {{ $t('common.retry') }}
     </button>
   </section>

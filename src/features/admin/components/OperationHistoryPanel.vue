@@ -2,10 +2,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import ReasonAction from '../../../shared/components/ReasonAction.vue'
 import PaginationBar from '../../../shared/components/PaginationBar.vue'
-import { getApiErrorMessage } from '../../../shared/api/http'
-import { useNotificationMessage } from '../../../shared/notifications/notifications'
 import { useServerPagination } from '../../../shared/composables/useServerPagination'
 import { useUserNames } from '../../../shared/user-names/useUserNames'
 import { adminLogApi } from '../api'
@@ -13,12 +10,9 @@ import type { AdminOperation, LogFilters, LogActionOption } from '../types'
 import AdminLogFilters from './AdminLogFilters.vue'
 import AdminLogTable from './AdminLogTable.vue'
 
-const emit = defineEmits<{ restored: [] }>()
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const restoring = ref(false)
-const error = useNotificationMessage('error')
 const { resolve: resolveUserName } = useUserNames()
 const filters = ref<LogFilters>({})
 const availableSources = ref<string[]>([])
@@ -39,22 +33,8 @@ const { page, total, items, isLoading, hasError, pageCount, load, go } =
 
 watch(filters, () => void load(1), { deep: true })
 
-async function restore(id: string, reason: string) {
-  if (restoring.value) return
-  restoring.value = true
-  try {
-    await adminLogApi.rollback(id, reason)
-    await load()
-    emit('restored')
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause)
-  } finally {
-    restoring.value = false
-  }
-}
-
 function reload() {
-  if (!restoring.value) return load()
+  return load()
 }
 defineExpose({ reload })
 onMounted(() => void load())
@@ -100,9 +80,6 @@ onMounted(() => void load())
         <th scope="col">
           {{ t('problemEditor.reason') }}
         </th>
-        <th scope="col">
-          {{ t('common.actions') }}
-        </th>
       </template>
       <tr v-for="operation in items" :key="operation.id">
         <td class="mono log-time">
@@ -124,16 +101,6 @@ onMounted(() => void load())
         <td>{{ operation.rows }}</td>
         <td class="log-reason">
           {{ operation.reason || '—' }}
-        </td>
-        <td class="log-actions">
-          <ReasonAction
-            v-if="operation.restorable !== false"
-            :action-label="t('operationHistory.restore')"
-            :auto-reason="t('operationHistory.reason')"
-            button-class="secondary small-button"
-            :disabled="restoring || isLoading"
-            @run="restore(operation.id, $event)"
-          />
         </td>
       </tr>
     </AdminLogTable>

@@ -29,7 +29,8 @@ import type {
   ProblemEditorSnapshot,
   ProblemDifficulty,
   ProblemLanguage,
-  ProblemRevision,
+  ProblemHistorySection,
+  SectionRevision,
   ProblemType,
   ProblemUpdateRequest,
 } from '../features/problem/types'
@@ -62,7 +63,7 @@ import ReasonAction from '../shared/components/ReasonAction.vue'
 import IconButton from '../shared/components/IconButton.vue'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { useLocale } from '../shared/i18n/useLocale'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
 import {
   ProblemEditorSession,
@@ -81,7 +82,7 @@ const router = useRouter()
 const { t } = useI18n()
 const { locale } = useLocale()
 const auth = useAuthStore()
-const { domainPath, apiDomainId, kind } = useDomain()
+const { workspacePath, teamId, isTeamWorkspace } = useWorkspace()
 const coordinator = new ProblemEditorSession()
 provide(editorSessionKey, coordinator)
 const testdataVisited = ref(false)
@@ -128,7 +129,9 @@ watch(editorPanel, (tab) => {
  * 不做 history.back（从列表进入时会回到列表而非题目，且方向不可预期）；
  * 未保存内容仍由 onBeforeRouteLeave 守卫拦截确认。 */
 const backTarget = computed(() =>
-  isNew.value ? domainPath('/problems') : domainPath(`/problems/${slug.value}`),
+  isNew.value
+    ? workspacePath('/problems')
+    : workspacePath(`/problems/${slug.value}`),
 )
 function goBack() {
   void router.push(backTarget.value)
@@ -138,9 +141,7 @@ const banks = ref<ProblemBank[]>([])
 const banksLoaded = ref(false)
 const selectableBanks = computed(() =>
   isNew.value
-    ? banks.value.filter(
-        (bank) => bank.kind === 'local' && bank.isEnabled,
-      )
+    ? banks.value.filter((bank) => bank.kind === 'local' && bank.isEnabled)
     : problem.value
       ? [problem.value.bank]
       : [],
@@ -320,6 +321,7 @@ watch([canAssignGrants, problem], ([allowed, loaded]) => {
     editorPanel.value = 'config'
 })
 const restoringRevisionId = ref('')
+const aclRefreshKey = ref(0)
 const errorMessage = useNotificationMessage('error')
 const successMessage = useNotificationMessage('success')
 
@@ -549,7 +551,11 @@ function applyProblem(detail: ProblemEditorSnapshot, clearStash = true) {
   acknowledgedJudgeConfig.value = null
   problem.value = detail
   const revision = detail.currentRevision
-  coordinator.reset(detail.slug, detail.currentRevision.revisionNo)
+  coordinator.reset(
+    detail.slug,
+    detail.currentRevision.revisionNo,
+    detail.sectionVersions,
+  )
   slugValue.value = detail.slug
   bankId.value = detail.bankId
   typeCode.value = revision.typeCode
@@ -761,6 +767,10 @@ coordinator.register((strict) => {
       current.currentRevisionId = ack.revisionId
       current.currentRevision.id = ack.revisionId
       current.currentRevision.revisionNo = ack.version
+      current.sectionVersions = {
+        ...(current.sectionVersions ?? {}),
+        ...(ack.sectionVersions ?? {}),
+      }
       current.currentRevision.state = 'draft'
       if (!revisionDirty.value && !metaChanged()) clearDraftStash()
     },
@@ -777,6 +787,10 @@ function acknowledgePublication(
     state: 'active',
     publishedAt: ack.updatedAt,
   })
+  problem.value.sectionVersions = {
+    ...(problem.value.sectionVersions ?? {}),
+    ...(ack.sectionVersions ?? {}),
+  }
 }
 
 /**
@@ -833,11 +847,11 @@ async function save(reason: string, publish: boolean) {
         // 归属域随创建上下文：主题库→根域（省略走后端默认），团队页→团队域，
         // 个人页→个人域。body 字段为严格 UUID，根域哨兵 `0` 不能直接发送。
         grants:
-          kind.value === 'team' && apiDomainId.value
+          isTeamWorkspace.value && teamId.value
             ? [
                 {
-                  subjectKind: 'domain',
-                  subjectId: apiDomainId.value,
+                  subjectKind: 'team',
+                  subjectId: teamId.value,
                   permission: 'edit',
                   effect: 'allow',
                   reason: reason.trim() || draftReason(),
@@ -860,7 +874,7 @@ async function save(reason: string, publish: boolean) {
       clearDraftStash(creationDraftKey)
       restoredDraftAt.value = null
       applyProblem(created)
-      await router.push(domainPath(`/problems/${created.slug}/edit`))
+      await router.push(workspacePath(`/problems/${created.slug}/edit`))
       if (publish) {
         const ack = await coordinator.publish(reason.trim() || publishReason())
         acknowledgePublication(ack)
@@ -887,24 +901,86 @@ async function save(reason: string, publish: boolean) {
   }
 }
 
-function restoreReason(revision: ProblemRevision) {
+function restoreReason(revision: SectionRevision) {
   return t('problemEditor.reasons.restore', {
-    revisionNo: revision.revisionNo,
+    revisionNo: revision.version,
   })
 }
 
-async function restoreRevision(revision: ProblemRevision, reason: string) {
+async function restoreRevision(
+  section: ProblemHistorySection,
+  revision: SectionRevision,
+  reason: string,
+) {
   restoringRevisionId.value = revision.id
   await coordinator.idle()
   errorMessage.value = ''
   successMessage.value = ''
   try {
-    await coordinator.restore(
+    const expected =
+      problem.value?.sectionVersions?.[section] ?? revision.version
+    const ack = await coordinator.restoreSection(
+      section,
       revision.id,
-      [],
+      expected,
       reason.trim() || restoreReason(revision),
     )
-    applyProblem(await problemApi.editor(slug.value))
+    const snapshot = await problemApi.editor(slug.value)
+    if (problem.value) {
+      const current = problem.value
+      current.sectionVersions = {
+        ...(current.sectionVersions ?? {}),
+        ...(snapshot.sectionVersions ?? ack.sectionVersions ?? {}),
+      }
+      current.currentRevisionId = snapshot.currentRevisionId
+      current.currentRevision.id = snapshot.currentRevision.id
+      current.currentRevision.revisionNo = snapshot.currentRevision.revisionNo
+      coordinator.reset(
+        snapshot.slug,
+        snapshot.currentRevision.revisionNo,
+        snapshot.sectionVersions,
+      )
+      if (section === 'statement') {
+        current.currentRevision.branches = snapshot.currentRevision.branches
+        const forms = buildBranchDrafts(snapshot.currentRevision.branches)
+        branchForms.value = forms
+        selectedBranchId.value = forms[0]?.id ?? ''
+      } else if (section === 'config') {
+        for (const key of [
+          'typeCode',
+          'typeConfig',
+          'timeLimitMs',
+          'memoryLimitKb',
+        ] as const)
+          Object.assign(current.currentRevision, {
+            [key]: snapshot.currentRevision[key],
+          })
+        current.tags = snapshot.tags
+        current.difficulty = snapshot.difficulty
+        current.languages = snapshot.languages
+        typeCode.value = snapshot.currentRevision.typeCode
+        configDrafts.value = {
+          [typeCode.value]: {
+            ...defaultJudgeConfig(typeCode.value),
+            ...snapshot.currentRevision.typeConfig,
+          },
+        }
+        timeLimitMs.value = snapshot.currentRevision.timeLimitMs
+        memoryLimitKb.value = snapshot.currentRevision.memoryLimitKb
+        tagDraft.value = [...(snapshot.tags ?? [])]
+        difficulty.value = snapshot.difficulty ?? 0
+        languageDraft.value = (snapshot.languages ?? []).map((item) => ({
+          ...item,
+        }))
+      } else if (section === 'testdata') {
+        current.currentRevision.testdataRevisionId =
+          snapshot.currentRevision.testdataRevisionId
+        current.currentRevision.fileManifestId =
+          snapshot.currentRevision.fileManifestId
+      } else {
+        aclRefreshKey.value++
+      }
+    }
     successMessage.value = t('problemEditor.revisionRestored')
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(
@@ -966,7 +1042,7 @@ async function retractProblem(reason: string) {
     })
     deletionComplete.value = true
     notify(t('problem.deleted'), 'success')
-    await router.push(domainPath('/problems'))
+    await router.push(workspacePath('/problems'))
   } catch (error: unknown) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -1331,6 +1407,7 @@ onBeforeUnmount(() => {
           />
 
           <ProblemGrantsPanel
+            :key="aclRefreshKey"
             v-if="editorPanel === 'grants' && canAssignGrants"
             :slug="slug"
             :owner-id="problem?.ownerId ?? ''"
@@ -1448,6 +1525,7 @@ onBeforeUnmount(() => {
               <StatementEditor
                 :key="selectedForm.id"
                 v-model="branchForms[branchForms.indexOf(selectedForm)]"
+                :slug="isNew ? undefined : slug"
               >
                 <template #branch-language>
                   <select
@@ -1478,7 +1556,7 @@ onBeforeUnmount(() => {
                       icon="next"
                       :disabled="
                         branchForms.indexOf(selectedForm) ===
-                          branchForms.length - 1
+                        branchForms.length - 1
                       "
                       :label="$t('problemEditor.moveBranchRight')"
                       @click="moveBranch(selectedForm, 1)"
@@ -1496,8 +1574,11 @@ onBeforeUnmount(() => {
         :problem="problem"
         :slug="slug"
         @restore="
-          (revision: ProblemRevision, reason: string) =>
-            restoreRevision(revision, reason)
+          (
+            section: ProblemHistorySection,
+            revision: SectionRevision,
+            reason: string,
+          ) => restoreRevision(section, revision, reason)
         "
         @close="historyOpen = false"
       />

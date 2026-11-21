@@ -33,6 +33,8 @@ const user = {
   role: 'admin',
   isActive: true,
   preferredLocale: 'zh-CN',
+  siteAllowPermissions: [],
+  siteDenyPermissions: [],
 }
 const makeToken = (subject) =>
   `header.${Buffer.from(
@@ -47,9 +49,9 @@ const bank = {
   isPrimary: true,
 }
 const statement = [
-  `![Safe image](/files/${ids.image}/raw)`,
-  `[Notes.txt](/files/${ids.text}/raw)`,
-  `![Failed image](/files/${ids.failed}/raw)`,
+  `![Safe image](/assets/${ids.image})`,
+  `[Notes.txt](/assets/${ids.text})`,
+  `![Failed image](/assets/${ids.failed})`,
   '![External image](https://external.invalid/image.png)',
   '[External Markdown link](https://external.invalid/markdown-link)',
   'Math: $ a + b $.',
@@ -132,11 +134,12 @@ try {
     const method = request.method()
     if (method !== 'GET' && path !== '/auth/refresh') writes.push(path)
 
-    const raw = /^\/files\/([^/]+)\/raw$/.exec(path)
-    if (raw && method === 'GET') {
-      const fileId = raw[1]
+    const attachment = /^\/problems\/markdown-attachments\/(?:editor\/)?attachments\/([^/]+)$/.exec(path)
+    if (attachment && method === 'GET') {
+      const fileId = attachment[1]
       rawRequests.push({
         fileId,
+        path,
         authorization: request.headers().authorization,
         captcha: request.headers()['x-recaptcha-token'],
       })
@@ -185,25 +188,22 @@ try {
     let data = { items: [] }
     if (path === '/auth/me') data = user
     else if (path === '/auth/refresh') data = { user, accessToken: token }
-    else if (path === '/problem-banks') data = { items: [bank] }
-    else if (path === '/problem-types')
+    else if (path === '/auth/recaptcha-policy')
+      data = {
+        deploymentEnabled: false,
+        groups: [],
+        revision: { revisionNo: 1, enabled: {} },
+        catalog: [],
+      }
+    else if (path === '/problems/catalog/banks') data = { items: [bank] }
+    else if (path === '/problems/catalog/types')
       data = {
         items: [
           { code: 'traditional', displayName: 'Traditional', isEnabled: true },
         ],
       }
-    else if (path === '/languages')
+    else if (path === '/problems/catalog/languages')
       data = { items: [{ language: 'cpp', version: '17' }] }
-    else if (path === '/domains/0')
-      data = { id: '0', name: 'HsOJ', kind: 'root' }
-    else if (path === '/domains/0/me')
-      data = {
-        domainId: '0',
-        userId: user.id,
-        role: 'owner',
-        allowPermissions: [],
-        denyPermissions: [],
-      }
     else if (path === '/problems/markdown-attachments/editor') {
       if (method === 'PATCH') {
         data = {
@@ -226,16 +226,17 @@ try {
       } else {
         data = problem
       }
-    } else if (path === '/files/upload' && method === 'POST') {
+    } else if (path === '/problems/markdown-attachments/attachments' && method === 'POST' && request.headers()['content-type']?.includes('multipart/form-data')) {
       uploads.push({ multipart: true })
       const next = uploads.length
-      data =
-        next === 1
-          ? storedFile(ids.directRaster, 'image/webp', 'Direct\n[Label].png')
-          : storedFile(ids.directDocument, 'application/pdf', 'Document.pdf')
-    } else if (path === '/files/import' && method === 'POST') {
+      const file = next === 1
+        ? storedFile(ids.directRaster, 'image/webp', 'Direct\n[Label].png')
+        : storedFile(ids.directDocument, 'application/pdf', 'Document.pdf')
+      data = { file, fileId: file.id, reference: `/assets/${file.id}` }
+    } else if (path === '/problems/markdown-attachments/attachments' && method === 'POST') {
       imports.push(request.postDataJSON())
-      data = storedFile(ids.importedRaster, 'image/gif', 'Imported]Image.gif')
+      const file = storedFile(ids.importedRaster, 'image/gif', 'Imported]Image.gif')
+      data = { file, fileId: file.id, reference: `/assets/${file.id}` }
     }
     await route.fulfill({
       status: 200,
@@ -278,6 +279,7 @@ try {
   assert.equal((await savedImage.getAttribute('alt')) === 'Safe image', true)
   assert.equal(await savedImage.evaluate((img) => img.naturalWidth), 8)
   assert.match(rawRequests[0].authorization ?? '', /^Bearer /)
+  assert.equal(rawRequests[0].path, `/problems/markdown-attachments/attachments/${ids.image}`)
   assert.equal(
     rawRequests[0].captcha,
     undefined,
@@ -416,7 +418,7 @@ try {
   // authenticated read must not attach the stale image later.
   holdNextImage = true
   const pendingRequest = page.waitForRequest((request) =>
-    request.url().endsWith(`/files/${ids.image}/raw`),
+    request.url().endsWith(`/problems/markdown-attachments/editor/attachments/${ids.image}`),
   )
   await page.goto(`${base}/problems/markdown-attachments/edit`)
   const editor = page.locator('.markdown-editor-shell').first()
@@ -432,7 +434,10 @@ try {
   const previewButton = editor.locator(
     '.md-editor-toolbar-item[aria-label="预览"]',
   )
-  await pendingRequest
+  await pendingRequest.catch(async (error) => {
+    console.error({ apiCalls, body: (await page.locator('body').innerText()).slice(-1200) })
+    throw error
+  })
   const editorImageAnchor = editor.locator(
     `a[data-file-id="${ids.image}"][data-file-image="true"]`,
   )
@@ -449,7 +454,7 @@ try {
   const imageReads = () =>
     rawRequests.filter((request) => request.fileId === ids.image).length
   const readsDuringPendingRequest = imageReads()
-  await editorInput.click()
+  await editorInput.focus()
   await editorInput.pressSequentially('\n\nUnrelated pending text', {
     delay: 20,
   })
@@ -469,7 +474,7 @@ try {
   )
   assert.equal(await errorNotices.count(), 0)
   const heldImageResponse = page.waitForResponse((response) =>
-    response.url().endsWith(`/files/${ids.image}/raw`),
+    response.url().endsWith(`/problems/markdown-attachments/editor/attachments/${ids.image}`),
   )
   await editorInput.fill('')
   releaseHeldImage()
@@ -495,7 +500,7 @@ try {
   await editorImage.waitFor()
   const readsAfterReadd = imageReads()
   const loadedImageUrl = await editorImage.getAttribute('src')
-  await editorInput.click()
+  await editorInput.focus()
   await editorInput.pressSequentially('\n\nUnrelated loaded text', {
     delay: 20,
   })
@@ -541,7 +546,7 @@ try {
     await editor
       .locator('.cm-content')
       .first()
-      .locator(`.cm-short-text[title="/files/${ids.directRaster}/raw"]`)
+      .locator(`.cm-short-text[title="/assets/${ids.directRaster}"]`)
       .count(),
     1,
   )
@@ -562,7 +567,7 @@ try {
     await editor
       .locator('.cm-content')
       .first()
-      .locator(`.cm-short-text[title="/files/${ids.directDocument}/raw"]`)
+      .locator(`.cm-short-text[title="/assets/${ids.directDocument}"]`)
       .count(),
     1,
   )
@@ -579,7 +584,6 @@ try {
   )
   assert.deepEqual(imports, [
     {
-      category: 'assets',
       url: 'https://pixeldrain.com/u/fixture',
       name: '',
       contentType: '',
@@ -617,6 +621,19 @@ try {
     }, previousDirectImageUrl),
     true,
     'removing the preview revokes its unreferenced object URL',
+  )
+
+  assert(
+    rawRequests.every(
+      (request) =>
+        /^\/problems\/markdown-attachments\/(?:editor\/)?attachments\//.test(request.path) &&
+        /^Bearer /.test(request.authorization ?? ''),
+    ),
+    'all attachment reads use the scoped route and authenticated session',
+  )
+  assert(
+    writes.every((path) => path === '/problems/markdown-attachments/attachments'),
+    'attachment uploads and imports use the scoped problem route',
   )
 
   popupPromise = page.waitForEvent('popup')

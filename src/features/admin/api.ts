@@ -6,10 +6,12 @@ import type {
   AuditEvent,
   BatchPermissionsRequest,
   BatchPermissionsResult,
+  PermissionTarget,
   SiteAdminUser,
   LLMConfig,
   LoginSettingsRevision,
   FileImportDomainsRevision,
+  AdminLogSettings,
 } from './types'
 
 export const adminLogApi = {
@@ -17,9 +19,9 @@ export const adminLogApi = {
     unwrapResponse<{
       items: AuditEvent[]
       total: number
-      availableSources: string[]
-      availableActions: LogActionOption[]
-      availableGroups?: string[]
+      page: number
+      pageSize: number
+      catalog: import('./types').AdminOperationCatalogItem[]
     }>(http.get('/admin/logs', { params: query })),
   operations: (
     query: Omit<LogFilters, 'groups'> & { page: number; pageSize: number },
@@ -35,8 +37,18 @@ export const adminLogApi = {
       }),
     )
   },
-  rollback: (id: string, reason: string) =>
-    unwrapResponse(http.post(`/admin/operations/${id}/rollback`, { reason })),
+}
+
+export const adminLogSettingsApi = {
+  get: () => unwrapResponse<AdminLogSettings>(http.get('/admin/logs/settings')),
+  update: (catalog: AdminLogSettings['catalog'], enabled: Record<string, boolean>, revisionNo: number) =>
+    unwrapResponse<AdminLogSettings>(
+      http.put('/admin/logs/settings', {
+        catalog,
+        enabled,
+        revisionNo,
+      }),
+    ),
 }
 
 /** 站点用户目录与管理（openapi /admin/users，平台管理员 + 静默 v3 验证）。 */
@@ -82,21 +94,18 @@ export const siteAdminApi = {
 }
 
 export const adminApi = {
-  /**
-   * 批量应用用户级权限覆盖（openapi：
-   * `POST /domains/{domainId}/admin/users/batch-permissions`）。
-   *
-   * - 请求层获取静默 v3 token（action: domain_admin）；
-   * - 后端按条目做事务校验与 rank 检查：Admin 不能管理 SuperAdmin/Owner，
-   *   提升为 Admin 及以上需要 SuperAdmin，违反时整批拒绝并在
-   *   error.details 中列出 userId。
-   */
+  /** Team and site overrides use their separate access endpoints. */
   batchUpdatePermissions: (
-    domainId: string,
+    target: PermissionTarget,
     payload: BatchPermissionsRequest,
   ) =>
     unwrapResponse<BatchPermissionsResult>(
-      http.post(`/domains/${domainId}/admin/users/batch-permissions`, payload),
+      http.post(
+        target.kind === 'team'
+          ? `/teams/${target.teamId}/members/permissions`
+          : '/admin/users/permissions',
+        payload,
+      ),
     ),
 }
 
@@ -128,13 +137,7 @@ export const loginSettingsApi = {
 
 export const recaptchaAdminApi = {
   get: () =>
-    unwrapResponse<
-      import('../../shared/domain/recaptcha-settings').RecaptchaSettings
-    >(http.get('/admin/recaptcha')),
-  history: () =>
-    unwrapResponse<{
-      items: import('../../shared/domain/recaptcha-settings').RecaptchaRevision[]
-    }>(http.get('/admin/recaptcha/revisions')),
+    unwrapResponse<import('../../shared/domain/recaptcha-settings').RecaptchaSettings>(http.get('/admin/recaptcha')),
   update: (
     enabled: Record<string, boolean>,
     baseRevisionNo: number,
@@ -143,15 +146,6 @@ export const recaptchaAdminApi = {
     unwrapResponse<
       import('../../shared/domain/recaptcha-settings').RecaptchaRevision
     >(http.put('/admin/recaptcha', { enabled, baseRevisionNo, reason })),
-  restore: (id: string, baseRevisionNo: number, reason: string) =>
-    unwrapResponse<
-      import('../../shared/domain/recaptcha-settings').RecaptchaRevision
-    >(
-      http.post(`/admin/recaptcha/revisions/${id}/restore`, {
-        baseRevisionNo,
-        reason,
-      }),
-    ),
 }
 
 export const fileImportDomainsAdminApi = {
@@ -159,12 +153,4 @@ export const fileImportDomainsAdminApi = {
     unwrapResponse<FileImportDomainsRevision>(http.get('/admin/file-import-domains')),
   update: (domains: string[], baseRevisionNo: number, reason: string) =>
     unwrapResponse<FileImportDomainsRevision>(http.put('/admin/file-import-domains', { domains, baseRevisionNo, reason })),
-  revisions: (before?: number) =>
-    unwrapResponse<{ items: FileImportDomainsRevision[]; nextBefore?: number }>(
-      http.get('/admin/file-import-domains/revisions', { params: { before } }),
-    ),
-  restore: (revisionNo: number, baseRevisionNo: number, reason: string) =>
-    unwrapResponse<FileImportDomainsRevision>(
-      http.post(`/admin/file-import-domains/revisions/${revisionNo}/restore`, { baseRevisionNo, reason }),
-    ),
 }

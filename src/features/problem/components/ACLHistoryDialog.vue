@@ -98,16 +98,9 @@ watch(
       <h2>{{ t('problemScope.aclHistory') }}</h2>
       <IconButton @click="emit('close')" />
     </header>
-    <p
-      v-if="error"
-      role="alert"
-    >
+    <p v-if="error" role="alert">
       {{ error }}
-      <button
-        type="button"
-        :disabled="busy"
-        @click="load"
-      >
+      <button type="button" :disabled="busy" @click="load">
         {{ t('common.retry') }}
       </button>
     </p>
@@ -120,14 +113,16 @@ watch(
           :class="{ selected: selected?.id === entry.id }"
           @click="inspect(entry.id)"
         >
-          <strong>#{{ entry.revision }} · {{ entry.reason }}</strong><small>{{ new Date(entry.createdAt).toLocaleString() }}</small>
+          <strong>#{{ entry.revision }} · {{ entry.reason }}</strong
+          ><small>{{ new Date(entry.createdAt).toLocaleString() }}</small>
         </button>
         <div class="history-pages">
           <IconButton
             icon="previous"
             :disabled="page <= 1 || busy"
             @click="turn(-1)"
-          /><span>{{ page }} / {{ Math.max(1, Math.ceil(total / 20)) }}</span><IconButton
+          /><span>{{ page }} / {{ Math.max(1, Math.ceil(total / 20)) }}</span
+          ><IconButton
             icon="next"
             :disabled="page * 20 >= total || busy"
             @click="turn(1)"
@@ -136,26 +131,27 @@ watch(
       </nav>
       <section v-if="selected">
         <ul>
-          <li
-            v-for="grant in selected.items"
-            :key="grant.id"
-          >
+          <li v-for="grant in selected.items" :key="grant.id">
             {{
               t(
                 grant.subjectKind === 'user'
                   ? 'workspaceUpdates.people'
-                  : 'problemScope.domain',
+                  : grant.subjectKind === 'team'
+                    ? 'workspaceUpdates.teams'
+                    : 'problemScope.public',
               )
             }}
             ·
             {{
-              grant.subjectId === '00000000-0000-0000-0000-000000000000'
+              grant.subjectKind === 'sitewide'
                 ? t('problemScope.public')
                 : grant.subjectId
             }}
-            <span v-if="grant.domainRoles?.length">({{
-              grant.domainRoles.map((role) => t(`role.${role}`)).join(', ')
-            }})</span>
+            <span v-if="grant.teamRoles?.length"
+              >({{
+                grant.teamRoles.map((role) => t(`role.${role}`)).join(', ')
+              }})</span
+            >
             ·
             {{
               t(

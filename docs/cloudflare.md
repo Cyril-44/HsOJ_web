@@ -33,4 +33,4 @@ RECAPTCHA_ALLOWED_HOSTNAMES=hsoj.pages.dev,192.168.0.115
 
 API hostname 设置在进程启动时加载；更改后需要重启 API。
 
-`/api/healthz` 只能确认 Pages API 路由能访问后端；`/api/security/recaptcha-policy` 只返回公开策略。这两个接口都不会请求 Google 校验 token，因此 health check 成功不能证明 reCAPTCHA hostname 配置正确。
+`/api/healthz` 只能确认 Pages API 路由能访问后端；`/api/auth/recaptcha-policy` 只返回公开策略。这两个接口都不会请求 Google 校验 token，因此 health check 成功不能证明 reCAPTCHA hostname 配置正确。

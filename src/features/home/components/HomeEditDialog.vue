@@ -5,16 +5,12 @@ import {
   createIdempotencyKey,
   getApiErrorMessage,
 } from '../../../shared/api/http'
-import { domainApi } from '../../../shared/domain/api'
-import {
-  GLOBAL_DOMAIN_ID,
-  type DomainProfile,
-  type HomeCountdown,
-} from '../../../shared/domain/types'
+import { siteHomeApi, type SiteHome } from '../../site-pages/api'
+import type { HomeCountdown } from '../../site-pages/types'
 import MarkdownEditor from '../../../shared/components/MarkdownEditor.vue'
 
-const props = defineProps<{ profile: DomainProfile }>()
-const emit = defineEmits<{ saved: [profile: DomainProfile] }>()
+const props = defineProps<{ profile: SiteHome }>()
+const emit = defineEmits<{ saved: [profile: SiteHome] }>()
 const { t } = useI18n()
 const dialog = ref<HTMLDialogElement>()
 const description = ref('')
@@ -38,7 +34,7 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
-    const updated = await domainApi.updateProfile(GLOBAL_DOMAIN_ID, {
+    const updated = await siteHomeApi.update({
       description: description.value,
       countdowns: events.value.map((event) => ({
         ...event,

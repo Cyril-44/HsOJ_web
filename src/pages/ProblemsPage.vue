@@ -10,7 +10,7 @@ import type {
   ProblemSummary,
 } from '../features/problem/types'
 import { getApiErrorMessage } from '../shared/api/http'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import {
   acceptancePercent,
   difficultyBadge,
@@ -23,7 +23,7 @@ import TagSelectModal from '../features/problem/components/TagSelectModal.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
 
-const { domainPath, kind, domainId, isPersonalWorkspace } = useDomain()
+const { workspacePath, isTeamWorkspace, teamId, isPersonalWorkspace } = useWorkspace()
 const route = useRoute()
 const router = useRouter()
 const errorMessage = useNotificationMessage('error')
@@ -39,7 +39,7 @@ const scope = ref<ProblemScope>(
     ? (route.query.scope as ProblemScope)
     : isPersonalWorkspace.value
       ? 'owned'
-      : kind.value === 'team'
+      : isTeamWorkspace.value
         ? 'all'
         : auth.user?.role === 'admin'
           ? 'all'
@@ -98,7 +98,7 @@ const {
   kind: 'problems',
   fetchPage: (target, size) =>
     problemApi.list({
-      ...(kind.value === 'team' ? { domainId: domainId.value } : {}),
+      ...(isTeamWorkspace.value && teamId.value ? { teamId: teamId.value } : {}),
       q: keyword.value.trim() || undefined,
       difficulty: difficulty.value ?? undefined,
       tags: selectedTags.value.length
@@ -238,7 +238,7 @@ onMounted(async () => {
       <div>
         <h1>{{ $t('problem.list') }}</h1>
       </div>
-      <RouterLink class="primary" :to="domainPath('/problems/new')">
+      <RouterLink class="primary" :to="workspacePath('/problems/new')">
         {{ $t('common.create') }}
       </RouterLink>
     </div>
@@ -383,7 +383,7 @@ onMounted(async () => {
           v-for="problem in problems"
           :key="problem.id"
           class="problem-list-row"
-          :to="domainPath(`/problems/${problem.slug}`)"
+          :to="workspacePath(`/problems/${problem.slug}`)"
         >
           <span
             class="problem-status-col problem-status"

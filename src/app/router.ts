@@ -40,7 +40,7 @@ import UserProfileProblemsPage from '../pages/UserProfileProblemsPage.vue'
 import UserProfileLayout from '../layouts/UserProfileLayout.vue'
 import PublicProfilePage from '../pages/PublicProfilePage.vue'
 import TeamLayout from '../layouts/TeamLayout.vue'
-import { createDomainRoutes, createIdeRoutes } from './domain-routes'
+import { createWorkspaceRoutes, createIdeRoutes } from './workspace-routes'
 
 const routes: RouteRecordRaw[] = [
   ...createIdeRoutes(),
@@ -117,8 +117,8 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'sitePages.disclaimer' },
       },
       // 全局域题目区（/problems…）：与团队域共享同一套页面组件。
-      ...createDomainRoutes('global'),
-      { path: 'personal', children: createDomainRoutes('personal') },
+      ...createWorkspaceRoutes('site'),
+      { path: 'personal', children: createWorkspaceRoutes('personal') },
       {
         path: 'teams/new',
         component: TeamCreatePage,
@@ -425,17 +425,17 @@ const routes: RouteRecordRaw[] = [
             meta: {
               title: 'team.overview',
               authRequired: true,
-              domainKind: 'team',
+              workspaceKind: 'team',
             },
           },
-          ...createDomainRoutes('team'),
+          ...createWorkspaceRoutes('team'),
           {
             path: 'members',
             component: TeamMembersPage,
             meta: {
               title: 'team.members',
               authRequired: true,
-              domainKind: 'team',
+              workspaceKind: 'team',
             },
           },
           {
@@ -444,7 +444,7 @@ const routes: RouteRecordRaw[] = [
             meta: {
               title: 'team.tabs.submissions',
               authRequired: true,
-              domainKind: 'team',
+              workspaceKind: 'team',
             },
           },
           {
@@ -453,7 +453,7 @@ const routes: RouteRecordRaw[] = [
             meta: {
               title: 'permissions.panelTitle',
               authRequired: true,
-              domainKind: 'team',
+              workspaceKind: 'team',
             },
           },
         ],

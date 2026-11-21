@@ -86,10 +86,11 @@ export const discussionApi = {
     ),
 }
 
-/** 讨论楼层（贴吧模式）：/discussions/{id}/posts + /discussion-posts/{id}。 */
+/** Discussion replies keep their discussion parent in every API path. */
 export function floorsApi(discussionId: string) {
+  const base = `/discussions/${encodeURIComponent(discussionId)}/replies`
   return createReplyApi({
-    collectionUrl: `/discussions/${discussionId}/posts`,
-    itemBase: '/discussion-posts',
+    collectionUrl: base,
+    itemBase: (id) => `${base}/${encodeURIComponent(id)}`,
   })
 }

@@ -13,8 +13,4 @@ export const platformApi = {
     http
       .get('/i18n/translations', { params: { locale } })
       .then((response) => unwrapEnvelope<unknown>(response.data)),
-  workspaces: () =>
-    http
-      .get('/workspaces')
-      .then((response) => unwrapEnvelope<unknown>(response.data)),
 }

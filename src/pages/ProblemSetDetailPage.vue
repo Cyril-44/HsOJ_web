@@ -10,7 +10,7 @@ import type {
   ProblemSetMetadata,
   ProblemSetScorePage,
 } from '../features/problem-set/types'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import { getApiErrorMessage } from '../shared/api/http'
 import { difficultyBadge } from '../features/problem/problem-meta'
 import { useLocale } from '../shared/i18n/useLocale'
@@ -20,7 +20,7 @@ const route = useRoute()
 const id = computed(() =>
   String(route.params.problemSetId ?? route.params.id),
 )
-const { domainPath, domainId, kind } = useDomain()
+const { workspacePath, teamId, isTeamWorkspace } = useWorkspace()
 const inPersonalCenter = computed(
   () => route.meta.ownOnly === true || route.path.startsWith('/user/mine/'),
 )
@@ -60,8 +60,8 @@ const historyTotal = ref(0)
 const canEdit = computed(() => set.value?.canEdit ?? false)
 const activeTab = computed(() => tab.value)
 function problemSetsPath() {
-  return kind.value === 'team'
-    ? domainPath('/problem-sets')
+  return isTeamWorkspace.value
+    ? workspacePath('/problem-sets')
     : inPersonalCenter.value
       ? '/user/mine/problem-sets'
       : '/problem-sets'
@@ -269,7 +269,7 @@ watch(tab, (next) => {
 })
 watch(query, searchProblems)
 watch(
-  [id, domainId],
+  [id, teamId],
   () => {
     contextGeneration++
     problemGeneration++
@@ -528,13 +528,13 @@ onBeforeUnmount(() => {
             }}</span>
             <RouterLink
               class="mono"
-              :to="domainPath(`/problems/${problem.slug}`)"
+              :to="workspacePath(`/problems/${problem.slug}`)"
             >
               {{ problem.slug }}
             </RouterLink>
             <RouterLink
               class="problem-name"
-              :to="domainPath(`/problems/${problem.slug}`)"
+              :to="workspacePath(`/problems/${problem.slug}`)"
             >
               {{ title(problem) }}
             </RouterLink>
@@ -620,7 +620,7 @@ onBeforeUnmount(() => {
                     v-for="problem in scores.problems"
                     :key="problem.id"
                   >
-                    <RouterLink :to="domainPath(`/problems/${problem.slug}`)">
+                    <RouterLink :to="workspacePath(`/problems/${problem.slug}`)">
                       {{
                         problem.slug
                       }}

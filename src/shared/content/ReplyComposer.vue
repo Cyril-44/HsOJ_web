@@ -2,7 +2,7 @@
 import { useNotificationMessage } from '../notifications/notifications'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useDomain } from '../domain/useDomain'
+import { useWorkspace } from '../domain/useWorkspace'
 import type { PermissionCode } from '../domain/types'
 import type { Reply } from './types'
 import MarkdownEditor from '../components/MarkdownEditor.vue'
@@ -44,7 +44,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { verdict, isAuthenticated } = useDomain()
+const { verdict, isAuthenticated } = useWorkspace()
 
 const permissionVerdict = computed(() => verdict(props.permission))
 const suspendedByOverride = computed(

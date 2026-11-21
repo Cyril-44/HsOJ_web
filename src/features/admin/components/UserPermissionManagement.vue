@@ -11,15 +11,15 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
-import type { AdminUserRow } from '../types'
+import type { AdminUserRow, PermissionTarget } from '../types'
 import { isDiscussionShutDown } from '../../../shared/domain/permission'
 import {
-  DOMAIN_ROLES,
+  PERMISSION_ROLES,
   MIN_ROLE_FOR_PERMISSION_MANAGEMENT,
   outranks,
   roleLabelKey,
 } from '../../../shared/domain/role-catalog'
-import type { DomainRole } from '../../../shared/domain/types'
+import type { PermissionRole } from '../../../shared/domain/types'
 import PermissionMatrixDialog from './PermissionMatrixDialog.vue'
 
 /**
@@ -35,10 +35,10 @@ import PermissionMatrixDialog from './PermissionMatrixDialog.vue'
  */
 const props = withDefaults(
   defineProps<{
-    domainId: string
+    permissionTarget: PermissionTarget
     users: AdminUserRow[]
     /** 当前操作者在域内的角色。 */
-    currentRole: DomainRole
+    currentRole: PermissionRole
     currentUserId?: string
     loading?: boolean
     showRoleFilter?: boolean
@@ -69,13 +69,13 @@ const slots = useSlots()
 /* ------------------------------- 多维度筛选 ------------------------------ */
 
 type StatusFilter = 'all' | 'has_override' | 'clean' | 'discussion_shutdown'
-const roleFilter = ref<DomainRole | 'all'>('all')
+const roleFilter = ref<PermissionRole | 'all'>('all')
 const joinedRange = ref<[number, number] | null>(null)
 const statusFilter = ref<StatusFilter>('all')
 
 const roleOptions = [
   { label: t('permissions.filter.allRoles'), value: 'all' },
-  ...DOMAIN_ROLES.map((role) => ({
+  ...PERMISSION_ROLES.map((role) => ({
     label: t(roleLabelKey(role)),
     value: role,
   })),
@@ -173,7 +173,7 @@ watch(
 )
 
 function roleTagType(
-  role: DomainRole,
+  role: PermissionRole,
 ): 'warning' | 'error' | 'info' | 'default' {
   if (role === 'owner') return 'warning'
   if (role === 'super_admin') return 'error'
@@ -414,7 +414,7 @@ function onApplied() {
     <PermissionMatrixDialog
       v-model:show="isDialogOpen"
       :targets="dialogTargets"
-      :domain-id="domainId"
+      :permission-target="permissionTarget"
       :current-role="currentRole"
       :preset="dialogPreset"
       @applied="onApplied"

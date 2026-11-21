@@ -1,9 +1,8 @@
 import type { PermissionCode } from '../../shared/domain/types'
 
-/** 域档案（与 openapi DomainProfile 对齐）。 */
+/** Team profile returned by the teams API. */
 export type TeamProfile = {
   id: string
-  kind: 'global' | 'team'
   slug?: string
   name: string
   /** 团队签名 / 一句话简介。 */
@@ -21,7 +20,7 @@ export type TeamProfile = {
 
 export type TeamRole = 'member' | 'admin' | 'super_admin' | 'owner'
 
-/** 域内成员（openapi DomainMemberList）。 */
+/** Team member record returned by the team users endpoint. */
 export type TeamMember = {
   allowPermissions?: PermissionCode[]
   denyPermissions?: PermissionCode[]
@@ -39,6 +38,10 @@ export type TeamProfileUpdateRequest = {
   name?: string
   description?: string
   iconUrl?: string
+  reason: string
+}
+
+export type TeamSettingsUpdateRequest = {
   isPublic?: boolean
   joinType?: 'open' | 'invite' | 'closed'
   reason?: string

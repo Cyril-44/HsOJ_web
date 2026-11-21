@@ -5,7 +5,7 @@ const base = process.env.SMOKE_URL
 assert(base)
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const now = '2026-11-02T06:00:00Z',
-  owner = { id: id(1), displayName: 'Owner', role: 'user', isActive: true }
+  owner = { id: id(1), displayName: 'Owner', role: 'user', isActive: true, siteAllowPermissions: [], siteDenyPermissions: [] }
 let emptyChat = false,
   chatServiceOffline = false,
   failedConnections = 0
@@ -112,28 +112,17 @@ try {
       })
     let data = { items: [] }
     if (path === '/auth/me') data = currentUser()
-    else if (path === '/security/recaptcha-policy')
+    else if (path === '/auth/recaptcha-policy')
       data = {
         deploymentEnabled: false,
-        groups: [],
         revision: { revisionNo: 1, enabled: {} },
         catalog: [],
       }
-    else if (path === '/domains/0')
-      data = { id: '0', kind: 'global', name: 'HsOJ' }
-    else if (path === '/domains/0/me')
-      data = {
-        domainId: '0',
-        isMember: true,
-        role: 'member',
-        allowPermissions: [],
-        denyPermissions: [],
-      }
-    else if (path === `/domains/${team.id}`) data = team
-    else if (path === `/domains/${team.id}/me`) {
+    else if (path === `/teams/${team.id}`) data = team
+    else if (path === `/teams/${team.id}/me`) {
       const member = members.find((item) => item.userId === currentUser().id)
       data = {
-        domainId: team.id,
+        teamId: team.id,
         isMember: !!member,
         role: member?.role ?? null,
         allowPermissions: [],
@@ -331,8 +320,8 @@ try {
         version: invitations[0].version + 1,
       })
       data = invitations[0]
-    } else if (path === `/team-invitations/${id(50)}`) data = invitations[0]
-    else if (path === `/team-invitations/${id(50)}/accept`) {
+    } else if (path === `/teams/invitations/${id(50)}`) data = invitations[0]
+    else if (path === `/teams/invitations/${id(50)}/accept`) {
       writes.push({ path })
       members.push({
         userId: currentUser().id,

@@ -40,6 +40,7 @@ try {
     const path = pathname.replace(/^\/api/, '')
     let data = { items: [] }
     if (path === '/auth/me') data = user
+    else if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
     else if (path === '/submissions') data = { items: [backend], total: 1, page: 1, pageSize: 20 }
     else if (path === `/submissions/${id(7)}`) data = backend
     else if (path === `/submissions/${id(7)}/result`) { resultRequests++; data = backend.currentRevision }
@@ -50,8 +51,6 @@ try {
         answer: { status: 'ready', preview: 'Final answer preview', bytes: 40, truncated: false },
       } }
     }
-    else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
-    else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, isMember: true, role: 'owner', allowPermissions: [], denyPermissions: [], globalAllowPermissions: [], globalDenyPermissions: [] }
     else if (path.startsWith('/problems/')) {
       await route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: { code: 'forbidden', message: 'Fixture metadata unavailable' } }) })
       return

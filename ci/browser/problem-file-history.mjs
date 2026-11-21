@@ -58,6 +58,10 @@ const beforeFiles = [...allFiles, deletedFile]
 const entries = Array.from({ length: 25 }, (_, n) => ({
   ...revision,
   id: id(20 + n),
+  section: 'testdata',
+  version: 30 - n,
+  sourceRevisionId: id(20 + n),
+  createdBy: user.id,
   revisionNo: 30 - n,
   firstRevision: 30 - n,
   operationId: id(300 + n),
@@ -109,10 +113,11 @@ try {
     if (method === 'GET')
       reads.push({ path, source: url.searchParams.get('source') })
     let data = { items: [] }
-    if (path === '/auth/me') data = user
+    if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    else if (path === '/auth/me') data = user
     else if (path === '/auth/refresh') data = { user, accessToken: token }
-    else if (path === '/problem-banks') data = { items: [bank] }
-    else if (path === '/problem-types')
+    else if (path === '/problems/catalog/banks') data = { items: [bank] }
+    else if (path === '/problems/catalog/types')
       data = {
         items: [
           { code: 'traditional', displayName: 'Traditional', isEnabled: true },
@@ -178,6 +183,7 @@ try {
           ...entries[0],
           id: id(serial++),
           operationId,
+          version: head,
           revisionNo: head,
           action: 'files_upload',
           fileCount: uploaded.length,
@@ -212,6 +218,7 @@ try {
           ...entries[0],
           id: id(serial++),
           operationId: body.operationId,
+          version: head,
           revisionNo: head,
           action: 'files_upload',
           fileCount: 1,
@@ -227,16 +234,16 @@ try {
       })
     } else if (path === '/problems/history-fixture/files')
       data = { items: currentFiles }
-    else if (path === '/problems/history-fixture/history') {
+    else if (path === '/problems/history-fixture/history/testdata') {
       const page = Number(url.searchParams.get('page') || 1)
-      assert.equal(url.searchParams.get('kind'), 'files')
       data = {
         items: historyItems.slice((page - 1) * 20, page * 20),
         total: historyItems.length,
         page,
         pageSize: 20,
+        section: 'testdata',
       }
-    } else if (/\/history\/[^/]+\/files$/.test(path)) {
+    } else if (/\/history\/testdata\/[^/]+\/files$/.test(path)) {
       const snapshot =
         url.searchParams.get('source') === 'before' ? beforeFiles : allFiles
       data = {
@@ -256,7 +263,7 @@ try {
       }
     } else if (
       method === 'POST' &&
-      /\/history\/[^/]+\/files\/restore$/.test(path)
+      /\/history\/testdata\/[^/]+\/files\/restore$/.test(path)
     ) {
       const body = request.postDataJSON()
       assert.deepEqual(body.paths, ['cases/deleted.in'])
@@ -285,7 +292,7 @@ try {
   page.setDefaultTimeout(12000)
   page.on('pageerror', (error) => errors.push(error.message))
   const openHistory = async () => {
-    await page.locator('.editor-tabs [role=tab]').nth(2).click()
+    await page.locator('.editor-tabs button').nth(2).click()
     await page
       .locator('.problem-files-panel')
       .getByRole('button', { name: '文件历史', exact: true })

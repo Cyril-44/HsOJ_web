@@ -98,12 +98,11 @@ export const submissionApi = {
   ) =>
     fileRequest(
       `/submissions/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revisionId)}/cases/${encodeURIComponent(caseId)}/testdata/${kind}`,
-      { action: 'file_download' },
     ),
   rejudgeProblem: (slug: string, reason: string) =>
     unwrapResponse<{ queued: number }>(
       http.post(
-        `/problems/${encodeURIComponent(slug)}/rejudge`,
+        `/admin/problems/${encodeURIComponent(slug)}/rejudge`,
         { reason },
         { timeout: 0 },
       ),

@@ -14,6 +14,7 @@ import { useTheme } from '../theme/useTheme'
 import { useLocale } from '../i18n/useLocale'
 import { configureMarkdownEditorAssets } from '../markdown/editor-assets'
 import { sanitizeMermaidSvg } from '../markdown/diagram-assets'
+import type { AttachmentScope } from '../files/attachment-scope'
 
 /**
  * 全站统一的 Markdown 编辑器（md-editor-v3 封装，与题目编辑同款）：
@@ -36,6 +37,7 @@ const props = withDefaults(
     height?: string
     /** 同页多个编辑器时的 DOM id（会净化为 CSS id 安全字符）。 */
     editorId?: string
+    attachmentScope?: AttachmentScope
   }>(),
   { modelValue: '', placeholder: '', height: '300px', editorId: undefined },
 )
@@ -51,7 +53,7 @@ const autoId = useId()
 const editorTheme = computed(() => (isDark.value ? 'dark' : 'light'))
 const editorLanguage = computed(() => locale.value)
 const root = ref<HTMLElement | null>(null)
-const attachments = useMarkdownAttachments(root)
+const attachments = useMarkdownAttachments(root, () => props.attachmentScope)
 
 /**
  * md-editor-v3 会把 id 拼进 CSS 选择器（如 `#{id} .cm-scroller`）：
@@ -75,7 +77,7 @@ function insertAttachment(id: string, contentType: string, label: string) {
   const safe = markdownAttachmentLabel(label, id)
   emit(
     'update:modelValue',
-    `${props.modelValue}\n${raster ? '!' : ''}[${safe}](/files/${id}/raw)\n`,
+    `${props.modelValue}\n${raster ? '!' : ''}[${safe}](/assets/${id})\n`,
   )
 }
 function handlePreviewHtml(html: string) {
@@ -91,6 +93,7 @@ function handlePreviewHtml(html: string) {
   >
     <FileUploadField
       compact
+      :attachment-scope="attachmentScope"
       :button-label="t('files.uploadAsset')"
       @uploaded="
         (file, via, source) =>

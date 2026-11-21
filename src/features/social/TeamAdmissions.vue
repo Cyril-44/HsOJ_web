@@ -9,8 +9,8 @@ import {
   type Page,
 } from './api'
 import { teamApi } from '../team/api'
-import { useDomain } from '../../shared/domain/useDomain'
-import { useDomainStore } from '../../shared/domain/stores/domain'
+import { useWorkspace } from '../../shared/domain/useWorkspace'
+import { useTeamStore } from '../../shared/domain/stores/team'
 import { useAuthStore } from '../auth/stores/auth'
 import { getApiErrorMessage } from '../../shared/api/http'
 import { useNotificationMessage } from '../../shared/notifications/notifications'
@@ -18,13 +18,13 @@ import PaginationBar from '../../shared/components/PaginationBar.vue'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
 const { t } = useI18n(),
   auth = useAuthStore(),
-  store = useDomainStore()
+  store = useTeamStore()
 const emit = defineEmits<{ changed: [] }>()
-const { domainId, role, profile } = useDomain()
+const { teamId, teamRole, profile } = useWorkspace()
 const canManage = computed(
   () =>
     auth.user?.role === 'admin' ||
-    ['admin', 'super_admin', 'owner'].includes(role.value),
+    ['admin', 'super_admin', 'owner'].includes(teamRole.value),
 )
 const requests = ref<Page<JoinRequest>>(),
   invitations = ref<Page<TeamInvitation>>()
@@ -41,12 +41,12 @@ onBeforeUnmount(() => {
   disposed = true
 })
 async function loadRequests(page = 1) {
-  const next = await admissionApi.requests(domainId.value, page, status.value)
+  const next = await admissionApi.requests(teamId.value ?? '', page, status.value)
   if (!disposed) requests.value = next
 }
 async function loadInvitations(page = 1) {
   if (canManage.value) {
-    const next = await admissionApi.invitations(domainId.value, page)
+    const next = await admissionApi.invitations(teamId.value ?? '', page)
     if (!disposed) invitations.value = next
   }
 }
@@ -64,7 +64,7 @@ async function run(action: () => Promise<unknown>) {
   }
 }
 async function changePolicy() {
-  const updated = await teamApi.updateProfile(domainId.value, {
+  const updated = await teamApi.updateSettings(teamId.value ?? '', {
     joinType: policy.value,
     reason: t('social.joinPolicy'),
   })
@@ -78,7 +78,7 @@ function decide(
   if (decision === 'blocked') {
     blockTarget.value = item
     confirmation.value?.show(target)
-  } else void run(() => admissionApi.decide(domainId.value, item.id, decision))
+  } else void run(() => admissionApi.decide(teamId.value ?? '', item.id, decision))
 }
 function invitationLink(id: string) {
   return `${location.origin}/team-invitations/${id}`
@@ -199,7 +199,7 @@ watch(canManage, (value) => {
         class="invitation-form"
         @submit.prevent="
           run(() =>
-            admissionApi.saveInvitation(domainId, {
+            admissionApi.saveInvitation(teamId!, {
               enabled: true,
               maxUses: maxUses,
               expiresAt: new Date(expires ?? 0).toISOString(),
@@ -236,7 +236,7 @@ watch(canManage, (value) => {
           :disabled="busy"
           @click="
             run(() =>
-              admissionApi.saveInvitation(domainId, {
+              admissionApi.saveInvitation(teamId!, {
                 ...item,
                 enabled: !item.enabled,
               }),
@@ -264,7 +264,7 @@ watch(canManage, (value) => {
       :message="$t('social.blockConfirm')"
       @confirm="
         blockTarget &&
-          run(() => admissionApi.decide(domainId, blockTarget!.id, 'blocked'))
+          run(() => admissionApi.decide(teamId!, blockTarget!.id, 'blocked'))
       "
     />
   </section>

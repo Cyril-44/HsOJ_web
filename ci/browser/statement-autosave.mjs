@@ -9,6 +9,7 @@ const token = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 19999999
 const bank = { id: id(2), slug: 'main', displayName: 'Main', kind: 'local', isEnabled: true, isPrimary: true }
 let snapshot = { id: id(3), slug: 'autosave-fixture', ownerId: user.id, bankId: bank.id, bank, version: 1, currentRevisionId: id(4), publishedRevisionId: id(4), permissions: { edit: true, assignPermissions: true }, tags: [], difficulty: 0, languages: ['14', '17', '20'].map(version => ({ language: 'cpp', version })), currentRevision: { id: id(4), revisionNo: 1, typeCode: 'traditional', typeConfig: { checker: { kind: 'default' } }, timeLimitMs: 1000, memoryLimitKb: 262144, state: 'active', publishedAt: new Date().toISOString(), branches: ['Default', 'English'].map(branch => ({ branch, language: 'en-US', title: `${branch} title`, statementMode: 'markdown', statement: `${branch} text` })) } }
 const writes = [], reads = [], errors = []
+const sectionVersions = { statement: 1, config: 1, testdata: 1, acl: 1 }
 let pending, failure = false
 const hold = () => { let started, release; const gate = { ready: new Promise(resolve => { started = resolve }), wait: new Promise(resolve => { release = resolve }), started: () => started(), release: () => release() }; pending = gate; return gate }
 const browser = await chromium.launch({ headless: true })
@@ -21,28 +22,33 @@ try {
   const path = pathname.slice(4)
   let data = { items: [] }
   if (method === 'GET') reads.push(path)
-  if (path === '/security/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: { fixture: false } }, groups: ['read'], catalog: [{ id: 'fixture', group: 'read', action: 'read', version: 3, methods: ['GET', 'POST', 'PATCH'], pattern: '^/.*$', defaultEnabled: false }] }
+  if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: { fixture: false } }, catalog: [{ operationId: 'fixture', family: 'read', method: 'GET', path: '/problems/{slug}', captcha: { action: 'read', version: 3, defaultEnabled: false, availability: 'enabled' } }] }
   else if (path === '/auth/me') data = user
   else if (path === '/auth/refresh') data = { user, accessToken: token }
   else if (path === '/auth/capabilities') data = { registrationEnabled: true }
   else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'global' }
   else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, role: 'owner', allowPermissions: [], denyPermissions: [] }
-  else if (path === '/problem-banks') data = { items: [bank] }
-  else if (path === '/problem-types') data = { items: [{ code: 'traditional', displayName: 'Traditional', isEnabled: true }] }
-  else if (path === '/languages') data = { items: ['14', '17', '20'].map(version => ({ language: 'cpp', version })) }
+  else if (path === '/problems/catalog/banks') data = { items: [bank] }
+  else if (path === '/problems/catalog/types') data = { items: [{ code: 'traditional', displayName: 'Traditional', isEnabled: true }] }
+  else if (path === '/problems/catalog/languages') data = { items: ['14', '17', '20'].map(version => ({ language: 'cpp', version })) }
   else if (path === '/problems/autosave-fixture/editor/testdata') data = { version: snapshot.version, typeCode: 'interactive', subtaskMode: false, groups: [{ name: 'Default', scoringType: 'sum', score: 100, cases: [] }] }
   else if (path === '/problems/autosave-fixture/editor' && method === 'GET') data = structuredClone(snapshot)
   else if (path === '/problems/autosave-fixture/editor' && method === 'PATCH') {
    const body = request.postDataJSON(); writes.push({ path, body })
    const gate = pending; pending = undefined; if (gate) { gate.started(); await gate.wait }
    if (failure) { failure = false; return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'database_error', message: 'Fixture save failed' } }) }) }
-   assert.equal(body.expectedRevision, snapshot.version)
+   const expectedSections = {}
+   if (body.branches !== undefined) expectedSections.statement = sectionVersions.statement
+   if (['typeCode', 'typeConfig', 'timeLimitMs', 'memoryLimitKb'].some(key => key in body) || body.metadata !== undefined) expectedSections.config = sectionVersions.config
+   assert.deepEqual(body.expectedRevisions, expectedSections)
    snapshot = { ...snapshot, ...body.metadata, version: snapshot.version + 1, currentRevisionId: id(10 + snapshot.version), currentRevision: { ...snapshot.currentRevision, ...Object.fromEntries(Object.entries(body).filter(([key]) => ['branches', 'typeCode', 'typeConfig', 'timeLimitMs', 'memoryLimitKb'].includes(key))), revisionNo: snapshot.version + 1, state: 'draft' } }
-   data = { version: snapshot.version, revisionId: snapshot.currentRevisionId, publishedRevisionId: snapshot.publishedRevisionId, updatedAt: new Date().toISOString() }
+   for (const section of Object.keys(body.expectedRevisions)) sectionVersions[section]++
+   data = { version: snapshot.version, sectionVersions: { ...sectionVersions }, revisionId: snapshot.currentRevisionId, publishedRevisionId: snapshot.publishedRevisionId, updatedAt: new Date().toISOString() }
   } else if (path === '/problems/autosave-fixture/publish') {
-   const body = request.postDataJSON(); writes.push({ path, body }); assert.equal(body.expectedRevision, snapshot.version)
+   const body = request.postDataJSON(); writes.push({ path, body }); assert.deepEqual(body.expectedRevisions, { statement: sectionVersions.statement, config: sectionVersions.config, testdata: sectionVersions.testdata })
    snapshot.version++; snapshot.currentRevision.revisionNo = snapshot.version
-   data = { version: snapshot.version, revisionId: id(50), publishedRevisionId: id(50), updatedAt: new Date().toISOString() }
+   for (const section of Object.keys(body.expectedRevisions)) sectionVersions[section]++
+   data = { version: snapshot.version, sectionVersions: { ...sectionVersions }, revisionId: id(50), publishedRevisionId: id(50), updatedAt: new Date().toISOString() }
   }
   await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
  })

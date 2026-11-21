@@ -5,7 +5,7 @@ export type RevisionState = 'draft' | 'active' | 'retracted'
 export type ProblemBankKind = 'local' | 'remote'
 export type TestCaseType =
   'traditional' | 'interactive' | 'communication' | 'output_only'
-export type GrantSubjectKind = 'user' | 'domain'
+export type GrantSubjectKind = 'user' | 'team' | 'sitewide'
 export type ProblemGrantPermission = 'view' | 'edit'
 export type GrantEffect = 'allow' | 'deny'
 /** 出题人指定的难度：整数，越大越难；0/缺省 = 未评级（TopCoder 约定 1..5）。 */
@@ -155,11 +155,11 @@ export type ProblemTag = {
 }
 
 export type ProblemGrant = {
-  domainRoles?: string[]
+  teamRoles?: string[]
   id: string
   problemId: string
   subjectKind: GrantSubjectKind
-  subjectId: string
+  subjectId?: string
   permission: ProblemGrantPermission
   effect: GrantEffect
   expiresAt: string | null
@@ -178,12 +178,32 @@ export type ProblemDetail = ProblemSummary & {
 export type ProblemEditorSnapshot = Omit<
   ProblemDetail,
   'revisions' | 'grants'
-> & { version?: number }
+> & { version?: number; sectionVersions?: SectionVersions }
+
+export type ProblemHistorySection = 'statement' | 'config' | 'testdata' | 'acl'
+export type SectionVersions = Partial<Record<ProblemHistorySection, number>>
+export type SectionRevision = {
+  id: string
+  section: ProblemHistorySection
+  version: number
+  sourceRevisionId: string
+  createdBy: string
+  reason: string
+  createdAt: string
+  data: Record<string, unknown>
+}
+export type SectionRevisionPage = {
+  items: SectionRevision[]
+  total: number
+  page: number
+  pageSize: number
+  section: ProblemHistorySection
+}
 
 export type BatchProblemGrants = {
   expectedRevision: number
-  domainRoles?: string[]
-  subjects?: { kind: 'user' | 'domain'; id: string }[]
+  teamRoles?: string[]
+  subjects?: { kind: 'user' | 'team' | 'sitewide'; id?: string }[]
   permissions?: ('view' | 'edit')[]
   effect?: 'allow' | 'deny'
   expiresAt?: string | null
@@ -312,9 +332,9 @@ export type TestdataPatchRequest = {
 }
 
 export type ProblemGrantInput = {
-  domainRoles?: string[]
+  teamRoles?: string[]
   subjectKind: GrantSubjectKind
-  subjectId: string
+  subjectId?: string
   permission: ProblemGrantPermission
   effect: GrantEffect
   reason: string
@@ -378,20 +398,6 @@ export type DeletedProblemSummary = {
   deletedAt?: string
   deletedBy?: string
   reason?: string
-}
-
-export type ProblemHistoryPage = {
-  items: (ProblemRevision & { firstRevision: number; fileCount: number })[]
-  total: number
-  page: number
-  pageSize: number
-}
-export type ProblemHistoryDetail = {
-  revision: ProblemRevision
-  tags: string[]
-  difficulty: number
-  languages: ProblemLanguage[]
-  testdata?: import('./testdata-workspace').TestdataSnapshot
 }
 
 export type ProblemACLRevision = {

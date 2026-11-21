@@ -8,11 +8,12 @@ const user = { id: '00000000-0000-4000-8000-000000000001', displayName: 'Reader'
 const bank = { id: '00000000-0000-4000-8000-000000000002', slug: 'main', displayName: 'Main', isEnabled: true, isPrimary: true }
 const token = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
 const catalog = [
-  { id: 'problem_list', group: 'search', action: 'search', version: 3, methods: ['GET'], pattern: '^/(problems|problem-banks|tags)$', defaultEnabled: true },
-  { id: 'other_reads', group: 'read', action: 'read', version: 3, methods: ['GET'], pattern: '^/.*$', defaultEnabled: false },
+  { operationId: 'problem_list', family: 'search', method: 'GET', path: '/problems', captcha: { version: 3, action: 'search', defaultEnabled: true, availability: 'enabled' } },
+  { operationId: 'bank_catalog', family: 'read', method: 'GET', path: '/problems/catalog/banks', captcha: { version: 3, action: 'read', defaultEnabled: false, availability: 'enabled' } },
+  { operationId: 'tag_catalog', family: 'read', method: 'GET', path: '/problems/catalog/tags', captcha: { version: 3, action: 'read', defaultEnabled: false, availability: 'enabled' } },
 ]
 let enabled = false
-const settings = () => ({ revision: { revisionNo: enabled ? 2 : 3, enabled: { problem_list: enabled, other_reads: false } }, catalog, groups: ['search', 'read'], deploymentEnabled: true })
+const settings = () => ({ revision: { revisionNo: enabled ? 2 : 3, enabled: { problem_list: enabled, bank_catalog: false, tag_catalog: false } }, catalog, groups: ['search', 'read'], deploymentEnabled: true })
 const requests = [], errors = []
 let scripts = 0
 const browser = await chromium.launch({ headless: true })
@@ -40,17 +41,19 @@ try {
     if (path === '/auth/me') data = user
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, role: 'member', allowPermissions: [], denyPermissions: [] }
-    else if (path === '/security/recaptcha-policy') data = settings()
-    else if (path === '/security/recaptcha/search') {
+    else if (path === '/auth/recaptcha-policy') data = settings()
+    else if (path === '/auth/recaptcha/search') {
+      assert.equal(request.method(), 'POST')
+      assert.equal(request.postData(), null)
       assert.equal(request.headers()['x-recaptcha-token'], 'fixture-token')
       data = { proof: 'fixture-proof', expiresIn: 60 }
-    } else if (['/problems', '/problem-banks', '/tags'].includes(path)) {
-      if (enabled && request.headers()['x-recaptcha-proof'] !== 'fixture-proof') {
+    } else if (['/problems', '/problems/catalog/banks', '/problems/catalog/tags'].includes(path)) {
+      if (path === '/problems' && enabled && request.headers()['x-recaptcha-proof'] !== 'fixture-proof') {
         return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: { code: 'recaptcha_required' } }) })
       }
-      if (path === '/problem-banks') data = { items: [bank] }
+      if (path === '/problems/catalog/banks') data = { items: [bank] }
       if (path === '/problems') data = { total: 1, items: [{ id: 'p', slug: 'directory-fixture', bank, domainId: '0', ownerId: user.id, tags: [], currentRevision: { branches: [{ branch: 'Default', title: 'Directory fixture' }], typeCode: 'traditional' } }] }
-      if (path === '/tags') {
+      if (path === '/problems/catalog/tags') {
         const query = url.searchParams.get('q') || ''
         const tag = name => ({ name, usageCount: name === 'rare-tag' ? 1 : 10 })
         if (query.toLowerCase() === 'rare-tag') data = { items: [tag('rare-tag')], hasMore: false }
@@ -74,14 +77,14 @@ try {
   await page.getByText('Directory fixture', { exact: true }).waitFor()
   assert.equal(scripts, 0, 'disabled reads must not load Google scripts')
   assert.deepEqual(await page.evaluate(() => window.__captchaCalls), [])
-  const directory = requests.filter(r => ['/problems', '/problem-banks', '/tags'].includes(r.path))
+  const directory = requests.filter(r => ['/problems', '/problems/catalog/banks', '/problems/catalog/tags'].includes(r.path))
   assert(directory.length >= 2)
   assert(directory.every(r => !r.headers['x-recaptcha-token'] && !r.headers['x-recaptcha-proof']))
 
   // Picker searches the full server dictionary and can reach tags beyond page one.
   const firstTagPage = page.waitForResponse(response => {
     const u = new URL(response.url())
-    return u.pathname === '/api/tags' && u.searchParams.get('page') === '1' && response.status() === 200
+    return u.pathname === '/api/problems/catalog/tags' && u.searchParams.get('page') === '1' && response.status() === 200
   })
   await page.getByRole('button', { name: /select tags|选择标签/i }).click()
   const tagModal = page.locator('dialog.tag-modal')
@@ -90,7 +93,7 @@ try {
   assert.equal(await tagModal.getByRole('button', { name: /rare-tag/ }).count(), 0)
   const rareSearchResponse = page.waitForResponse(response => {
     const u = new URL(response.url())
-    return u.pathname === '/api/tags' && u.searchParams.get('q') === 'rare-tag' && response.status() === 200
+    return u.pathname === '/api/problems/catalog/tags' && u.searchParams.get('q') === 'rare-tag' && response.status() === 200
   })
   await tagSearch.fill('rare-tag')
   await rareSearchResponse
@@ -102,7 +105,7 @@ try {
   await page.getByRole('button', { name: /select tags|选择标签/i }).click()
   const pageTwoResponse = page.waitForResponse(response => {
     const u = new URL(response.url())
-    return u.pathname === '/api/tags' && u.searchParams.get('page') === '2' && response.status() === 200
+    return u.pathname === '/api/problems/catalog/tags' && u.searchParams.get('page') === '2' && response.status() === 200
   })
   await page.locator('dialog.tag-modal').getByRole('button', { name: '加载更多' }).click()
   await pageTwoResponse
@@ -127,7 +130,7 @@ try {
   enabled = true
   await searchFor('enabled-on-server')
   assert.deepEqual(await page.evaluate(() => window.__captchaCalls), ['search'])
-  assert.equal(requests.filter(r => r.path === '/security/recaptcha/search').length, 1)
+  assert.equal(requests.filter(r => r.path === '/auth/recaptcha/search').length, 1)
 
   enabled = false
   await searchFor('disabled-again')

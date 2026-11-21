@@ -39,11 +39,12 @@ try {
       const path = url.pathname.replace(/^\/api/, '')
       if (req.method() === 'GET') reads.push(path)
       let data = { items: [] }
-      if (path.startsWith('/auth/')) {
+      if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, groups: [], revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+      else if (path.startsWith('/auth/')) {
         if (role === 'anonymous') return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unauthorized', message: 'Not signed in' } }) })
         data = path === '/auth/me' ? user : { user, accessToken: token }
-      } else if (path === '/domains/0') data = profile
-      else if (path === '/domains/0/profile') {
+      } else if (path === '/site-pages/home' && req.method() === 'GET') data = profile
+      else if (path === '/admin/site-pages/home' && req.method() === 'PATCH') {
         assert.equal(role, 'admin')
         const body = req.postDataJSON()
         writes.push(body)
@@ -65,6 +66,7 @@ try {
     try { await page.locator('.home-intro').getByText('欢迎来到').waitFor() }
     catch (cause) { console.error({ role, reads, errors, body: (await page.locator('body').innerText()).slice(0, 3500) }); throw cause }
     assert.equal(await page.locator('.home-intro').count(), 1)
+    assert(reads.includes('/site-pages/home'), 'homepage content loads from the site-page endpoint')
     assert.equal(await page.locator('.quick-grid, .metadata-grid, .hero-actions').count(), 0)
     assert.equal(await page.locator('.countdown-event').count(), 3)
     assert.match(await page.locator('.countdown-event').nth(0).innerText(), /1/)
@@ -125,5 +127,7 @@ try {
     assert.deepEqual(errors, [])
     await context.close()
   }
+  assert.equal(writes.length, 3, 'failed save, retry and cleared event save each use the admin homepage endpoint')
+  assert.deepEqual(writes[2].countdowns, [], 'cleared events persist through the admin homepage endpoint')
   console.log('Homepage: public profile, role-dependent editing, quotes without credentials, errors/retry, persistent events, calendar dates, modal and mobile layout passed')
 } finally { await browser.close() }

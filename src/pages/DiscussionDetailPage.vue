@@ -12,7 +12,7 @@ import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import ReplyList from '../shared/content/ReplyList.vue'
 import ReplyComposer from '../shared/content/ReplyComposer.vue'
 import ContentHistoryDrawer from '../shared/content/ContentHistoryDrawer.vue'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
@@ -27,7 +27,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const { domainPath, can } = useDomain()
+const { workspacePath, can } = useWorkspace()
 
 const discussionId = computed<string>(() =>
   typeof route.params.id === 'string' ? route.params.id : '',
@@ -136,7 +136,7 @@ async function retractThread(reason: string) {
       if (discussion.value)
         discussion.value.deletedAt = new Date().toISOString()
       actionMessage.value = 'discussion.retracted'
-      void router.push(domainPath('/discussions'))
+      void router.push(workspacePath('/discussions'))
     },
   )
 }
@@ -244,7 +244,7 @@ function formatTime(iso: string): string {
 
 <template>
   <section class="page">
-    <RouterLink class="back-link" :to="domainPath('/discussions')">
+    <RouterLink class="back-link" :to="workspacePath('/discussions')">
       ← {{ $t('discussion.title') }}
     </RouterLink>
 
@@ -255,7 +255,7 @@ function formatTime(iso: string): string {
     <template v-else-if="discussion">
       <div class="content-actionbar">
         <span class="content-tabs"
-          ><RouterLink :to="domainPath('/discussions')">{{
+          ><RouterLink :to="workspacePath('/discussions')">{{
             $t('discussion.title')
           }}</RouterLink
           ><span aria-hidden="true">/</span

@@ -172,28 +172,11 @@ function makeContextMocks({ authenticated }) {
         }
         if (path === '/auth/capabilities')
           return envelope(route, { registrationEnabled: true })
-        if (path === '/security/recaptcha-policy')
+        if (path === '/auth/recaptcha-policy')
           return envelope(route, {
             deploymentEnabled: false,
-            groups: [],
             revision: { revisionNo: 1, enabled: {} },
             catalog: [],
-          })
-        if (path === '/domains/0')
-          return envelope(route, {
-            id: '0',
-            kind: 'global',
-            name: 'HsOJ',
-            description: 'Fixture home',
-            countdowns: [],
-          })
-        if (path === '/domains/0/me')
-          return envelope(route, {
-            domainId: '0',
-            isMember: true,
-            role: 'member',
-            allowPermissions: [],
-            denyPermissions: [],
           })
         if (path === '/users')
           return envelope(route, {
@@ -210,7 +193,7 @@ function makeContextMocks({ authenticated }) {
             page: 1,
             pageSize: 20,
           })
-        if (path === `/users/${ownId}/profile`) {
+        if (path === `/users/${ownId}/profile` && method === 'GET') {
           if (failProfileRead)
             return failure(route, 'fixture profile load failed')
           return envelope(
@@ -227,7 +210,7 @@ function makeContextMocks({ authenticated }) {
         }
         if (
           method === 'GET' &&
-          ['/problems', '/discussions', '/contests', '/posts'].includes(path)
+          ['/problems', '/discussions', '/contests', '/blogs'].includes(path)
         )
           return envelope(route, {
             items: [],
@@ -235,7 +218,7 @@ function makeContextMocks({ authenticated }) {
             page: Number(url.searchParams.get('page') ?? 1),
             pageSize: Number(url.searchParams.get('pageSize') ?? 20),
           })
-        if (path === '/drives/me')
+        if (path === '/personal/drive')
           return envelope(route, {
             id: id(20),
             ownerId: ownId,
@@ -243,7 +226,7 @@ function makeContextMocks({ authenticated }) {
             revision: 1,
             createdAt: now,
           })
-        if (path === '/drives/me/entries')
+        if (path === '/personal/drive/entries')
           return envelope(route, {
             items: [],
             directory: url.searchParams.get('path') ?? '',
@@ -264,7 +247,7 @@ function makeContextMocks({ authenticated }) {
             page: 1,
             pageSize: 30,
           })
-        if (path === '/auth/profile' && method === 'PATCH') {
+        if (path === '/personal/profile' && method === 'PATCH') {
           const body = request.postDataJSON()
           writes.push({ path, body })
           if (failProfile) {
@@ -286,11 +269,10 @@ function makeContextMocks({ authenticated }) {
             createdAt: now,
           })
         }
-        if (path === '/auth/profile/revisions') {
-          writes.push({ path, body: 'unexpected read' })
+        if (path === '/personal/preferences/history' && method === 'GET') {
           return envelope(route, { items: [] })
         }
-        if (path === '/auth/preferences' && method === 'PATCH') {
+        if (path === '/personal/preferences' && method === 'PATCH') {
           const body = request.postDataJSON()
           writes.push({ path, body })
           Object.assign(user, body)
@@ -377,7 +359,7 @@ try {
   })
   assert.equal(
     anonymousMocks.trace.filter((item) =>
-      item.includes('/auth/profile/revisions'),
+      item.includes('/personal/profile/revisions'),
     ).length,
     0,
   )
@@ -575,7 +557,8 @@ try {
         .filter(
           (item) =>
             !item.endsWith(`/users/${otherId}/profile`) &&
-            item !== 'GET /auth/me',
+            item !== 'GET /auth/me' &&
+            item !== 'GET /auth/recaptcha-policy',
         ),
       [],
       `${section} must redirect without loading its content`,
@@ -612,7 +595,7 @@ try {
       problems: '/problems',
       discussions: '/discussions',
       contests: '/contests',
-      blogs: '/posts',
+      blogs: '/blogs',
     }[path]
     const responseCount = path === 'contests' ? 2 : 1
     const responses = waitForListResponses(page, endpoint, responseCount)
@@ -637,8 +620,9 @@ try {
   await page
     .getByRole('heading', { name: '安全/偏好设置', exact: true })
     .waitFor()
-  for (const heading of ['个人资料', '偏好', '更换邮箱', '更换密码'])
+  for (const heading of ['个人资料', '偏好', '更换邮箱', '更换密码']) {
     await page.getByRole('heading', { name: heading, exact: true }).waitFor()
+  }
   assert.equal(await page.locator('.profile-tabs').count(), 1)
   assert.equal(await page.locator('.profile-tabs .router-link-exact-active').getAttribute('href'), '/user/mine/settings')
   assert.equal(await page.getByText('资料历史').count(), 0)
@@ -658,7 +642,7 @@ try {
     'settings duplicated profile loading',
   )
   assert.equal(
-    mocks.trace.filter((item) => item.includes('/auth/profile/revisions'))
+    mocks.trace.filter((item) => item.includes('/personal/profile/revisions'))
       .length,
     0,
   )
@@ -726,7 +710,7 @@ try {
   await saveProfileButton.click()
   const failedPatch = page.waitForResponse(
     (response) =>
-      new URL(response.url()).pathname === '/api/auth/profile' &&
+      new URL(response.url()).pathname === '/api/personal/profile' &&
       response.request().method() === 'PATCH',
   )
   const failedReason = page.locator('.reason-panel:visible')
@@ -748,7 +732,7 @@ try {
   await reasonDialog.locator('input').fill('Fixture profile reason')
   const successfulPatch = page.waitForResponse(
     (response) =>
-      new URL(response.url()).pathname === '/api/auth/profile' &&
+      new URL(response.url()).pathname === '/api/personal/profile' &&
       response.request().method() === 'PATCH',
   )
   await reasonDialog.locator('.reason-submit').click()

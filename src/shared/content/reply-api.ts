@@ -11,8 +11,8 @@ import type {
 
 /**
  * 楼层/评论的统一操作面。博客评论与讨论楼层只有两个 URL 差异：
- * 集合端点（/posts/{slug}/comments vs /discussions/{id}/posts）与
- * 条目端点前缀（/comments vs /discussion-posts），其余契约完全一致。
+ * Replies share one contract while each resource keeps the parent in both
+ * collection and item URLs.
  */
 export type ReplyApi = {
   list: (query?: ReplyListQuery) => Promise<ReplyListResult>
@@ -43,9 +43,11 @@ export type ReplyApi = {
 
 export function createReplyApi(config: {
   collectionUrl: string
-  itemBase: string
+  itemBase: string | ((id: string) => string)
 }): ReplyApi {
   const { collectionUrl, itemBase } = config
+  const itemUrl = (id: string) =>
+    `${typeof itemBase === 'function' ? itemBase(id) : `${itemBase}/${id}`}`
   return {
     list: (query = {}) =>
       unwrapResponse<ReplyListResult>(
@@ -54,13 +56,13 @@ export function createReplyApi(config: {
     create: (payload) =>
       unwrapResponse<Reply>(http.post(collectionUrl, payload)),
     update: (id, payload) =>
-      unwrapResponse<Reply>(http.patch(`${itemBase}/${id}`, payload)),
+      unwrapResponse<Reply>(http.patch(itemUrl(id), payload)),
     remove: (id, reason) =>
       unwrapResponse<unknown>(
-        http.delete(`${itemBase}/${id}`, { data: { reason } }),
+        http.delete(itemUrl(id), { data: { reason } }),
       ).then(() => undefined),
     restore: (id, reason) =>
-      unwrapResponse<Reply>(http.post(`${itemBase}/${id}/restore`, { reason })),
+      unwrapResponse<Reply>(http.post(`${itemUrl(id)}/restore`, { reason })),
     revisions: (id, page = 1) =>
       unwrapResponse<{
         items: ReplyRevisionMeta[]
@@ -68,18 +70,18 @@ export function createReplyApi(config: {
         page: number
         pageSize: number
       }>(
-        http.get(`${itemBase}/${id}/revisions`, {
+        http.get(`${itemUrl(id)}/revisions`, {
           params: { page, pageSize: 20 },
         }),
       ),
     revision: (id, revisionNo) =>
       unwrapResponse<{ revision: ReplyRevision }>(
-        http.get(`${itemBase}/${id}/revisions/${revisionNo}`),
+        http.get(`${itemUrl(id)}/revisions/${revisionNo}`),
       ),
-    get: (id) => unwrapResponse<Reply>(http.get(`${itemBase}/${id}`)),
+    get: (id) => unwrapResponse<Reply>(http.get(itemUrl(id))),
     restoreRevision: (id, revisionId, reason) =>
       unwrapResponse<Reply>(
-        http.post(`${itemBase}/${id}/revisions/${revisionId}/restore`, {
+        http.post(`${itemUrl(id)}/revisions/${revisionId}/restore`, {
           reason,
         }),
       ),

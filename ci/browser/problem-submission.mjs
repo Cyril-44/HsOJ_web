@@ -10,7 +10,7 @@ const user = { id: id(1), email: 'author@example.com', displayName: 'Author', ro
 const token = [Buffer.from('{"alg":"HS256"}').toString('base64url'), Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now()/1000)+3600 })).toString('base64url'), 'signature'].join('.')
 const bank = { id: id(2), slug: 'main', displayName: 'Main', kind: 'local', isEnabled: true, isPrimary: true }
 const revision = { id: id(3), revisionNo: 1, typeCode: 'traditional', typeConfig: {}, timeLimitMs: 1000, memoryLimitKb: 262144, state: 'active', publishedAt: new Date().toISOString(), branches: [{ branch: 'Default', language: 'zh-CN', title: 'Submission fixture', statementMode: 'markdown', statement: 'Text' }] }
-const problem = (slug, enabled) => ({ id: id(4), slug, bankId: bank.id, bank, ownerId: user.id, currentRevisionId: revision.id, currentRevision: structuredClone(revision), revisions: [structuredClone(revision)], grants: [], permissions: { edit: true, assignPermissions: true }, tags: [], difficulty: 0, languages: enabled })
+const problem = (slug, enabled) => ({ id: id(4), slug, bankId: bank.id, bank, ownerId: user.id, currentRevisionId: revision.id, currentRevision: structuredClone(revision), revisions: [structuredClone(revision)], sectionVersions: { statement: 1, config: 1, testdata: 1, acl: 1 }, grants: [], permissions: { edit: true, assignPermissions: true }, tags: [], difficulty: 0, languages: enabled })
 const problems = new Map([
   ['configured-language', problem('configured-language', languages)],
   ['empty-language', problem('empty-language', [])],
@@ -36,18 +36,20 @@ try {
   }, token)
   await context.route(/\/api\//, async route => {
     const request = route.request()
-    const pathname = new URL(request.url()).pathname
+    const url = new URL(request.url())
+    const pathname = url.pathname
     if (!pathname.startsWith('/api/')) return route.continue()
     const path = pathname.replace(/^\/api/, '')
     const method = request.method()
     const body = request.postData() ? request.postDataJSON() : undefined
     if (!['GET', 'HEAD'].includes(method) && path !== '/auth/refresh') writes.push({ path, method, body })
     let data = { items: [] }
-    if (path === '/auth/me') data = user
+    if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    else if (path === '/auth/me') data = user
     else if (path === '/auth/refresh') data = { user, accessToken: token }
-    else if (path === '/problem-banks') data = { items: [bank] }
-    else if (path === '/problem-types') data = { items: [{ code: 'traditional', displayName: 'Traditional', isEnabled: true }] }
-    else if (path === '/languages') data = { items: [...languages, { language: 'python', version: '3' }, { language: 'go' }] }
+    else if (path === '/problems/catalog/banks') data = { items: [bank] }
+    else if (path === '/problems/catalog/types') data = { items: [{ code: 'traditional', displayName: 'Traditional', isEnabled: true }] }
+    else if (path === '/problems/catalog/languages') data = { items: [...languages, { language: 'python', version: '3' }, { language: 'go' }] }
     else if (path === '/problems' && method === 'POST') {
       data = { ...problem(body.slug, body.languages), currentRevision: { ...revision, state: 'draft', publishedAt: null, branches: body.branches } }
       problems.set(body.slug, data)
@@ -56,14 +58,20 @@ try {
       const current = problems.get(path.split('/')[2])
       if (method === 'GET') data = current
       else {
-        assert.equal(body.expectedRevision, current.currentRevision.revisionNo)
+        const expectedRevisions = {}
+        if (body.branches !== undefined) expectedRevisions.statement = current.sectionVersions.statement
+        if (['typeCode', 'typeConfig', 'timeLimitMs', 'memoryLimitKb'].some(key => key in body) || body.metadata !== undefined) expectedRevisions.config = current.sectionVersions.config
+        if (body.testdata !== undefined) expectedRevisions.testdata = current.sectionVersions.testdata
+        assert.deepEqual(body.expectedRevisions, expectedRevisions)
         const fields = Object.fromEntries(Object.entries(body).filter(([key]) => ['branches','typeCode','typeConfig','timeLimitMs','memoryLimitKb'].includes(key)))
         const version = current.currentRevision.revisionNo + 1
-        data = { ...current, ...body.metadata, currentRevisionId: id(1000 + version), currentRevision: { ...current.currentRevision, ...fields, id: id(1000 + version), revisionNo: version, state: 'draft', publishedAt: null } }
+        const nextSectionVersions = { ...current.sectionVersions }
+        for (const section of Object.keys(expectedRevisions)) nextSectionVersions[section]++
+        data = { ...current, ...body.metadata, sectionVersions: nextSectionVersions, currentRevisionId: id(1000 + version), currentRevision: { ...current.currentRevision, ...fields, id: id(1000 + version), revisionNo: version, state: 'draft', publishedAt: null } }
         problems.set(data.slug, data)
         if (body.testdata) draft = { ...draft, ...body.testdata, version }
         recordDraft(data)
-        data = { version, revisionId: data.currentRevisionId, publishedRevisionId: id(3), updatedAt: new Date().toISOString() }
+        data = { version, sectionVersions: nextSectionVersions, revisionId: data.currentRevisionId, publishedRevisionId: id(3), updatedAt: new Date().toISOString() }
       }
     }
     else if (/^\/problems\/[^/]+$/.test(path)) {
@@ -71,32 +79,49 @@ try {
       if (method === 'DELETE') { data = { ...data, deletedAt: new Date().toISOString(), currentRevision: { ...data.currentRevision, state: 'retracted' } }; problems.set(data.slug,data) }
     }
     else if (path.endsWith('/publish')) {
-      const current = problems.get(path.split('/')[2]); assert.equal(body.expectedRevision, current.currentRevision.revisionNo)
+      const current = problems.get(path.split('/')[2]); assert.deepEqual(body.expectedRevisions, { statement: current.sectionVersions.statement, config: current.sectionVersions.config, testdata: current.sectionVersions.testdata })
       const version = current.currentRevision.revisionNo + 1
       data = { ...current, currentRevisionId: id(1000 + version), currentRevision: { ...current.currentRevision, id: id(1000 + version), revisionNo: version, state: 'active', publishedAt: new Date().toISOString() } }
       problems.set(data.slug,data); recordDraft(data)
-      data = { version, revisionId: data.currentRevisionId, publishedRevisionId: data.currentRevisionId, updatedAt: new Date().toISOString() }
+      data = { version, sectionVersions: current.sectionVersions, revisionId: data.currentRevisionId, publishedRevisionId: data.currentRevisionId, updatedAt: new Date().toISOString() }
     }
     else if (/^\/problems\/[^/]+\/restore$/.test(path)) {
       const current = problems.get(path.split('/')[2]); data = { ...current, deletedAt: undefined, currentRevision: { ...current.currentRevision,state:'draft' } }; problems.set(data.slug,data)
     }
-    else if (/\/history\/[^/]+\/restore$/.test(path)) {
-      const slug = path.split('/')[2], current = problems.get(slug)
-      const target = scoringHistory.find(item => item.id === path.split('/').at(-2))
-      assert.equal(body.expectedRevision, current.currentRevision.revisionNo)
-      const version = current.currentRevision.revisionNo + 1
-      const next = { ...current, languages: target.languages, tags: target.tags, currentRevisionId: id(1000+version), currentRevision: { ...target.revision, id:id(1000+version),revisionNo:version,state:'draft',publishedAt:null } }
-      problems.set(slug,next);draft={...draft,...target.testdata,version};recordDraft(next)
-      data={version,revisionId:next.currentRevisionId,publishedRevisionId:id(3),updatedAt:new Date().toISOString()}
-    }
-    else if (path.endsWith('/history')) data = { items: scoringHistory.map(item => ({ ...item.revision, action:'edit', reason:'Fixture', createdAt:new Date().toISOString() })), total:scoringHistory.length,page:1,pageSize:20 }
-    else if (/\/history\/[^/]+$/.test(path)) {
-      data = structuredClone(scoringHistory.find(item => item.id === path.split('/').at(-1)))
-      data.revision.branches[0].statement = Array.from({length:80},(_,i)=>`History preview paragraph ${i+1}. Long statements scroll independently.`).join('\n\n')
+    else if (/^\/problems\/[^/]+\/history\/(statement|config|testdata|acl)(\/|$)/.test(path)) {
+      const sectionHistory = path.match(/^\/problems\/([^/]+)\/history\/(statement|config|testdata|acl)(?:\/([^/]+)(\/restore)?)?$/)
+      if (sectionHistory) {
+        const [, slug, section, revisionId, restoreSuffix] = sectionHistory
+        const current = problems.get(slug)
+        const historyItem = scoringHistory.find(item => item.id === revisionId)
+        if (restoreSuffix && method === 'POST') {
+          assert.equal(body.expectedRevision, current.sectionVersions[section])
+          assert.equal(typeof body.reason, 'string')
+          assert(body.reason.trim())
+          const version = current.currentRevision.revisionNo + 1
+          const nextSectionVersions = { ...current.sectionVersions, [section]: current.sectionVersions[section] + 1 }
+          const nextRevision = { ...current.currentRevision, revisionNo: version, state: 'draft', publishedAt: null }
+          if (section === 'testdata') draft = { ...historyItem.testdata, version: nextSectionVersions.testdata }
+          if (section === 'statement') nextRevision.branches = historyItem.revision.branches
+          if (section === 'config') Object.assign(nextRevision, { typeCode: historyItem.revision.typeCode, typeConfig: historyItem.revision.typeConfig, timeLimitMs: historyItem.revision.timeLimitMs, memoryLimitKb: historyItem.revision.memoryLimitKb })
+          const next = { ...current, sectionVersions: nextSectionVersions, currentRevision: nextRevision }
+          problems.set(slug, next)
+          data = { version, sectionVersions: nextSectionVersions, revisionId: current.currentRevisionId, publishedRevisionId: current.publishedRevisionId }
+        } else if (revisionId) {
+          let detailData = {}
+          if (section === 'statement') detailData = { branches: [{ ...historyItem.revision.branches[0], statement: Array.from({length:80},(_,i)=>`History preview paragraph ${i+1}. Long statements scroll independently.`).join('\n\n') }] }
+          else if (section === 'config') detailData = { typeCode: historyItem.revision.typeCode, typeConfig: historyItem.revision.typeConfig, timeLimitMs: historyItem.revision.timeLimitMs, memoryLimitKb: historyItem.revision.memoryLimitKb }
+          else if (section === 'testdata') detailData = { draft: historyItem.testdata, testdataRevisionId: historyItem.testdata.version, fileManifestId: id(90) }
+          data = { id: revisionId, section, version: historyItem.revision.revisionNo, sourceRevisionId: revisionId, createdBy: user.id, reason: 'Fixture', createdAt: new Date().toISOString(), data: detailData }
+        } else {
+          const items = scoringHistory.map(item => ({ id: item.id, section, version: item.revision.revisionNo, sourceRevisionId: item.id, createdBy: user.id, reason: 'Fixture', createdAt: new Date().toISOString(), data: {} }))
+          data = { items, total: items.length, page: Number(url.searchParams.get('page') || 1), pageSize: 20 }
+        }
+      }
     }
     else if (path.endsWith('/editor/testdata')) data = { ...draft, version: problems.get(path.split('/')[2]).currentRevision.revisionNo }
     else if (path.endsWith('/acl')) data = { revision:0, items:[] }
-    else if (path.endsWith('/rejudge')) data = { queued: 2 }
+    else if (path === '/admin/problems/configured-language/rejudge') data = { queued: 2 }
     else if (path === '/submissions' || path === `/contests/${contest.id}/submit`) {
       await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { code: 'testdata_unpublished', message: 'Testdata is not published' } }) })
       return
@@ -264,7 +289,8 @@ try {
   const publications = writes.filter(write => write.path.endsWith('/publish'))
   assert.equal(publications.length, 2)
   for (const write of publications) {
-    assert(Number.isInteger(write.body.expectedRevision))
+    assert.deepEqual(Object.keys(write.body.expectedRevisions).sort(), ['config', 'statement', 'testdata'])
+    assert(Object.values(write.body.expectedRevisions).every(Number.isInteger))
     assert.equal(draft.groups[0].score, 100)
     assert.equal(draft.groups[0].cases[0].input.fileId, id(5))
     assert.equal(draft.groups[0].cases[0].expectedOutput.fileId, id(6))
@@ -302,12 +328,12 @@ try {
   }
   await page.setViewportSize({width:1440,height:1100})
   await historyDialog.locator('.history-tabs button').nth(2).click()
-  await page.waitForFunction(() => document.querySelector('.testdata-score-summary')?.textContent.includes('10 pts'))
+  await page.waitForFunction(() => document.querySelector('.history-preview-body pre')?.textContent.includes('"score": 10'))
   const earlierIndex = scoringHistory.findIndex(item => item.testdata.groups[0].score === 100)
   await historyDialog.locator('.history-list > button').nth(earlierIndex).click()
-  await page.waitForFunction(() => document.querySelector('.testdata-score-summary')?.textContent.includes('100 pts'))
-  console.log('History restore confirms the whole draft even when previewing test data')
-  const restores = () => writes.filter(write => /\/history\/[^/]+\/restore$/.test(write.path))
+  await page.waitForFunction(() => document.querySelector('.history-preview-body pre')?.textContent.includes('"score": 100'))
+  console.log('History restore is scoped to the selected testdata section')
+  const restores = () => writes.filter(write => /\/history\/testdata\/[^/]+\/restore$/.test(write.path))
   const beforeRestores = restores().length, beforePublications = writes.filter(write => write.path.endsWith('/publish')).length
   const restoreButton = historyDialog.getByRole('button',{name:'恢复',exact:true})
   const requestRestore = async () => {
@@ -337,21 +363,25 @@ try {
   await restoreConfirm.getByRole('button',{name:'恢复',exact:true}).click()
   await page.getByText('已恢复所选修订并生成新草稿，发布后生效。',{exact:true}).waitFor()
   assert.equal(restores().length,beforeRestores+1)
-  assert.deepEqual(restores().at(-1).body.modules,[],'preview tab must not change whole-problem restore scope')
+  const restored = restores().at(-1)
+  assert.equal(restored.path, `/problems/configured-language/history/testdata/${scoringHistory[earlierIndex].id}/restore`, 'restore path identifies the selected testdata revision')
+  assert.equal(restored.body.expectedRevision, problems.get('configured-language').sectionVersions.testdata - 1)
+  assert.equal(restored.body.reason, `恢复测试数据修订 #${scoringHistory[earlierIndex].revision.revisionNo}`)
+  assert.deepEqual(draft.groups[0].score, 100, 'restore changes testdata and leaves other sections independent')
   assert.equal(writes.filter(write => write.path.endsWith('/publish')).length,beforePublications)
   await historyDialog.getByRole('button',{name:'关闭',exact:true}).click()
 
   console.log('Only administrators see batch rejudge, with confirmation and one request')
   await tabs.nth(0).click()
-  const rejudgeStart = writes.filter(write => write.path.endsWith('/rejudge')).length
+  const rejudgeStart = writes.filter(write => write.path === '/admin/problems/configured-language/rejudge').length
   await page.getByRole('button', { name: '重测所有提交', exact: true }).click()
   const confirm = page.locator('.confirm-popover')
   await confirm.locator('button.cancel').click()
-  assert.equal(writes.filter(write => write.path.endsWith('/rejudge')).length, rejudgeStart)
+  assert.equal(writes.filter(write => write.path === '/admin/problems/configured-language/rejudge').length, rejudgeStart)
   await page.getByRole('button', { name: '重测所有提交', exact: true }).click()
   await confirm.locator('button.confirm').click()
   await page.getByText('已安排 2 份提交重测', { exact: true }).waitFor()
-  assert.equal(writes.filter(write => write.path.endsWith('/rejudge')).length, rejudgeStart + 1)
+  assert.equal(writes.filter(write => write.path === '/admin/problems/configured-language/rejudge').length, rejudgeStart + 1)
   user.role = 'user'
   await page.reload()
   await tabs.nth(1).click()

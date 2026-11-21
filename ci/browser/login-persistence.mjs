@@ -32,7 +32,9 @@ try {
     requests.push(path)
     let data = { items: [] }
     let headers = {}
-    if (path === '/auth/refresh') {
+    if (path === '/auth/recaptcha-policy') {
+      data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    } else if (path === '/auth/refresh') {
       assert(request.headers().cookie?.includes('refresh_token=persistent-cookie'), 'browser omitted persistent cookie on /api/auth/refresh')
       if (unavailable) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unavailable' } }) })
       refreshes++

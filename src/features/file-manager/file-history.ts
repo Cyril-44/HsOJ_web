@@ -7,7 +7,7 @@ export type FileHistoryItem = {
   actionLabel: string
   reason?: string
   createdAt: string
-  fileCount: number
+  fileCount?: number
 }
 
 export type FileHistoryChange = {

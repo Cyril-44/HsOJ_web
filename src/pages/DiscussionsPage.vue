@@ -5,8 +5,8 @@ import { RouterLink, useRoute } from 'vue-router'
 import { discussionApi } from '../features/discussion/api'
 import type { DiscussionListItem } from '../features/discussion/types'
 import { getApiErrorMessage } from '../shared/api/http'
-import { useDomain } from '../shared/domain/useDomain'
-import { canCreateInDomainKind } from '../shared/domain/role-catalog'
+import { useWorkspace } from '../shared/domain/useWorkspace'
+import { canCreateInWorkspace } from '../shared/domain/role-catalog'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
@@ -17,11 +17,11 @@ import { parseProblemSlugQuery } from '../features/discussion/problem-query'
 
 /**
  * 讨论区列表（域感知）：全域 /discussions 与团队 /team/:uuid/discussions
- * 复用同一页面，domainId 从 useDomain() 解构并作为列表过滤条件。
+ * 复用同一页面，teamId 从显式 workspace 上下文取得并作为列表过滤条件。
  * 置顶帖由服务端浮动到顶部，前端只渲染 📌 标记；游标分页被拉全后
  * 转为客户端数字分页（25 则/页）。
  */
-const { domainId, domainPath, kind, can } = useDomain()
+const { teamId, workspacePath, isTeamWorkspace, can } = useWorkspace()
 const route = useRoute()
 
 const problemSlug = computed(() => parseProblemSlugQuery(route.query.problem))
@@ -30,7 +30,10 @@ const problemSlug = computed(() => parseProblemSlugQuery(route.query.problem))
 const canCreateThread = computed(
   () =>
     can('discussion.create') &&
-    canCreateInDomainKind(kind.value, 'discussion.create'),
+    canCreateInWorkspace(
+      isTeamWorkspace.value ? 'team' : 'site',
+      'discussion.create',
+    ),
 )
 
 const errorMessage = useNotificationMessage('error')
@@ -58,7 +61,7 @@ const {
         q: keyword.value.trim() || undefined,
         sort: sort.value,
         order: order.value,
-        domainId: domainId.value,
+        teamId: isTeamWorkspace.value ? teamId.value : undefined,
         ...localDateRange(dateFrom.value, dateThrough.value),
         page,
         pageSize,
@@ -83,11 +86,15 @@ function dateRangeIsValid() {
 const pendingSearch = useDebouncedSearch(keyword, 300, () => {
   if (dateRangeIsValid()) void loadPage(1)
 })
-watch(problemSlug, (slug) => {
-  pendingSearch.cancel()
-  keyword.value = slug ? `【${slug}】` : ''
-  void load()
-}, { immediate: true, flush: 'sync' })
+watch(
+  problemSlug,
+  (slug) => {
+    pendingSearch.cancel()
+    keyword.value = slug ? `【${slug}】` : ''
+    void load()
+  },
+  { immediate: true, flush: 'sync' },
+)
 function goToPage(target: number) {
   if (dateRangeIsValid()) void go(target)
 }
@@ -98,7 +105,7 @@ function formatTime(iso: string): string {
 
 /** 错误可能是 i18n key（表单校验）或后端原文，按前缀区分展示。 */
 
-watch([sort, order], () => void load())
+watch([sort, order, teamId], () => void load())
 </script>
 
 <template>
@@ -110,7 +117,10 @@ watch([sort, order], () => void load())
       <RouterLink
         v-if="canCreateThread"
         class="primary"
-        :to="{ path: domainPath('/discussions/new'), query: problemSlug ? { problem: problemSlug } : {} }"
+        :to="{
+          path: workspacePath('/discussions/new'),
+          query: problemSlug ? { problem: problemSlug } : {},
+        }"
       >
         {{ $t('discussion.newThread') }}
       </RouterLink>
@@ -122,110 +132,111 @@ watch([sort, order], () => void load())
     <DirectoryPanel>
       <template #filters>
         <SearchPanel embedded @submit="load">
-      <template #search>
-        <input
-          v-model="keyword"
-          type="search"
-          maxlength="256"
-          :aria-label="$t('common.search')"
-          :placeholder="$t('discussion.searchPlaceholder')"
-        >
-        <button class="primary" type="submit">
-          {{ $t('common.search') }}
-        </button>
-      </template>
-      <template #below>
-        <label>
-          {{ $t('common.sort') }}
-          <select v-model="sort">
-            <option value="createdAt">
-              {{ $t('discussion.sortCreatedAt') }}
-            </option>
-            <option value="updatedAt">
-              {{ $t('discussion.sortUpdatedAt') }}
-            </option>
-            <option value="floorCount">
-              {{ $t('discussion.sortFloorCount') }}
-            </option>
-          </select>
-        </label>
-        <label>
-          {{ $t('common.order') }}
-          <select v-model="order">
-            <option value="desc">{{ $t('common.orderDesc') }}</option>
-            <option value="asc">{{ $t('common.orderAsc') }}</option>
-          </select>
-        </label>
-        <label>
-          <span>{{ $t('directoryFilters.from') }}</span>
-          <input v-model="dateFrom" type="date">
-        </label>
-        <label>
-          <span>{{ $t('directoryFilters.through') }}</span>
-          <input v-model="dateThrough" type="date">
-        </label>
-        <p v-if="invalidDateRange" class="directory-filter-error" role="alert">
-          {{ $t('directoryFilters.invalidDateRange') }}
-        </p>
-      </template>
-    </SearchPanel>
+          <template #search>
+            <input
+              v-model="keyword"
+              type="search"
+              maxlength="256"
+              :aria-label="$t('common.search')"
+              :placeholder="$t('discussion.searchPlaceholder')"
+            />
+            <button class="primary" type="submit">
+              {{ $t('common.search') }}
+            </button>
+          </template>
+          <template #below>
+            <label>
+              {{ $t('common.sort') }}
+              <select v-model="sort">
+                <option value="createdAt">
+                  {{ $t('discussion.sortCreatedAt') }}
+                </option>
+                <option value="updatedAt">
+                  {{ $t('discussion.sortUpdatedAt') }}
+                </option>
+                <option value="floorCount">
+                  {{ $t('discussion.sortFloorCount') }}
+                </option>
+              </select>
+            </label>
+            <label>
+              {{ $t('common.order') }}
+              <select v-model="order">
+                <option value="desc">{{ $t('common.orderDesc') }}</option>
+                <option value="asc">{{ $t('common.orderAsc') }}</option>
+              </select>
+            </label>
+            <label>
+              <span>{{ $t('directoryFilters.from') }}</span>
+              <input v-model="dateFrom" type="date" />
+            </label>
+            <label>
+              <span>{{ $t('directoryFilters.through') }}</span>
+              <input v-model="dateThrough" type="date" />
+            </label>
+            <p
+              v-if="invalidDateRange"
+              class="directory-filter-error"
+              role="alert"
+            >
+              {{ $t('directoryFilters.invalidDateRange') }}
+            </p>
+          </template>
+        </SearchPanel>
       </template>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
-      {{ $t('common.loading') }}
-    </div>
-    <div
-      v-else-if="items.length === 0 && !errorMessage"
-      class="card status-card"
-    >
-      {{ $t('common.empty') }}
-    </div>
-
-    <div
-      v-else
-      class="card discussion-list"
-    >
-      <RouterLink
-        v-for="item in items"
-        :key="item.id"
-        class="discussion-row"
-        :to="domainPath(`/discussions/${item.id}`)"
+      <div v-if="isLoading" class="card status-card">
+        {{ $t('common.loading') }}
+      </div>
+      <div
+        v-else-if="items.length === 0 && !errorMessage"
+        class="card status-card"
       >
-        <span class="discussion-title">
-          <span
-            v-if="item.isPinned"
-            class="discussion-badge discussion-badge--pin"
-            :title="$t('discussion.pinned')"
-          >📌</span>
-          <span
-            v-if="item.isLocked"
-            class="discussion-badge"
-            :title="$t('discussion.locked')"
-          >🔒</span>
-          <span
-            v-if="item.moderationState !== 'published'"
-            class="discussion-badge discussion-badge--muted"
-          >{{ $t(`moderation.${item.moderationState}`) }}</span>
-          {{ item.title }}
-        </span>
-        <span class="muted discussion-meta">
-          {{ item.authorDisplayName ?? item.authorId.slice(0, 8) }} ·
-          {{ formatTime(item.createdAt) }} ·
-          {{ $t('discussion.floorCount', { n: item.floorCount }) }}
-        </span>
-      </RouterLink>
-    </div>
+        {{ $t('common.empty') }}
+      </div>
 
-    <PaginationBar
-      :page="page"
-      :pages="pageCount"
-      :total="total"
-      @update:page="goToPage"
-    />
-      </DirectoryPanel>
+      <div v-else class="card discussion-list">
+        <RouterLink
+          v-for="item in items"
+          :key="item.id"
+          class="discussion-row"
+          :to="workspacePath(`/discussions/${item.id}`)"
+        >
+          <span class="discussion-title">
+            <span
+              v-if="item.isPinned"
+              class="discussion-badge discussion-badge--pin"
+              :title="$t('discussion.pinned')"
+              >📌</span
+            >
+            <span
+              v-if="item.isLocked"
+              class="discussion-badge"
+              :title="$t('discussion.locked')"
+              >🔒</span
+            >
+            <span
+              v-if="item.moderationState !== 'published'"
+              class="discussion-badge discussion-badge--muted"
+              >{{ $t(`moderation.${item.moderationState}`) }}</span
+            >
+            {{ item.title }}
+          </span>
+          <span class="muted discussion-meta">
+            {{ item.authorDisplayName ?? item.authorId.slice(0, 8) }} ·
+            {{ formatTime(item.createdAt) }} ·
+            {{ $t('discussion.floorCount', { n: item.floorCount }) }}
+          </span>
+        </RouterLink>
+      </div>
+
+      <PaginationBar
+        :page="page"
+        :pages="pageCount"
+        :total="total"
+        @update:page="goToPage"
+      />
+    </DirectoryPanel>
   </section>
 </template>
 

@@ -1,7 +1,12 @@
 import { inject, ref, type InjectionKey } from 'vue'
 import { http, unwrapResponse } from '../../shared/api/http'
 import { resourceGeneration } from '../../shared/files/resources'
-import type { ProblemMetaUpdateRequest, ProblemUpdateRequest } from './types'
+import type {
+  ProblemHistorySection,
+  ProblemMetaUpdateRequest,
+  ProblemUpdateRequest,
+  SectionVersions,
+} from './types'
 
 type TestdataChange = { subtaskMode: boolean; groups: unknown[] }
 export type EditorChanges = Omit<ProblemUpdateRequest, 'reason'> & {
@@ -10,6 +15,7 @@ export type EditorChanges = Omit<ProblemUpdateRequest, 'reason'> & {
 }
 export type EditorAcknowledgement = {
   version: number
+  sectionVersions?: SectionVersions
   revisionId: string
   publishedRevisionId: string
   updatedAt: string
@@ -63,6 +69,7 @@ function drainFileRevisions(key: string, version: number) {
 /** One queue and revision counter for all modules of one editing session. */
 export class ProblemEditorSession {
   readonly version = ref(0)
+  readonly sectionVersions = ref<SectionVersions>({})
   readonly saving = ref(false)
   readonly failed = ref(false)
   readonly reload = ref(0)
@@ -73,20 +80,23 @@ export class ProblemEditorSession {
   private timer: ReturnType<typeof setTimeout> | undefined
   private attached = false
 
-  reset(slug: string, version: number) {
+  reset(slug: string, version: number, sectionVersions: SectionVersions = {}) {
     this.epoch++
     this.attached = true
     this.saving.value = false
     this.slug = slug
     this.version.value = version
+    this.sectionVersions.value = { ...sectionVersions }
+    for (const section of ['statement', 'config', 'testdata', 'acl'] as const)
+      this.sectionVersions.value[section] ??= version
+    this.sectionVersions.value.testdata = drainFileRevisions(
+      `${resourceGeneration.value}:${slug}`,
+      this.sectionVersions.value.testdata ?? version,
+    )
     this.reload.value++
     this.queue = Promise.resolve()
     this.failed.value = false
     clearOldFileState()
-    this.version.value = drainFileRevisions(
-      `${resourceGeneration.value}:${slug}`,
-      version,
-    )
     clearTimeout(this.timer)
   }
 
@@ -117,10 +127,7 @@ export class ProblemEditorSession {
           if (runDetached) return runDetached()
           throw new Error('Editor session changed')
         }
-        this.version.value = drainFileRevisions(
-          `${resourceGeneration.value}:${slug}`,
-          this.version.value,
-        )
+        this.drainTestdataVersion(slug)
         const ownsSavingIndicator = showSaving()
         if (ownsSavingIndicator) this.saving.value = true
         try {
@@ -145,11 +152,7 @@ export class ProblemEditorSession {
     reason: string,
     strict: boolean,
   ) {
-    if (epoch === this.epoch)
-      this.version.value = drainFileRevisions(
-        `${resourceGeneration.value}:${slug}`,
-        this.version.value,
-      )
+    if (epoch === this.epoch) this.drainTestdataVersion(slug)
     const captures: EditorCapture[] = []
     for (const capture of this.providers) {
       try {
@@ -160,25 +163,56 @@ export class ProblemEditorSession {
       }
     }
     if (!captures.length) return
-    const expectedRevision = this.version.value
     const changes = Object.assign(
       {},
       ...captures.map((capture) => capture.changes),
     ) as EditorChanges
+    const expectedRevisions = this.expectedRevisions(changes)
     const ack = await unwrapResponse<EditorAcknowledgement>(
       http.patch(`/problems/${encodeURIComponent(slug)}/editor`, {
         ...changes,
-        expectedRevision,
+        expectedRevisions,
         reason,
       }),
     )
     if (epoch !== this.epoch) return
     this.version.value = ack.version
-    this.version.value = drainFileRevisions(
-      `${resourceGeneration.value}:${slug}`,
-      this.version.value,
-    )
+    this.acceptVersions(ack)
     for (const capture of captures) capture.accept(ack)
+  }
+
+  private drainTestdataVersion(slug: string) {
+    this.sectionVersions.value.testdata = drainFileRevisions(
+      `${resourceGeneration.value}:${slug}`,
+      this.sectionVersions.value.testdata ?? this.version.value,
+    )
+  }
+
+  private expectedRevisions(changes: EditorChanges, all = false) {
+    const expected: Partial<Record<ProblemHistorySection, number>> = {}
+    if (all || changes.branches !== undefined)
+      expected.statement =
+        this.sectionVersions.value.statement ?? this.version.value
+    if (
+      all ||
+      ['typeCode', 'typeConfig', 'timeLimitMs', 'memoryLimitKb'].some(
+        (key) => key in changes,
+      ) ||
+      changes.metadata !== undefined
+    )
+      expected.config = this.sectionVersions.value.config ?? this.version.value
+    if (all || changes.testdata !== undefined)
+      expected.testdata =
+        this.sectionVersions.value.testdata ?? this.version.value
+    return expected
+  }
+
+  private acceptVersions(ack: EditorAcknowledgement) {
+    if (ack.sectionVersions)
+      this.sectionVersions.value = {
+        ...this.sectionVersions.value,
+        ...ack.sectionVersions,
+      }
   }
 
   flush(reason: string, strict = true) {
@@ -208,29 +242,37 @@ export class ProblemEditorSession {
       if (epoch !== this.epoch) throw new Error('Editor session changed')
       const ack = await unwrapResponse<EditorAcknowledgement>(
         http.post(`/problems/${encodeURIComponent(slug)}/publish`, {
-          expectedRevision: this.version.value,
+          expectedRevisions: this.expectedRevisions({}, true),
           reason,
         }),
       )
       if (epoch === this.epoch) this.version.value = ack.version
+      if (epoch === this.epoch) this.acceptVersions(ack)
       return ack
     })
   }
 
-  restore(revisionId: string, modules: string[], reason: string) {
+  restoreSection(
+    section: ProblemHistorySection,
+    revisionId: string,
+    expectedRevision: number,
+    reason: string,
+  ) {
     clearTimeout(this.timer)
     const uploads = activeWritesFor(`${resourceGeneration.value}:${this.slug}`)
     return this.enqueue(async (epoch, slug) => {
       await Promise.all(uploads)
-      if (modules.length) await this.saveCaptured(epoch, slug, reason, true)
       if (epoch !== this.epoch) throw new Error('Editor session changed')
       const ack = await unwrapResponse<EditorAcknowledgement>(
         http.post(
-          `/problems/${encodeURIComponent(slug)}/history/${encodeURIComponent(revisionId)}/restore`,
-          { expectedRevision: this.version.value, modules, reason },
+          `/problems/${encodeURIComponent(slug)}/history/${section}/${encodeURIComponent(revisionId)}/restore`,
+          { expectedRevision, reason },
         ),
       )
-      if (epoch === this.epoch) this.version.value = ack.version
+      if (epoch === this.epoch) {
+        this.version.value = ack.version
+        this.acceptVersions(ack)
+      }
       return ack
     })
   }
@@ -244,17 +286,26 @@ export class ProblemEditorSession {
     const uploads = activeWritesFor(`${resourceGeneration.value}:${this.slug}`)
     return this.enqueue(async (epoch, slug) => {
       await Promise.all(uploads)
+      this.sectionVersions.value.testdata = drainFileRevisions(
+        `${resourceGeneration.value}:${slug}`,
+        this.sectionVersions.value.testdata ?? this.version.value,
+      )
       await this.saveCaptured(epoch, slug, '保存文件操作前的草稿', false)
       if (epoch !== this.epoch) throw new Error('Editor session changed')
       const acknowledge = (version: number) => {
         if (
           epoch === this.epoch &&
           Number.isInteger(version) &&
-          version >= this.version.value
+          version >= (this.sectionVersions.value.testdata ?? this.version.value)
         )
-          this.version.value = version
+          this.sectionVersions.value.testdata = version
       }
-      return write({ 'If-Match': `"${this.version.value}"` }, acknowledge)
+      const testdataVersion =
+        this.sectionVersions.value.testdata ?? this.version.value
+      return write({ 'If-Match': `"${testdataVersion}"` }, (version) => {
+        acknowledge(version)
+        this.sectionVersions.value.testdata = version
+      })
     })
   }
 
@@ -281,7 +332,9 @@ export class ProblemEditorSession {
       >(http.get(`/problems/${encodeURIComponent(targetSlug)}/editor`))
       return {
         epoch: writeEpoch,
-        version: snapshot.currentRevision.revisionNo,
+        version:
+          snapshot.sectionVersions?.testdata ??
+          snapshot.currentRevision.revisionNo,
         conflict: false,
       }
     }
@@ -290,7 +343,8 @@ export class ProblemEditorSession {
         if (!this.attached || sessionSlug !== targetSlug) {
           return detachedPreflight(currentEpoch)
         }
-        const expected = this.version.value
+        const expected =
+          this.sectionVersions.value.testdata ?? this.version.value
         try {
           await this.saveCaptured(
             currentEpoch,
@@ -319,7 +373,7 @@ export class ProblemEditorSession {
         }
         return {
           epoch: currentEpoch,
-          version: this.version.value,
+          version: this.sectionVersions.value.testdata ?? this.version.value,
           conflict: false,
         }
       },
@@ -337,11 +391,12 @@ export class ProblemEditorSession {
             rememberFileRevision(receiptKey, previous, commit)
           if (!Number.isInteger(commit) || commit <= 0) return
           if (previous === undefined || commit !== previous + 1) return
-          if (this.attached && this.slug === targetSlug)
-            this.version.value = drainFileRevisions(
+          if (this.attached && this.slug === targetSlug) {
+            this.sectionVersions.value.testdata = drainFileRevisions(
               receiptKey,
-              this.version.value,
+              this.sectionVersions.value.testdata ?? version,
             )
+          }
         }
         try {
           return await write({ 'If-Match': `"${version}"` }, acknowledge)

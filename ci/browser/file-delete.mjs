@@ -100,27 +100,27 @@ try {
     let headers = {}
     if (path === '/auth/me') data = user
     else if (path === '/auth/refresh') data = { user, accessToken: token }
-    else if (path === '/security/recaptcha-policy')
+    else if (path === '/auth/recaptcha-policy')
       data = {
         deploymentEnabled: true,
         revision: { revisionNo: 1, enabled: { problem_files: true } },
-        groups: ['files'],
         catalog: [
           {
-            id: 'problem_files',
-            group: 'files',
-            action: 'problem_write',
-            version: 3,
-            methods: ['POST', 'PATCH', 'DELETE'],
-            pattern: '^/problems/[^/]+/files(/.*)?$',
-            defaultEnabled: true,
+            operationId: 'problem_files',
+            family: 'files',
+            method: 'POST',
+            path: '/problems/{slug}/files/operations',
+            captcha: { action: 'problem_write', version: 3, defaultEnabled: true, availability: 'enabled' },
           },
         ],
       }
-    else if (path.startsWith('/security/recaptcha/'))
-      data = { proof: `proof-${path.split('/').at(-1)}`, expiresIn: 60 }
-    else if (path === '/problem-banks') data = { items: [bank] }
-    else if (path === '/problem-types')
+    else if (path.startsWith('/auth/recaptcha/')) {
+      assert.equal(path, '/auth/recaptcha/read')
+      assert.equal(method, 'POST')
+      data = { proof: 'proof-read', expiresIn: 60 }
+    }
+    else if (path === '/problems/catalog/banks') data = { items: [bank] }
+    else if (path === '/problems/catalog/types')
       data = {
         items: [
           { code: 'traditional', displayName: 'Traditional', isEnabled: true },

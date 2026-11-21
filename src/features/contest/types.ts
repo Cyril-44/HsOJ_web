@@ -27,7 +27,7 @@ export type ContestRules = {
   description?: string
   penaltyMode?: 'score' | 'submission_lock'
   id: string
-  domainId: string
+  teamId?: string
   name: string
   slug?: string
   startsAt: string
@@ -35,6 +35,7 @@ export type ContestRules = {
   format: ContestFormat
   sitewide?: boolean
   aclRevisionId?: string
+  configVersion?: number
   scoreBasis: ContestScoreBasis
   scoreboardVisibility: ContestScoreboardVisibility
   ownScoreVisible: boolean
@@ -55,7 +56,7 @@ export type ContestListQuery = {
   q?: string
   sort?: 'createdAt' | 'startsAt'
   order?: 'asc' | 'desc'
-  domainId?: string
+  teamId?: string
   /** 「我放出的」（designed）。 */
   ownerId?: string
   /** 「我参加的」（designed）。 */
@@ -75,7 +76,7 @@ export type ContestListResult = {
 export type ContestCreateRequest = {
   description?: string
   penaltyMode?: 'score' | 'submission_lock'
-  domainId?: string
+  teamId?: string
   name: string
   slug?: string
   startsAt: string
@@ -88,8 +89,8 @@ export type ContestCreateRequest = {
 }
 
 export type ContestUpdateRequest = Partial<
-  Omit<ContestCreateRequest, 'domainId' | 'slug'>
-> & { reason: string }
+  Omit<ContestCreateRequest, 'teamId' | 'slug'>
+> & { expectedRevision: number; reason: string }
 
 export type ContestSubmitRequest = {
   problemLabel: string
@@ -173,3 +174,36 @@ export type ContestInvitationRevision = Pick<
   ContestInvitation,
   'revision' | 'disabled' | 'expiresAt'
 > & { id: string; changedBy: string; createdAt: string; reason: string }
+
+export type ContestConfig = Pick<
+  ContestRules,
+  | 'name'
+  | 'description'
+  | 'startsAt'
+  | 'endsAt'
+  | 'format'
+  | 'scoreBasis'
+  | 'scoreboardVisibility'
+  | 'ownScoreVisible'
+  | 'freezeMinutes'
+  | 'scoreboardUnfrozenAt'
+  | 'penaltyMinutes'
+  | 'penaltyMode'
+  | 'maxSubmissionsPerProblem'
+  | 'problems'
+>
+export type ContestConfigRevision = {
+  id: string
+  contestId: string
+  revision: number
+  config: ContestConfig
+  changedBy: string
+  reason: string
+  createdAt: string
+}
+export type ContestConfigHistoryPage = {
+  items: Array<Omit<ContestConfigRevision, 'config'>>
+  total: number
+  page: number
+  pageSize: number
+}

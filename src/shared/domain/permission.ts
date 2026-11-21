@@ -6,6 +6,24 @@ export type PermissionOverrides = {
   deny?: readonly PermissionCode[] | null
 }
 
+export function mergePermissionOverrides(
+  ...sources: PermissionOverrides[]
+): PermissionOverrides {
+  const decisions = new Map<PermissionCode, 'allow' | 'deny'>()
+  for (const source of sources) {
+    const denied = new Set(source.deny ?? [])
+    const allowed = new Set(source.allow ?? [])
+    for (const code of new Set([...allowed, ...denied])) {
+      if (denied.has(code)) decisions.set(code, 'deny')
+      else decisions.set(code, 'allow')
+    }
+  }
+  return {
+    allow: [...decisions].flatMap(([code, decision]) => decision === 'allow' ? [code] : []),
+    deny: [...decisions].flatMap(([code, decision]) => decision === 'deny' ? [code] : []),
+  }
+}
+
 /**
  * 单权限判定（纯函数）：
  * 1. 未登录 → 一律拒绝（anonymous）；

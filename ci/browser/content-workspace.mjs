@@ -10,23 +10,29 @@ const owner = {
   displayName: 'Content Owner',
   role: 'user',
   isActive: true,
+  siteAllowPermissions: [],
+  siteDenyPermissions: [],
 }
 const viewer = {
   id: id(2),
   displayName: 'Content Viewer',
   role: 'user',
   isActive: true,
+  siteAllowPermissions: [],
+  siteDenyPermissions: [],
 }
 const moderator = {
   id: id(4),
   displayName: 'Content Moderator',
   role: 'admin',
   isActive: true,
+  siteAllowPermissions: [],
+  siteDenyPermissions: [],
 }
 const now = '2026-11-06T10:00:00Z'
 const post = {
   id: id(10),
-  domainId: '0',
+  teamId: '00000000-0000-0000-0000-000000000000',
   authorId: owner.id,
   slug: 'content-fixture',
   title: 'Revision workspace',
@@ -42,7 +48,7 @@ const post = {
 }
 const discussion = {
   id: id(20),
-  domainId: '0',
+  teamId: '00000000-0000-0000-0000-000000000000',
   authorId: owner.id,
   title: 'Discussion workspace',
   body: 'Latest discussion body',
@@ -208,34 +214,24 @@ try {
     })
     let data = { items: [], total: 0, page: 1, pageSize: 20 }
     if (path === '/auth/me') data = actor
-    else if (path === '/security/recaptcha-policy')
+    else if (path === '/auth/recaptcha-policy')
       data = {
         deploymentEnabled: false,
         groups: [],
         revision: { revisionNo: 1, enabled: {} },
         catalog: [],
       }
-    else if (path === '/domains/0')
-      data = { id: '0', kind: 'global', name: 'HsOJ' }
-    else if (path === '/domains/0/me')
-      data = {
-        domainId: '0',
-        isMember: true,
-        role: 'member',
-        allowPermissions: [],
-        denyPermissions: [],
-      }
-    else if (path === `/posts/${post.slug}` && method === 'GET')
+    else if (path === `/blogs/${post.slug}` && method === 'GET')
       data = { post, revisions: [] }
     else if (
-      path.startsWith(`/posts/${post.slug}/revisions/`) &&
+      path.startsWith(`/blogs/${post.slug}/revisions/`) &&
       path.endsWith('/restore') &&
       method === 'POST'
     ) {
       restoreWrites.push(path)
       Object.assign(post, { revisionNo: 3, body: 'Earlier blog body' })
       data = { post }
-    } else if (path === `/posts/${post.slug}/revisions` && method === 'GET') {
+    } else if (path === `/blogs/${post.slug}/revisions` && method === 'GET') {
       if (actor.id !== owner.id) return route.fulfill(failure(403, 'forbidden'))
       data = {
         items: [
@@ -247,7 +243,7 @@ try {
         pageSize: 20,
       }
     } else if (
-      path.startsWith(`/posts/${post.slug}/revisions/`) &&
+      path.startsWith(`/blogs/${post.slug}/revisions/`) &&
       method === 'GET'
     ) {
       if (actor.id !== owner.id) return route.fulfill(failure(403, 'forbidden'))
@@ -287,8 +283,8 @@ try {
         ),
       }
     } else if (
-      path === `/posts/${post.slug}/comments` ||
-      path === `/discussions/${discussion.id}/posts`
+      path === `/blogs/${post.slug}/comments` ||
+      path === `/discussions/${discussion.id}/replies`
     ) {
       const q = (url.searchParams.get('q') || '').toLowerCase()
       const parentId = url.searchParams.get('parentId')
@@ -310,7 +306,7 @@ try {
       }
       if (
         holdDiscussionChild &&
-        path === `/discussions/${discussion.id}/posts` &&
+        path === `/discussions/${discussion.id}/replies` &&
         parentId === id(30)
       ) {
         holdDiscussionChild = false
@@ -318,10 +314,10 @@ try {
         await discussionChildGate.promise
       }
     } else if (
-      path.startsWith('/comments/') ||
-      path.startsWith('/discussion-posts/')
+      path.startsWith(`/blogs/${post.slug}/comments/`) ||
+      path.startsWith(`/discussions/${discussion.id}/replies/`)
     ) {
-      const floorId = path.split('/')[2]
+      const floorId = path.split('/')[4]
       if (path.endsWith('/revisions') && method === 'GET')
         data = {
           items: [
@@ -361,7 +357,7 @@ try {
         }
       } else data = replies.find((item) => item.id === floorId) ?? replies[0]
     } else if (
-      path.startsWith(`/posts/${post.slug}/revisions/`) &&
+      path.startsWith(`/blogs/${post.slug}/revisions/`) &&
       method === 'POST'
     )
       data = { post }
@@ -389,7 +385,7 @@ try {
     'moderation is not shown in a separate card',
   )
   assert.equal(
-    calls.filter((call) => call.path === `/posts/${post.slug}/revisions`)
+    calls.filter((call) => call.path === `/blogs/${post.slug}/revisions`)
       .length,
     0,
     'blog viewer must not request private history',
@@ -400,7 +396,7 @@ try {
   })
   assert.equal(await revisionInput.inputValue(), '2', 'latest is selected by default')
   assert.equal(
-    calls.filter((call) => call.path.startsWith(`/comments/${id(30)}/revisions`)).length,
+    calls.filter((call) => call.path.startsWith(`/blogs/${post.slug}/comments/${id(30)}/revisions`)).length,
     0,
     'showing the current reply does not fetch revision history',
   )
@@ -419,7 +415,7 @@ try {
   await reply.getByText('Historical preview · read only').waitFor()
   await reply.getByText('Earlier reply body', { exact: true }).waitFor()
   assert.equal(
-    calls.filter((call) => call.path === `/comments/${id(30)}/revisions/1` && call.actor === viewer.id).length,
+    calls.filter((call) => call.path === `/blogs/${post.slug}/comments/${id(30)}/revisions/1` && call.actor === viewer.id).length,
     1,
     'authorized parent viewer loads only the selected older revision once',
   )
@@ -428,7 +424,7 @@ try {
   assert.equal(await revisionInput.inputValue(), '2')
   await reply.getByText('Root reply with searchable phrase', { exact: true }).last().waitFor()
   assert.equal(
-    calls.filter((call) => call.path.startsWith(`/comments/${id(30)}/revisions`)).length,
+    calls.filter((call) => call.path.startsWith(`/blogs/${post.slug}/comments/${id(30)}/revisions`)).length,
     1,
     'typing the latest version returns to the local current reply without another read',
   )
@@ -509,7 +505,7 @@ try {
   assert(
     calls.some(
       (call) =>
-        call.path === `/posts/${post.slug}/comments` &&
+        call.path === `/blogs/${post.slug}/comments` &&
         call.query.q === 'nested response',
     ),
     'reply search must be sent to the server',
@@ -521,7 +517,7 @@ try {
   await searched.locator('.reply-parent').click()
   assert(
     calls.some(
-      (call) => call.path === `/comments/${id(30)}` && call.method === 'GET',
+      (call) => call.path === `/blogs/${post.slug}/comments/${id(30)}` && call.method === 'GET',
     ),
     'an off-page parent target must be loaded directly',
   )
@@ -578,7 +574,7 @@ try {
   assert(
     calls.some(
       (call) =>
-        call.path === `/discussions/${discussion.id}/posts` &&
+        call.path === `/discussions/${discussion.id}/replies` &&
         call.query.parentId === id(30),
     ),
     'thread expansion loads immediate children server-side',
@@ -593,7 +589,7 @@ try {
   await viewerPage.getByText('Deepest response', { exact: true }).waitFor()
   const cachedChildFetches = calls.filter(
     (call) =>
-      call.path === `/discussions/${discussion.id}/posts` &&
+      call.path === `/discussions/${discussion.id}/replies` &&
       call.query.parentId,
   ).length
   await viewerPage.getByRole('button', { name: 'Collapse all' }).click()
@@ -602,7 +598,7 @@ try {
   assert.equal(
     calls.filter(
       (call) =>
-        call.path === `/discussions/${discussion.id}/posts` &&
+        call.path === `/discussions/${discussion.id}/replies` &&
         call.query.parentId,
     ).length,
     cachedChildFetches,
@@ -655,13 +651,13 @@ try {
   })
   assert.equal(await floorVersion.inputValue(), '2')
   assert.equal(
-    calls.filter((call) => call.path.startsWith(`/discussion-posts/${id(30)}/revisions`)).length,
+    calls.filter((call) => call.path.startsWith(`/discussions/${discussion.id}/replies/${id(30)}/revisions`)).length,
     0,
     'showing the current floor does not fetch its history',
   )
   const floorRevisionResponse = viewerPage.waitForResponse((response) =>
     new URL(response.url()).pathname ===
-      `/api/discussion-posts/${id(30)}/revisions/1`,
+      `/api/discussions/${discussion.id}/replies/${id(30)}/revisions/1`,
   )
   await floor.getByRole('button', { name: 'Previous version', exact: true }).click()
   assert.equal((await floorRevisionResponse).status(), 200)
@@ -669,7 +665,7 @@ try {
   assert(
     calls.some(
       (call) =>
-        call.path === `/discussion-posts/${id(30)}/revisions/1` &&
+        call.path === `/discussions/${discussion.id}/replies/${id(30)}/revisions/1` &&
         call.actor === viewer.id,
     ),
     'authorized discussion viewers can read the selected older floor revision',
@@ -691,7 +687,7 @@ try {
     if (!url.pathname.startsWith('/api/')) return route.continue()
     const path = url.pathname.slice(4)
     if (path === '/auth/me') return route.fulfill(json(moderator))
-    if (path === '/security/recaptcha-policy')
+    if (path === '/auth/recaptcha-policy')
       return route.fulfill(
         json({
           deploymentEnabled: false,
@@ -700,19 +696,17 @@ try {
           catalog: [],
         }),
       )
-    if (path === '/domains/0')
-      return route.fulfill(json({ id: '0', kind: 'global', name: 'HsOJ' }))
     if (
-      path === `/posts/${post.slug}` &&
+      path === `/blogs/${post.slug}` &&
       route.request().method() === 'GET'
     )
       return route.fulfill(json({ post, revisions: [] }))
-    if (path === `/posts/${post.slug}/comments`)
+    if (path === `/blogs/${post.slug}/comments`)
       return route.fulfill(
         json({ items: replies, total: replies.length, page: 1, pageSize: 20 }),
       )
     if (
-      path === `/posts/${post.slug}/settings` &&
+      path === `/admin/blogs/${post.slug}/settings` &&
       route.request().method() === 'PATCH'
     ) {
       blogSettingWrites++
@@ -729,7 +723,7 @@ try {
     }
     if (path === `/discussions/${discussion.id}`)
       return route.fulfill(json({ discussion, revisions: [] }))
-    if (path === `/discussions/${discussion.id}/posts`)
+    if (path === `/discussions/${discussion.id}/replies`)
       return route.fulfill(json({ items: [], total: 0, page: 1, pageSize: 20 }))
     if (
       path === `/discussions/${discussion.id}/lock` &&
@@ -756,7 +750,7 @@ try {
     (response) =>
       response.request().method() === 'PATCH' &&
       new URL(response.url()).pathname ===
-        `/api/posts/${post.slug}/settings`,
+        `/api/admin/blogs/${post.slug}/settings`,
   )
   await blogActions.getByRole('button', { name: 'Pin post', exact: true }).click()
   await moderatorPage
@@ -895,7 +889,7 @@ try {
     const path = url.pathname.slice(4)
     const method = request.method()
     if (path === '/auth/me') return route.fulfill(json(owner))
-    if (path === '/security/recaptcha-policy')
+    if (path === '/auth/recaptcha-policy')
       return route.fulfill(
         json({
           deploymentEnabled: false,
@@ -904,20 +898,8 @@ try {
           catalog: [],
         }),
       )
-    if (path === '/domains/0')
-      return route.fulfill(json({ id: '0', kind: 'global', name: 'HsOJ' }))
-    if (path === '/domains/0/me')
-      return route.fulfill(
-        json({
-          domainId: '0',
-          isMember: true,
-          role: 'member',
-          allowPermissions: [],
-          denyPermissions: [],
-        }),
-      )
     if (
-      path.startsWith(`/posts/${post.slug}/revisions/`) &&
+      path.startsWith(`/blogs/${post.slug}/revisions/`) &&
       path.endsWith('/restore') &&
       method === 'POST'
     ) {
@@ -925,11 +907,11 @@ try {
       Object.assign(post, { revisionNo: 3, body: 'Earlier blog body' })
       return route.fulfill(json({ post }))
     }
-    if (path === `/posts/${post.slug}` && method === 'GET')
+    if (path === `/blogs/${post.slug}` && method === 'GET')
       return route.fulfill(json({ post, revisions: [] }))
-    if (path === `/posts/${nextPost.slug}` && method === 'GET')
+    if (path === `/blogs/${nextPost.slug}` && method === 'GET')
       return route.fulfill(json({ post: nextPost, revisions: [] }))
-    if (path === `/posts/${nextPost.slug}/revisions`)
+    if (path === `/blogs/${nextPost.slug}/revisions`)
       return route.fulfill(
         json({
           items: [
@@ -947,7 +929,7 @@ try {
           pageSize: 20,
         }),
       )
-    if (path === `/posts/${post.slug}/revisions`)
+    if (path === `/blogs/${post.slug}/revisions`)
       return route.fulfill(
         json({
           items: [
@@ -973,11 +955,11 @@ try {
           pageSize: 20,
         }),
       )
-    if (path === `/posts/${post.slug}/comments`)
+    if (path === `/blogs/${post.slug}/comments`)
       return route.fulfill(
         json({ items: [replies[0]], total: 1, page: 1, pageSize: 20 }),
       )
-    if (path === `/comments/${id(30)}/revisions`)
+    if (path === `/blogs/${post.slug}/comments/${id(30)}/revisions`)
       return route.fulfill(
         json({
           items: [
@@ -989,12 +971,12 @@ try {
           pageSize: 20,
         }),
       )
-    if (path === `/comments/${id(30)}/revisions/1`)
+    if (path === `/blogs/${post.slug}/comments/${id(30)}/revisions/1`)
       return route.fulfill(
         json({ revision: revision(1, 'Earlier reply body') }),
       )
     if (
-      path.startsWith(`/comments/${id(30)}/revisions/`) &&
+      path.startsWith(`/blogs/${post.slug}/comments/${id(30)}/revisions/`) &&
       path.endsWith('/restore') &&
       method === 'POST'
     ) {
@@ -1005,7 +987,7 @@ try {
       })
       return route.fulfill(json(replies[0]))
     }
-    if (path.startsWith(`/posts/${post.slug}/revisions/`)) {
+    if (path.startsWith(`/blogs/${post.slug}/revisions/`)) {
       const n = Number(path.split('/').at(-1))
       if (n === 2 && holdLatestRevision) {
         holdLatestRevision = false
@@ -1023,7 +1005,7 @@ try {
         }),
       )
     }
-    if (path === `/posts/${post.slug}/comments`)
+    if (path === `/blogs/${post.slug}/comments`)
       return route.fulfill(
         json({ items: [replies[0]], total: 1, page: 1, pageSize: 20 }),
       )
@@ -1124,7 +1106,7 @@ try {
     (response) =>
       response.request().method() === 'POST' &&
       new URL(response.url()).pathname ===
-        `/api/posts/${post.slug}/revisions/${id(101)}/restore`,
+        `/api/blogs/${post.slug}/revisions/${id(101)}/restore`,
   )
   await ownerPage
     .getByRole('dialog', { name: 'Restore', exact: true })
@@ -1233,7 +1215,7 @@ try {
     (response) =>
       response.request().method() === 'POST' &&
       new URL(response.url()).pathname ===
-        `/api/comments/${id(30)}/revisions/${id(101)}/restore`,
+        `/api/blogs/${post.slug}/comments/${id(30)}/revisions/${id(101)}/restore`,
   )
   await ownerPage
     .getByRole('dialog', { name: 'Restore', exact: true })

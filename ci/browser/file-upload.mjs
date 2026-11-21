@@ -67,10 +67,11 @@ try {
     requests.push({ path, method })
     let data = { items: [] }
     let headers = {}
-    if (path === '/auth/me') data = user
+    if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    else if (path === '/auth/me') data = user
     else if (path === '/auth/refresh') data = { user, accessToken: token }
-    else if (path === '/problem-banks') data = { items: [bank] }
-    else if (path === '/problem-types')
+    else if (path === '/problems/catalog/banks') data = { items: [bank] }
+    else if (path === '/problems/catalog/types')
       data = {
         items: [
           { code: 'traditional', displayName: 'Traditional', isEnabled: true },

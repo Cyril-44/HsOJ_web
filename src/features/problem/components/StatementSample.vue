@@ -6,7 +6,8 @@ import MarkdownEditor from '../../../shared/components/MarkdownEditor.vue'
 import MarkdownRenderer from '../../../shared/components/MarkdownRenderer.vue'
 import { copyText } from '../../../shared/clipboard/clipboard'
 import { notify } from '../../../shared/notifications/notifications'
-defineProps<{ editing?: boolean }>()
+import type { AttachmentScope } from '../../../shared/files/attachment-scope'
+defineProps<{ editing?: boolean; attachmentScope?: AttachmentScope }>()
 const sample = defineModel<StatementSample>('sample', { required: true })
 
 const { t } = useI18n()
@@ -28,24 +29,20 @@ async function copySample(kind: 'input' | 'output') {
 <template>
   <div class="statement-sample">
     <template v-if="editing">
-      <label>{{ $t('statement.sampleInput')
-      }}<textarea
-        v-model="sample.input"
-        rows="4"
-        spellcheck="false"
-      />
+      <label
+        >{{ $t('statement.sampleInput')
+        }}<textarea v-model="sample.input" rows="4" spellcheck="false" />
       </label>
-      <label>{{ $t('statement.sampleOutput')
-      }}<textarea
-        v-model="sample.output"
-        rows="4"
-        spellcheck="false"
-      />
+      <label
+        >{{ $t('statement.sampleOutput')
+        }}<textarea v-model="sample.output" rows="4" spellcheck="false" />
       </label>
       <div class="sample-explanation">
-        <label>{{ $t('statement.explanation') }}</label><MarkdownEditor
+        <label>{{ $t('statement.explanation') }}</label
+        ><MarkdownEditor
           v-model="sample.explanation"
           height="180px"
+          :attachment-scope="attachmentScope"
         />
       </div>
     </template>
@@ -82,11 +79,11 @@ async function copySample(kind: 'input' | 'output') {
         </div>
         <pre>{{ sample.output }}</pre>
       </div>
-      <div
-        v-if="sample.explanation"
-        class="sample-explanation"
-      >
-        <MarkdownRenderer :source="sample.explanation" />
+      <div v-if="sample.explanation" class="sample-explanation">
+        <MarkdownRenderer
+          :source="sample.explanation"
+          :attachment-scope="attachmentScope"
+        />
       </div>
     </template>
   </div>

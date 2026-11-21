@@ -13,7 +13,7 @@ export type {
 
 export type Post = {
   id: string
-  domainId: string
+  teamId?: string
   authorId: string
   slug: string
   title: string
@@ -32,7 +32,7 @@ export type Post = {
 
 export type PostListItem = {
   id: string
-  domainId: string
+  teamId?: string
   authorId: string
   authorDisplayName?: string
   slug: string
@@ -72,7 +72,7 @@ export type PostListQuery = {
   q?: string
   sort?: 'createdAt' | 'updatedAt' | 'title'
   order?: 'asc' | 'desc'
-  domainId?: string
+  teamId?: string
   authorId?: string
   visibility?: PostVisibility
   createdFrom?: string
@@ -90,7 +90,7 @@ export type PostListResult = {
 }
 
 export type PostCreateRequest = {
-  domainId?: string
+  teamId?: string
   slug: string
   title: string
   body: string

@@ -12,12 +12,8 @@ const auth = useAuthStore()
 const allowed = computed(() => auth.user?.role === 'admin')
 const current = ref<FileImportDomainsRevision>()
 const domainsText = ref('')
-const revisions = ref<FileImportDomainsRevision[]>([])
-const nextBefore = ref<number>()
 const loading = ref(false)
 const saving = ref(false)
-const historyLoading = ref(false)
-const historyOpen = ref(false)
 const error = ref('')
 const success = ref('')
 const domains = computed(() =>
@@ -85,47 +81,6 @@ async function save(why: string) {
     )
     setCurrent(value, true)
     success.value = t('adminImportDomains.saved')
-    revisions.value = []
-    nextBefore.value = undefined
-    if (historyOpen.value) await loadHistory(true)
-  } catch (cause) {
-    error.value = conflict(cause)
-      ? t('adminImportDomains.conflict')
-      : getApiErrorMessage(cause)
-  } finally {
-    saving.value = false
-  }
-}
-async function loadHistory(reset = false) {
-  if (!allowed.value || historyLoading.value) return
-  historyLoading.value = true
-  try {
-    const page = await fileImportDomainsAdminApi.revisions(
-      reset ? undefined : nextBefore.value,
-    )
-    revisions.value = reset ? page.items : [...revisions.value, ...page.items]
-    nextBefore.value = page.nextBefore
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause)
-  } finally {
-    historyLoading.value = false
-  }
-}
-async function restore(revision: FileImportDomainsRevision, why: string) {
-  if (!current.value || saving.value) return
-  saving.value = true
-  error.value = ''
-  success.value = ''
-  try {
-    const value = await fileImportDomainsAdminApi.restore(
-      revision.revisionNo,
-      current.value.revisionNo,
-      why,
-    )
-    // A restore changes the server baseline but deliberately preserves a dirty editor.
-    setCurrent(value, !dirty.value)
-    success.value = t('adminImportDomains.restored')
-    await loadHistory(true)
   } catch (cause) {
     error.value = conflict(cause)
       ? t('adminImportDomains.conflict')
@@ -218,64 +173,12 @@ watch(
             @run="save"
           />
         </div>
-        <details
-          :open="historyOpen"
-          @toggle="
-            (e) => {
-              historyOpen = (e.target as HTMLDetailsElement).open
-              if (historyOpen && !revisions.length) void loadHistory(true)
-            }
-          "
-        >
-          <summary>{{ $t('adminImportDomains.history') }}</summary>
-          <div
-            v-for="entry in revisions"
-            :key="entry.revisionNo"
-            class="card import-domain-revision"
-          >
-            <div>
-              <strong>{{
-                $t('adminImportDomains.revision', { n: entry.revisionNo })
-              }}</strong>
-              · {{ new Date(entry.createdAt).toLocaleString() }}
-            </div>
-            <p>
-              {{ entry.domains.join(', ') || $t('adminImportDomains.empty') }}
-            </p>
-            <p class="muted">
-              {{ entry.changedBy }} · {{ entry.reason }}
-            </p>
-            <ReasonAction
-              :action-label="$t('adminImportDomains.restore')"
-              :auto-reason="
-                $t('adminImportDomains.restoreReason', { n: entry.revisionNo })
-              "
-              :disabled="saving"
-              @run="restore(entry, $event)"
-            />
-          </div>
-          <button
-            v-if="nextBefore"
-            class="secondary"
-            type="button"
-            :disabled="historyLoading"
-            @click="loadHistory()"
-          >
-            {{ historyLoading ? $t('common.loading') : $t('common.loadMore') }}
-          </button>
-        </details>
       </section>
     </div>
   </section>
 </template>
 
 <style scoped>
-.import-domain-revision {
-  margin-block: 0.75rem;
-}
-.import-domain-revision p {
-  overflow-wrap: anywhere;
-}
 textarea {
   width: 100%;
   font-family: var(--font-mono, monospace);

@@ -19,7 +19,7 @@ import { createIdempotencyKey, getApiErrorMessage } from '../shared/api/http'
 import { validateSlug } from '../shared/forms/validation'
 import { useLocale } from '../shared/i18n/useLocale'
 import { formatScore } from '../shared/format/score'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { canManageProblem } from '../features/problem/can-manage'
 import { submissionApi } from '../features/submission/api'
@@ -34,10 +34,17 @@ const router = useRouter()
 const { t } = useI18n()
 const { locale } = useLocale()
 const auth = useAuthStore()
-const { domainPath, domainId } = useDomain()
+const { workspacePath, teamId, isTeamWorkspace } = useWorkspace()
 const contestId = computed(() => String(route.params.contestId ?? ''))
 const contestLabel = computed(() => String(route.params.problemLabel ?? ''))
 const inContest = computed(() => Boolean(contestId.value && contestLabel.value))
+const attachmentScope = computed(() =>
+  inContest.value
+    ? { contestId: contestId.value, problemLabel: contestLabel.value }
+    : problem.value
+      ? { slug: problem.value.slug }
+      : undefined,
+)
 const currentContest = ref<ContestRules | null>(null)
 
 const slug = computed(() =>
@@ -102,7 +109,7 @@ async function forkProblem() {
     )
     if (route.fullPath !== location) return
     forkDialog.value?.close()
-    await router.push(domainPath(`/problems/${copy.slug}/edit`))
+    await router.push(workspacePath(`/problems/${copy.slug}/edit`))
   } catch (cause) {
     if (route.fullPath !== location) return
     forkError.value = getApiErrorMessage(cause)
@@ -274,7 +281,7 @@ async function loadSidebarData() {
   } else mySubmissions.value = []
   requests.push(
     contestApi
-      .list({ domainId: domainId.value, problemSlug: slug.value, limit: 50 })
+      .list({ teamId: isTeamWorkspace.value ? teamId.value : undefined, problemSlug: slug.value, limit: 50 })
       .then((result) => {
         relatedContests.value = result.items
       })
@@ -361,6 +368,7 @@ onMounted(loadProblem)
               v-if="content"
               :key="content.branch"
               :content="content"
+              :attachment-scope="attachmentScope"
             >
               <template #header-actions>
                 <select
@@ -387,7 +395,7 @@ onMounted(loadProblem)
             v-if="inContest && currentContest"
             :contest="currentContest"
             :active-label="contestLabel"
-            :path="domainPath"
+            :path="workspacePath"
           />
           <section v-if="inContest" class="card side-info">
             <h2>{{ contestLabel }} · {{ $t('contest.inContestSubmit') }}</h2>
@@ -411,7 +419,7 @@ onMounted(loadProblem)
             <RouterLink
               class="side-action side-action--primary side-action--submit"
               :to="
-                domainPath(
+                workspacePath(
                   inContest
                     ? contestProblemPath(contestId, contestLabel, true)
                     : `/problems/${problem.slug}/submit`,
@@ -423,28 +431,28 @@ onMounted(loadProblem)
             <RouterLink
               v-if="!inContest"
               class="side-action side-action--submissions"
-              :to="domainPath(`/problems/${problem.slug}/submissions`)"
+              :to="workspacePath(`/problems/${problem.slug}/submissions`)"
             >
               {{ $t('problem.submissions') }}
             </RouterLink>
             <RouterLink
               v-if="!inContest"
               class="side-action side-action--ide"
-              :to="domainPath(`/problems/${problem.slug}/ide`)"
+              :to="workspacePath(`/problems/${problem.slug}/ide`)"
             >
               {{ $t('ide.title') }}
             </RouterLink>
             <RouterLink
               v-if="!inContest"
               class="side-action side-action--discussion"
-              :to="{ path: domainPath('/discussions'), query: { problem: problem.slug } }"
+              :to="{ path: workspacePath('/discussions'), query: { problem: problem.slug } }"
             >
               {{ $t('discussion.title') }}
             </RouterLink>
             <RouterLink
               v-if="canManage"
               class="side-action side-action--edit"
-              :to="domainPath(`/problems/${problem.slug}/edit`)"
+              :to="workspacePath(`/problems/${problem.slug}/edit`)"
             >
               {{ $t('common.edit') }}
             </RouterLink>
@@ -592,7 +600,7 @@ onMounted(loadProblem)
             </p>
             <ul v-else class="side-contest-list">
               <li v-for="contest in relatedContests" :key="contest.id">
-                <RouterLink :to="domainPath(`/contests/${contest.id}`)">
+                <RouterLink :to="workspacePath(`/contests/${contest.id}`)">
                   {{ contest.name }}
                 </RouterLink>
                 <span class="muted side-info-note">

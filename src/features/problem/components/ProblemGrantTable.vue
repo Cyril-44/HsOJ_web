@@ -66,7 +66,7 @@ function select(ids: string[], checked: boolean) {
                     ($event.target as HTMLInputElement).checked,
                   )
                 "
-              >
+              />
             </th>
             <th>{{ t('grants.subject') }}</th>
             <th>{{ t('grants.permission') }}</th>
@@ -89,7 +89,11 @@ function select(ids: string[], checked: boolean) {
               <input
                 type="checkbox"
                 :checked="selected.includes(grant.id)"
-                :aria-label="labels.get(grant.subjectId) || grant.subjectId"
+                :aria-label="
+                  grant.subjectId
+                    ? labels.get(grant.subjectId) || grant.subjectId
+                    : t('problemScope.public')
+                "
                 :disabled="disabled"
                 @change="
                   select(
@@ -97,19 +101,21 @@ function select(ids: string[], checked: boolean) {
                     ($event.target as HTMLInputElement).checked,
                   )
                 "
-              >
+              />
             </td>
             <td>
               <span
                 class="grant-subject"
-                :title="grant.subjectId"
-              >{{
-                labels.get(grant.subjectId) || grant.subjectId.slice(0, 8)
-              }}</span><small v-if="grant.subjectKind === 'domain'">{{
-                grant.domainRoles?.length
-                  ? grant.domainRoles
-                    .map((role) => t(`role.${role}`))
-                    .join('、')
+                :title="grant.subjectId || t('problemScope.public')"
+                >{{
+                  grant.subjectKind === 'sitewide'
+                    ? t('problemScope.public')
+                    : labels.get(grant.subjectId ?? '') ||
+                      (grant.subjectId ?? '').slice(0, 8)
+                }}</span
+              ><small v-if="grant.subjectKind === 'team'">{{
+                grant.teamRoles?.length
+                  ? grant.teamRoles.map((role) => t(`role.${role}`)).join('、')
                   : t('problemAccess.allMembers')
               }}</small>
             </td>
@@ -123,10 +129,7 @@ function select(ids: string[], checked: boolean) {
               }}
             </td>
             <td>
-              <span
-                class="effect-badge"
-                :class="grant.effect"
-              >{{
+              <span class="effect-badge" :class="grant.effect">{{
                 t(
                   grant.effect === 'allow'
                     ? 'permissions.allow'
@@ -141,16 +144,18 @@ function select(ids: string[], checked: boolean) {
                   : t('problemAccess.permanent')
               }}<small
                 v-if="grant.expiresAt && Date.parse(grant.expiresAt) <= now"
-              >{{ t('problemAccess.expired') }}</small>
+                >{{ t('problemAccess.expired') }}</small
+              >
             </td>
             <td>
               <ReasonAction
                 :action-label="t('problemAccess.revoke')"
                 :auto-reason="
                   t('problemAccess.revokeFor', {
-                    name:
-                      labels.get(grant.subjectId) ||
-                      grant.subjectId.slice(0, 8),
+                    name: grant.subjectId
+                      ? labels.get(grant.subjectId) ||
+                        grant.subjectId.slice(0, 8)
+                      : t('problemScope.public'),
                   })
                 "
                 button-class="revoke-button"
@@ -160,10 +165,7 @@ function select(ids: string[], checked: boolean) {
             </td>
           </tr>
           <tr v-if="!grants.length">
-            <td
-              colspan="6"
-              class="empty-rules"
-            >
+            <td colspan="6" class="empty-rules">
               {{ t('problemAccess.emptyRules') }}
             </td>
           </tr>

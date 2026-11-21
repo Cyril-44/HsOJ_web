@@ -12,19 +12,25 @@ import type {
 } from '../../file-manager/file-history'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { notify } from '../../../shared/notifications/notifications'
-import { createProblemFilesApi, type ProblemFileEntry } from '../problem-files-api'
+import {
+  createProblemFilesApi,
+  type ProblemFileEntry,
+} from '../problem-files-api'
 import { useProblemEditorSession } from '../editor-session'
-import { problemFileManagerEntries, problemPathsForSelection } from '../problem-file-tree'
-import type { ProblemRevision } from '../types'
+import {
+  problemFileManagerEntries,
+  problemPathsForSelection,
+} from '../problem-file-tree'
+import type { SectionRevision } from '../types'
 
 const props = defineProps<{ open: boolean; slug: string }>()
 const emit = defineEmits<{ close: []; restored: [] }>()
 const { t } = useI18n()
 const api = createProblemFilesApi(useProblemEditorSession())
-const entries = ref<(ProblemRevision & { fileCount: number })[]>([])
+const entries = ref<SectionRevision[]>([])
 const files = ref<ProblemFileEntry[]>([])
 const changes = ref<FileHistoryChange[]>([])
-const selected = ref<ProblemRevision>()
+const selected = ref<SectionRevision>()
 const listLoading = ref(false)
 const detailLoading = ref(false)
 const restoring = ref(false)
@@ -37,7 +43,13 @@ const directory = ref('')
 const selectedIds = ref<string[]>([])
 const restoreConfirm = ref<InstanceType<typeof ConfirmDialog>>()
 const replacePrompt = ref<InstanceType<typeof ConfirmDialog>>()
-type RestoreContext = { slug: string; revisionId: string; source: FileHistorySnapshotSource; paths: string[]; anchor?: HTMLElement }
+type RestoreContext = {
+  slug: string
+  revisionId: string
+  source: FileHistorySnapshotSource
+  paths: string[]
+  anchor?: HTMLElement
+}
 const restoreContext = shallowRef<RestoreContext | null>(null)
 let listGeneration = 0
 let detailGeneration = 0
@@ -45,16 +57,19 @@ let modalGeneration = 0
 let errorView: 'list' | 'detail' = 'list'
 let detailReadyFor = ''
 
-const snapshotEntries = computed(() => problemFileManagerEntries(files.value, directory.value))
+const snapshotEntries = computed(() =>
+  problemFileManagerEntries(files.value, directory.value),
+)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / 20)))
-const items = computed<FileHistoryItem[]>(() => entries.value.map((entry) => ({
-  id: entry.id,
-  revision: entry.revisionNo,
-  actionLabel: t(`fileHistory.actions.${entry.action.replace('files_', '')}`),
-  reason: entry.reason,
-  createdAt: entry.createdAt,
-  fileCount: entry.fileCount,
-})))
+const items = computed<FileHistoryItem[]>(() =>
+  entries.value.map((entry) => ({
+    id: entry.id,
+    revision: entry.version,
+    actionLabel: t('problemEditor.editorTabs.testdata'),
+    reason: entry.reason,
+    createdAt: entry.createdAt,
+  })),
+)
 
 function clearDetail() {
   files.value = []
@@ -63,7 +78,10 @@ function clearDetail() {
   selectedIds.value = []
 }
 
-async function inspect(entry: ProblemRevision, requestedTab: FileHistoryTab = tab.value) {
+async function inspect(
+  entry: SectionRevision,
+  requestedTab: FileHistoryTab = tab.value,
+) {
   if (requestedTab === 'logs' && detailReadyFor === entry.id) {
     tab.value = 'logs'
     source.value = 'after'
@@ -110,7 +128,9 @@ async function loadList() {
     if (run !== listGeneration || !props.open) return
     entries.value = result.items
     total.value = result.total
-    const current = selected.value && entries.value.find((entry) => entry.id === selected.value?.id)
+    const current =
+      selected.value &&
+      entries.value.find((entry) => entry.id === selected.value?.id)
     if (current) await inspect(current, tab.value)
     else if (entries.value[0]) await inspect(entries.value[0], 'after')
     else {
@@ -145,12 +165,16 @@ function updateSelected(ids: string[]) {
   selectedIds.value = ids
 }
 function requestRestore(target?: HTMLElement | Event) {
-  const paths = problemPathsForSelection(selectedIds.value, snapshotEntries.value)
-  const anchor = target instanceof HTMLElement
-    ? target
-    : target instanceof Event && target.currentTarget instanceof HTMLElement
-      ? target.currentTarget
-      : undefined
+  const paths = problemPathsForSelection(
+    selectedIds.value,
+    snapshotEntries.value,
+  )
+  const anchor =
+    target instanceof HTMLElement
+      ? target
+      : target instanceof Event && target.currentTarget instanceof HTMLElement
+        ? target.currentTarget
+        : undefined
   if (!selected.value || !paths.length || !anchor) return
   restoreContext.value = {
     slug: props.slug,
@@ -173,7 +197,10 @@ async function performRestore(context: RestoreContext, replace = false) {
       replace,
       reason: t('fileHistory.selectedRestoreReason'),
     })
-    const isCurrent = props.open && props.slug === context.slug && modalGeneration === modalAtStart
+    const isCurrent =
+      props.open &&
+      props.slug === context.slug &&
+      modalGeneration === modalAtStart
     if (isCurrent) {
       emit('restored')
       notify(t('problemFiles.restoreSelectedDone'), 'success')
@@ -181,9 +208,21 @@ async function performRestore(context: RestoreContext, replace = false) {
       await loadList()
     }
   } catch (cause) {
-    const isCurrent = props.open && props.slug === context.slug && modalGeneration === modalAtStart
-    if (!replace && isAxiosError(cause) && cause.response?.status === 409 && cause.response?.data?.error?.code === 'path_exists') {
-      if (isCurrent && context.anchor?.isConnected && context.anchor.closest('dialog[open]')) {
+    const isCurrent =
+      props.open &&
+      props.slug === context.slug &&
+      modalGeneration === modalAtStart
+    if (
+      !replace &&
+      isAxiosError(cause) &&
+      cause.response?.status === 409 &&
+      cause.response?.data?.error?.code === 'path_exists'
+    ) {
+      if (
+        isCurrent &&
+        context.anchor?.isConnected &&
+        context.anchor.closest('dialog[open]')
+      ) {
         restoreContext.value = context
         replacePrompt.value?.show(context.anchor)
       }
@@ -199,30 +238,40 @@ function confirmReplace() {
   if (restoreContext.value) void performRestore(restoreContext.value, true)
 }
 function retry() {
-  if (error.value && errorView === 'detail' && selected.value && !detailLoading.value) void inspect(selected.value, tab.value)
+  if (
+    error.value &&
+    errorView === 'detail' &&
+    selected.value &&
+    !detailLoading.value
+  )
+    void inspect(selected.value, tab.value)
   else void loadList()
 }
 
-watch([() => props.open, () => props.slug], async ([open]) => {
-  modalGeneration++
-  listGeneration++
-  detailGeneration++
-  error.value = ''
-  restoreContext.value = null
-  detailReadyFor = ''
-  if (open) {
-    page.value = 1
-    selected.value = undefined
-    entries.value = []
-    clearDetail()
-    await nextTick()
-    void loadList()
-  } else {
-    entries.value = []
-    selected.value = undefined
-    clearDetail()
-  }
-}, { immediate: true })
+watch(
+  [() => props.open, () => props.slug],
+  async ([open]) => {
+    modalGeneration++
+    listGeneration++
+    detailGeneration++
+    error.value = ''
+    restoreContext.value = null
+    detailReadyFor = ''
+    if (open) {
+      page.value = 1
+      selected.value = undefined
+      entries.value = []
+      clearDetail()
+      await nextTick()
+      void loadList()
+    } else {
+      entries.value = []
+      selected.value = undefined
+      clearDetail()
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -249,9 +298,16 @@ watch([() => props.open, () => props.slug], async ([open]) => {
     :snapshot-page="1"
     :snapshot-page-count="1"
     :snapshot-total="files.length"
-    :restore-label="t('problemFiles.restoreSelected', { count: selectedIds.length })"
+    :restore-label="
+      t('problemFiles.restoreSelected', { count: selectedIds.length })
+    "
     @close="emit('close')"
-    @select="(id) => { const entry = entries.find((item) => item.id === id); if (entry) void inspect(entry, tab) }"
+    @select="
+      (id) => {
+        const entry = entries.find((item) => item.id === id)
+        if (entry) void inspect(entry, tab)
+      }
+    "
     @page="changePage"
     @tab="changeTab"
     @log-page="() => undefined"
@@ -263,9 +319,21 @@ watch([() => props.open, () => props.slug], async ([open]) => {
   >
     <ConfirmDialog
       ref="restoreConfirm"
-      :title="t('problemFiles.restoreSelected', { count: restoreContext?.paths.length ?? 0 })"
-      :message="t('problemFiles.restoreSelectedConfirm', { count: restoreContext?.paths.length ?? 0 })"
-      :confirm-label="t('problemFiles.restoreSelected', { count: restoreContext?.paths.length ?? 0 })"
+      :title="
+        t('problemFiles.restoreSelected', {
+          count: restoreContext?.paths.length ?? 0,
+        })
+      "
+      :message="
+        t('problemFiles.restoreSelectedConfirm', {
+          count: restoreContext?.paths.length ?? 0,
+        })
+      "
+      :confirm-label="
+        t('problemFiles.restoreSelected', {
+          count: restoreContext?.paths.length ?? 0,
+        })
+      "
       @confirm="confirmRestore"
       @cancel="restoreContext = null"
     />

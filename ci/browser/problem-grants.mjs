@@ -5,14 +5,13 @@ import { mkdir } from 'node:fs/promises'
 const base = process.env.SMOKE_URL
 assert(base)
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const rootId = '00000000-0000-0000-0000-000000000000'
 const user = { id: id(1), displayName: '出题人', role: 'admin', isActive: true }
 const token = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
 const bank = { id: id(2), slug: 'main', displayName: '主题库', isPrimary: true, isEnabled: true }
 const revision = { id: id(3), revisionNo: 1, typeCode: 'traditional', typeConfig: {}, state: 'draft', branches: [{ branch: 'Default', language: 'zh-CN', title: '权限面板测试', statementMode: 'markdown', statement: 'Text' }] }
 const problem = { id: id(4), slug: 'grants-fixture', ownerId: user.id, bank, bankId: bank.id, currentRevision: revision, currentRevisionId: revision.id, permissions: { edit: true, assignPermissions: true } }
-const rule = (n, subjectKind, subjectId, permission, effect = 'allow', extra = {}) => ({ id: id(n), subjectKind, subjectId, permission, effect, expiresAt: null, domainRoles: [], ...extra })
-let acl = [rule(101, 'domain', rootId, 'view'), rule(102, 'domain', rootId, 'edit'), rule(103, 'user', id(11), 'view'), rule(104, 'user', id(12), 'edit', 'deny'), rule(105, 'user', id(13), 'view', 'allow', { expiresAt: '2020-01-01T00:00:00Z' }), rule(106, 'domain', id(51), 'edit', 'allow', { domainRoles: ['admin'] })]
+const rule = (n, subjectKind, subjectId, permission, effect = 'allow', extra = {}) => ({ id: id(n), subjectKind, ...(subjectId ? { subjectId } : {}), permission, effect, expiresAt: null, teamRoles: [], ...extra })
+let acl = [rule(101, 'sitewide', undefined, 'view'), rule(102, 'sitewide', undefined, 'edit'), rule(103, 'user', id(11), 'view'), rule(104, 'user', id(12), 'edit', 'deny'), rule(105, 'user', id(13), 'view', 'allow', { expiresAt: '2020-01-01T00:00:00Z' }), rule(106, 'team', id(51), 'edit', 'allow', { teamRoles: ['admin'] })]
 let aclVersion = 1, serial = 200, conflict = false, failWrite = false, failTeamSearch = true, testdataDownloadsEnabled = false
 const writes = [], settingsWrites = [], reads = [], errors = []
 let startOld, releaseOld
@@ -30,12 +29,12 @@ try {
     let data = { items: [] }
     if (path === '/auth/me') data = user
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
-    else if (path.startsWith('/domains/')) data = { id: path.split('/')[2], name: '算法团队', kind: 'team' }
+    else if (path.startsWith('/teams/')) data = { id: path.split('/')[2], name: '算法团队', kind: 'team' }
     else if (path.startsWith('/users/') && path.endsWith('/profile')) data = { id: path.split('/')[2], displayName: `协作者 ${Number(path.split('/')[2].slice(-12))}` }
-    else if (path === '/security/recaptcha-policy') data = { revision: { revisionNo: 1, enabled: { fixture: false } }, catalog: [{ id: 'fixture', group: 'read', action: 'read', version: 3, methods: ['GET'], pattern: '^/.*$', defaultEnabled: false }], groups: ['read'], deploymentEnabled: false }
-    else if (path === '/problem-banks') data = { items: [bank] }
-    else if (path === '/problem-types') data = { items: [{ code: 'traditional', displayName: '传统题', isEnabled: true }] }
-    else if (path === '/languages') data = { items: [] }
+    else if (path === '/auth/recaptcha-policy') data = { revision: { revisionNo: 1, enabled: { fixture: false } }, catalog: [{ operationId: 'fixture', family: 'read', method: 'GET', path: '/problems/{slug}', captcha: { version: 3, action: 'read', defaultEnabled: false, availability: 'enabled' } }], groups: ['read'], deploymentEnabled: false }
+    else if (path === '/problems/catalog/banks') data = { items: [bank] }
+    else if (path === '/problems/catalog/types') data = { items: [{ code: 'traditional', displayName: '传统题', isEnabled: true }] }
+    else if (path === '/problems/catalog/languages') data = { items: [] }
     else if (path === '/problems/grants-fixture/editor') data = problem
     else if (path === '/problems/grants-fixture/acl/settings' && method === 'PATCH') {
       const body = request.postDataJSON()
@@ -58,8 +57,8 @@ try {
           acl = acl.filter(item => !body.revokeIds.includes(item.id))
         } else {
           for (const subject of body.subjects) for (const permission of body.permissions) {
-            acl = acl.filter(item => !(item.subjectKind === subject.kind && item.subjectId === subject.id && item.permission === permission && JSON.stringify(item.domainRoles) === JSON.stringify(subject.kind === 'domain' ? body.domainRoles || [] : [])))
-            acl.push(rule(serial++, subject.kind, subject.id, permission, body.effect, { domainRoles: subject.kind === 'domain' ? body.domainRoles || [] : [], expiresAt: body.expiresAt || null }))
+            acl = acl.filter(item => !(item.subjectKind === subject.kind && item.subjectId === subject.id && item.permission === permission && JSON.stringify(item.teamRoles) === JSON.stringify(subject.kind === 'team' ? body.teamRoles || [] : [])))
+            acl.push(rule(serial++, subject.kind, subject.id, permission, body.effect, { teamRoles: subject.kind === 'team' ? body.teamRoles || [] : [], expiresAt: body.expiresAt || null }))
           }
         }
         aclVersion++
@@ -143,10 +142,10 @@ try {
   await pendingAction.getByRole('button', { name: '重试', exact: true }).click()
   await retriedMutation
   assert.equal(await scope.evaluate(button => button.classList.contains('sitewide-enabled')), true)
-  assert.deepEqual(writes.at(-1).subjects, [{ kind: 'domain', id: rootId }])
+  assert.deepEqual(writes.at(-1).subjects, [{ kind: 'sitewide' }])
   assert.deepEqual(writes.at(-1).permissions, ['view'])
   assert.equal(writes.at(-1).effect, 'allow')
-  assert.equal(acl.filter(item => item.subjectId === rootId).length, 1)
+  assert.equal(acl.filter(item => item.subjectKind === 'sitewide').length, 1)
   assert(acl.some(item => item.id === id(104)), 'Global controls must retain individual denials')
 
   await panel.getByRole('button', { name: '添加权限规则', exact: true }).click()
@@ -165,7 +164,7 @@ try {
   releaseOld()
   await stale
   assert.equal(await panel.getByText('过期搜索结果', { exact: true }).count(), 0)
-  await panel.locator('.rule-target-row select').selectOption('domain')
+  await panel.locator('.rule-target-row select').selectOption('team')
   search = panel.getByRole('searchbox', { name: '搜索团队名称', exact: true })
   await search.focus()
   await search.fill('Review')
@@ -174,7 +173,7 @@ try {
   await panel.locator('.subject-option').filter({ hasText: 'Review team' }).locator('input').check()
   assert((await panel.locator('.target-summary').innerText()).includes('2 位用户、1 个团队'))
   await panel.locator('input[value=edit]').check()
-  await panel.locator('.domain-role-field .n-base-selection').click()
+  await panel.locator('.team-role-field .n-base-selection').click()
   await page.locator('.n-base-select-option').getByText('普通成员', { exact: true }).click()
   await page.keyboard.press('Escape')
   failWrite = true
@@ -188,9 +187,9 @@ try {
   await reasonPopover.locator('input').fill('个人和团队批量协作')
   await reasonPopover.locator('input').press('Enter')
   await panel.locator('.grants-form').waitFor({ state: 'hidden' })
-  assert.deepEqual(writes.at(-1).subjects, [{ kind: 'user', id: id(14) }, { kind: 'user', id: id(24) }, { kind: 'domain', id: id(52) }])
+  assert.deepEqual(writes.at(-1).subjects, [{ kind: 'user', id: id(14) }, { kind: 'user', id: id(24) }, { kind: 'team', id: id(52) }])
   assert.deepEqual(writes.at(-1).permissions, ['view', 'edit'])
-  assert.deepEqual(writes.at(-1).domainRoles, ['member'])
+  assert.deepEqual(writes.at(-1).teamRoles, ['member'])
   assert(reads.filter(item => item.path === '/admin/users' && item.query.q === 'fresh').every(item => item.query.page === '1'))
   await tables.first().locator('tbody tr').filter({ hasText: '协作者 11' }).getByRole('button', { name: '撤销', exact: true }).click()
   reasonPopover = page.locator('.reason-panel')

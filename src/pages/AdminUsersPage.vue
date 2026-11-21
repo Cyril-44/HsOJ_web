@@ -14,7 +14,7 @@ import { siteAdminApi } from '../features/admin/api'
 import type { AdminUserRow, SiteAdminUser } from '../features/admin/types'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import UserPermissionManagement from '../features/admin/components/UserPermissionManagement.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
@@ -23,7 +23,10 @@ import ReasonAction from '../shared/components/ReasonAction.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
-const { domainId, role } = useDomain()
+const { siteRole } = useWorkspace()
+const permissionRole = computed(() =>
+  siteRole.value === 'admin' ? 'super_admin' : siteRole.value === 'moderator' ? 'admin' : 'member',
+)
 type SiteRole = SiteAdminUser['role']
 const roleOptions = computed(() => [
   { value: 'user', label: t('adminUsers.roles.user') },
@@ -185,8 +188,8 @@ async function submitPatch(actionReason: string) {
   }
 }
 
-// Domain ranks are used only by the shared permission checks; site groups retain their own labels.
-function siteRoleToDomainRole(site: SiteRole): AdminUserRow['role'] {
+// Permission ranks are used only by the shared matrix; site role labels stay site-specific.
+function siteRoleToPermissionRole(site: SiteRole): AdminUserRow['role'] {
   if (site === 'admin') return 'super_admin'
   if (site === 'moderator') return 'admin'
   return 'member'
@@ -196,7 +199,7 @@ const permissionRows = computed<AdminUserRow[]>(() =>
     userId: user.id,
     displayName: user.displayName || user.email,
     email: user.email,
-    role: siteRoleToDomainRole(user.role),
+    role: siteRoleToPermissionRole(user.role),
     joinedAt: user.createdAt,
     allowPermissions: user.allowPermissions ?? [],
     denyPermissions: user.denyPermissions ?? [],
@@ -237,9 +240,9 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
 <template>
   <section class="page admin-users">
     <UserPermissionManagement
-      :domain-id="domainId"
+      :permission-target="{ kind: 'site' }"
       :users="permissionRows"
-      :current-role="role"
+      :current-role="permissionRole"
       :current-user-id="auth.user?.id ?? ''"
       :loading="isLoading"
       :show-role-filter="false"

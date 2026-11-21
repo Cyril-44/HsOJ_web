@@ -6,7 +6,7 @@ import SubmissionSortControls, {
 import { useRoute, useRouter } from 'vue-router'
 import { submissionApi } from '../features/submission/api'
 import type { SubmissionView } from '../features/submission/types'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import SubmissionTable from '../features/submission/components/SubmissionTable.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
@@ -19,7 +19,7 @@ import SearchPanel from '../shared/components/SearchPanel.vue'
  */
 const route = useRoute()
 const router = useRouter()
-const { domainPath, domainId, kind } = useDomain()
+const { workspacePath, teamId, isTeamWorkspace } = useWorkspace()
 
 const slug = computed(() => String(route.params.slug ?? ''))
 
@@ -36,7 +36,7 @@ const SCOPE_TABS: Array<{ value: ScopeTab; labelKey: string }> = [
   { value: 'public', labelKey: 'submission.scope.public' },
   { value: 'mine', labelKey: 'submission.scope.mine' },
 ]
-if (kind.value === 'team') {
+if (isTeamWorkspace.value) {
   SCOPE_TABS.push({ value: 'team', labelKey: 'submission.scope.team' })
 }
 
@@ -58,7 +58,7 @@ const {
       problemSlug: slug.value,
       sort: sorting.value || undefined,
       scope: scope.value === 'team' ? 'team' : scope.value,
-      teamId: scope.value === 'team' ? domainId.value : undefined,
+      teamId: scope.value === 'team' ? teamId.value : undefined,
       user: userQuery.value.trim() || undefined,
       page: target,
       pageSize: size,
@@ -85,7 +85,7 @@ onMounted(() => load())
   <section class="page">
     <RouterLink
       class="back-link"
-      :to="domainPath(`/problems/${slug}`)"
+      :to="workspacePath(`/problems/${slug}`)"
     >
       ← {{ $t('problem.detail') }}
     </RouterLink>

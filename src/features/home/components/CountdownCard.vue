@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import type { HomeCountdown } from '../../../shared/domain/types'
+import type { HomeCountdown } from '../../site-pages/types'
 import { calendarDaysUntil } from '../countdown'
 
 const props = defineProps<{

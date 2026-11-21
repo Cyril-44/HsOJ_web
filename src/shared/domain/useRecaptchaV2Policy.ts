@@ -15,7 +15,9 @@ export function useRecaptchaV2Policy(path: '/auth/login' | '/auth/register') {
     if (!settings) return true
     const op = findRecaptchaOperation(settings, path, 'POST')
     return (
-      settings.deploymentEnabled && (!op || settings.revision.enabled[op.id])
+      settings.deploymentEnabled &&
+      op?.captcha?.version === 2 &&
+      settings.revision.enabled[op.operationId] === true
     )
   })
   async function reload() {

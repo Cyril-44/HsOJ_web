@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { useDomain } from '../shared/domain/useDomain'
-import { useDomainStore } from '../shared/domain/stores/domain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
+import { useTeamStore } from '../shared/domain/stores/team'
 import { roleLabelKey } from '../shared/domain/role-catalog'
 import AvatarImage from '../features/file/AvatarImage.vue'
 
@@ -13,11 +13,11 @@ import AvatarImage from '../features/file/AvatarImage.vue'
  * 不为团队维护第二份题库/比赛/讨论/博客代码。
  */
 const route = useRoute()
-const { profile, domainPath, role, teamUuid } = useDomain()
-const domainStore = useDomainStore()
+const { profile, workspacePath, teamRole, teamId } = useWorkspace()
+const teamStore = useTeamStore()
 
 const shownProfile = computed(
-  () => profile.value ?? domainStore.profileOf(teamUuid.value ?? ''),
+  () => profile.value ?? teamStore.profileOf(teamId.value ?? ''),
 )
 
 const tabs = [
@@ -35,7 +35,7 @@ function initials(name: string): string {
   return name.slice(0, 1).toUpperCase()
 }
 
-const teamName = computed(() => shownProfile.value?.name ?? teamUuid.value ?? '')
+const teamName = computed(() => shownProfile.value?.name ?? teamId.value ?? '')
 </script>
 
 <template>
@@ -46,13 +46,13 @@ const teamName = computed(() => shownProfile.value?.name ?? teamUuid.value ?? ''
           v-for="tab in tabs"
           :key="tab.path"
           class="team-tab"
-          :to="domainPath(tab.path)"
+          :to="workspacePath(tab.path)"
         >
           {{ $t(tab.labelKey) }}
         </RouterLink>
       </nav>
       <div class="team-identity">
-        <AvatarImage :key="teamUuid" :source="shownProfile?.iconUrl" :label="teamName" class="team-identity-icon">
+          <AvatarImage :key="teamId" :source="shownProfile?.iconUrl" :label="teamName" class="team-identity-icon">
           <span class="team-identity-icon team-identity-icon--fallback">{{ initials(teamName) }}</span>
         </AvatarImage>
         <span class="team-identity-text">
@@ -61,7 +61,7 @@ const teamName = computed(() => shownProfile.value?.name ?? teamUuid.value ?? ''
             {{ shownProfile?.description || $t('team.noSignature') }}
           </span>
         </span>
-        <span class="team-identity-role">{{ $t(roleLabelKey(role)) }}</span>
+        <span class="team-identity-role">{{ $t(roleLabelKey(teamRole)) }}</span>
       </div>
     </div>
     <RouterView :key="route.fullPath" />

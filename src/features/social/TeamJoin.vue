@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { teamApi } from '../team/api'
-import { useDomain } from '../../shared/domain/useDomain'
-import { useDomainStore } from '../../shared/domain/stores/domain'
-import { domainApi, toMembership } from '../../shared/domain/api'
+import { useWorkspace } from '../../shared/domain/useWorkspace'
+import { useTeamStore } from '../../shared/domain/stores/team'
 import { useAuthStore } from '../auth/stores/auth'
 import { getApiErrorMessage } from '../../shared/api/http'
 import { useNotificationMessage } from '../../shared/notifications/notifications'
-const { domainId, role, profile } = useDomain(),
-  store = useDomainStore()
+const { teamId, teamRole, profile } = useWorkspace(),
+  store = useTeamStore()
 const message = ref(''),
   busy = ref(false),
   pending = ref(false)
 const error = useNotificationMessage('error')
 async function join() {
-  const team = domainId.value
+  const team = teamId.value
+  if (!team) return
   busy.value = true
   try {
     const result = await teamApi.joinByUuid({
@@ -24,9 +24,15 @@ async function join() {
     pending.value = result.status === 'pending'
     if (result.status === 'joined') {
       store.putProfile(result.team)
-      const me = await domainApi.me(team)
+      const me = await teamApi.me(team)
       const user = useAuthStore().user
-      if (user) store.applyMembership(toMembership(team, user.id, me))
+      if (user) store.applyMembership({
+        teamId: team,
+        userId: user.id,
+        role: me.isMember ? (me.role ?? 'member') : 'guest',
+        allowPermissions: me.allowPermissions ?? [],
+        denyPermissions: me.denyPermissions ?? [],
+      })
     }
   } catch (cause) {
     error.value = getApiErrorMessage(cause)
@@ -37,7 +43,7 @@ async function join() {
 </script>
 <template>
   <form
-    v-if="role === 'guest' && profile?.joinType !== 'closed'"
+  v-if="teamRole === 'guest' && profile?.joinType !== 'closed'"
     class="team-join card"
     @submit.prevent="join"
   >

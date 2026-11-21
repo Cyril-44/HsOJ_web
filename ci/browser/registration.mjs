@@ -18,6 +18,9 @@ try {
     if (!pathname.startsWith('/api/')) return route.continue()
     const path = pathname.replace(/^\/api/, '')
     requests.push(path)
+    if (path === '/auth/recaptcha-policy') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] } }) })
+    }
     if (path === '/auth/capabilities') {
       return route.fulfill({ status: unavailable ? 503 : 200, contentType: 'application/json', body: JSON.stringify(unavailable ? { error: { code: 'unavailable' } } : { data: { registrationEnabled: enabled } }) })
     }

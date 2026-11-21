@@ -3,6 +3,7 @@ import {
   buildPermissionUpdate,
   effectivePermissions,
   isDiscussionShutDown,
+  mergePermissionOverrides,
   resolvePermission,
 } from './permission'
 
@@ -54,10 +55,10 @@ describe('resolvePermission', () => {
     expect(verdict.source).toBe('override')
   })
 
-  it('普通成员默认无 domain.manage，超管有', () => {
+  it('普通成员默认无 team.manage，超管有', () => {
     expect(
       resolvePermission(
-        'domain.manage',
+        'team.manage',
         'member',
         {},
         { isAuthenticated: true },
@@ -65,7 +66,7 @@ describe('resolvePermission', () => {
     ).toBe(false)
     expect(
       resolvePermission(
-        'domain.manage',
+        'team.manage',
         'super_admin',
         {},
         {
@@ -87,6 +88,41 @@ describe('effectivePermissions', () => {
     expect(granted.has('discussion.reply')).toBe(false)
     expect(granted.has('problem.create')).toBe(true)
     expect(deniedByOverride.has('discussion.reply')).toBe(true)
+  })
+})
+
+describe('mergePermissionOverrides', () => {
+  it('keeps empty global arrays neutral while combining team-local overrides', () => {
+    expect(
+      mergePermissionOverrides(
+        { allow: [], deny: [] },
+        { allow: ['team.manage'], deny: ['blog.create'] },
+      ),
+    ).toEqual({ allow: ['team.manage'], deny: ['blog.create'] })
+  })
+
+  it('lets a team-local allow replace a global deny', () => {
+    expect(
+      mergePermissionOverrides(
+        { deny: ['blog.create'] },
+        { allow: ['blog.create'] },
+      ),
+    ).toEqual({ allow: ['blog.create'], deny: [] })
+  })
+
+  it('lets a team-local deny replace a global allow', () => {
+    expect(
+      mergePermissionOverrides(
+        { allow: ['blog.create'] },
+        { deny: ['blog.create'] },
+      ),
+    ).toEqual({ allow: [], deny: ['blog.create'] })
+  })
+
+  it('keeps deny precedence when both decisions occur in one scope', () => {
+    expect(
+      mergePermissionOverrides({ allow: ['blog.create'], deny: ['blog.create'] }),
+    ).toEqual({ allow: [], deny: ['blog.create'] })
   })
 })
 

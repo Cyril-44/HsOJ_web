@@ -110,6 +110,7 @@ const driveEntries = [
   },
 ]
 const reads = []
+const permissionWrites = []
 const readWaiters = []
 const errors = []
 
@@ -162,27 +163,17 @@ try {
     if (path === '/auth/me') data = actor
     else if (path === '/auth/refresh')
       data = { user: actor, accessToken: token }
-    else if (path === '/security/recaptcha-policy')
+    else if (path === '/auth/recaptcha-policy')
       data = {
         deploymentEnabled: false,
         groups: [],
         revision: { revisionNo: 1, enabled: {} },
         catalog: [],
       }
-    else if (path === '/domains/0')
-      data = { id: '0', kind: 'global', name: 'HsOJ' }
-    else if (path === '/domains/0/me')
+    else if (path === `/teams/${teamId}`) data = team
+    else if (path === `/teams/${teamId}/me`)
       data = {
-        domainId: '0',
-        userId: actor.id,
-        role: 'super_admin',
-        allowPermissions: [],
-        denyPermissions: [],
-      }
-    else if (path === `/domains/${teamId}`) data = team
-    else if (path === `/domains/${teamId}/me`)
-      data = {
-        domainId: teamId,
+        teamId: teamId,
         userId: actor.id,
         isMember: true,
         role: 'owner',
@@ -211,7 +202,7 @@ try {
         page,
         pageSize,
       }
-    } else if (path === `/teams/${teamId}/members` && method === 'GET') {
+    } else if (path === `/teams/${teamId}/users` && method === 'GET') {
       const q = url.searchParams.get('q') || ''
       const role = url.searchParams.get('role')
       const page = Number(url.searchParams.get('page') || 1)
@@ -231,6 +222,10 @@ try {
         page,
         pageSize,
       }
+    } else if (path === `/teams/${teamId}/members/permissions` && method === 'POST') {
+      const body = request.postDataJSON()
+      permissionWrites.push(body)
+      data = { items: body.updates.map((update) => ({ userId: update.userId, allowPermissions: update.allow ?? [], denyPermissions: update.deny ?? [] })) }
     } else if (path === `/teams/${teamId}/join-requests`)
       data = { items: [], total: 0, page: 1, pageSize: 30 }
     else if (path === `/teams/${teamId}/blacklist`) data = { items: [] }
@@ -254,7 +249,7 @@ try {
         page,
         pageSize,
       }
-    } else if (path === '/drives/me' && method === 'GET') {
+    } else if (path === '/personal/drive' && method === 'GET') {
       data = {
         id: id(300),
         ownerId: actor.id,
@@ -262,7 +257,7 @@ try {
         createdAt: now,
         revision: 1,
       }
-    } else if (path === '/drives/me/entries' && method === 'GET') {
+    } else if (path === '/personal/drive/entries' && method === 'GET') {
       const directory = url.searchParams.get('path') || ''
       const q = url.searchParams.get('q') || ''
       const page = Number(url.searchParams.get('page') || 1)
@@ -469,7 +464,7 @@ try {
   await memberPanel.getByRole('button', { name: '下一页', exact: true }).click()
   await waitForRead(
     memberPageTwoStart,
-    (read) => read.path === `/teams/${teamId}/members` && read.page === 2,
+    (read) => read.path === `/teams/${teamId}/users` && read.page === 2,
   )
   const memberSearch = memberSearchPanel.getByRole('searchbox')
   const memberSearchStart = reads.length
@@ -477,7 +472,7 @@ try {
   await waitForSingleQuery(
     memberSearchStart,
     (read) =>
-      read.path === `/teams/${teamId}/members` && read.q === 'Member 00',
+      read.path === `/teams/${teamId}/users` && read.q === 'Member 00',
   )
   assert.equal(reads.at(-1).page, 1, 'member q search resets server paging')
   const memberRoleStart = reads.length
@@ -489,7 +484,7 @@ try {
   const memberRoleRead = await waitForRead(
     memberRoleStart,
     (read) =>
-      read.path === `/teams/${teamId}/members` &&
+      read.path === `/teams/${teamId}/users` &&
       read.role === 'member' &&
       read.q === 'Member 00',
   )
@@ -512,7 +507,7 @@ try {
     .click()
   await waitForRead(
     permissionPageTwoStart,
-    (read) => read.path === `/teams/${teamId}/members` && read.page === 2,
+    (read) => read.path === `/teams/${teamId}/users` && read.page === 2,
   )
   const permissionSearchStart = reads.length
   await fillAndSubmit(
@@ -522,10 +517,29 @@ try {
   await waitForSingleQuery(
     permissionSearchStart,
     (read) =>
-      read.path === `/teams/${teamId}/members` &&
+      read.path === `/teams/${teamId}/users` &&
       read.q === 'Member 04',
   )
   assert.equal(reads.at(-1).page, 1)
+  const memberRow = page.getByRole('row').filter({ hasText: 'Member 04' })
+  await memberRow.getByRole('checkbox').check()
+  await page.getByRole('button', { name: '批量调整权限', exact: true }).click()
+  const permissionMatrix = page.locator('.permission-dialog')
+  await permissionMatrix.waitFor()
+  await permissionMatrix.getByPlaceholder(/搜索权限/).fill('discussion.create')
+  const permissionRow = permissionMatrix.locator('.permission-item-row').first()
+  await permissionRow.locator('.n-base-selection').click()
+  await page.locator('.n-base-select-option').filter({ hasText: /^允许$/ }).click()
+  await permissionMatrix.getByRole('button', { name: '应用变更', exact: true }).click()
+  const permissionReason = permissionMatrix.locator('.reason-panel')
+  await permissionReason.waitFor()
+  await permissionReason.locator('input').fill('Team permission fixture')
+  await permissionReason.locator('input').press('Enter')
+  await permissionMatrix.waitFor({ state: 'hidden' })
+  assert.equal(permissionWrites.length, 1)
+  assert.deepEqual(permissionWrites[0].updates.map((update) => update.userId), [id(104)])
+  assert.deepEqual(permissionWrites[0].updates[0].allow, ['discussion.create'])
+  assert.equal(permissionWrites[0].reason, 'Team permission fixture')
 
   // Trash: q-only SearchPanel preserves the trash endpoint and resets pagination.
   await page.goto(`${base}/admin/problems/trash`)
@@ -572,7 +586,7 @@ try {
   await waitForRead(
     drivePageTwoStart,
     (read) =>
-      read.path === '/drives/me/entries' &&
+      read.path === '/personal/drive/entries' &&
       read.directory === 'docs' &&
       read.page === 2,
   )
@@ -587,7 +601,7 @@ try {
   await waitForSingleQuery(
     driveSearchStart,
     (read) =>
-      read.path === '/drives/me/entries' &&
+      read.path === '/personal/drive/entries' &&
       read.directory === 'docs' &&
       read.q === 'find-this',
   )

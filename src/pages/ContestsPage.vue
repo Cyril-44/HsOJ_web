@@ -4,8 +4,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { contestApi } from '../features/contest/api'
 import type { ContestRules } from '../features/contest/types'
 import { getApiErrorMessage } from '../shared/api/http'
-import { useDomain } from '../shared/domain/useDomain'
-import { canCreateInDomainKind } from '../shared/domain/role-catalog'
+import { useWorkspace } from '../shared/domain/useWorkspace'
+import { canCreateInWorkspace } from '../shared/domain/role-catalog'
 import { useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import { useAuthStore } from '../features/auth/stores/auth'
@@ -19,8 +19,8 @@ import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
  * + 域种类规则；比赛时间为本地时区展示；游标分页被拉全后转为
  * 客户端数字分页（50 个/页）。
  */
-const { domainId, domainPath, kind, can, isPersonalWorkspace } =
-  useDomain()
+const { teamId, workspacePath, can, isPersonalWorkspace, isTeamWorkspace } =
+  useWorkspace()
 
 const errorMessage = useNotificationMessage('error')
 
@@ -32,7 +32,10 @@ const order = ref<'asc' | 'desc'>('asc')
 const canCreateContest = computed(
   () =>
     can('contest.create') &&
-    canCreateInDomainKind(kind.value, 'contest.create'),
+    canCreateInWorkspace(
+      isTeamWorkspace.value ? 'team' : 'site',
+      'contest.create',
+    ),
 )
 
 const {
@@ -51,7 +54,7 @@ const {
         q: keyword.value.trim() || undefined,
         sort: sort.value,
         order: order.value,
-        domainId: isPersonalWorkspace.value ? undefined : domainId.value,
+        teamId: isTeamWorkspace.value ? teamId.value : undefined,
         ownerId: isPersonalWorkspace.value ? auth.user?.id : undefined,
         page,
         pageSize,
@@ -92,7 +95,7 @@ onMounted(load)
       <RouterLink
         v-if="canCreateContest"
         class="primary"
-        :to="domainPath('/contests/new')"
+        :to="workspacePath('/contests/new')"
       >
         + {{ $t('contest.create') }}
       </RouterLink>
@@ -104,92 +107,90 @@ onMounted(load)
     <DirectoryPanel>
       <template #filters>
         <SearchPanel embedded @submit="load">
-      <template #search>
-        <input
-          v-model="keyword"
-          type="search"
-          maxlength="256"
-          :aria-label="$t('common.search')"
-          :placeholder="$t('common.search')"
-        >
-        <button class="primary" type="submit">
-          {{ $t('common.search') }}
-        </button>
-      </template>
-      <template #below>
-        <label>
-          {{ $t('common.sort') }}
-          <select v-model="sort">
-            <option value="startsAt">{{ $t('contest.startsAt') }}</option>
-            <option value="createdAt">
-              {{ $t('discussion.sortCreatedAt') }}
-            </option>
-          </select>
-        </label>
-        <label>
-          {{ $t('common.order') }}
-          <select v-model="order">
-            <option value="asc">{{ $t('common.orderAsc') }}</option>
-            <option value="desc">{{ $t('common.orderDesc') }}</option>
-          </select>
-        </label>
-      </template>
-    </SearchPanel>
+          <template #search>
+            <input
+              v-model="keyword"
+              type="search"
+              maxlength="256"
+              :aria-label="$t('common.search')"
+              :placeholder="$t('common.search')"
+            />
+            <button class="primary" type="submit">
+              {{ $t('common.search') }}
+            </button>
+          </template>
+          <template #below>
+            <label>
+              {{ $t('common.sort') }}
+              <select v-model="sort">
+                <option value="startsAt">{{ $t('contest.startsAt') }}</option>
+                <option value="createdAt">
+                  {{ $t('discussion.sortCreatedAt') }}
+                </option>
+              </select>
+            </label>
+            <label>
+              {{ $t('common.order') }}
+              <select v-model="order">
+                <option value="asc">{{ $t('common.orderAsc') }}</option>
+                <option value="desc">{{ $t('common.orderDesc') }}</option>
+              </select>
+            </label>
+          </template>
+        </SearchPanel>
       </template>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
-      {{ $t('common.loading') }}
-    </div>
-    <div
-      v-else-if="items.length === 0 && !errorMessage"
-      class="card status-card"
-    >
-      {{ $t('common.empty') }}
-    </div>
-
-    <div v-else class="contest-card-list" role="list">
-      <RouterLink
-        v-for="item in items"
-        :key="item.id"
-        class="contest-card"
-        role="listitem"
-        :to="domainPath(`/contests/${item.id}`)"
+      <div v-if="isLoading" class="card status-card">
+        {{ $t('common.loading') }}
+      </div>
+      <div
+        v-else-if="items.length === 0 && !errorMessage"
+        class="card status-card"
       >
-        <span class="contest-card-main">
-          <span class="contest-card-name">
-            {{ item.name }}
-            <span
-              v-if="item.sitewide"
-              class="contest-badge contest-badge--global"
-              :title="$t('contest.globalVisibility')"
-            >🌐</span>
-          </span>
-          <span class="muted contest-card-meta">
-            {{ formatTime(item.startsAt) }} ~ {{ formatTime(item.endsAt) }} ·
-            {{ $t('contest.problemCount', { n: item.problems.length }) }}
-          </span>
-        </span>
-        <span class="contest-card-side">
-          <span :class="`contest-state contest-state--${contestState(item)}`">
-            {{ $t(`contest.state.${contestState(item)}`) }}
-          </span>
-          <span class="contest-badge">{{
-            $t(`contest.format.${item.format}`)
-          }}</span>
-        </span>
-      </RouterLink>
-    </div>
+        {{ $t('common.empty') }}
+      </div>
 
-    <PaginationBar
-      :page="page"
-      :pages="pageCount"
-      :total="total"
-      @update:page="go"
-    />
-      </DirectoryPanel>
+      <div v-else class="contest-card-list" role="list">
+        <RouterLink
+          v-for="item in items"
+          :key="item.id"
+          class="contest-card"
+          role="listitem"
+          :to="workspacePath(`/contests/${item.id}`)"
+        >
+          <span class="contest-card-main">
+            <span class="contest-card-name">
+              {{ item.name }}
+              <span
+                v-if="item.sitewide"
+                class="contest-badge contest-badge--global"
+                :title="$t('contest.globalVisibility')"
+                >🌐</span
+              >
+            </span>
+            <span class="muted contest-card-meta">
+              {{ formatTime(item.startsAt) }} ~ {{ formatTime(item.endsAt) }} ·
+              {{ $t('contest.problemCount', { n: item.problems.length }) }}
+            </span>
+          </span>
+          <span class="contest-card-side">
+            <span :class="`contest-state contest-state--${contestState(item)}`">
+              {{ $t(`contest.state.${contestState(item)}`) }}
+            </span>
+            <span class="contest-badge">{{
+              $t(`contest.format.${item.format}`)
+            }}</span>
+          </span>
+        </RouterLink>
+      </div>
+
+      <PaginationBar
+        :page="page"
+        :pages="pageCount"
+        :total="total"
+        @update:page="go"
+      />
+    </DirectoryPanel>
   </section>
 </template>
 

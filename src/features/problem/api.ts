@@ -38,46 +38,70 @@ export const problemApi = {
         { timeout: 0, headers: { 'Idempotency-Key': idempotencyKey } },
       ),
     ),
-  history: (
+  sectionHistory: (
     slug: string,
-    query: { page?: number; pageSize?: number; kind?: string } = {},
+    section: import('./types').ProblemHistorySection,
+    query: { page?: number; pageSize?: number } = {},
   ) =>
-    unwrapResponse<import('./types').ProblemHistoryPage>(
-      http.get(`/problems/${encodeURIComponent(slug)}/history`, {
+    unwrapResponse<import('./types').SectionRevisionPage>(
+      http.get(`/problems/${encodeURIComponent(slug)}/history/${section}`, {
         params: query,
       }),
     ),
-  historyDetail: (slug: string, id: string) =>
-    unwrapResponse<import('./types').ProblemHistoryDetail>(
+  sectionHistoryDetail: (
+    slug: string,
+    section: import('./types').ProblemHistorySection,
+    revisionId: string,
+  ) =>
+    unwrapResponse<import('./types').SectionRevision>(
       http.get(
-        `/problems/${encodeURIComponent(slug)}/history/${encodeURIComponent(id)}`,
+        `/problems/${encodeURIComponent(slug)}/history/${section}/${encodeURIComponent(revisionId)}`,
       ),
     ),
-  banks: () => unwrapResponse<List<ProblemBank>>(http.get('/problem-banks')),
+  restoreSection: (
+    slug: string,
+    section: import('./types').ProblemHistorySection,
+    revisionId: string,
+    expectedRevision: number,
+    reason: string,
+  ) =>
+    unwrapResponse<import('./editor-session').EditorAcknowledgement>(
+      http.post(
+        `/problems/${encodeURIComponent(slug)}/history/${section}/${encodeURIComponent(revisionId)}/restore`,
+        { expectedRevision, reason },
+      ),
+    ),
+  banks: () =>
+    unwrapResponse<List<ProblemBank>>(http.get('/problems/catalog/banks')),
   createBank: (payload: ProblemBankInput) =>
-    unwrapResponse<ProblemBank>(http.post('/problem-banks', payload)),
+    unwrapResponse<ProblemBank>(http.post('/admin/problem-banks', payload)),
   updateBank: (bankId: string, payload: ProblemBankUpdate) =>
     unwrapResponse<ProblemBank>(
       http.patch(`/admin/problem-banks/${encodeURIComponent(bankId)}`, payload),
     ),
-  types: () => unwrapResponse<List<ProblemType>>(http.get('/problem-types')),
+  types: () =>
+    unwrapResponse<List<ProblemType>>(http.get('/problems/catalog/types')),
   /**
    * 标签字典（designed）：q 为大小写不敏感子串匹配，缺省返回最常用标签，
    * 供标签选择器自动补全。后端未上线时调用方需自行兜底（仅显示“新建”）。
    */
   tags: (query: { q?: string; page?: number; limit?: number } = {}) =>
-    unwrapResponse<TagPage>(http.get('/tags', { params: query })),
+    unwrapResponse<TagPage>(
+      http.get('/problems/catalog/tags', { params: query }),
+    ),
   /** 语言全集（designed）：两级选择器的可选项。端点未上线时前端用内置目录回退。 */
   languageCatalog: () =>
-    unwrapResponse<List<LanguageCatalogEntry>>(http.get('/languages')),
+    unwrapResponse<List<LanguageCatalogEntry>>(
+      http.get('/problems/catalog/languages'),
+    ),
   /** SQL scopes and filters are applied before server pagination. */
   list: (
     query: {
-      domainId?: string
       ownerId?: string
       bankId?: string
       /** 多题库过滤（逗号分隔；命中任一）。 */
       bankIds?: string
+      teamId?: string
       q?: string
       difficulty?: number
       tags?: string
@@ -119,7 +143,9 @@ export const problemApi = {
     ),
   /** 轮询翻译任务直至 done/failed。 */
   translateTask: (taskId: string) =>
-    unwrapResponse<TranslationTask>(http.get(`/translate/tasks/${taskId}`)),
+    unwrapResponse<TranslationTask>(
+      http.get(`/problems/translation-tasks/${encodeURIComponent(taskId)}`),
+    ),
   /** 在线 IDE：同步编译运行一个样例输入，等待结果且不设固定超时。 */
   ideRun: (
     slug: string,
@@ -141,18 +167,20 @@ export const problemApi = {
       ),
     ),
   grants: (slug: string) =>
-    unwrapResponse<ProblemACL>(
-      http.get(`/problems/${slug}/acl`),
-    ),
+    unwrapResponse<ProblemACL>(http.get(`/problems/${slug}/acl`)),
   updateACLSettings: (
     slug: string,
-    payload: { expectedRevision: number; testdataDownloadsEnabled: boolean; reason: string },
+    payload: {
+      expectedRevision: number
+      testdataDownloadsEnabled: boolean
+      reason: string
+    },
   ) =>
     unwrapResponse<ProblemACL>(
       http.patch(`/problems/${encodeURIComponent(slug)}/acl/settings`, payload),
     ),
   batchGrants: (slug: string, payload: BatchProblemGrants) =>
-    unwrapResponse<Partial<ProblemACL> & Pick<ProblemACL, 'revision' | 'items'>>(
-      http.post(`/problems/${slug}/acl`, payload),
-    ),
+    unwrapResponse<
+      Partial<ProblemACL> & Pick<ProblemACL, 'revision' | 'items'>
+    >(http.post(`/problems/${slug}/acl`, payload)),
 }

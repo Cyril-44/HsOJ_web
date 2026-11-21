@@ -5,6 +5,8 @@ import { http, unwrapResponse } from '../../shared/api/http'
 import type {
   ContestACLChange,
   ContestACLRevision,
+  ContestConfigHistoryPage,
+  ContestConfigRevision,
   ContestInvitation,
   ContestInvitationRevision,
   ContestInvitationChange,
@@ -46,7 +48,7 @@ export const contestApi = {
     unwrapResponse<{ problem: ProblemDetail }>(
       http.get(`/contests/${contestId}/problems/${encodeURIComponent(label)}`),
     ),
-  /** 比赛列表（域感知：domainId 过滤，`0` 为根域）。 */
+  /** 可选团队过滤；不传时列出站点比赛。 */
   list: (query: ContestListQuery = {}) =>
     unwrapResponse<ContestListResult>(http.get('/contests', { params: query })),
 
@@ -72,11 +74,27 @@ export const contestApi = {
     ),
   aclHistory: (id: string, page = 1) =>
     unwrapResponse<{ items: ContestACLRevision[]; total: number }>(
-      http.get(`/contests/${id}/acl/history`, { params: { page } }),
+      http.get(`/contests/${id}/history/acl`, { params: { page } }),
     ),
   aclHistoryDetail: (id: string, revision: string) =>
     unwrapResponse<ContestACLRevision>(
-      http.get(`/contests/${id}/acl/history/${revision}`),
+      http.get(`/contests/${id}/history/acl/${revision}`),
+    ),
+  configHistory: (id: string, page = 1) =>
+    unwrapResponse<ContestConfigHistoryPage>(
+      http.get(`/contests/${id}/history/config`, { params: { page } }),
+    ),
+  configHistoryDetail: (id: string, revision: string) =>
+    unwrapResponse<ContestConfigRevision>(
+      http.get(`/contests/${id}/history/config/${revision}`),
+    ),
+  restoreConfig: (
+    id: string,
+    revision: string,
+    payload: { expectedRevision: number; reason: string },
+  ) =>
+    unwrapResponse<ContestConfigRevision>(
+      http.post(`/contests/${id}/history/config/${revision}/restore`, payload),
     ),
   invitations: (id: string, page = 1) =>
     unwrapResponse<{ items: ContestInvitation[]; total: number }>(
@@ -110,11 +128,11 @@ export const contestApi = {
     ),
   invitation: (id: string) =>
     unwrapResponse<ContestInvitationPreview>(
-      http.get(`/contest-invitations/${encodeURIComponent(id)}`),
+      http.get(`/contests/invitations/${encodeURIComponent(id)}`),
     ),
   acceptInvitation: (id: string, password: string) =>
     unwrapResponse<{ contestId: string }>(
-      http.post(`/contest-invitations/${encodeURIComponent(id)}/accept`, {
+      http.post(`/contests/invitations/${encodeURIComponent(id)}/accept`, {
         password,
       }),
     ),
@@ -129,13 +147,11 @@ export const contestApi = {
     ),
 
   /**
-   * 赛制感知榜单（openapi：`GET /domains/{domainId}/contests/{contestId}/scoreboard`）。
+   * 赛制感知榜单（`GET /contests/{contestId}/scoreboard`）。
    * csp/noi 对普通参赛者赛中返回 403；具有比赛管理权限的调用者始终可见。
    */
-  scoreboard: (domainId: string, contestId: string) =>
-    unwrapResponse<Scoreboard>(
-      http.get(`/domains/${domainId}/contests/${contestId}/scoreboard`),
-    ),
+  scoreboard: (contestId: string) =>
+    unwrapResponse<Scoreboard>(http.get(`/contests/${contestId}/scoreboard`)),
 
   /**
    * 比赛提交（openapi：`POST /contests/{contestId}/submit`）。

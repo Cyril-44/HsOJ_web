@@ -14,7 +14,7 @@ import ProblemSubmitPage from '../pages/ProblemSubmitPage.vue'
 import ProblemSubmissionsPage from '../pages/ProblemSubmissionsPage.vue'
 import ProblemsPage from '../pages/ProblemsPage.vue'
 import ProblemIdePage from '../pages/ProblemIdePage.vue'
-import type { DomainKind } from '../shared/domain/types'
+import type { WorkspaceKind } from '../shared/domain/types'
 
 /**
  * 域感知路由工厂：同一份路由记录挂到不同域作用域的地址空间，页面组件
@@ -24,18 +24,18 @@ import type { DomainKind } from '../shared/domain/types'
  * - personal：`/personal/problems`、`/personal/blogs`…（个人域，
  *   按产品规则不注册讨论区）。
  *
- * - 页面不接收 domainId prop，统一从 `useDomain()` 解构当前上下文；
- * - `meta.domainKind` 标记作用域，供导航守卫与布局读取；
+ * - 页面不接收团队 ID prop，统一从 `useWorkspace()` 获取站点/团队上下文；
+ * - `meta.workspaceKind` 标记作用域，供导航守卫与布局读取；
  * - 比赛列表/详情页就绪后加入 SECTIONS 即可。
  */
-export function createDomainRoutes(
-  scope: DomainKind | 'personal',
+export function createWorkspaceRoutes(
+  scope: WorkspaceKind | 'personal',
 ): RouteRecordRaw[] {
-  const domainKind: DomainKind = scope === 'personal' ? 'global' : scope
+  const workspaceKind: WorkspaceKind = scope === 'personal' ? 'site' : scope
   const personalWorkspace = scope === 'personal'
 
   const sections: RouteRecordRaw[] = [
-    ...(scope === 'team' || scope === 'global'
+    ...(scope === 'team' || scope === 'site'
       ? [
           {
             path: 'problem-sets',
@@ -44,7 +44,7 @@ export function createDomainRoutes(
             meta: {
               title: 'problemSet.title',
               authRequired: true,
-              domainKind,
+              workspaceKind,
               personalWorkspace,
             },
           },
@@ -54,7 +54,7 @@ export function createDomainRoutes(
             meta: {
               title: 'problemSet.title',
               authRequired: true,
-              domainKind,
+              workspaceKind,
               personalWorkspace,
             },
           },
@@ -67,7 +67,7 @@ export function createDomainRoutes(
       meta: {
         title: 'problem.list',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -78,7 +78,7 @@ export function createDomainRoutes(
       meta: {
         title: 'personalProblem.new',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -88,7 +88,7 @@ export function createDomainRoutes(
       meta: {
         title: 'problem.detail',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -98,7 +98,7 @@ export function createDomainRoutes(
       meta: {
         title: 'personalProblem.edit',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -108,7 +108,7 @@ export function createDomainRoutes(
       meta: {
         title: 'problem.submitCode',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -118,7 +118,7 @@ export function createDomainRoutes(
       meta: {
         title: 'problem.submissions',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -129,7 +129,7 @@ export function createDomainRoutes(
       meta: {
         title: 'blog.title',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -139,7 +139,7 @@ export function createDomainRoutes(
       meta: {
         title: 'blog.newPost',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -149,7 +149,7 @@ export function createDomainRoutes(
       meta: {
         title: 'blog.title',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -160,7 +160,7 @@ export function createDomainRoutes(
       meta: {
         title: 'contest.list',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -170,7 +170,7 @@ export function createDomainRoutes(
       meta: {
         title: 'contest.create',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -180,7 +180,7 @@ export function createDomainRoutes(
       meta: {
         title: 'contest.edit',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -190,7 +190,7 @@ export function createDomainRoutes(
       meta: {
         title: 'problem.detail',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -200,7 +200,38 @@ export function createDomainRoutes(
       meta: {
         title: 'contest.inContestSubmit',
         authRequired: true,
-        domainKind,
+        workspaceKind,
+      },
+    },
+    {
+      path: 'contests/:contestId/scoreboard',
+      component: ContestDetailPage,
+      meta: {
+        title: 'contest.title',
+        authRequired: true,
+        workspaceKind,
+        personalWorkspace,
+        contestScoreboardOnly: true,
+      },
+    },
+    {
+      path: 'contests/invitations/:invitationId/accept',
+      component: () => import('../pages/ContestInvitationPage.vue'),
+      meta: {
+        title: 'contest.access.invitations',
+        authRequired: true,
+        workspaceKind,
+        personalWorkspace,
+      },
+    },
+    {
+      path: 'contests/invitations/:invitationId',
+      component: () => import('../pages/ContestInvitationPage.vue'),
+      meta: {
+        title: 'contest.access.invitations',
+        authRequired: true,
+        workspaceKind,
+        personalWorkspace,
       },
     },
     {
@@ -209,7 +240,7 @@ export function createDomainRoutes(
       meta: {
         title: 'contest.title',
         authRequired: true,
-        domainKind,
+        workspaceKind,
         personalWorkspace,
       },
     },
@@ -225,7 +256,7 @@ export function createDomainRoutes(
         meta: {
           title: 'discussion.title',
           authRequired: true,
-          domainKind,
+          workspaceKind,
           personalWorkspace,
         },
       },
@@ -235,7 +266,7 @@ export function createDomainRoutes(
         meta: {
           title: 'discussion.newThread',
           authRequired: true,
-          domainKind,
+          workspaceKind,
           personalWorkspace,
         },
       },
@@ -245,7 +276,7 @@ export function createDomainRoutes(
         meta: {
           title: 'discussion.title',
           authRequired: true,
-          domainKind,
+          workspaceKind,
           personalWorkspace,
         },
       },
@@ -258,17 +289,21 @@ export function createDomainRoutes(
 /** IDE has its own viewport workspace instead of the site/team navigation shell. */
 export function createIdeRoutes(): RouteRecordRaw[] {
   return [
-    { prefix: '', domainKind: 'global', personalWorkspace: false },
-    { prefix: '/personal', domainKind: 'global', personalWorkspace: true },
-    { prefix: '/team/:teamUuid', domainKind: 'team', personalWorkspace: false },
-  ].map(({ prefix, domainKind, personalWorkspace }) => ({
+    { prefix: '', workspaceKind: 'site', personalWorkspace: false },
+    { prefix: '/personal', workspaceKind: 'site', personalWorkspace: true },
+    {
+      prefix: '/team/:teamUuid',
+      workspaceKind: 'team',
+      personalWorkspace: false,
+    },
+  ].map(({ prefix, workspaceKind, personalWorkspace }) => ({
     path: `${prefix}/problems/:slug/ide`,
     component: ProblemIdePage,
     meta: {
       title: 'ide.title',
       authRequired: true,
       ideWorkspace: true,
-      domainKind,
+      workspaceKind,
       personalWorkspace,
     },
   }))

@@ -15,7 +15,6 @@ import {
 } from '../../shared/api/response'
 export { ApiResponseError as FileRequestError } from '../../shared/api/response'
 import { resolveRecaptchaPolicy } from '../../shared/domain/recaptcha-settings'
-import { recaptchaPolicy } from '../../shared/domain/recaptcha-policy'
 import { i18n } from '../../shared/i18n'
 import {
   createResourceUrl,
@@ -41,6 +40,7 @@ export {
   assertUploadSize,
 } from '../../shared/files/payload'
 import { assertUploadSize, assertFileContent } from '../../shared/files/payload'
+import { attachmentPath, attachmentCollectionPath, type AttachmentScope } from '../../shared/files/attachment-scope'
 
 function sessionToken() {
   const token = localStorage.getItem('oj.accessToken')
@@ -83,9 +83,8 @@ export async function fileRequest(
   options: {
     method?: string
     payload?: unknown
-    /** 缺省由集中验证码策略表按 path+method 推导；下载端点因类别不明
-     * 由调用方显式传入（assets 传 null 跳过，其余 file_download）。 */
-    action?: string | null
+    /** Explicit category exemption declared by the operation contract. */
+    captchaExempt?: boolean
     /** 外链导入等慢请求需要放宽超时（默认 30s）。 */
     timeoutMs?: number
     signal?: AbortSignal
@@ -121,30 +120,19 @@ export async function fileRequest(
         i18n.global.t('files.loginRequired'),
       )
   }
-  // null 表示调用方明确豁免（assets）；undefined 才按策略表推导。
-  const action =
-    options.action !== undefined
-      ? options.action
-      : recaptchaPolicy(path, options.method ?? 'GET')
   try {
     let authRetried = false
     let captchaRetried = false
     for (;;) {
-      if (options.action !== null) {
-        const selected = await resolveRecaptchaPolicy(
-          path,
-          options.method ?? 'GET',
-          action,
-          captchaRetried,
-        )
-        delete headers['X-Recaptcha-Token']
-        delete headers['X-Recaptcha-Proof']
-        if (selected)
-          Object.assign(
-            headers,
-            await recaptchaHeaders(selected, captchaRetried),
-          )
-      }
+      const selected = await resolveRecaptchaPolicy(
+        path,
+        options.method ?? 'GET',
+        { force: captchaRetried, exempt: options.captchaExempt },
+      )
+      delete headers['X-Recaptcha-Token']
+      delete headers['X-Recaptcha-Proof']
+      if (selected)
+        Object.assign(headers, await recaptchaHeaders(selected, captchaRetried))
       checkSession()
       const response = await fetch(`${apiBaseUrl}${path}`, {
         method: options.method ?? 'GET',
@@ -177,7 +165,7 @@ export async function fileRequest(
       // Only explicit CAPTCHA failures are retried, once, with the same JSON and idempotency key.
       if (
         !captchaRetried &&
-        action &&
+        selected &&
         ((response.status === 403 &&
           ['recaptcha_failed', 'recaptcha_required'].includes(code)) ||
           (response.status === 503 && code === 'recaptcha_unavailable'))
@@ -205,8 +193,8 @@ export async function multipartJson<T>(
   path: string,
   form: FormData,
   onProgress: (percent: number) => void = () => undefined,
-  action: string | null = recaptchaPolicy(path, 'POST'),
   options: {
+    captchaExempt?: boolean
     headers?: Record<string, string>
     onRevision?: (revision: number, baseRevision?: number) => void
     onProgressDetails?: (loaded: number, total?: number) => void
@@ -230,10 +218,10 @@ export async function multipartJson<T>(
   let captchaRetried = false
   for (;;) {
     options.signal?.throwIfAborted()
-    const selected =
-      action === null
-        ? null
-        : await resolveRecaptchaPolicy(path, 'POST', action, captchaRetried)
+    const selected = await resolveRecaptchaPolicy(path, 'POST', {
+      force: captchaRetried,
+      exempt: options.captchaExempt,
+    })
     const captcha = selected
       ? await recaptchaHeaders(selected, captchaRetried)
       : {}
@@ -311,7 +299,7 @@ export async function multipartJson<T>(
     }
     // Never replay an ambiguous network/storage failure; some files may be stored.
     if (
-      action &&
+      selected &&
       !captchaRetried &&
       ((result.status === 403 &&
         ['recaptcha_required', 'recaptcha_failed'].includes(code ?? '')) ||
@@ -329,7 +317,10 @@ function idPath(id: string) {
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
   )
     throw new Error(i18n.global.t('files.invalidId'))
-  return `/files/${id}`
+  return `/personal/files/${id}`
+}
+function assetPath(id: string) {
+  return `${idPath(id)}/raw`
 }
 export type DownloadEntry = { name: string } & (
   | { fileId: string; text?: never; directory?: never }
@@ -337,20 +328,46 @@ export type DownloadEntry = { name: string } & (
   | { directory: true; fileId?: never; text?: never }
 )
 export const fileApi = {
+  async uploadAttachment(scope: AttachmentScope, file: File, onProgress: (percent: number) => void = () => undefined) {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    const result = await multipartJson<{ file: Pick<StoredFile, 'id' | 'contentType'> & { name?: string }; fileId: string; reference: string }>(
+      attachmentCollectionPath(scope), form, onProgress,
+    )
+    return result
+  },
+  async importAttachment(scope: AttachmentScope, payload: { url: string; name?: string; contentType?: string }, signal?: AbortSignal) {
+    if (!isValidImportUrl(payload.url))
+      throw new FileRequestError(400, 'import_invalid_url', i18n.global.t('fileImport.invalidUrl'))
+    return fileJson<{ file: Pick<StoredFile, 'id' | 'contentType'> & { name?: string }; fileId: string; reference: string }>(attachmentCollectionPath(scope), {
+      method: 'POST', payload, timeoutMs: UPLOAD_TIMEOUT_MS, signal,
+    })
+  },
+  attachmentBlob(id: string, scope: AttachmentScope) {
+    const token = sessionToken()
+    const generation = resourceGeneration.value
+    return fileRequest(attachmentPath(id, scope)).then(async (response) => {
+      const blob = await response.blob()
+      if (
+        generation !== resourceGeneration.value ||
+        !sameAuthSession(token, localStorage.getItem('oj.accessToken'))
+      )
+        throw new Error(i18n.global.t('files.loginRequired'))
+      return blob
+    })
+  },
   async importDomains(): Promise<string[]> {
     const response = await fileJson<{ domains?: unknown }>(
-      '/files/import/domains',
-      { action: null },
+      '/personal/files/import/domains',
     )
     return Array.isArray(response.domains)
       ? response.domains.filter((domain): domain is string => typeof domain === 'string')
       : []
   },
   async batch(entries: DownloadEntry[]): Promise<Blob> {
-    const response = await fileRequest('/files/download-batch', {
+    const response = await fileRequest('/personal/files/download-batch', {
       method: 'POST',
       payload: { entries },
-      action: 'file_download',
       timeoutMs: 120_000,
     })
     return response.blob()
@@ -360,15 +377,14 @@ export const fileApi = {
     if (payload.category === 'testdata' && !payload.problemSlug.trim())
       throw new Error(i18n.global.t('files.problemRequired'))
     // assets 上传后端免验证码：与后端豁免对齐，省一次 v3 execute。
-    return fileJson<StoredFile>('/files', {
+    return fileJson<StoredFile>('/personal/files', {
       method: 'POST',
       payload,
-      action: payload.category === 'assets' ? null : undefined,
       timeoutMs: UPLOAD_TIMEOUT_MS,
     })
   },
   /**
-   * 流式直传（POST /files/upload multipart）：同源请求没有 CORS 问题，
+   * 流式直传（POST /personal/files/upload multipart）：同源请求没有 CORS 问题，
    * 突破 JSON base64 的 2 MiB 上限（服务端 200 MiB）。带真实上传进度；
    * 幂等缓存不适用于大 body，不发送 Idempotency-Key。
    */
@@ -399,10 +415,10 @@ export const fileApi = {
     if (payload.contentType) form.append('contentType', payload.contentType)
     form.append('file', payload.file, payload.file.name)
     return multipartJson<StoredFile>(
-      '/files/upload',
+      '/personal/files/upload',
       form,
       onProgress,
-      payload.category === 'assets' ? null : 'file_write',
+      { captchaExempt: payload.category === 'assets' },
     )
   },
   /**
@@ -416,24 +432,23 @@ export const fileApi = {
         'import_invalid_url',
         i18n.global.t('fileImport.invalidUrl'),
       )
-    return fileJson<StoredFile>('/files/import', {
+    return fileJson<StoredFile>('/personal/files/import', {
       method: 'POST',
       payload,
-      action: payload.category === 'assets' ? null : undefined,
+      captchaExempt: payload.category === 'assets',
       timeoutMs: UPLOAD_TIMEOUT_MS,
       signal,
     })
   },
   pointer: (id: string) =>
-    fileJson<FileDownload>(`${idPath(id)}/download-url`, {
-      action: null,
-    }),
+    fileJson<FileDownload>(`${idPath(id)}/download-url`),
   async blob(id: string, category?: FileCategory) {
     const token = sessionToken()
     const generation = resourceGeneration.value
-    const response = await fileRequest(`${idPath(id)}/raw`, {
-      action: category === 'assets' ? null : 'file_download',
-    })
+    const response = await fileRequest(
+      category === 'assets' ? assetPath(id) : `${idPath(id)}/raw`,
+      { captchaExempt: category === 'assets' },
+    )
     const blob = await response.blob()
     if (
       generation !== resourceGeneration.value ||

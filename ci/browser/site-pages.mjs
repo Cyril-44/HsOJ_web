@@ -16,7 +16,7 @@ try {
     if (path.startsWith('/auth/')) {
       return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unauthorized' } }) })
     }
-    const match = path.match(/^\/site-pages\/(about|terms-of-service|privacy-policy|disclaimer)$/)
+    const match = path.match(/^\/site-pages\/([a-z-]+)$/)
     if (!match) return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'not_found' } }) })
     const locale = url.searchParams.get('locale')
     return route.fulfill({
@@ -53,8 +53,8 @@ try {
   await page.getByText('Served as Markdown.').waitFor()
   assert(page.url().endsWith('/about'))
   assert(calls.some(call => call.path === '/site-pages/about' && call.locale === 'en-US'))
-  assert(calls.some(call => call.path.startsWith('/site-pages/')))
-  assert(!calls.some(call => call.path.startsWith('/posts/')))
+  assert(calls.some(call => call.path === '/site-pages/about'))
+  assert(!calls.some(call => call.path.startsWith('/blogs/')))
   for (const call of calls.filter(call => call.path.startsWith('/site-pages/'))) {
     assert.equal(call.headers.authorization, undefined, 'public page request must not send authorization')
     assert.equal(call.headers['x-recaptcha-token'], undefined, 'public page request must not send CAPTCHA token')

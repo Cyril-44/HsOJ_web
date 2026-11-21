@@ -13,6 +13,8 @@ const actor = {
   role: 'user',
   isActive: true,
   preferredLocale: 'zh-CN',
+  siteAllowPermissions: [],
+  siteDenyPermissions: [],
 }
 const bank = {
   id: id(2),
@@ -85,7 +87,7 @@ const discussion = {
 const contestId = id(7)
 const contest = {
   id: contestId,
-  domainId: '0',
+  teamId: '00000000-0000-0000-0000-000000000000',
   name: 'Search fixture',
   startsAt: now,
   endsAt: '2026-11-01T12:00:00Z',
@@ -155,7 +157,7 @@ const token = `header.${Buffer.from(JSON.stringify({ sub: actor.id, exp: 1999999
 const pageSizes = {
   '/problems': 50,
   '/users': 50,
-  '/posts': 20,
+  '/blogs': 20,
   '/discussions': 25,
   '/contests': 50,
   '/teams': 30,
@@ -188,30 +190,17 @@ try {
     if (path === '/auth/me') data = actor
     else if (path === '/auth/refresh')
       data = { user: actor, accessToken: token }
-    else if (path === '/security/recaptcha-policy')
+    else if (path === '/auth/recaptcha-policy')
       data = {
         deploymentEnabled: false,
         groups: [],
         revision: { revisionNo: 1, enabled: {} },
         catalog: [],
       }
-    else if (path === '/domains/0')
-      data = { id: '0', name: 'HsOJ', kind: 'root' }
-    else if (path === '/domains/0/me')
-      data = {
-        domainId: '0',
-        userId: actor.id,
-        isMember: true,
-        role: 'member',
-        allowPermissions: [],
-        denyPermissions: [],
-        globalAllowPermissions: [],
-        globalDenyPermissions: [],
-      }
-    else if (path === '/problem-banks') data = { items: [bank] }
+    else if (path === '/problems/catalog/banks') data = { items: [bank] }
     else if (path === '/problems') data = paged([problem])
     else if (path === '/users') data = paged([user])
-    else if (path === '/posts') data = paged([post])
+    else if (path === '/blogs') data = paged([post])
     else if (path === '/discussions') data = paged([discussion])
     else if (path === '/contests') data = paged([contest])
     else if (path === '/teams') data = paged([team])
@@ -411,8 +400,8 @@ try {
   })
   await assertMobileFit()
 
-  panel = await open('/blogs', '/posts', '.blog-row')
-  const visibilityRequest = waitForQuery('/posts', { visibility: 'private' })
+  panel = await open('/blogs', '/blogs', '.blog-row')
+  const visibilityRequest = waitForQuery('/blogs', { visibility: 'private' })
   await panel.locator('.search-panel__above select').selectOption('private')
   await visibilityRequest
   await assertGeometry(panel, { checkAboveControl: true })
@@ -420,9 +409,9 @@ try {
     path: '/tmp/hsoj-search-panels-blogs.png',
     fullPage: true,
   })
-  await goToSecondPage('/posts')
+  await goToSecondPage('/blogs')
   await submitSearch({
-    path: '/posts',
+    path: '/blogs',
     panel,
     mainValue: 'blog-query',
     dates: { from: '2026-11-01', through: '2026-11-03' },
@@ -435,14 +424,14 @@ try {
     },
   })
   const blogDateInputs = panel.locator('.additional-filters input[type="date"]')
-  const blogReadsBeforeInvalid = reads.filter((item) => item.path === '/posts').length
+  const blogReadsBeforeInvalid = reads.filter((item) => item.path === '/blogs').length
   await blogDateInputs.nth(0).fill('2026-11-05')
   await blogDateInputs.nth(1).fill('2026-11-04')
   await panel.locator('.search-row button[type="submit"]').click()
   await page.getByRole('alert').getByText('开始日期不能晚于结束日期。').waitFor()
   await page.waitForTimeout(350)
   assert.equal(
-    reads.filter((item) => item.path === '/posts').length,
+    reads.filter((item) => item.path === '/blogs').length,
     blogReadsBeforeInvalid,
     'invalid blog date range does not issue a request',
   )

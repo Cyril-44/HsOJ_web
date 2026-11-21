@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useDomain } from '../domain/useDomain'
+import { useWorkspace } from '../domain/useWorkspace'
 import { permissionCodeLabelKey } from '../domain/role-catalog'
 import type { PermissionCode, PermissionVerdict } from '../domain/types'
 
@@ -23,7 +23,7 @@ const props = withDefaults(
   { mode: 'all' },
 )
 
-const { can, verdict } = useDomain()
+const { can, verdict } = useWorkspace()
 
 const codes = computed<PermissionCode[]>(() =>
   Array.isArray(props.permission) ? props.permission : [props.permission],

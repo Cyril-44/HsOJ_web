@@ -23,23 +23,25 @@ try {
     reads.push({ path, catalogDone })
     const fail = message => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'database_error', message } }) })
     let data = { items: [] }
-    if (path === '/auth/me') data = user
+    if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    else if (path === '/auth/me') data = user
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
-    else if (path === '/problem-banks') { await gate; data = { items: [bank] } }
-    else if (path === '/problem-types') {
+    else if (path === '/problems/catalog/banks') { await gate; data = { items: [bank] } }
+    else if (path === '/problems/catalog/types') {
       await gate
       if (phase === 'editor' && failTypes) return fail('Fixture types unavailable')
       data = { items: [{ code: 'traditional', displayName: 'Traditional', isEnabled: true }] }
-    } else if (path === '/languages') { await gate; data = { items: [{ language: 'cpp', version: '17' }] } }
+    } else if (path === '/problems/catalog/languages') { await gate; data = { items: [{ language: 'cpp', version: '17' }] } }
     else if (path === '/problems') data = { items: [{ ...snapshot, currentRevision: { ...revision, branches: [{ branch: 'Default', title: 'Directory title' }] } }], total: 1, page: 1, pageSize: 50 }
     else if (path === '/problems/read-fixture/editor' && request.method() === 'GET') {
       if (failSnapshot) return fail('Fixture snapshot unavailable')
       data = snapshot
     } else if (path === '/problems/read-fixture') data = { ...snapshot, revisions: [], grants: [] }
-    else if (path === '/problems/read-fixture/history') {
+    else if (path === '/problems/read-fixture/history/statement') {
       if (failHistory) return fail('Fixture history unavailable')
-      data = { items: [revision, { ...revision, id: id(8), revisionNo: 1, branches: [{ branch: 'Default', title: 'Earlier title', statementMode: 'markdown', statement: 'Earlier content' }] }], total: 2, page: 1, pageSize: 20 }
-    } else if (path.startsWith('/problems/read-fixture/history/')) data = { revision: path.endsWith(id(8)) ? { ...revision, id: id(8), branches: [{ branch: 'Default', title: 'Earlier title', statementMode: 'markdown', statement: 'Earlier content' }] } : revision, tags: [], languages: [] }
+      data = { items: [{ id: revision.id, section: 'statement', version: revision.revisionNo, sourceRevisionId: revision.id, createdBy: user.id, reason: 'Current statement', createdAt: new Date().toISOString(), data: {} }, { id: id(8), section: 'statement', version: 1, sourceRevisionId: id(8), createdBy: user.id, reason: 'Earlier statement', createdAt: new Date().toISOString(), data: {} }], total: 2, page: 1, pageSize: 20 }
+    } else if (path === `/problems/read-fixture/history/statement/${id(8)}`) data = { id: id(8), section: 'statement', version: 1, sourceRevisionId: id(8), createdBy: user.id, reason: 'Earlier statement', createdAt: new Date().toISOString(), data: { branches: [{ branch: 'Default', title: 'Earlier title', statementMode: 'markdown', statement: 'Earlier content' }] } }
+    else if (path === `/problems/read-fixture/history/statement/${revision.id}`) data = { id: revision.id, section: 'statement', version: revision.revisionNo, sourceRevisionId: revision.id, createdBy: user.id, reason: 'Current statement', createdAt: new Date().toISOString(), data: { branches: revision.branches } }
     else if (path.endsWith('/editor') && request.method() === 'PATCH') data = { version: 3, revisionId: id(10), publishedRevisionId: id(3), updatedAt: new Date().toISOString() }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
   })
@@ -49,7 +51,7 @@ try {
   await page.goto(`${base}/problems?banks=${bank.id}`)
   await page.getByText('Directory title', { exact: true }).waitFor()
   assert.equal(reads.find(item => item.path === '/problems').catalogDone, false)
-  const catalogResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/problem-banks')
+  const catalogResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/problems/catalog/banks')
   catalogDone = true; releaseCatalog()
   await (await catalogResponse).finished()
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -85,9 +87,7 @@ try {
   await page.locator('.history-list > button').nth(1).click()
   await page.locator('.history-preview').getByText('Earlier content', { exact: true }).waitFor()
   const drawer = page.locator('.revision-drawer')
-  const closeDrawer = drawer.locator(
-    '.history-actions > button[aria-label="关闭"]',
-  )
+  const closeDrawer = drawer.locator('.history-header button[aria-label="关闭"]')
   assert.equal(await closeDrawer.count(), 1, 'history drawer close control is unique')
   await closeDrawer.click()
   await drawer.waitFor({ state: 'hidden' })

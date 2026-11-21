@@ -10,12 +10,16 @@ const owner = {
   displayName: 'Paste Owner',
   role: 'user',
   isActive: true,
+  siteAllowPermissions: [],
+  siteDenyPermissions: [],
 }
 const viewer = {
   id: id(2),
   displayName: 'Paste Viewer',
   role: 'user',
   isActive: true,
+  siteAllowPermissions: [],
+  siteDenyPermissions: [],
 }
 const pasteId = id(30)
 const now = '2026-11-06T10:00:00Z'
@@ -98,22 +102,12 @@ async function fixture(context, user) {
     })
     let data = { items: [], total: 0, page: 1, pageSize: 20 }
     if (path === '/auth/me') data = actor
-    else if (path === '/security/recaptcha-policy')
+    else if (path === '/auth/recaptcha-policy')
       data = {
         deploymentEnabled: false,
         groups: [],
         revision: { revisionNo: 1, enabled: {} },
         catalog: [],
-      }
-    else if (path === '/domains/0')
-      data = { id: '0', kind: 'global', name: 'HsOJ' }
-    else if (path === '/domains/0/me')
-      data = {
-        domainId: '0',
-        isMember: true,
-        role: 'member',
-        allowPermissions: [],
-        denyPermissions: [],
       }
     else if (path === `/pastes/${pasteId}` && method === 'GET') {
       if (holdInitial) {

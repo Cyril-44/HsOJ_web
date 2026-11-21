@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { getApiErrorMessage } from '../shared/api/http'
-import { useDomain } from '../shared/domain/useDomain'
+import { useWorkspace } from '../shared/domain/useWorkspace'
 import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import { discussionApi } from '../features/discussion/api'
 import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
@@ -15,7 +15,7 @@ import { parseProblemSlugQuery } from '../features/discussion/problem-query'
 const router = useRouter()
 const route = useRoute()
 const { t: i18nT } = useI18n()
-const { apiDomainId, domainPath } = useDomain()
+const { teamId, workspacePath } = useWorkspace()
 const { locale } = useLocale()
 const isCreating = ref(false)
 const createError = useNotificationMessage('error')
@@ -31,34 +31,42 @@ function escapeMarkdown(value: string) {
 function markdownLink(title: string, url: string) {
   return `[${escapeMarkdown(title)}](${url.replace(/[()\\]/g, '\\$&')})`
 }
-watch([problemSlug, locale], async ([slug]) => {
-  const request = ++problemRequest
-  if (newTitle.value === prefilledTitle) newTitle.value = slug ? `【${slug}】 ` : ''
-  if (newBody.value === prefilledBody) newBody.value = ''
-  prefilledTitle = slug ? `【${slug}】 ` : ''
-  if (newTitle.value === '' || newTitle.value === prefilledTitle) newTitle.value = prefilledTitle
-  if (!slug) return
-  const url = domainPath(`/problems/${encodeURIComponent(slug)}`)
-  const slugCitation = `\n\n---\n\n${i18nT('discussion.problemReference')}：${markdownLink(slug, url)}\n`
-  if (newBody.value === '' || newBody.value === prefilledBody) {
-    newBody.value = slugCitation
-    prefilledBody = slugCitation
-  }
-  let title = slug
-  try {
-    const detail = await problemApi.detail(slug)
+watch(
+  [problemSlug, locale],
+  async ([slug]) => {
+    const request = ++problemRequest
+    if (newTitle.value === prefilledTitle)
+      newTitle.value = slug ? `【${slug}】 ` : ''
+    if (newBody.value === prefilledBody) newBody.value = ''
+    prefilledTitle = slug ? `【${slug}】 ` : ''
+    if (newTitle.value === '' || newTitle.value === prefilledTitle)
+      newTitle.value = prefilledTitle
+    if (!slug) return
+    const url = workspacePath(`/problems/${encodeURIComponent(slug)}`)
+    const slugCitation = `\n\n---\n\n${i18nT('discussion.problemReference')}：${markdownLink(slug, url)}\n`
+    if (newBody.value === '' || newBody.value === prefilledBody) {
+      newBody.value = slugCitation
+      prefilledBody = slugCitation
+    }
+    let title = slug
+    try {
+      const detail = await problemApi.detail(slug)
+      if (request !== problemRequest || slug !== problemSlug.value) return
+      title =
+        selectContent(detail.currentRevision.branches, locale.value)?.title ||
+        slug
+    } catch {
+      // A readable slug still provides a useful reference when access is unavailable.
+    }
     if (request !== problemRequest || slug !== problemSlug.value) return
-    title = selectContent(detail.currentRevision.branches, locale.value)?.title || slug
-  } catch {
-    // A readable slug still provides a useful reference when access is unavailable.
-  }
-  if (request !== problemRequest || slug !== problemSlug.value) return
-  const titledCitation = `\n\n---\n\n${i18nT('discussion.problemReference')}：${markdownLink(title, url)}\n`
-  if (newBody.value === slugCitation) {
-    newBody.value = titledCitation
-    prefilledBody = titledCitation
-  }
-}, { immediate: true })
+    const titledCitation = `\n\n---\n\n${i18nT('discussion.problemReference')}：${markdownLink(title, url)}\n`
+    if (newBody.value === slugCitation) {
+      newBody.value = titledCitation
+      prefilledBody = titledCitation
+    }
+  },
+  { immediate: true },
+)
 async function createThread() {
   if (!newTitle.value.trim() || !newBody.value.trim()) {
     createError.value = i18nT('discussion.formRequired')
@@ -68,11 +76,11 @@ async function createThread() {
   createError.value = ''
   try {
     const result = await discussionApi.create({
-      domainId: apiDomainId.value,
+      teamId: teamId.value,
       title: newTitle.value.trim(),
       body: newBody.value,
     })
-    await router.push(domainPath(`/discussions/${result.discussion.id}`))
+    await router.push(workspacePath(`/discussions/${result.discussion.id}`))
   } catch (error: unknown) {
     createError.value = getApiErrorMessage(error)
   } finally {
@@ -84,9 +92,12 @@ async function createThread() {
   <section class="page">
     <div class="content-actionbar">
       <span class="content-tabs"
-        ><RouterLink :to="{ path: domainPath('/discussions'), query: problemSlug ? { problem: problemSlug } : {} }">{{
-          $t('discussion.title')
-        }}</RouterLink
+        ><RouterLink
+          :to="{
+            path: workspacePath('/discussions'),
+            query: problemSlug ? { problem: problemSlug } : {},
+          }"
+          >{{ $t('discussion.title') }}</RouterLink
         ><span aria-hidden="true">/</span
         ><strong>{{ $t('discussion.newThread') }}</strong></span
       >

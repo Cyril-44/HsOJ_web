@@ -230,10 +230,11 @@ try {
           : 'event: stream.open\ndata: {}\n\n',
       })
     }
+    if (path === '/auth/recaptcha-policy') return envelope(route, { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] })
     if (path === '/auth/me') return envelope(route, user)
     if (path === '/auth/refresh')
       return envelope(route, { user, accessToken: token })
-    if (path === '/drives/me' && method === 'GET')
+    if (path === '/personal/drive' && method === 'GET')
       return envelope(route, {
         id: id(9),
         ownerId: user.id,
@@ -241,7 +242,7 @@ try {
         createdAt: now(),
         revision,
       })
-    if (path === '/drives/me/entries' && method === 'GET') {
+    if (path === '/personal/drive/entries' && method === 'GET') {
       const directory = url.searchParams.get('path') ?? ''
       const query = (url.searchParams.get('q') ?? '').toLowerCase()
       const page = Number(url.searchParams.get('page') ?? 1)
@@ -258,7 +259,7 @@ try {
         pageSize,
       })
     }
-    if (path === '/drives/me/entries' && method === 'POST') {
+    if (path === '/personal/drive/entries' && method === 'POST') {
       const contentType = request.headers()['content-type'] ?? ''
       if (uploadConflictMode) {
         const mode = uploadConflictMode
@@ -346,7 +347,7 @@ try {
       addHistory('upload', before, cloneEntries(), 'Upload fixture')
       return envelope(route, { items: imported, revision })
     }
-    if (path.startsWith('/drives/me/uploads/') && path.endsWith('/resolve') && method === 'POST') {
+    if (path.startsWith('/personal/drive/uploads/') && path.endsWith('/resolve') && method === 'POST') {
       const payload = request.postDataJSON()
       uploadResolutions.push({ operationId: path.split('/').at(-2), payload })
       const imported = payload.choices
@@ -359,7 +360,7 @@ try {
       revision += 1
       return envelope(route, { ...(imported.length ? { items: imported } : {}), revision }, 201)
     }
-    if (path === '/drives/me/operations' && method === 'POST') {
+    if (path === '/personal/drive/operations' && method === 'POST') {
       const payload = request.postDataJSON()
       operations.push(payload)
       if (failNextOperation) {
@@ -377,7 +378,7 @@ try {
       }
       return envelope(route, applyOperation(payload))
     }
-    if (path === '/files/download-batch' && method === 'POST') {
+    if (path === '/personal/files/download-batch' && method === 'POST') {
       const payload = request.postDataJSON()
       downloads.push(payload)
       return route.fulfill({
@@ -389,7 +390,7 @@ try {
         body: Buffer.from('fixture zip'),
       })
     }
-    if (path === '/drives/me/history' && method === 'GET') {
+    if (path === '/personal/drive/history' && method === 'GET') {
       const page = Number(url.searchParams.get('page') ?? 1)
       const pageSize = Number(url.searchParams.get('pageSize') ?? 20)
       return envelope(route, {
@@ -399,7 +400,7 @@ try {
         pageSize,
       })
     }
-    const historyMatch = path.match(/^\/drives\/me\/history\/([^/]+)$/)
+    const historyMatch = path.match(/^\/personal\/drive\/history\/([^/]+)$/)
     if (historyMatch && method === 'GET') {
       const operationId = decodeURIComponent(historyMatch[1])
       const source = url.searchParams.get('source') ?? 'after'
@@ -418,7 +419,7 @@ try {
         pageSize,
       })
     }
-    const historyChangesMatch = path.match(/^\/drives\/me\/history\/([^/]+)\/changes$/)
+    const historyChangesMatch = path.match(/^\/personal\/drive\/history\/([^/]+)\/changes$/)
     if (historyChangesMatch && method === 'GET') {
       const operationId = decodeURIComponent(historyChangesMatch[1])
       const page = Number(url.searchParams.get('page') ?? 1)
@@ -431,7 +432,7 @@ try {
         pageSize,
       })
     }
-    const restoreMatch = path.match(/^\/drives\/me\/history\/([^/]+)\/restore$/)
+    const restoreMatch = path.match(/^\/personal\/drive\/history\/([^/]+)\/restore$/)
     if (restoreMatch && method === 'POST') {
       const payload = request.postDataJSON()
       restoreRequests.push({ id: decodeURIComponent(restoreMatch[1]), payload })
@@ -448,7 +449,7 @@ try {
       addHistory('restore', before, cloneEntries(), payload.reason)
       return envelope(route, { revision })
     }
-    if (path === '/drives/me/shares' && method === 'GET') {
+    if (path === '/personal/drive/shares' && method === 'GET') {
       const page = Number(url.searchParams.get('page') ?? 1)
       const pageSize = Number(url.searchParams.get('pageSize') ?? 30)
       return envelope(route, {
@@ -458,7 +459,7 @@ try {
         pageSize,
       })
     }
-    if (path === '/drives/me/shares' && method === 'POST') {
+    if (path === '/personal/drive/shares' && method === 'POST') {
       const payload = request.postDataJSON()
       shareCreates.push({ payload, headers: request.headers() })
       const selected = payload.entryIds
@@ -482,7 +483,7 @@ try {
       shares.unshift(item)
       return envelope(route, item)
     }
-    const revokeMatch = path.match(/^\/drives\/me\/shares\/([^/]+)$/)
+    const revokeMatch = path.match(/^\/personal\/drive\/shares\/([^/]+)$/)
     if (revokeMatch && method === 'PATCH') {
       const payload = request.postDataJSON()
       const share = shares.find(
@@ -491,7 +492,7 @@ try {
       if (share) share.revoked = payload.revoked
       return envelope(route, { id: share?.id, revoked: share?.revoked })
     }
-    const publicMatch = path.match(/^\/file-shares\/([^/]+)$/)
+    const publicMatch = path.match(/^\/personal\/shares\/([^/]+)$/)
     if (publicMatch && method === 'GET') {
       publicRequests.push({
         method,
@@ -507,7 +508,7 @@ try {
         fileCount: 1,
       })
     }
-    const publicDownloadMatch = path.match(/^\/file-shares\/([^/]+)\/download$/)
+    const publicDownloadMatch = path.match(/^\/personal\/shares\/([^/]+)\/download$/)
     if (publicDownloadMatch && method === 'POST') {
       const payload = request.postDataJSON()
       publicRequests.push({
@@ -562,7 +563,7 @@ try {
       const responseUrl = new URL(response.url())
       return (
         response.request().method() === 'GET' &&
-        responseUrl.pathname.endsWith('/drives/me/entries')
+        responseUrl.pathname.endsWith('/personal/drive/entries')
       )
     })
   await row('alpha.txt').waitFor()
@@ -809,7 +810,7 @@ try {
     await popover.locator('input[maxlength="255"]').fill(filename)
     await popover.locator('textarea').fill('conflict fixture')
     const requestCount = writes.length
-    const response = waitForApi('/drives/me/entries', 'POST')
+    const response = waitForApi('/personal/drive/entries', 'POST')
     await popover.getByRole('button', { name: '提交', exact: true }).click()
     const conflictResponse = await response
     assert.deepEqual((await conflictResponse.json()).error?.code, 'drive_upload_conflict')
@@ -866,7 +867,7 @@ try {
   )
   const directPostIndex = apiTrace.findIndex(
     (item) =>
-      item.path === '/drives/me/entries' &&
+      item.path === '/personal/drive/entries' &&
       item.method === 'POST' &&
       item.query.startsWith('uploadId='),
   )
@@ -882,7 +883,7 @@ try {
   )
   const linkPostIndex = apiTrace.findIndex(
     (item) =>
-      item.path === '/drives/me/entries' &&
+      item.path === '/personal/drive/entries' &&
       item.method === 'POST' &&
       item.query.startsWith('uploadId='),
   )
@@ -917,7 +918,7 @@ try {
     { name: 'batch-two.txt', mimeType: 'text/plain', buffer: Buffer.from('two') },
   ])
   const batchRequestCount = writes.length
-  const batchConflictResponse = waitForApi('/drives/me/entries', 'POST')
+  const batchConflictResponse = waitForApi('/personal/drive/entries', 'POST')
   await popover.getByRole('button', { name: '提交', exact: true }).click()
   await batchConflictResponse
   assert.equal(writes.length, batchRequestCount + 1)
@@ -943,7 +944,7 @@ try {
     .click()
   let shareDialog = page.locator('.drive-share-dialog[open]')
   await shareDialog.locator('input[type=password]').fill('secret123')
-  let shareResponse = waitForApi('/drives/me/shares', 'POST')
+  let shareResponse = waitForApi('/personal/drive/shares', 'POST')
   await shareDialog
     .getByRole('button', { name: '创建分享链接', exact: true })
     .click()
@@ -1295,7 +1296,7 @@ try {
     .getByRole('menuitem', { name: '管理分享链接', exact: true })
     .click()
   shareDialog = page.locator('.drive-share-dialog[open]')
-  shareResponse = waitForApi('/drives/me/shares', 'POST')
+  shareResponse = waitForApi('/personal/drive/shares', 'POST')
   await shareDialog
     .getByRole('button', { name: '创建分享链接', exact: true })
     .click()

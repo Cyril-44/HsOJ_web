@@ -1,7 +1,7 @@
-import type { DomainKind, DomainRole, PermissionCode } from './types'
+import type { PermissionRole, PermissionCode, WorkspaceKind } from './types'
 
 /** 角色等级数值，仅用于比较（高等级管理低等级）。 */
-export const ROLE_LEVEL: Record<DomainRole, number> = {
+export const ROLE_LEVEL: Record<PermissionRole, number> = {
   guest: 0,
   member: 10,
   admin: 20,
@@ -9,7 +9,7 @@ export const ROLE_LEVEL: Record<DomainRole, number> = {
   owner: 40,
 }
 
-export const DOMAIN_ROLES: readonly DomainRole[] = [
+export const PERMISSION_ROLES: readonly PermissionRole[] = [
   'owner',
   'super_admin',
   'admin',
@@ -17,7 +17,7 @@ export const DOMAIN_ROLES: readonly DomainRole[] = [
   'guest',
 ]
 
-export function roleLevel(role: DomainRole): number {
+export function roleLevel(role: PermissionRole): number {
   return ROLE_LEVEL[role]
 }
 
@@ -25,11 +25,11 @@ export function roleLevel(role: DomainRole): number {
  * 各域种类允许创建的对象（产品规则）：题目、比赛、讨论、博客在根域与
  * 团队域均可创建；个人域不允许讨论。
  */
-export const DOMAIN_CREATABLE_OBJECTS: Record<
-  DomainKind,
+export const WORKSPACE_CREATABLE_OBJECTS: Record<
+  WorkspaceKind,
   readonly PermissionCode[]
 > = {
-  global: [
+  site: [
     'problem.create',
     'contest.create',
     'discussion.create',
@@ -44,31 +44,27 @@ export const DOMAIN_CREATABLE_OBJECTS: Record<
 }
 
 /** 域种类 + 权限位是否允许创建该对象（讨论在个人域一律禁止）。 */
-export function canCreateInDomainKind(
-  kind: DomainKind,
+export function canCreateInWorkspace(
+  kind: WorkspaceKind,
   code: PermissionCode,
 ): boolean {
-  return DOMAIN_CREATABLE_OBJECTS[kind].includes(code)
-}
-
-export function domainKindLabelKey(kind: DomainKind): string {
-  return `domain.${kind}`
+  return WORKSPACE_CREATABLE_OBJECTS[kind].includes(code)
 }
 
 /** 当前用户是否可以管理目标角色（严格高于目标才可管理）。 */
-export function outranks(actor: DomainRole, target: DomainRole): boolean {
+export function outranks(actor: PermissionRole, target: PermissionRole): boolean {
   return ROLE_LEVEL[actor] > ROLE_LEVEL[target]
 }
 
 /** 可管理域内成员权限的最低角色（与后端 batch-permissions 的 rank 校验对齐）。 */
-export const MIN_ROLE_FOR_PERMISSION_MANAGEMENT: DomainRole = 'admin'
+export const MIN_ROLE_FOR_PERMISSION_MANAGEMENT: PermissionRole = 'admin'
 
 /**
  * 角色默认权限基线（继承来源）。目录与后端 iam.permissions 一致；
  * 未列出的权限一律拒绝。管理员后台的「重置为默认权限」即回到此基线。
  */
 export const ROLE_DEFAULT_PERMISSIONS: Record<
-  DomainRole,
+  PermissionRole,
   readonly PermissionCode[]
 > = {
   owner: [
@@ -84,7 +80,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<
     'blog.moderate',
     'submission.create',
     'team.join',
-    'domain.manage',
+    'team.manage',
   ],
   super_admin: [
     'problem.create',
@@ -99,7 +95,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<
     'blog.moderate',
     'submission.create',
     'team.join',
-    'domain.manage',
+    'team.manage',
   ],
   admin: [
     'problem.create',
@@ -126,13 +122,6 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<
     'team.join',
   ],
   guest: [],
-}
-
-/** 站点账号角色 → 全局域内的域角色。 */
-export function siteRoleToDomainRole(role: string): DomainRole {
-  if (role === 'admin') return 'super_admin'
-  if (role === 'moderator') return 'admin'
-  return 'member'
 }
 
 /**
@@ -174,11 +163,11 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   {
     key: 'other',
     labelKey: 'permissions.group.other',
-    codes: ['submission.create', 'team.join', 'domain.manage'],
+    codes: ['submission.create', 'team.join', 'team.manage'],
   },
 ]
 
-export function roleLabelKey(role: DomainRole): string {
+export function roleLabelKey(role: PermissionRole): string {
   return `role.${role}`
 }
 

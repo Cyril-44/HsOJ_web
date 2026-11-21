@@ -1,5 +1,13 @@
 vi.mock('../../shared/domain/recaptcha-settings', () => ({
-  resolveRecaptchaPolicy: vi.fn(async (_path, _method, fallback) => fallback),
+  resolveRecaptchaPolicy: vi.fn(async (path, method) =>
+    path.includes('/problems/') && path.endsWith('/files')
+      ? 'problem_write'
+      : path.startsWith('/personal/files/')
+        ? path.endsWith('/download-batch') ? 'file_download' : null
+        : path === '/personal/files' || path.startsWith('/assets/')
+          ? null
+          : method === 'GET' ? 'file_download' : 'file_write',
+  ),
 }))
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, AxiosHeaders } from 'axios'
@@ -72,7 +80,15 @@ beforeEach(() => {
     })
   vi.mocked(resolveRecaptchaPolicy)
     .mockReset()
-    .mockImplementation(async (_path, _method, fallback) => fallback)
+    .mockImplementation(async (path, method) =>
+      path.includes('/problems/') && path.endsWith('/files')
+        ? 'problem_write'
+        : path.startsWith('/personal/files/')
+          ? path.endsWith('/download-batch') ? 'file_download' : null
+          : path === '/personal/files' || path.startsWith('/assets/')
+            ? null
+            : method === 'GET' ? 'file_download' : 'file_write',
+    )
   captcha.mockReset()
   let count = 0
   captcha.mockImplementation(async (action) => `${action}-${++count}`)
@@ -120,6 +136,7 @@ describe('authenticated file transport', () => {
         ? failure(401, 'unauthorized')
         : json({ id }, 201)
     })
+    vi.mocked(resolveRecaptchaPolicy).mockResolvedValue('file_write')
     await fileApi.upload({
       category: 'testdata',
       problemSlug: 'a',
@@ -191,12 +208,12 @@ describe('authenticated file transport', () => {
     )
     await fileApi.blob(id, 'assets')
     expect(captcha).not.toHaveBeenCalled()
+    expect(fetchMock.mock.calls[0][0]).toBe(`https://api.test/personal/files/${id}/raw`)
     await fileApi.pointer(id)
     await fileApi.blob(id, 'userdata')
-    expect(captcha.mock.calls).toEqual([['file_download']])
-    expect(fetchMock.mock.calls[1][1].headers['X-Recaptcha-Token']).not.toBe(
-      fetchMock.mock.calls[2][1].headers['X-Recaptcha-Token'],
-    )
+    expect(captcha).not.toHaveBeenCalled()
+    expect(fetchMock.mock.calls[1][1].headers['X-Recaptcha-Token']).toBeUndefined()
+    expect(fetchMock.mock.calls[2][1].headers['X-Recaptcha-Token']).toBeUndefined()
     expect(fetchMock.mock.calls.every(([url]) => !url.includes('?'))).toBe(true)
   })
   it('does not retry ownership or permission failures', async () => {
@@ -205,7 +222,7 @@ describe('authenticated file transport', () => {
       status: 403,
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(captcha).toHaveBeenCalledTimes(1)
+    expect(captcha).not.toHaveBeenCalled()
   })
   it('retries only CAPTCHA rejection once, preserving body and idempotency key', async () => {
     const attempts: { body: string; key: string; token: string }[] = []
@@ -219,6 +236,7 @@ describe('authenticated file transport', () => {
         ? failure(403, 'recaptcha_failed')
         : json({ id }, 201)
     })
+    vi.mocked(resolveRecaptchaPolicy).mockResolvedValue('file_write')
     await fileApi.upload({
       category: 'testdata',
       problemSlug: 'a',
@@ -289,7 +307,7 @@ describe('link import', () => {
     fetchMock.mockResolvedValue(json({ domains: ['uploads.customer.example'] }))
     await expect(fileApi.importDomains()).resolves.toEqual(['uploads.customer.example'])
     const [url, options] = fetchMock.mock.calls[0]
-    expect(url).toBe('https://api.test/files/import/domains')
+    expect(url).toBe('https://api.test/personal/files/import/domains')
     expect(options.headers.Authorization).toBe('Bearer user-a')
     expect(options.cache).toBe('no-store')
     expect(options.headers['X-Recaptcha-Token']).toBeUndefined()
@@ -327,7 +345,7 @@ describe('link import', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     expect(captcha).not.toHaveBeenCalled()
   })
-  it('posts testdata imports with file_write CAPTCHA and relaxed timeout', async () => {
+  it('posts testdata imports without a route CAPTCHA and relaxes the timeout', async () => {
     fetchMock.mockResolvedValue(json({ id, category: 'testdata' }, 201))
     await fileApi.importFile({
       category: 'testdata',
@@ -335,7 +353,7 @@ describe('link import', () => {
       url: 'https://new-provider.customer.example/u/abc',
     })
     const [url, options] = fetchMock.mock.calls[0]
-    expect(url).toBe('https://api.test/files/import')
+    expect(url).toBe('https://api.test/personal/files/import')
     expect(JSON.parse(options.body)).toEqual({
       category: 'testdata',
       problemSlug: 'sum',
@@ -343,7 +361,8 @@ describe('link import', () => {
     })
     expect(options.headers.Authorization).toBe('Bearer user-a')
     expect(options.headers['Idempotency-Key']).toBe('same-request-key')
-    expect(options.headers['X-Recaptcha-Token']).toBe('file_write-1')
+    expect(options.headers['X-Recaptcha-Token']).toBeUndefined()
+    expect(captcha).not.toHaveBeenCalled()
     expect(options.signal).toBeInstanceOf(AbortSignal)
   })
   it('imports assets without CAPTCHA', async () => {
@@ -416,8 +435,7 @@ describe('multipart upload transport', () => {
     expect(resolveRecaptchaPolicy).toHaveBeenCalledWith(
       '/problems/sum/files',
       'POST',
-      'problem_write',
-      false,
+      { force: false, exempt: undefined },
     )
   })
   it('verifies once for a whole batch and handles HTML 413 without retrying', async () => {

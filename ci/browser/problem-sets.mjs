@@ -61,11 +61,9 @@ try {
     let data = { items: [] }
     if (path === '/auth/me') data = actor
     else if (path === '/auth/refresh') data = { user: actor, accessToken: token }
-    else if (path === '/security/recaptcha-policy') data = { revision: { revisionNo: 1, enabled: {} }, catalog: [], groups: [], deploymentEnabled: false }
-    else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
-    else if (path === '/domains/0/me') data = { domainId: '0', userId: actor.id, role: 'member', allowPermissions: [], denyPermissions: [] }
-    else if (path === `/domains/${teamId}`) data = { id: teamId, name: 'Fixture team', kind: 'team' }
-    else if (path === `/domains/${teamId}/me`) data = { domainId: teamId, userId: actor.id, role: teamRole, allowPermissions: [], denyPermissions: [] }
+    else if (path === '/auth/recaptcha-policy') data = { revision: { revisionNo: 1, enabled: {} }, catalog: [], groups: [], deploymentEnabled: false }
+    else if (path === `/teams/${teamId}`) data = { id: teamId, name: 'Fixture team', kind: 'team' }
+    else if (path === `/teams/${teamId}/me`) data = { teamId: teamId, userId: actor.id, role: teamRole, allowPermissions: [], denyPermissions: [] }
     else if (path === '/problem-sets' && method === 'GET') {
       const scope = url.searchParams.get('scope')
       const requestedTeam = url.searchParams.get('teamId')

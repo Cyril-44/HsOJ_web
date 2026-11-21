@@ -48,19 +48,12 @@ try {
       body: request.postData() ? request.postDataJSON() : undefined,
     })
     let data = { items: [] }
-    if (path === '/auth/me') data = user
+    if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    else if (path === '/auth/me') data = user
     else if (path === '/auth/capabilities') data = { registrationEnabled: true }
     else if (path === '/admin/file-import-domains' && method === 'GET')
       data = current
-    else if (path === '/admin/file-import-domains/revisions') {
-      data = url.searchParams.has('before')
-        ? { items: [], nextBefore: undefined }
-        : { items: [...revisions].reverse(), nextBefore: 1 }
-    } else if (
-      (path === '/admin/file-import-domains' && method === 'PUT') ||
-      (path.endsWith('/restore') &&
-        path.startsWith('/admin/file-import-domains/revisions/'))
-    ) {
+    else if (path === '/admin/file-import-domains' && method === 'PUT') {
       const payload = request.postDataJSON()
       assert(payload.reason.trim())
       if (conflict || payload.baseRevisionNo !== current.revisionNo)
@@ -69,16 +62,10 @@ try {
           contentType: 'application/json',
           body: JSON.stringify({ error: { code: 'history_conflict' } }),
         })
-      const restoring = path.endsWith('/restore')
-      const source = restoring
-        ? revisions.find(
-            (item) => item.revisionNo === Number(path.split('/').at(-2)),
-          )
-        : undefined
       data = {
         ...current,
         revisionNo: current.revisionNo + 1,
-        domains: restoring ? source.domains : payload.domains,
+        domains: payload.domains,
         changedBy: user.id,
         reason: payload.reason,
         createdAt: new Date().toISOString(),
@@ -126,39 +113,18 @@ try {
     'conflict preserves the draft',
   )
   conflict = false
-  await page.getByText('版本历史', { exact: true }).click()
-  await page.getByRole('button', { name: '加载更多', exact: true }).waitFor()
-  await page.getByRole('button', { name: '加载更多', exact: true }).click()
-  const restoreRequest = page.waitForRequest(
-    (request) =>
-      new URL(request.url()).pathname.endsWith('/restore') &&
-      request.method() === 'POST',
-  )
-  await page
-    .getByRole('button', { name: '恢复此版本', exact: true })
-    .last()
-    .click()
-  await page
-    .getByRole('dialog', { name: '操作原因' })
-    .last()
-    .getByRole('button', { name: '确认操作', exact: true })
-    .click()
-  await restoreRequest
+  await page.getByRole('button', { name: '重新加载当前版本', exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('textarea')?.value === 'new-upload.example.net\nsubdomain.example.com.')
   assert.equal(
     await editor.inputValue(),
-    'draft.example.org',
-    'restore does not replace an unsaved draft',
+    'new-upload.example.net\nsubdomain.example.com.',
+    'explicit reload replaces the conflicted draft with the current version',
   )
-  assert(
-    requests.some(
-      (item) =>
-        item.path === '/admin/file-import-domains/revisions' &&
-        item.method === 'GET',
-    ),
-  )
+  assert.equal(await page.getByText('版本历史', { exact: true }).count(), 0, 'revision history controls are removed')
+  assert(!requests.some(item => /\/admin\/file-import-domains\/(revisions|.*restore)/.test(item.path)), 'removed history/restore endpoints are not requested')
   assert.deepEqual(errors, [])
   console.log(
-    'External link domains: custom host save, stale conflict and draft retention, history paging and immutable restore',
+    'External link domains: custom host save, stale conflict and draft retention until explicit reload, no history restore UI',
   )
 } finally {
   await browser.close()

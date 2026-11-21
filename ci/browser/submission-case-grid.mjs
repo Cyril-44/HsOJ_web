@@ -45,6 +45,7 @@ try {
     const path = pathname.replace(/^\/api/, '')
     let data = { items: [] }
     if (path === '/auth/me') data = user
+    else if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
     else if (path === '/auth/refresh') data = { user, accessToken: token }
     else if (path === `/submissions/${submissionId}`) data = {
       id: submissionId, problemSlug: 'grid-fixture', userId: user.id, user, language: 'cpp/20', sourceAvailable: true, source: '',

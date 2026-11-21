@@ -24,7 +24,8 @@ try {
     if (!url.pathname.startsWith('/api/')) return route.continue()
     const path = url.pathname.slice(4), method = request.method()
     let data = { items: [] }
-    if (path === '/auth/me') data = actor
+    if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    else if (path === '/auth/me') data = actor
     else if (path === '/auth/refresh') data = { user: actor, accessToken: token }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'global' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: actor.id, role: 'super_admin', allowPermissions: [], denyPermissions: [] }
@@ -46,7 +47,7 @@ try {
       writes.push({ path, body })
       Object.assign(user, body.role !== undefined ? { role: body.role } : { isActive: body.isActive })
       data = user
-    } else if (path.endsWith('/batch-permissions') && method === 'POST') {
+    } else if (path === '/admin/users/permissions' && method === 'POST') {
       const body = request.postDataJSON()
       writes.push({ path, body })
       data = { items: body.updates.map(update => {
@@ -186,11 +187,11 @@ try {
   await matrixReason.waitFor()
   assert.equal(await matrix.locator('.permission-item-row').nth(1).locator('.current-state').innerText(), '禁止', 'inactive accounts are denied even when permission overrides exist')
   await matrixReason.locator('.reason-submit').click()
-  assert.equal(writes.filter(write => write.path.endsWith('/batch-permissions')).length, 0, 'blank reason must not submit')
+  assert.equal(writes.filter(write => write.path === '/admin/users/permissions').length, 0, 'blank reason must not submit')
   await matrixReason.locator('input').fill('Reset only this selected user')
   await matrixReason.locator('.reason-submit').click()
   await matrix.waitFor({ state: 'hidden' })
-  const reset = writes.find(write => write.path.endsWith('/batch-permissions'))
+  const reset = writes.find(write => write.path === '/admin/users/permissions')
   assert.deepEqual(reset.body.updates.map(update => update.userId), [reader.id])
   assert.deepEqual(new Set(reset.body.updates[0].clear), new Set(['contest.create', 'blog.create']))
   assert(await panel.getByRole('button', { name: '批量调整权限', exact: true }).isDisabled())

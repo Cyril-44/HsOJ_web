@@ -7,7 +7,7 @@ const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const now = new Date().toISOString()
 const user = { id: id(1), email: 'history@example.test', displayName: 'Contestant', role: 'user', isActive: true, preferredLocale: 'zh-CN' }
 const token = [Buffer.from('{"alg":"HS256"}').toString('base64url'), Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now()/1000)+3600 })).toString('base64url'), 'fixture'].join('.')
-const contest = { id: id(2), domainId: '00000000-0000-0000-0000-000000000000', name: 'CSP fixture', format: 'csp', scoreBasis: 'last', scoreboardVisibility: 'hidden', startsAt: new Date(Date.now()-3600000).toISOString(), endsAt: new Date(Date.now()+3600000).toISOString(), createdBy: id(3), createdAt: now, problems: [{label:'A',problemSlug:'csp-history',points:100}], permissions:{manage:false,readProblems:true,submit:true,registered:true,scoreboard:false} }
+const contest = { id: id(2), name: 'CSP fixture', format: 'csp', scoreBasis: 'last', scoreboardVisibility: 'hidden', startsAt: new Date(Date.now()-3600000).toISOString(), endsAt: new Date(Date.now()+3600000).toISOString(), createdBy: id(3), createdAt: now, problems: [{label:'A',problemSlug:'csp-history',points:100}], permissions:{manage:false,readProblems:true,submit:true,registered:true,scoreboard:false} }
 const old = { id:id(5),revisionNo:1,trigger:'submit',status:'failed',compilationStatus:'failed',compilationFinishedAt:now,createdAt:now,resultVisibility:'compile_only',compileOutput:{fileId:id(30),preview:'\u001b[31mold compiler diagnostic\u001b[0m',truncated:false} }
 const current = { id:id(6),revisionNo:2,trigger:'rejudge',status:'done',compilationStatus:'succeeded',compilationFinishedAt:now,createdAt:now,resultVisibility:'compile_only' }
 const view = (number=4, revision=current) => ({id:id(number),contestId:contest.id,userId:user.id,problemSlug:'csp-history',language:'cpp/17',createdAt:now,updatedAt:now,sourceAvailable:true,source:'int main() { return 0; }',caseFilesAvailable:false,canRejudge:false,resultVisibility:'compile_only',currentRevisionId:revision.id,currentRevision:revision,revisions:[old,revision]})
@@ -42,16 +42,14 @@ try {
   reads.push(path)
   let data={items:[]}
   if(path==='/auth/me')data=user
-  else if(path==='/security/recaptcha-policy')data={revision:{revisionNo:1,enabled:{}},catalog:[],groups:[],deploymentEnabled:false}
-  else if(path==='/domains/0')data={id:'0',kind:'root',name:'HsOJ'}
-  else if(path==='/domains/0/me')data={domainId:'0',userId:user.id,isMember:false,role:'guest',allowPermissions:[],denyPermissions:[],globalAllowPermissions:[],globalDenyPermissions:[]}
+  else if(path==='/auth/recaptcha-policy')data={revision:{revisionNo:1,enabled:{}},catalog:[],groups:[],deploymentEnabled:false}
   else if(path===`/contests/${contest.id}`)data=contest
   else if(path===`/contests/${contest.id}/submissions`||path==='/submissions')data={items:[first,second,aggregate],total:3,page:1,pageSize:50}
   else if(path===`/submissions/${first.id}`)data=first
   else if(path===`/submissions/${second.id}`)data=second
   else if(path===`/submissions/${aggregate.id}`)data=aggregate
   else if(path.endsWith('/result'))throw new Error('Submission details must not poll results')
-  else if(path==='/problem-banks')data={items:[{id:id(40),slug:'main',displayName:'Main',isPrimary:true,isEnabled:true,kind:'local'}]}
+  else if(path==='/problems/catalog/banks')data={items:[{id:id(40),slug:'main',displayName:'Main',isPrimary:true,isEnabled:true,kind:'local'}]}
   else if(path==='/problems')data={items:[],total:0,page:1,pageSize:20}
   else if(path===`/contests/${contest.id}/problems/A`)data={problem:{slug:'csp-history',languages:[{language:'cpp',version:'17'}]}}
   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data})})
