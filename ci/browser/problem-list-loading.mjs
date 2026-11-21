@@ -4,7 +4,7 @@ import { chromium } from 'playwright'
 
 const base = process.env.SMOKE_URL
 assert(base)
-const user = { id: '00000000-0000-4000-8000-000000000001', displayName: 'Reader', role: 'user', isActive: true }
+const user = { id: '00000000-0000-4000-8000-000000000001', displayName: 'Reader', role: 'admin', isActive: true }
 const bank = { id: '00000000-0000-4000-8000-000000000002', slug: 'main', displayName: 'Main', isEnabled: true, isPrimary: true }
 const token = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
 const catalog = [
@@ -52,7 +52,7 @@ try {
         return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: { code: 'recaptcha_required' } }) })
       }
       if (path === '/problems/catalog/banks') data = { items: [bank] }
-      if (path === '/problems') data = { total: 1, items: [{ id: 'p', slug: 'directory-fixture', bank, domainId: '0', ownerId: user.id, tags: [], currentRevision: { branches: [{ branch: 'Default', title: 'Directory fixture' }], typeCode: 'traditional' } }] }
+      if (path === '/problems') data = { total: 2, items: [{ id: 'p', slug: 'directory-fixture', bank, ownerId: user.id, tags: [], accessSummary: { sitewide: false, teams: ['00000000-0000-4000-8000-000000000009'], userCount: 2, hasDenials: true }, currentRevision: { branches: [{ branch: 'Default', title: 'Directory fixture' }], typeCode: 'traditional' } }, { id: 'p2', slug: 'private-fixture', bank, ownerId: user.id, tags: [], accessSummary: { sitewide: false, teams: [], userCount: 0, hasDenials: false }, currentRevision: { branches: [{ branch: 'Default', title: 'Private fixture' }], typeCode: 'traditional' } }] }
       if (path === '/problems/catalog/tags') {
         const query = url.searchParams.get('q') || ''
         const tag = name => ({ name, usageCount: name === 'rare-tag' ? 1 : 10 })
@@ -75,6 +75,9 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(`${base}/problems`)
   await page.getByText('Directory fixture', { exact: true }).waitFor()
+  await page.getByText('团队 ×1', { exact: true }).waitFor()
+  await page.getByText('指定用户 ×2', { exact: true }).waitFor()
+  await page.getByText('仅作者', { exact: true }).waitFor()
   assert.equal(scripts, 0, 'disabled reads must not load Google scripts')
   assert.deepEqual(await page.evaluate(() => window.__captchaCalls), [])
   const directory = requests.filter(r => ['/problems', '/problems/catalog/banks', '/problems/catalog/tags'].includes(r.path))

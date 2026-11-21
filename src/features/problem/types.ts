@@ -106,7 +106,7 @@ export type ProblemRevision = {
 export type ProblemBase = {
   accessSummary?: {
     sitewide: boolean
-    domains: string[]
+    teams: string[]
     userCount: number
     hasDenials: boolean
   }

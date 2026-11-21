@@ -495,7 +495,7 @@ export default {
     shared: 'Shared with me',
     all: 'All accessible',
     private: 'Owner only',
-    domain: 'Domains',
+    domain: 'Teams',
     users: 'Users',
     denials: 'Explicit denials apply',
     domainRoles: 'Team roles (empty means all members)',

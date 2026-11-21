@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { ProblemBase } from '../types'
-defineProps<{ summary?: ProblemBase['accessSummary'] }>()
+
+const props = defineProps<{ summary?: ProblemBase['accessSummary'] }>()
+const teamCount = computed(() => props.summary?.teams?.length ?? 0)
 </script>
 <template>
   <span
@@ -9,11 +12,11 @@ defineProps<{ summary?: ProblemBase['accessSummary'] }>()
     :title="summary.hasDenials ? $t('problemScope.denials') : ''"
     ><span v-if="summary.sitewide">{{ $t('problemScope.public') }}</span
     ><template v-else
-      ><span v-if="summary.domains.length"
-        >{{ $t('problemScope.domain') }} ×{{ summary.domains.length }}</span
+      ><span v-if="teamCount"
+        >{{ $t('problemScope.domain') }} ×{{ teamCount }}</span
       ><span v-if="summary.userCount"
         >{{ $t('problemScope.users') }} ×{{ summary.userCount }}</span
-      ><span v-if="!summary.domains.length && !summary.userCount">{{
+      ><span v-if="!teamCount && !summary.userCount">{{
         $t('problemScope.private')
       }}</span></template
     ><small v-if="summary.hasDenials">ⓘ</small></span
