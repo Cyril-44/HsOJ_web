@@ -72,3 +72,42 @@ export function auditIpLine(
   }
   return `${ip} · ${locationText}`
 }
+
+export type AuditStatusTone =
+  | 'info'
+  | 'success'
+  | 'redirect'
+  | 'client-error'
+  | 'server-error'
+  | 'neutral'
+
+export function splitAuditType(event: {
+  type: string
+  detail?: { method?: string; path?: string }
+}): { method: string; path: string } | null {
+  const match = event.type.trim().match(/^([A-Z]+)\s+(\S.*)$/)
+  if (match) return { method: match[1]!, path: match[2]! }
+  const method = event.detail?.method?.trim().toUpperCase()
+  const path = event.detail?.path?.trim()
+  if (method && path && /^[A-Z]+$/.test(method)) return { method, path }
+  return null
+}
+
+export function auditStatusTone(event: {
+  statusCode?: number
+  detail?: { outcome?: string }
+}): AuditStatusTone {
+  const code = event.statusCode
+  if (typeof code === 'number' && Number.isFinite(code)) {
+    if (code >= 500) return 'server-error'
+    if (code >= 400) return 'client-error'
+    if (code >= 300) return 'redirect'
+    if (code >= 200) return 'success'
+    if (code >= 100) return 'info'
+  }
+  const outcome = event.detail?.outcome?.trim().toLowerCase()
+  if (outcome === 'client_error' || outcome === 'denied') return 'client-error'
+  if (outcome === 'server_error' || outcome === 'error') return 'server-error'
+  if (outcome === 'success') return 'success'
+  return 'neutral'
+}

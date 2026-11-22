@@ -110,6 +110,7 @@ export type AuditEvent = {
 export type LogFilters = {
   operationIds?: string
   actorIds?: string
+  statusCodes?: string
   from?: string
   to?: string
 }

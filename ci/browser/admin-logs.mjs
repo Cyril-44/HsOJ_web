@@ -113,12 +113,24 @@ for (const event of audit) {
             : event.action === 'drive_upload' ? 'drive_upload' : 'drive_other'
   const operation = operationCatalog.find((item) => item.operationId === event.operationId)
   event.type = `${operation.method} ${operation.path}`
-  event.statusCode = 200
+  event.statusCode =
+    event.action === 'login_failure'
+      ? 401
+      : event.action === 'profile_update'
+        ? 400
+        : event.action === 'drivexfoo'
+          ? 500
+          : 200
   event.detail = {
     ...(event.detail ?? {}),
     method: operation.method,
     path: operation.path,
-    outcome: 'success',
+    outcome:
+      event.statusCode >= 500
+        ? 'server_error'
+        : event.statusCode >= 400
+          ? 'client_error'
+          : 'success',
     reason: event.summary,
   }
 }
@@ -174,12 +186,24 @@ try {
         })
       const operationIds = url.searchParams.get('operationIds')?.split(',') ?? []
       const actors = url.searchParams.get('actorIds')?.split(',') ?? []
+      const statusTokens =
+        url.searchParams.get('statusCodes')?.split(',').filter(Boolean) ?? []
       const from = url.searchParams.get('from'),
         to = url.searchParams.get('to')
+      const matchesStatus = (code) => {
+        if (!statusTokens.length) return true
+        if (typeof code !== 'number') return false
+        return statusTokens.some((token) =>
+          token.endsWith('xx')
+            ? Math.floor(code / 100) === Number(token[0])
+            : Number(token) === code,
+        )
+      }
       const items = audit.filter((event) => {
         return (
           (!operationIds.length || operationIds.includes(event.operationId)) &&
           (!actors.length || actors.includes(event.actorId)) &&
+          matchesStatus(event.statusCode) &&
           (!from || new Date(event.occurredAt) >= new Date(from)) &&
           (!to || new Date(event.occurredAt) < new Date(to))
         )
@@ -253,7 +277,16 @@ try {
   const firstRow = auditPanel.locator('tbody tr').first()
   assert.equal(await firstRow.locator('.log-meta').count(), 0)
   assert.equal((await firstRow.locator('.log-type').textContent()).trim(), 'PATCH /problems/{slug}')
+  assert.equal((await firstRow.locator('.log-method.method-patch').textContent()).trim(), 'PATCH')
   assert.match((await firstRow.locator('.log-summary-main').textContent()).trim(), /^success\s*·\s*HTTP 200$/)
+  assert.equal((await firstRow.locator('.log-status-badge.log-status--success').textContent()).trim(), 'HTTP 200')
+  const secondRow = auditPanel.locator('tbody tr').nth(1)
+  assert.equal((await secondRow.locator('.log-method.method-post').textContent()).trim(), 'POST')
+  const [patchColor, postColor] = await Promise.all([
+    firstRow.locator('.log-method').evaluate((el) => getComputedStyle(el).color),
+    secondRow.locator('.log-method').evaluate((el) => getComputedStyle(el).color),
+  ])
+  assert.notEqual(patchColor, postColor, 'distinct HTTP methods must render with distinct colors')
   assert.equal(await page.getByRole('tab', { name: '操作记录' }).count(), 0)
   assert.equal(await page.locator('.admin-log-table:visible').count(), 1)
   await auditPanel.getByRole('button', { name: '下一页', exact: true }).click()
@@ -273,6 +306,32 @@ try {
     .locator('tbody tr')
     .filter({ hasText: 'Rejected login' })
   await rejectedLoginRow.waitFor()
+  assert(
+    await rejectedLoginRow.evaluate((el) => el.classList.contains('log-row--client-error')),
+    'client_error rows must carry the highlighted row class',
+  )
+  assert.equal(
+    (await rejectedLoginRow.locator('.log-status-badge.log-status--client-error').textContent()).trim(),
+    'HTTP 401',
+  )
+  const [okBg, clientErrorBg] = await Promise.all([
+    authRow.locator('.log-status-badge').evaluate((el) => getComputedStyle(el).backgroundColor),
+    rejectedLoginRow.locator('.log-status-badge').evaluate((el) => getComputedStyle(el).backgroundColor),
+  ])
+  assert.notEqual(okBg, clientErrorBg, 'client_error status badge must visually stand out from HTTP 200')
+  const serverErrorRow = auditPanel
+    .locator('tbody tr')
+    .filter({ hasText: 'Literal prefix event' })
+  await serverErrorRow.waitFor()
+  assert(
+    await serverErrorRow.evaluate((el) => el.classList.contains('log-row--server-error')),
+    'server_error rows must carry the server-error class',
+  )
+  assert.equal(
+    (await serverErrorRow.locator('.log-status-badge.log-status--server-error').textContent()).trim(),
+    'HTTP 500',
+  )
+  await page.screenshot({ path: '/tmp/hsoj-logs-dark-errors.png', fullPage: true })
   assert.equal(
     (await rejectedLoginRow.locator('.log-meta').textContent()).trim(),
     '2001:db8::20 · 内网地址',
@@ -378,8 +437,44 @@ try {
     .locator('.log-summary-reason')
     .filter({ hasText: /^Audit entry 1\b/ })
     .waitFor()
+  // Filter by HTTP status class (4xx) and exact status code (500).
+  await auditPanel.locator('.status-select').click()
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/admin/logs' &&
+        new URL(response.url()).searchParams.get('statusCodes') === '4xx',
+    ),
+    page
+      .locator('.n-base-select-menu:visible')
+      .getByText('4xx 客户端错误', { exact: true })
+      .click(),
+  ])
+  await page.keyboard.press('Escape')
+  assert.equal(reads.at(-1).statusCodes, '4xx')
+  await auditPanel
+    .locator('.log-summary-reason')
+    .filter({ hasText: /^Rejected login\b/ })
+    .waitFor()
+  await auditPanel
+    .locator('.log-summary-reason')
+    .filter({ hasText: /^User account event\b/ })
+    .waitFor()
+  assert.equal(
+    await auditPanel.locator('tbody tr').count(),
+    2,
+    '4xx filter shows only client_error events',
+  )
   await page.screenshot({ path: '/tmp/hsoj-logs-desktop.png', fullPage: true })
   await page.getByRole('button', { name: '切换明暗主题', exact: true }).click()
+  await page.screenshot({ path: '/tmp/hsoj-logs-light-errors.png', fullPage: true })
+  await auditPanel
+    .getByRole('button', { name: '清除筛选', exact: true })
+    .click()
+  await auditPanel
+    .locator('.log-summary-reason')
+    .filter({ hasText: /^Audit entry 1\b/ })
+    .waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
   assert(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

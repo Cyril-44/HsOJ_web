@@ -1209,6 +1209,17 @@ export default {
     from: 'From date',
     to: 'Through date',
     actors: 'Operators',
+    statusCodes: 'HTTP status',
+    statusCodesPlaceholder: 'All statuses (e.g. 4xx, 400)',
+    invalidStatusCode: 'HTTP status codes must be 100–599 or 1xx–5xx',
+    statusClassGroup: 'Status classes',
+    statusCodeGroup: 'Common codes',
+    statusClasses: {
+      '2xx': '2xx Success',
+      '3xx': '3xx Redirect',
+      '4xx': '4xx Client error',
+      '5xx': '5xx Server error',
+    },
     reset: 'Clear filters',
     invalidRange: 'The start date must not follow the end date',
     col: {

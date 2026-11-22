@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { AuditEvent } from './types'
-import { auditIpLine } from './log-presentation'
+import {
+  auditIpLine,
+  auditStatusTone,
+  splitAuditType,
+} from './log-presentation'
 
 const translations = (key: string) =>
   ({
@@ -80,5 +84,42 @@ describe('audit log presentation', () => {
         'en-US',
       ),
     ).toBe('198.51.100.4 · Fixture Country')
+  })
+
+  it('splits canonical HTTP method and path from event type', () => {
+    expect(splitAuditType({ type: 'POST /auth/login' })).toEqual({
+      method: 'POST',
+      path: '/auth/login',
+    })
+    expect(splitAuditType({ type: 'DELETE /blogs/{slug}' })).toEqual({
+      method: 'DELETE',
+      path: '/blogs/{slug}',
+    })
+    expect(
+      splitAuditType({
+        type: 'custom',
+        detail: { method: 'get', path: '/healthz' },
+      }),
+    ).toEqual({ method: 'GET', path: '/healthz' })
+    expect(splitAuditType({ type: 'plain-text' })).toBeNull()
+  })
+
+  it('classifies HTTP status codes and outcomes into semantic tones', () => {
+    expect(auditStatusTone({ statusCode: 101 })).toBe('info')
+    expect(auditStatusTone({ statusCode: 200 })).toBe('success')
+    expect(auditStatusTone({ statusCode: 201 })).toBe('success')
+    expect(auditStatusTone({ statusCode: 304 })).toBe('redirect')
+    expect(auditStatusTone({ statusCode: 400 })).toBe('client-error')
+    expect(auditStatusTone({ statusCode: 403 })).toBe('client-error')
+    expect(auditStatusTone({ statusCode: 429 })).toBe('client-error')
+    expect(auditStatusTone({ statusCode: 500 })).toBe('server-error')
+    expect(auditStatusTone({ detail: { outcome: 'client_error' } })).toBe(
+      'client-error',
+    )
+    expect(auditStatusTone({ detail: { outcome: 'server_error' } })).toBe(
+      'server-error',
+    )
+    expect(auditStatusTone({ detail: { outcome: 'success' } })).toBe('success')
+    expect(auditStatusTone({})).toBe('neutral')
   })
 })

@@ -1159,6 +1159,17 @@ export default {
     from: '开始日期',
     to: '结束日期',
     actors: '操作人',
+    statusCodes: 'HTTP 状态码',
+    statusCodesPlaceholder: '全部状态码（如 4xx、400）',
+    invalidStatusCode: 'HTTP 状态码须为 100–599 或 1xx–5xx',
+    statusClassGroup: '状态分类',
+    statusCodeGroup: '常见状态码',
+    statusClasses: {
+      '2xx': '2xx 成功',
+      '3xx': '3xx 重定向',
+      '4xx': '4xx 客户端错误',
+      '5xx': '5xx 服务端错误',
+    },
     reset: '清除筛选',
     invalidRange: '开始日期不能晚于结束日期',
     col: {

@@ -53,6 +53,7 @@ type FilterControls = {
   from: Ref<string | null>
   to: Ref<string | null>
   actors: Ref<Array<{ id: string }>>
+  statusCodes: Ref<string[]>
   reset: () => void
 }
 const scopes: ReturnType<typeof effectScope>[] = []
@@ -158,7 +159,7 @@ describe('request audit logs', () => {
     expect(api.events.mock.calls.at(-1)?.[0]).toMatchObject({ page: 2 })
   })
 
-  it('preserves the operation filter when applying the date and actor filters', async () => {
+  it('preserves the operation filter when applying the date, actor, and status filters', async () => {
     const emit = vi.fn()
     const filters = setup<FilterControls>(
       AdminLogFilters,
@@ -168,13 +169,19 @@ describe('request audit logs', () => {
     filters.from.value = '2026-10-25'
     filters.to.value = '2026-10-25'
     filters.actors.value = [{ id: 'author' }]
+    filters.statusCodes.value = ['4XX', '400']
     await nextTick()
     expect(emit).toHaveBeenLastCalledWith('update:modelValue', {
       operationIds: 'update_problem',
       from: new Date(2026, 9, 25).toISOString(),
       to: new Date(2026, 9, 26).toISOString(),
       actorIds: 'author',
+      statusCodes: '4xx,400',
     })
+    const callsBeforeInvalid = emit.mock.calls.length
+    filters.statusCodes.value = ['999']
+    await nextTick()
+    expect(emit.mock.calls.length).toBe(callsBeforeInvalid)
     filters.reset()
     expect(emit).toHaveBeenLastCalledWith('update:modelValue', {})
   })
