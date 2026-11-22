@@ -30,9 +30,9 @@ try {
    if(request.method()==='PATCH') {
     const body=request.postDataJSON();patches.push(body)
     if(holdPatch){holdPatch=false;await patchGate}
-    assert.equal(body.expectedRevision,version)
+    assert.equal(body.expectedRevisions.testdata,version)
     if(body.testdata){groups=body.testdata.groups;subtaskMode=body.testdata.subtaskMode}
-    data={version:++version,revisionId:id(version+100),updatedAt:new Date().toISOString()}
+    data={version:++version,sectionVersions:{testdata:version},revisionId:id(version+100),updatedAt:new Date().toISOString()}
    } else data={id:id(4),slug:'workspace-fixture',version,bank,bankId:bank.id,ownerId:user.id,currentRevision:{...revision,revisionNo:version},currentRevisionId:revision.id,permissions:{edit:true,assignPermissions:true},tags:[],languages:[]}
   } else if(path.endsWith('/editor/testdata'))data={version,typeCode:'traditional',subtaskMode,groups}
   else if(path==='/problems/workspace-fixture/files') {

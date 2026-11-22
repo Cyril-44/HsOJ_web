@@ -166,6 +166,29 @@ describe('file tree utilities', () => {
     expect(pairs.find((p) => !p.input && p.answer?.id === 'a')).toBeTruthy()
   })
 
+  it('批量拖拽按自然序排列输入和答案配对及落单答案', () => {
+    const files = [
+      f('input10', 'data10.in'),
+      f('answer2', 'data2.ans'),
+      f('answer10', 'data10.out'),
+      f('input2', 'data2.in'),
+      f('answer1', 'data1.ans'),
+      f('input1', 'data1.in'),
+      f('answer3', 'data3.ans'),
+      f('unrelated', 'notes.txt'),
+    ]
+
+    expect(pairForDrop(files)).toEqual([
+      { input: files[5], answer: files[4] },
+      { input: files[3], answer: files[1] },
+      { input: null, answer: files[6] },
+      { input: files[0], answer: files[2] },
+    ])
+    expect(files.map((file) => file.id)).toEqual([
+      'input10', 'answer2', 'answer10', 'input2', 'answer1', 'input1', 'answer3', 'unrelated',
+    ])
+  })
+
   it('缺路径/空路径条目不炸树（旧后端兼容）', () => {
     const bad = [
       { id: 'x', path: undefined as unknown as string, size: 1 },

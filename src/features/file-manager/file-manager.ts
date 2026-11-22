@@ -1,14 +1,18 @@
 import type { FileManagerEntry } from './types'
 
+export function compareFileManagerNames(a: string, b: string): number {
+  return a.localeCompare(b, undefined, {
+    numeric: true,
+    sensitivity: 'base',
+  })
+}
+
 export function sortFileManagerEntries(
   entries: FileManagerEntry[],
 ): FileManagerEntry[] {
   return [...entries].sort((a, b) => {
     if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1
-    return a.name.localeCompare(b.name, undefined, {
-      numeric: true,
-      sensitivity: 'base',
-    })
+    return compareFileManagerNames(a.name, b.name)
   })
 }
 

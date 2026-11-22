@@ -1,3 +1,5 @@
+import { compareFileManagerNames } from '../file-manager/file-manager'
+
 /**
  * 题目文件树工具：扁平相对路径列表 → 嵌套树；勾选级联；拖拽配对。
  * 纯函数，供 FileTreePanel 与单测复用。
@@ -118,20 +120,18 @@ export type DragPair = { input: TreeFile | null; answer: TreeFile | null }
 export function pairForDrop(files: TreeFile[]): DragPair[] {
   const inputs = new Map<string, TreeFile>()
   const answers = new Map<string, TreeFile>()
-  const rest: TreeFile[] = []
   for (const file of files) {
     const base = file.path.replace(/^.*\//, '').replace(/\.(in|out|ans)$/i, '')
     if (/\.in$/i.test(file.path)) inputs.set(base, file)
     else if (/\.(out|ans)$/i.test(file.path)) answers.set(base, file)
-    else rest.push(file)
   }
-  const pairs: DragPair[] = []
-  for (const [base, input] of inputs)
-    pairs.push({ input, answer: answers.get(base) ?? null })
-  for (const [base, answer] of answers)
-    if (!inputs.has(base)) pairs.push({ input: null, answer })
-  void rest
-  return pairs
+  const bases = [...new Set([...inputs.keys(), ...answers.keys()])].sort(
+    compareFileManagerNames,
+  )
+  return bases.map((base) => ({
+    input: inputs.get(base) ?? null,
+    answer: answers.get(base) ?? null,
+  }))
 }
 
 /** 手动编辑回存的自动命名：<组名>-<序号>.in / .ans（组名清洗）。 */
