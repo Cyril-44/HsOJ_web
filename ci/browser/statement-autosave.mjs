@@ -32,7 +32,7 @@ try {
   else if (path === '/problems/catalog/types') data = { items: [{ code: 'traditional', displayName: 'Traditional', isEnabled: true }] }
   else if (path === '/problems/catalog/languages') data = { items: ['14', '17', '20'].map(version => ({ language: 'cpp', version })) }
   else if (path === '/problems/autosave-fixture/editor/testdata') data = { version: snapshot.version, typeCode: 'interactive', subtaskMode: false, groups: [{ name: 'Default', scoringType: 'sum', score: 100, cases: [] }] }
-  else if (path === '/problems/autosave-fixture/editor' && method === 'GET') data = structuredClone(snapshot)
+  else if (path === '/problems/autosave-fixture/editor' && method === 'GET') data = { ...structuredClone(snapshot), sectionVersions: { ...sectionVersions } }
   else if (path === '/problems/autosave-fixture/editor' && method === 'PATCH') {
    const body = request.postDataJSON(); writes.push({ path, body })
    const gate = pending; pending = undefined; if (gate) { gate.started(); await gate.wait }
@@ -45,7 +45,14 @@ try {
    for (const section of Object.keys(body.expectedRevisions)) sectionVersions[section]++
    data = { version: snapshot.version, sectionVersions: { ...sectionVersions }, revisionId: snapshot.currentRevisionId, publishedRevisionId: snapshot.publishedRevisionId, updatedAt: new Date().toISOString() }
   } else if (path === '/problems/autosave-fixture/publish') {
-   const body = request.postDataJSON(); writes.push({ path, body }); assert.deepEqual(body.expectedRevisions, { statement: sectionVersions.statement, config: sectionVersions.config, testdata: sectionVersions.testdata })
+   const body = request.postDataJSON(); writes.push({ path, body })
+   if (
+    body.expectedRevisions?.statement !== sectionVersions.statement ||
+    body.expectedRevisions?.config !== sectionVersions.config ||
+    body.expectedRevisions?.testdata !== sectionVersions.testdata
+   ) {
+    return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'revision_conflict', message: 'Section version changed' } }) })
+   }
    snapshot.version++; snapshot.currentRevision.revisionNo = snapshot.version
    for (const section of Object.keys(body.expectedRevisions)) sectionVersions[section]++
    data = { version: snapshot.version, sectionVersions: { ...sectionVersions }, revisionId: id(50), publishedRevisionId: id(50), updatedAt: new Date().toISOString() }
@@ -84,6 +91,40 @@ try {
  publishGate.release()
  try { await (await publishedResponse).finished() } catch (error) { console.error({ writes, errors, body: (await page.locator('body').innerText()).slice(-3000) }); throw error }
  const publishedIndex = writes.findIndex(write => write.path.endsWith('/publish')); assert(publishedIndex > 0); assert.equal(writes[publishedIndex - 1].body.branches[0].title, 'Latest publication input')
- assert.equal(await title.inputValue(), 'Latest publication input'); assert.deepEqual(errors, [])
- console.log('Untouched editor/tab visits send no writes; unified two-second queue preserves input/selection, retries failures, and publishes the newest saved revision')
+ assert.equal(await title.inputValue(), 'Latest publication input')
+ // Multi-tab sync: a second open tab receives BroadcastChannel updates cleanly and edits without 409 or draft-save-failed banner.
+ const page2 = await context.newPage(); page2.setDefaultTimeout(12000); page2.on('pageerror', error => errors.push(error.message)); await page2.clock.install()
+ await page2.goto(`${base}/problems/autosave-fixture/edit`)
+ const title2 = page2.locator('.statement-title-input')
+ await title2.waitFor()
+ assert.equal(await title2.inputValue(), 'Latest publication input')
+ const syncFetch = page2.waitForResponse(response => response.url().endsWith('/editor') && response.request().method() === 'GET')
+ await title.fill('Synced across tabs')
+ await page.clock.fastForward(2100)
+ await (await syncFetch).finished()
+ await page2.waitForFunction(() => document.querySelector('.statement-title-input')?.value === 'Synced across tabs')
+ const tab2Patch = page2.waitForResponse(response => response.url().endsWith('/editor') && response.request().method() === 'PATCH')
+ await title2.fill('Follow-up from tab 2')
+ await page2.clock.fastForward(2100)
+ assert.equal((await tab2Patch).status(), 200)
+ assert.equal(await page2.locator('[role=alert]').filter({ hasText: '草稿保存失败' }).count(), 0)
+ await page2.close()
+ // Collaborator advancing an untouched section before Publish must not trigger the "草稿保存失败" banner; auto-sync lets retry publish cleanly.
+ sectionVersions.config++
+ snapshot.version++; snapshot.currentRevision.revisionNo = snapshot.version; snapshot.currentRevision.timeLimitMs = 2500
+ const conflictPublish = page.waitForResponse(response => response.url().endsWith('/publish'))
+ const postConflictSync = page.waitForResponse(response => response.url().endsWith('/editor') && response.request().method() === 'GET')
+ await page.getByRole('button', { name: '发布', exact: true }).click()
+ await publishReason.waitFor()
+ await publishReason.click()
+ assert.equal((await conflictPublish).status(), 409)
+ await (await postConflictSync).finished()
+ assert.equal(await page.locator('[role=alert]').filter({ hasText: '草稿保存失败' }).count(), 0, 'publish conflict must not show draft save failed banner')
+ const retryPublish = page.waitForResponse(response => response.url().endsWith('/publish'))
+ await page.getByRole('button', { name: '发布', exact: true }).click()
+ await publishReason.waitFor()
+ await publishReason.click()
+ assert.equal((await retryPublish).status(), 200)
+ assert.deepEqual(errors, [])
+ console.log('Untouched editor/tab visits send no writes; unified two-second queue preserves input/selection, retries failures, syncs across tabs/collaborators, and publishes the newest saved revision')
 } finally { await browser.close() }

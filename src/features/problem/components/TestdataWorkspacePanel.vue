@@ -76,6 +76,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let pending: Promise<boolean> | undefined
 let context = 0
 let alive = true
+let suppressSchedule = false
 function persistRecovery() {
   if (!ready.value || !auth.user || !dirty.value) return
   try {
@@ -155,6 +156,17 @@ const unregister = coordinator.register((strict) => {
     changes: {
       testdata: { subtaskMode: payload.subtaskMode, groups: payload.groups },
     },
+    reconcile: async () => {
+      try {
+        const fresh = await testdataWorkspaceApi.read(props.slug)
+        const normalized = workspaceFromSnapshot(fresh)
+        if (props.problemType && normalized.typeCode !== props.problemType)
+          normalized.typeCode = props.problemType as TestCaseType
+        return workspaceSignature(normalized) === signature
+      } catch {
+        return false
+      }
+    },
     accept: (ack) => {
       version.value = ack.version
       saved.value = signature
@@ -163,6 +175,38 @@ const unregister = coordinator.register((strict) => {
         localStorage.removeItem(recoveryKey.value)
       else persistRecovery()
     },
+  }
+})
+const unregisterSync = coordinator.registerSync(async (snapshot) => {
+  if (!alive || !ready.value || loading.value || uploading.value || dirty.value)
+    return
+  const remoteVersion =
+    snapshot.sectionVersions?.testdata ?? snapshot.currentRevision.revisionNo
+  const localVersion =
+    coordinator.sectionVersions.value.testdata ?? coordinator.version.value
+  if (remoteVersion <= localVersion) return
+  const run = context
+  try {
+    const fresh = await testdataWorkspaceApi.read(props.slug)
+    if (
+      !alive ||
+      run !== context ||
+      !ready.value ||
+      loading.value ||
+      uploading.value ||
+      dirty.value
+    )
+      return
+    suppressSchedule = true
+    try {
+      accept(fresh)
+      coordinator.acceptSectionVersion('testdata', remoteVersion)
+    } finally {
+      suppressSchedule = false
+    }
+    void refreshFiles()
+  } catch {
+    // Background testdata sync is best-effort.
   }
 })
 async function save(reason: string): Promise<boolean> {
@@ -196,7 +240,7 @@ function schedule() {
 watch(
   document,
   () => {
-    if (!loading.value) {
+    if (!loading.value && !suppressSchedule) {
       persistRecovery()
       // 手动保存按钮已移除：失败暂停后，用户的下一次编辑即重试自动保存。
       if (!recoveryConflict.value) paused.value = false
@@ -413,6 +457,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   unregister()
+  unregisterSync()
   alive = false
   context++
   clearTimeout(timer)

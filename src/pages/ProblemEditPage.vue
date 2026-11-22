@@ -32,7 +32,6 @@ import type {
   ProblemHistorySection,
   SectionRevision,
   ProblemType,
-  ProblemUpdateRequest,
 } from '../features/problem/types'
 import LanguageManager from '../features/problem/components/LanguageManager.vue'
 import TestdataWorkspacePanel from '../features/problem/components/TestdataWorkspacePanel.vue'
@@ -283,8 +282,16 @@ let editorSession = 0
 // The API materializes inline judge assets to UUIDs; compare against the
 // acknowledged input without replacing the editor with canonical response data.
 const acknowledgedJudgeConfig = ref<JudgeConfig | null>(null)
-/** 非抛错版脏检查：题面/配置/元数据任一与当前修订不同（自动保存触发器）。 */
-const revisionDirty = computed(() => {
+/** 非抛错版分区脏检查：支持按题面/配置独立判断与远程同步。 */
+const statementDirty = computed(() => {
+  const revision = problem.value?.currentRevision
+  if (!revision) return false
+  return !sameJson(
+    normalizedBranches.value,
+    serializeBranches(buildBranchDrafts(revision.branches)),
+  )
+})
+const configDirty = computed(() => {
   const revision = problem.value?.currentRevision
   if (!revision) return false
   if (typeCode.value !== revision.typeCode) return true
@@ -304,13 +311,9 @@ const revisionDirty = computed(() => {
   } catch {
     return true
   }
-  return (
-    sameJson(
-      normalizedBranches.value,
-      serializeBranches(buildBranchDrafts(revision.branches)),
-    ) === false
-  )
+  return metaChanged()
 })
+const revisionDirty = computed(() => statementDirty.value || configDirty.value)
 /** 出题人/管理员/被授权者才可保存（后端仍是最终权威）。 */
 const canManage = computed(() => canManageProblem(problem.value, auth.user))
 const canAssignGrants = computed(() =>
@@ -668,17 +671,23 @@ async function load() {
   }
 }
 
-function buildUpdatePayload(
-  reason: string,
+function buildStatementChanges(
   focusInvalid = true,
-): ProblemUpdateRequest | null {
+): Pick<EditorChanges, 'branches'> | null {
   const revision = problem.value?.currentRevision
   if (!revision) throw new Error(t('problemEditor.errors.notLoaded'))
-
+  if (!statementDirty.value) return null
   validateLocaleForms(focusInvalid)
+  return { branches: normalizedBranches.value }
+}
+
+function buildConfigChanges(): Omit<EditorChanges, 'branches' | 'testdata'> | null {
+  const revision = problem.value?.currentRevision
+  if (!revision) throw new Error(t('problemEditor.errors.notLoaded'))
+  if (!configDirty.value) return null
+
   const config = parseTypeConfig()
-  const nextBranchList = normalizedBranches.value
-  const payload: ProblemUpdateRequest = {}
+  const payload: Omit<EditorChanges, 'branches' | 'testdata'> = {}
 
   if (timeLimitMs.value !== revision.timeLimitMs)
     payload.timeLimitMs = timeLimitMs.value
@@ -694,17 +703,9 @@ function buildUpdatePayload(
     )
   )
     payload.typeConfig = config
-  if (
-    !sameJson(
-      nextBranchList,
-      serializeBranches(buildBranchDrafts(revision.branches)),
-    )
-  )
-    payload.branches = nextBranchList
+  if (metaChanged()) payload.metadata = snapshotMetaDrafts()
 
-  const hasChanges = Object.keys(payload).length > 0
-  if (hasChanges && reason.trim()) payload.reason = reason.trim()
-  return hasChanges ? payload : null
+  return Object.keys(payload).length > 0 ? payload : null
 }
 
 function draftReason() {
@@ -715,10 +716,25 @@ function publishReason() {
   return t('problemEditor.reasons.publish')
 }
 
-coordinator.register((strict) => {
+function applyAcceptedHeader(
+  current: ProblemEditorSnapshot,
+  ack: import('../features/problem/editor-session').EditorAcknowledgement,
+) {
+  current.currentRevisionId = ack.revisionId
+  current.currentRevision.id = ack.revisionId
+  current.currentRevision.revisionNo = ack.version
+  current.sectionVersions = {
+    ...(current.sectionVersions ?? {}),
+    ...coordinator.sectionVersions.value,
+  }
+  current.currentRevision.state = 'draft'
+  if (!revisionDirty.value) clearDraftStash()
+}
+
+function canAutoCapture(strict: boolean): boolean {
   if (localRecoveryConflict.value) {
     if (strict) throw new Error(t('problemScope.recoveryConflict'))
-    return null
+    return false
   }
   if (
     isNew.value ||
@@ -727,26 +743,94 @@ coordinator.register((strict) => {
     !canManage.value ||
     isRetracted.value
   )
-    return null
+    return false
   if (configUploads.value) {
     if (strict) throw new Error(t('problemEditor.errors.validation'))
-    return null
+    return false
   }
-  const payload = buildUpdatePayload(draftReason(), false)
-  const metadata = metaChanged() ? snapshotMetaDrafts() : null
-  if (!payload && !metadata) return null
-  const changes: EditorChanges = {
-    ...(payload ?? {}),
-    ...(metadata ? { metadata } : {}),
-  }
-  const captured = JSON.parse(JSON.stringify(changes)) as EditorChanges
+  return true
+}
+
+coordinator.register((strict) => {
+  if (!canAutoCapture(strict)) return null
+  const changes = buildStatementChanges(false)
+  if (!changes) return null
+  const captured = JSON.parse(JSON.stringify(changes)) as Pick<
+    EditorChanges,
+    'branches'
+  >
   return {
     changes,
+    reconcile: (snapshot) =>
+      sameJson(
+        captured.branches,
+        serializeBranches(buildBranchDrafts(snapshot.currentRevision.branches)),
+      ),
+    accept: (ack) => {
+      const current = problem.value
+      if (!current) return
+      if (captured.branches !== undefined)
+        current.currentRevision.branches = captured.branches
+      applyAcceptedHeader(current, ack)
+    },
+  }
+})
+
+coordinator.register((strict) => {
+  if (!canAutoCapture(strict)) return null
+  const changes = buildConfigChanges()
+  if (!changes) return null
+  const captured = JSON.parse(JSON.stringify(changes)) as Omit<
+    EditorChanges,
+    'branches' | 'testdata'
+  >
+  return {
+    changes,
+    reconcile: (snapshot) => {
+      const rev = snapshot.currentRevision
+      if (
+        captured.typeCode !== undefined &&
+        captured.typeCode !== rev.typeCode
+      )
+        return false
+      if (
+        captured.timeLimitMs !== undefined &&
+        captured.timeLimitMs !== rev.timeLimitMs
+      )
+        return false
+      if (
+        captured.memoryLimitKb !== undefined &&
+        captured.memoryLimitKb !== rev.memoryLimitKb
+      )
+        return false
+      if (
+        captured.typeConfig !== undefined &&
+        !sameJson(captured.typeConfig, rev.typeConfig ?? {})
+      )
+        return false
+      if (captured.metadata) {
+        if (
+          captured.metadata.tags !== undefined &&
+          !sameJson(captured.metadata.tags, snapshot.tags ?? [])
+        )
+          return false
+        if (
+          captured.metadata.difficulty !== undefined &&
+          captured.metadata.difficulty !== (snapshot.difficulty ?? 0)
+        )
+          return false
+        if (
+          captured.metadata.languages !== undefined &&
+          !sameJson(captured.metadata.languages, snapshot.languages ?? [])
+        )
+          return false
+      }
+      return true
+    },
     accept: (ack) => {
       const current = problem.value
       if (!current) return
       for (const key of [
-        'branches',
         'typeCode',
         'typeConfig',
         'timeLimitMs',
@@ -764,18 +848,118 @@ coordinator.register((strict) => {
         if (captured.metadata.difficulty !== undefined)
           current.difficulty = captured.metadata.difficulty
       }
-      current.currentRevisionId = ack.revisionId
-      current.currentRevision.id = ack.revisionId
-      current.currentRevision.revisionNo = ack.version
-      current.sectionVersions = {
-        ...(current.sectionVersions ?? {}),
-        ...(ack.sectionVersions ?? {}),
-      }
-      current.currentRevision.state = 'draft'
-      if (!revisionDirty.value && !metaChanged()) clearDraftStash()
+      applyAcceptedHeader(current, ack)
     },
   }
 })
+
+let syncingRemoteDepth = 0
+function applyRemoteSnapshot(snapshot: ProblemEditorSnapshot) {
+  const current = problem.value
+  if (!current || isNew.value || isLoading.value || current.slug !== snapshot.slug)
+    return
+  const rev = snapshot.currentRevision
+  const remoteVersions = snapshot.sectionVersions ?? {
+    statement: rev.revisionNo,
+    config: rev.revisionNo,
+    testdata: rev.revisionNo,
+    acl: rev.revisionNo,
+  }
+  syncingRemoteDepth += 1
+  try {
+    current.currentRevisionId = snapshot.currentRevisionId
+    current.publishedRevisionId = snapshot.publishedRevisionId
+    current.updatedAt = snapshot.updatedAt
+    current.currentRevision.id = rev.id
+    current.currentRevision.revisionNo = rev.revisionNo
+    current.currentRevision.state = rev.state
+    current.currentRevision.publishedAt = rev.publishedAt
+
+    const localStatement =
+      coordinator.sectionVersions.value.statement ?? coordinator.version.value
+    if (
+      (remoteVersions.statement ?? 0) > localStatement &&
+      !statementDirty.value
+    ) {
+      current.currentRevision.branches = rev.branches
+      const nextForms = buildBranchDrafts(rev.branches)
+      for (const draft of nextForms) {
+        const previous = branchForms.value.find(
+          (item) => item.branch === draft.branch,
+        )
+        if (previous) draft.id = previous.id
+        if (previous && previous.mode === draft.mode)
+          reconcileContent(activeDraft(previous), draft.drafts[draft.mode]!)
+      }
+      branchForms.value = nextForms
+      if (!nextForms.some((item) => item.id === selectedBranchId.value))
+        selectedBranchId.value =
+          nextForms.find((item) => item.branch === selectedForm.value?.branch)
+            ?.id ??
+          nextForms[0]?.id ??
+          ''
+      coordinator.acceptSectionVersion('statement', remoteVersions.statement!)
+    }
+
+    const localConfig =
+      coordinator.sectionVersions.value.config ?? coordinator.version.value
+    if ((remoteVersions.config ?? 0) > localConfig && !configDirty.value) {
+      acknowledgedJudgeConfig.value = null
+      current.currentRevision.typeCode = rev.typeCode
+      current.currentRevision.typeConfig = rev.typeConfig
+      current.currentRevision.timeLimitMs = rev.timeLimitMs
+      current.currentRevision.memoryLimitKb = rev.memoryLimitKb
+      current.tags = snapshot.tags
+      current.difficulty = snapshot.difficulty
+      current.languages = snapshot.languages
+      typeCode.value = rev.typeCode
+      timeLimitMs.value = rev.timeLimitMs
+      memoryLimitKb.value = rev.memoryLimitKb
+      tagDraft.value = [...(snapshot.tags ?? [])]
+      difficulty.value = snapshot.difficulty ?? 0
+      languageDraft.value = (snapshot.languages ?? []).map((item) => ({
+        ...item,
+      }))
+      configDrafts.value = {
+        [rev.typeCode]: {
+          ...defaultJudgeConfig(rev.typeCode),
+          ...JSON.parse(JSON.stringify(rev.typeConfig ?? {})),
+        },
+      }
+      coordinator.acceptSectionVersion('config', remoteVersions.config!)
+    }
+
+    const localTestdata =
+      coordinator.sectionVersions.value.testdata ?? coordinator.version.value
+    if ((remoteVersions.testdata ?? 0) > localTestdata) {
+      current.currentRevision.testdataRevisionId = rev.testdataRevisionId
+      current.currentRevision.fileManifestId = rev.fileManifestId
+      if (!testdataPanel.value) {
+        coordinator.acceptSectionVersion('testdata', remoteVersions.testdata!)
+      }
+    }
+
+    const localAcl =
+      coordinator.sectionVersions.value.acl ?? coordinator.version.value
+    if ((remoteVersions.acl ?? 0) > localAcl) {
+      coordinator.acceptSectionVersion('acl', remoteVersions.acl!)
+    }
+
+    current.sectionVersions = {
+      ...(current.sectionVersions ?? {}),
+      ...coordinator.sectionVersions.value,
+    }
+    if (!statementDirty.value && !configDirty.value) {
+      resetDraftBaseline()
+    }
+  } finally {
+    void nextTick(() => {
+      syncingRemoteDepth = Math.max(0, syncingRemoteDepth - 1)
+    })
+  }
+}
+
+const unregisterRemoteSync = coordinator.registerSync(applyRemoteSnapshot)
 function acknowledgePublication(
   ack: import('../features/problem/editor-session').EditorAcknowledgement,
 ) {
@@ -1084,10 +1268,22 @@ onBeforeRouteUpdate(
   async (to) => to.params.slug === route.params.slug || (await leaveEditor()),
 )
 
+function syncOnWindowActive() {
+  if (
+    isNew.value ||
+    isLoading.value ||
+    isSaving.value ||
+    document.visibilityState === 'hidden'
+  )
+    return
+  void coordinator.sync(false).catch(() => undefined)
+}
+
 watch(
   () => JSON.stringify(serializeDraftState()),
   (snapshot) => {
-    if (isLoading.value || snapshot === draftBaseline) return
+    if (isLoading.value || syncingRemoteDepth > 0 || snapshot === draftBaseline)
+      return
     coordinator.schedule()
   },
   { flush: 'post' },
@@ -1098,10 +1294,15 @@ watch(slug, () => {
 onMounted(() => {
   void load()
   draftTimer = window.setInterval(autosaveTick, DRAFT_INTERVAL_MS)
+  window.addEventListener('focus', syncOnWindowActive)
+  document.addEventListener('visibilitychange', syncOnWindowActive)
 })
 onBeforeUnmount(() => {
   editorSession++
   window.clearInterval(draftTimer)
+  window.removeEventListener('focus', syncOnWindowActive)
+  document.removeEventListener('visibilitychange', syncOnWindowActive)
+  unregisterRemoteSync()
   coordinator.dispose()
 })
 </script>

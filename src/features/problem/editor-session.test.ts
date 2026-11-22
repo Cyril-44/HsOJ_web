@@ -92,11 +92,14 @@ describe('one whole-problem save queue', () => {
           }
         : null,
     )
-    requests.patch.mockResolvedValue(ack(5))
+    requests.patch.mockResolvedValue({
+      ...ack(5),
+      sectionVersions: { statement: 4, config: 5, testdata: 4, acl: 4 },
+    })
     requests.post.mockResolvedValue(ack(6))
     await session.publish('publish')
     expect(requests.post.mock.calls[0]![1]).toMatchObject({
-      expectedRevisions: { statement: 5, config: 5, testdata: 5 },
+      expectedRevisions: { statement: 4, config: 5, testdata: 4 },
     })
     await session.fileWrite(async (headers, acknowledge) => {
       expect(headers['If-Match']).toBe('"6"')
@@ -344,5 +347,200 @@ describe('one whole-problem save queue', () => {
     expect(session.version.value).toBe(10)
     expect(session.failed.value).toBe(true)
     session.dispose()
+  })
+  it('does not flag draft save failure when publish, restore, file writes, or local validation fail', async () => {
+    const session = new ProblemEditorSession()
+    session.reset('task', 4, { statement: 2, config: 3, testdata: 4, acl: 1 })
+    const synced = vi.fn()
+    session.registerSync(synced)
+
+    // Local strict validation error must not trigger the draft-save-failed banner.
+    session.register((strict) => {
+      if (strict) throw new Error('Title required')
+      return null
+    })
+    await expect(session.flush('save', true)).rejects.toThrow('Title required')
+    expect(session.failed.value).toBe(false)
+    session.dispose()
+
+    // Publish 409 refreshes clean remote sections without tripping failed.
+    const pubSession = new ProblemEditorSession()
+    pubSession.reset('task', 4, { statement: 2, config: 3, testdata: 4, acl: 1 })
+    pubSession.registerSync(synced)
+    requests.post.mockRejectedValueOnce({
+      response: { status: 409, data: { error: { code: 'revision_conflict' } } },
+    })
+    requests.get.mockResolvedValueOnce({
+      slug: 'task',
+      currentRevisionId: 'r5',
+      publishedRevisionId: 'r1',
+      updatedAt: '',
+      sectionVersions: { statement: 3, config: 3, testdata: 4, acl: 1 },
+      currentRevision: { revisionNo: 5, branches: [] },
+    })
+    await expect(pubSession.publish('publish')).rejects.toBeTruthy()
+    expect(pubSession.failed.value).toBe(false)
+    expect(synced).toHaveBeenCalledTimes(1)
+
+    // Restore and file-transfer errors also stay off the draft-save fallback banner.
+    requests.post.mockRejectedValueOnce(new Error('restore error'))
+    await expect(
+      pubSession.restoreSection('statement', 'rev-1', 2, 'restore'),
+    ).rejects.toThrow('restore error')
+    expect(pubSession.failed.value).toBe(false)
+
+    await expect(
+      pubSession.fileWrite(async () => {
+        throw new Error('upload failed')
+      }),
+    ).rejects.toThrow('upload failed')
+    expect(pubSession.failed.value).toBe(false)
+    pubSession.dispose()
+  })
+  it('keeps untouched section versions honest on PATCH ack and triggers remote sync on drift', async () => {
+    const session = new ProblemEditorSession()
+    session.reset('task', 5, { statement: 2, config: 3, testdata: 4, acl: 1 })
+    const syncedSnapshots: unknown[] = []
+    session.registerSync((snapshot) => {
+      syncedSnapshots.push(snapshot)
+      session.acceptSectionVersion(
+        'statement',
+        snapshot.sectionVersions?.statement ?? 0,
+      )
+    })
+    let dirty = true
+    session.register(() =>
+      dirty
+        ? {
+            changes: { timeLimitMs: 2000 },
+            accept: () => {
+              dirty = false
+            },
+          }
+        : null,
+    )
+    requests.patch.mockResolvedValueOnce({
+      version: 7,
+      sectionVersions: { statement: 3, config: 4, testdata: 4, acl: 1 },
+      revisionId: 'r7',
+      publishedRevisionId: 'r1',
+      updatedAt: '',
+    })
+    requests.get.mockResolvedValueOnce({
+      slug: 'task',
+      currentRevisionId: 'r7',
+      publishedRevisionId: 'r1',
+      updatedAt: '',
+      sectionVersions: { statement: 3, config: 4, testdata: 4, acl: 1 },
+      currentRevision: { revisionNo: 7, branches: [] },
+    })
+    await session.flush('save config')
+    // Config advanced immediately; untouched statement waited for remote sync.
+    expect(session.sectionVersions.value.config).toBe(4)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(syncedSnapshots).toHaveLength(1)
+    expect(session.sectionVersions.value.statement).toBe(3)
+    session.dispose()
+  })
+  it('auto-reconciles a 409 revision_conflict when server already has identical changes', async () => {
+    const session = new ProblemEditorSession()
+    session.reset('task', 1, { statement: 1, config: 1, testdata: 1, acl: 1 })
+    const accept = vi.fn()
+    session.register(() => ({
+      changes: { branches: [{ branch: 'Default', title: 'Same' }] },
+      reconcile: (snapshot) =>
+        snapshot.currentRevision.branches[0]?.title === 'Same',
+      accept,
+    }))
+    requests.patch.mockRejectedValueOnce({
+      response: { status: 409, data: { error: { code: 'revision_conflict' } } },
+    })
+    requests.get.mockResolvedValueOnce({
+      slug: 'task',
+      currentRevisionId: 'r2',
+      publishedRevisionId: 'r1',
+      updatedAt: '',
+      sectionVersions: { statement: 2, config: 1, testdata: 1, acl: 1 },
+      currentRevision: {
+        revisionNo: 2,
+        branches: [{ branch: 'Default', title: 'Same' }],
+      },
+    })
+    await session.flush('save')
+    expect(session.failed.value).toBe(false)
+    expect(session.sectionVersions.value.statement).toBe(2)
+    expect(accept).toHaveBeenCalledTimes(1)
+    session.dispose()
+  })
+  it('broadcasts saved section updates across open tabs for the same problem', async () => {
+    const channels = new Set<FakeBroadcastChannel>()
+    class FakeBroadcastChannel {
+      onmessage: ((event: MessageEvent) => void) | null = null
+      constructor(public name: string) {
+        channels.add(this)
+      }
+      postMessage(data: unknown) {
+        for (const peer of channels) {
+          if (peer !== this && peer.name === this.name)
+            peer.onmessage?.({ data } as MessageEvent)
+        }
+      }
+      close() {
+        channels.delete(this)
+      }
+    }
+    vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel)
+    try {
+      const tabA = new ProblemEditorSession()
+      const tabB = new ProblemEditorSession()
+      tabA.reset('shared-task', 1, { statement: 1, config: 1, testdata: 1, acl: 1 })
+      tabB.reset('shared-task', 1, { statement: 1, config: 1, testdata: 1, acl: 1 })
+      const tabBSynced = vi.fn((snapshot) => {
+        tabB.acceptSectionVersion(
+          'statement',
+          snapshot.sectionVersions?.statement ?? 0,
+        )
+      })
+      tabB.registerSync(tabBSynced)
+      let dirty = true
+      tabA.register(() =>
+        dirty
+          ? {
+              changes: { branches: [{ branch: 'Default', title: 'From Tab A' }] },
+              accept: () => {
+                dirty = false
+              },
+            }
+          : null,
+      )
+      requests.patch.mockResolvedValueOnce({
+        version: 2,
+        sectionVersions: { statement: 2, config: 1, testdata: 1, acl: 1 },
+        revisionId: 'r2',
+        publishedRevisionId: 'r1',
+        updatedAt: '',
+      })
+      requests.get.mockResolvedValueOnce({
+        slug: 'shared-task',
+        currentRevisionId: 'r2',
+        publishedRevisionId: 'r1',
+        updatedAt: '',
+        sectionVersions: { statement: 2, config: 1, testdata: 1, acl: 1 },
+        currentRevision: {
+          revisionNo: 2,
+          branches: [{ branch: 'Default', title: 'From Tab A' }],
+        },
+      })
+      await tabA.flush('tab A edit')
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(tabBSynced).toHaveBeenCalledTimes(1)
+      expect(tabB.sectionVersions.value.statement).toBe(2)
+      tabA.dispose()
+      tabB.dispose()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
