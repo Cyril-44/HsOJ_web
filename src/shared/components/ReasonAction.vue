@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { NPopover } from 'naive-ui'
+import {
+  requiresReasonConfirmation,
+  resolveConfirmedActionReason,
+  resolveDirectActionReason,
+} from './reason-action'
 
 const props = withDefaults(
   defineProps<{
@@ -14,6 +19,9 @@ const props = withDefaults(
   { buttonClass: 'primary', disabled: false },
 )
 const emit = defineEmits<{ run: [reason: string] }>()
+const requiresConfirmation = computed(() =>
+  requiresReasonConfirmation(props.buttonClass),
+)
 const open = ref(false)
 const reason = ref('')
 const input = ref<HTMLInputElement | null>(null)
@@ -24,7 +32,16 @@ const popoverTarget = computed<HTMLElement | string>(
       'dialog[open], [role="dialog"][aria-modal="true"]',
     ) as HTMLElement | null) || 'body',
 )
-const selectedReason = computed(() => reason.value.trim() || props.autoReason)
+const selectedReason = computed(() =>
+  resolveConfirmedActionReason(reason.value, props.autoReason),
+)
+const directReason = computed(() =>
+  resolveDirectActionReason(props.autoReason, props.actionLabel),
+)
+
+watch(requiresConfirmation, (required) => {
+  if (!required) open.value = false
+})
 
 async function onShow(value: boolean) {
   open.value = value
@@ -39,6 +56,10 @@ function close(restoreFocus = false) {
   open.value = false
   if (restoreFocus) trigger.value?.focus({ preventScroll: true })
 }
+function runDirect() {
+  if (props.disabled || !directReason.value) return
+  emit('run', directReason.value)
+}
 function submit() {
   if (props.disabled || !selectedReason.value) return
   const value = selectedReason.value
@@ -49,6 +70,7 @@ function submit() {
 
 <template>
   <NPopover
+    v-if="requiresConfirmation"
     :show="open"
     trigger="click"
     placement="bottom-end"
@@ -74,8 +96,7 @@ function submit() {
       </button>
     </template>
     <form
-      class="reason-panel"
-      :class="{ 'is-danger': buttonClass.includes('danger') }"
+      class="reason-panel is-danger"
       role="dialog"
       :aria-label="$t('reasonAction.title')"
       @submit.prevent="submit"
@@ -106,6 +127,17 @@ function submit() {
       </button>
     </form>
   </NPopover>
+  <button
+    v-else
+    ref="trigger"
+    :class="buttonClass"
+    type="button"
+    :disabled="disabled"
+    :aria-pressed="ariaPressed"
+    @click="runDirect"
+  >
+    {{ actionLabel }}
+  </button>
 </template>
 
 <style scoped>

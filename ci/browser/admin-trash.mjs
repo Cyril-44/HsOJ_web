@@ -150,19 +150,18 @@ try {
 
   await page.getByRole('tab', { name: 'Pastebin', exact: true }).click()
   await page.getByText('pastes fixture', { exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Restore', exact: true }).click()
-  const reasonPanel = page.locator('.reason-panel')
-  await reasonPanel.waitFor()
-  assert(
-    (await reasonPanel.locator('input').inputValue()).includes(
-      'pastes fixture',
-    ),
+  const restoreResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname.endsWith('/restore'),
   )
-  await reasonPanel.locator('.reason-submit').click()
+  await page.getByRole('button', { name: 'Restore', exact: true }).click()
+  assert.equal(await page.locator('.reason-panel:visible').count(), 0)
+  await restoreResponse
   await page.getByText('pastes fixture', { exact: true }).waitFor()
   assert.equal(restores.length, 1)
   assert.equal(restores[0].expectedVersion, 17)
-  assert(restores[0].reason.trim())
+  assert(restores[0].reason.includes('pastes fixture'))
   assert(
     calls.some(
       (call) =>

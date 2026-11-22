@@ -135,6 +135,21 @@ function toggleActive(userId: string) {
   dialogError.value = ''
 }
 
+const dialogActionLabel = computed(() => {
+  const current = dialog.value
+  if (!current) return ''
+  if (current.kind === 'role') {
+    return t('adminUsers.changeRole', {
+      role: roleOptions.value.find(
+        (option) => option.value === current.nextRole,
+      )?.label,
+    })
+  }
+  if (current.kind === 'password') return t('adminUsers.resetPassword')
+  return current.nextActive
+    ? t('adminUsers.activate')
+    : t('adminUsers.suspend')
+})
 const canSubmit = computed(
   () =>
     !isSubmitting.value &&
@@ -354,20 +369,7 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
         :aria-labelledby="dialogTitleId"
       >
         <h2 :id="dialogTitleId">
-          {{
-            dialog.kind === 'role'
-              ? $t('adminUsers.changeRole', {
-                  role: roleOptions.find(
-                    (option) => option.value === dialog?.nextRole,
-                  )?.label,
-                })
-              : dialog.kind === 'password'
-                ? $t('adminUsers.resetPassword')
-                : dialog.nextActive
-                  ? $t('adminUsers.activate')
-                  : $t('adminUsers.suspend')
-          }}
-          · {{ dialog.user.displayName }}
+          {{ dialogActionLabel }} · {{ dialog.user.displayName }}
         </h2>
         <p
           v-if="dialog.kind === 'isActive' && !dialog.nextActive"
@@ -416,7 +418,11 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
         <div class="button-row">
           <ReasonAction
             :action-label="$t('common.confirm')"
-            :auto-reason="''"
+            :auto-reason="
+              dialog.kind === 'isActive' && !dialog.nextActive
+                ? ''
+                : dialogActionLabel
+            "
             :button-class="
               dialog.kind === 'isActive' && !dialog.nextActive
                 ? 'danger'

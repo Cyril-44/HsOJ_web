@@ -537,7 +537,7 @@ onBeforeUnmount(() => {
         v-if="selectedIds.length"
         :action-label="t('grants.batchDelete', { count: selectedIds.length })"
         :auto-reason="t('grants.batchDelete', { count: selectedIds.length })"
-        button-class="revoke-selected"
+        button-class="revoke-selected revoke-selected--danger"
         :disabled="canStartAction || selectedIds.length > 200"
         @run="requestRevoke(selectedIds, $event)"
       />

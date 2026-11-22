@@ -312,7 +312,7 @@ const canManageTargets = computed(() =>
       <div class="permission-dialog-footer">
         <ReasonAction
           :action-label="t('permissions.apply')"
-          :auto-reason="''"
+          :auto-reason="t('permissions.apply')"
           button-class="primary"
           :disabled="!canSubmit || !canManageTargets"
           @run="submitChanges"

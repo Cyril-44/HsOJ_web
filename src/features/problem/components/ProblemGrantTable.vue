@@ -158,7 +158,7 @@ function select(ids: string[], checked: boolean) {
                       : t('problemScope.public'),
                   })
                 "
-                button-class="revoke-button"
+                button-class="revoke-button revoke-button--danger"
                 :disabled="disabled"
                 @run="emit('revoke', [grant.id], $event)"
               />

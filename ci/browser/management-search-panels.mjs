@@ -531,15 +531,12 @@ try {
   await permissionRow.locator('.n-base-selection').click()
   await page.locator('.n-base-select-option').filter({ hasText: /^允许$/ }).click()
   await permissionMatrix.getByRole('button', { name: '应用变更', exact: true }).click()
-  const permissionReason = permissionMatrix.locator('.reason-panel')
-  await permissionReason.waitFor()
-  await permissionReason.locator('input').fill('Team permission fixture')
-  await permissionReason.locator('input').press('Enter')
+  assert.equal(await page.locator('.reason-panel:visible').count(), 0)
   await permissionMatrix.waitFor({ state: 'hidden' })
   assert.equal(permissionWrites.length, 1)
   assert.deepEqual(permissionWrites[0].updates.map((update) => update.userId), [id(104)])
   assert.deepEqual(permissionWrites[0].updates[0].allow, ['discussion.create'])
-  assert.equal(permissionWrites[0].reason, 'Team permission fixture')
+  assert.equal(permissionWrites[0].reason, '应用变更')
 
   // Trash: q-only SearchPanel preserves the trash endpoint and resets pagination.
   await page.goto(`${base}/admin/problems/trash`)

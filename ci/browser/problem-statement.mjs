@@ -69,9 +69,7 @@ try {
   const title = panel.getByRole('textbox', { name: '标题', exact: true })
   const saveDraft = async () => {
     await page.getByRole('button', { name: '保存草稿', exact: true }).click()
-    const reason = page.getByRole('dialog', { name: '操作原因' })
-    await reason.waitFor()
-    await reason.locator('.reason-submit').click()
+    assert.equal(await page.locator('.reason-panel:visible').count(), 0)
   }
   try { await title.waitFor({ timeout: 15_000 }) }
   catch (error) {

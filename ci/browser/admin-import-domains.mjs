@@ -86,10 +86,7 @@ try {
   await editor.waitFor()
   await editor.fill('new-upload.example.net\nsubdomain.example.com.')
   await page.getByRole('button', { name: '保存', exact: true }).click()
-  await page
-    .getByRole('dialog', { name: '操作原因' })
-    .getByRole('button', { name: '确认操作', exact: true })
-    .click()
+  assert.equal(await page.locator('.reason-panel:visible').count(), 0)
   await page.getByText('允许的域名已保存。').waitFor()
   assert.deepEqual(revisions.at(-1).domains, [
     'new-upload.example.net',
@@ -99,10 +96,7 @@ try {
   await editor.fill('draft.example.org')
   conflict = true
   await page.getByRole('button', { name: '保存', exact: true }).click()
-  await page
-    .getByRole('dialog', { name: '操作原因' })
-    .getByRole('button', { name: '确认操作', exact: true })
-    .click()
+  assert.equal(await page.locator('.reason-panel:visible').count(), 0)
   await page
     .getByRole('alert')
     .filter({ hasText: '设置在读取后已被修改' })

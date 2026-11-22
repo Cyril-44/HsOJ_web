@@ -218,7 +218,7 @@ try {
   assert.equal(await page.getByRole('tab', { name: 'Scores' }).count(), 0, 'personal sets do not expose scores')
   await page.getByRole('tab', { name: 'History' }).click()
   await page.getByRole('button', { name: 'Restore' }).click()
-  await page.getByRole('button', { name: 'Confirm action' }).click()
+  assert.equal(await page.locator('.reason-panel:visible').count(), 0)
   await page.getByRole('heading', { name: 'Restored fixture' }).waitFor()
   assert(mutations.some((mutation) => mutation.path.includes('/history/1/restore')))
 

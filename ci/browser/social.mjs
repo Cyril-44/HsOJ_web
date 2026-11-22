@@ -385,11 +385,7 @@ try {
   }).first()
   const requestRestore = async () => {
     await restoreAction.click()
-    const reason = page.locator('.reason-panel:visible')
-    await reason.locator('input').waitFor()
-    assert.match(await reason.locator('input').inputValue(), /恢复/)
-    await reason.locator('.reason-submit').click()
-    await reason.waitFor({ state: 'hidden' })
+    assert.equal(await page.locator('.reason-panel:visible').count(), 0)
   }
   await requestRestore()
   const restoreConfirm = page.getByRole('dialog', { name: '恢复', exact: true })

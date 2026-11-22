@@ -58,7 +58,7 @@ try{
  page.on('pageerror',error=>errors.push(error.message))
  const tabs=page.locator('.editor-tabs [role=tab]'), config=page.locator('.judge-config'), selector=config.locator('select').first(), code=config.locator('.judge-asset textarea')
  const waitCode=async value=>page.waitForFunction(value=>document.querySelector('.judge-asset textarea')?.value===value,value)
- const save=async()=>{const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/problems/communication-fixture/editor'&&response.request().method()==='PATCH');await page.getByRole('button',{name:'保存草稿',exact:true}).click();const reason=page.locator('.reason-panel:visible .reason-submit');await reason.waitFor();await reason.click();await reason.waitFor({state:'hidden'});await(await saved).finished()}
+ const save=async()=>{const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/problems/communication-fixture/editor'&&response.request().method()==='PATCH');await page.getByRole('button',{name:'保存草稿',exact:true}).click();assert.equal(await page.locator('.reason-panel:visible').count(),0);await(await saved).finished()}
  await page.goto(`${base}/problems/communication-fixture/edit?tab=config`)
  await config.waitFor().catch(async error=>{console.error({requests,errors,url:page.url(),body:(await page.locator('body').innerText()).slice(0,2000)});throw error})
  console.log('Communication configuration loaded')

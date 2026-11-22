@@ -753,20 +753,12 @@ try {
         `/api/admin/blogs/${post.slug}/settings`,
   )
   await blogActions.getByRole('button', { name: 'Pin post', exact: true }).click()
-  await moderatorPage
-    .locator('.reason-panel')
-    .getByRole('button', { name: 'Confirm action', exact: true })
-    .last()
-    .click()
+  assert.equal(await moderatorPage.locator('.reason-panel:visible').count(), 0)
   await pinResponse
   assert.equal(blogSettingWrites, 1, 'pin setting sends one mutation')
   assert.equal(post.isPinned, true, 'pin setting updates post state')
   await blogActions.getByRole('button', { name: 'Disable comments', exact: true }).click()
-  await moderatorPage
-    .locator('.reason-panel')
-    .getByRole('button', { name: 'Confirm action', exact: true })
-    .last()
-    .click()
+  assert.equal(await moderatorPage.locator('.reason-panel:visible').count(), 0)
   await moderatorPage
     .getByText('Comments are read only for this post.', { exact: true })
     .waitFor()
@@ -839,9 +831,7 @@ try {
   await moderatorActions
     .getByRole('button', { name: 'Lock', exact: true })
     .click()
-  const moderatorReason = moderatorPage.locator('.reason-panel')
-  await moderatorReason.waitFor()
-  await moderatorReason.getByRole('button', { name: 'Confirm action', exact: true }).click()
+  assert.equal(await moderatorPage.locator('.reason-panel:visible').count(), 0)
   await lockResponse
   assert.equal(
     moderatorLockWrites,
@@ -1087,9 +1077,7 @@ try {
   await drawer.locator('.history-list button').nth(1).click()
   await drawer.getByText('Earlier blog body', { exact: true }).waitFor()
   await drawer.getByRole('button', { name: 'Restore', exact: true }).click()
-  const reasonPopover = ownerPage.getByRole('dialog', { name: 'Operation reason', exact: true })
-  await reasonPopover.waitFor()
-  await reasonPopover.getByRole('button', { name: 'Confirm action', exact: true }).click()
+  assert.equal(await ownerPage.locator('.reason-panel:visible').count(), 0)
   const restoreDialog = ownerPage.getByRole('dialog', { name: 'Restore', exact: true })
   await restoreDialog.waitFor({ state: 'visible' })
   await restoreDialog
@@ -1101,7 +1089,6 @@ try {
     'canceling OP restore performs no write',
   )
   await drawer.getByRole('button', { name: 'Restore', exact: true }).click()
-  await ownerPage.getByRole('dialog', { name: 'Operation reason', exact: true }).getByRole('button', { name: 'Confirm action', exact: true }).click()
   const blogRestoreResponse = ownerPage.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&
@@ -1196,9 +1183,7 @@ try {
     'historical restore shares the compact pill dimensions and background',
   )
   await ownerReply.getByRole('button', { name: 'Restore', exact: true }).click()
-  const replyReason = ownerPage.getByRole('dialog', { name: 'Operation reason', exact: true })
-  await replyReason.waitFor()
-  await replyReason.getByRole('button', { name: 'Confirm action', exact: true }).click()
+  assert.equal(await ownerPage.locator('.reason-panel:visible').count(), 0)
   const replyConfirm = ownerPage.getByRole('dialog', { name: 'Restore', exact: true })
   await replyConfirm.waitFor({ state: 'visible' })
   await replyConfirm
@@ -1210,7 +1195,6 @@ try {
     'canceling reply restore performs no write',
   )
   await ownerReply.getByRole('button', { name: 'Restore', exact: true }).click()
-  await ownerPage.getByRole('dialog', { name: 'Operation reason', exact: true }).getByRole('button', { name: 'Confirm action', exact: true }).click()
   const replyRestoreResponse = ownerPage.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&

@@ -275,13 +275,13 @@ try {
   const publish = async () => {
     const response = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/publish'))
     await page.getByRole('button', { name: '发布', exact: true }).click()
-    await page.locator('.reason-panel:visible .reason-submit').first().click()
+    assert.equal(await page.locator('.reason-panel:visible').count(), 0)
     await (await response).finished()
     await page.getByRole('button', { name: '发布', exact: true }).waitFor()
   }
   const saveDraft = async () => {
     await page.getByRole('button', { name: '保存草稿', exact: true }).click()
-    await page.locator('.reason-panel:visible .reason-submit').first().click()
+    assert.equal(await page.locator('.reason-panel:visible').count(), 0)
   }
   await publish()
   await tabs.nth(1).click()
@@ -338,7 +338,7 @@ try {
   const restoreButton = historyDialog.getByRole('button',{name:'恢复',exact:true})
   const requestRestore = async () => {
     await restoreButton.first().click()
-    await page.locator('.reason-panel:visible .reason-submit').first().click()
+    assert.equal(await page.locator('.reason-panel:visible').count(), 0)
   }
   await requestRestore()
   const restoreConfirm = page.locator('.confirm-popover')

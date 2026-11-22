@@ -129,9 +129,7 @@ try {
   await setOperation('recaptcha_settings', false)
   const saveResponse = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/admin/recaptcha') && request.method() === 'PUT')
   await page.getByRole('button', { name: '保存', exact: true }).click()
-  const reasonPanel = page.getByRole('dialog', { name: '操作原因' })
-  await reasonPanel.getByRole('button', { name: '确认操作', exact: true }).click()
-  await reasonPanel.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.reason-panel:visible').count(), 0)
   await saveResponse
   await page.getByText('版本 #2', { exact: true }).waitFor()
   await page.locator('.notification-success').filter({ hasText: '验证策略已保存' }).waitFor()
@@ -164,9 +162,7 @@ try {
   const writesBeforeConflict = requests.filter(r => r.path === '/admin/recaptcha' && r.method === 'PUT').length
   await setOperation('login', true)
   await page.getByRole('button', { name: '保存', exact: true }).click()
-  const conflictReason = page.getByRole('dialog', { name: '操作原因' }).last()
-  await conflictReason.getByRole('button', { name: '确认操作', exact: true }).click()
-  await conflictReason.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.reason-panel:visible').count(), 0)
   await page.locator('.notification-error[role="alert"]').last().waitFor()
   assert.equal(requests.filter(r => r.path === '/admin/recaptcha' && r.method === 'PUT').length, writesBeforeConflict + 1, 'conflict save reaches the API')
   assert.equal(await pressed('login'), true, 'a conflict keeps the editable selection')
