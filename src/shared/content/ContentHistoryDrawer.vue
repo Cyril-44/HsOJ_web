@@ -15,7 +15,6 @@ export type ContentHistoryEntry = {
   reason?: string
   createdAt: string
   title?: string
-  visibility?: string
 }
 export type ContentHistoryDetail = ContentHistoryEntry & { body: string }
 

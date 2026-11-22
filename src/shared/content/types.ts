@@ -1,10 +1,10 @@
 /**
- * 博客（/posts）与讨论（/discussions）共享的内容模型。
+ * 博客（/blogs）与讨论（/discussions）共享的内容模型。
  * 两者的楼层/评论完全同构（Reply + ReplyRevision），仅集合端点不同，
  * 因此抽到 shared 层供两个 feature 复用。
  */
 
-export type PostVisibility = 'public' | 'domain' | 'private'
+export type PostVisibility = 'public' | 'team' | 'private'
 
 export type ModerationState = 'published' | 'hidden' | 'removed'
 

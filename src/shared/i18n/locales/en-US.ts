@@ -875,7 +875,7 @@ export default {
     slug: 'Slug',
     visibility: 'Visibility',
     visibilityPublic: 'Public (site-wide)',
-    visibilityDomain: 'Domain members',
+    visibilityTeam: 'Team members',
     visibilityPrivate: 'Private (author only)',
     postTitle: 'Title',
     postBody: 'Body (Markdown)',

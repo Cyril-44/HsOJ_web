@@ -844,7 +844,7 @@ export default {
     slug: 'Slug',
     visibility: '可见性',
     visibilityPublic: '公开（全站）',
-    visibilityDomain: '域内可见',
+    visibilityTeam: '团队可见',
     visibilityPrivate: '私密（仅作者）',
     postTitle: '标题',
     postBody: '正文（Markdown）',

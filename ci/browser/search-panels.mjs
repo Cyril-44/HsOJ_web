@@ -69,6 +69,22 @@ const post = {
   authorDisplayName: actor.displayName,
   visibility: 'public',
   moderationState: 'published',
+  isPinned: false,
+  commentsLocked: false,
+  createdAt: now,
+  updatedAt: now,
+  commentCount: 0,
+}
+const teamPost = {
+  id: id(50),
+  slug: 'team-search-fixture',
+  title: 'Team search fixture',
+  authorId: actor.id,
+  authorDisplayName: actor.displayName,
+  visibility: 'team',
+  moderationState: 'published',
+  isPinned: false,
+  commentsLocked: false,
   createdAt: now,
   updatedAt: now,
   commentCount: 0,
@@ -200,7 +216,7 @@ try {
     else if (path === '/problems/catalog/banks') data = { items: [bank] }
     else if (path === '/problems') data = paged([problem])
     else if (path === '/users') data = paged([user])
-    else if (path === '/blogs') data = paged([post])
+    else if (path === '/blogs') data = paged([post, teamPost])
     else if (path === '/discussions') data = paged([discussion])
     else if (path === '/contests') data = paged([contest])
     else if (path === '/teams') data = paged([team])
@@ -217,6 +233,8 @@ try {
 
   const page = await context.newPage()
   page.setDefaultTimeout(12000)
+  const pageErrors = []
+  page.on('pageerror', (error) => pageErrors.push(error.message))
   const apiPath = (path) => `/api${path}`
   const waitForQuery = (path, expected) =>
     page.waitForResponse((response) => {
@@ -401,6 +419,18 @@ try {
   await assertMobileFit()
 
   panel = await open('/blogs', '/blogs', '.blog-row')
+  await page.locator('.blog-badge', { hasText: '团队可见' }).waitFor()
+  const blogVisibilityOptions = await panel
+    .locator('.search-panel__above select option')
+    .evaluateAll((nodes) => nodes.map((node) => node.value))
+  assert.deepEqual(
+    blogVisibilityOptions,
+    ['all', 'public', 'team', 'private'],
+    'Blog visibility options must match the latest API contract without legacy domain',
+  )
+  const teamVisibilityRequest = waitForQuery('/blogs', { visibility: 'team' })
+  await panel.locator('.search-panel__above select').selectOption('team')
+  await teamVisibilityRequest
   const visibilityRequest = waitForQuery('/blogs', { visibility: 'private' })
   await panel.locator('.search-panel__above select').selectOption('private')
   await visibilityRequest
@@ -597,6 +627,11 @@ try {
   })
   await assertMobileFit()
 
+  assert.deepEqual(
+    pageErrors,
+    [],
+    'search panel routes must render without unhandled page errors',
+  )
   console.log(
     'PASS shared search panels: server queries, filter placement, page reset, debounce cancellation, compact row, and mobile fit',
   )

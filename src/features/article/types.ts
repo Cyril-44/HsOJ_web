@@ -51,7 +51,6 @@ export type PostRevision = {
   revisionNo: number
   title: string
   body: string
-  visibility: PostVisibility
   state: ContentRevisionState
   changedBy: string
   reason?: string

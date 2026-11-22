@@ -68,7 +68,7 @@ onMounted(load)
       <RouterLink
         v-if="isSelf"
         class="primary"
-        :to="`/problems/new?domain=${userId}`"
+        to="/personal/problems/new"
       >
         + {{ $t('personalProblem.new') }}
       </RouterLink>

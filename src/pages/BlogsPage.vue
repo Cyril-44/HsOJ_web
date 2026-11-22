@@ -18,7 +18,7 @@ import { localDateRange } from '../shared/utils/date-range'
 /** 博客目录：全域与团队复用；搜索、可见性、排序和分页由服务端完成。 */
 const { teamId, workspacePath, isTeamWorkspace, isPersonalWorkspace } =
   useWorkspace()
-/** 公开性由归属域推导（全域=public、团队=domain、个人=private），不可选择。 */
+/** 公开性由归属工作区推导（全站=public、团队=team、个人=private），不可选择。 */
 
 const errorMessage = useNotificationMessage('error')
 
@@ -33,7 +33,7 @@ const invalidDateRange = ref(false)
 
 const visibilityLabels: Record<PostVisibility, string> = {
   public: 'blog.visibilityPublic',
-  domain: 'blog.visibilityDomain',
+  team: 'blog.visibilityTeam',
   private: 'blog.visibilityPrivate',
 }
 
@@ -126,8 +126,8 @@ onMounted(load)
                 <option value="public">
                   {{ $t('blog.visibilityPublic') }}
                 </option>
-                <option value="domain">
-                  {{ $t('blog.visibilityDomain') }}
+                <option value="team">
+                  {{ $t('blog.visibilityTeam') }}
                 </option>
                 <option value="private">
                   {{ $t('blog.visibilityPrivate') }}

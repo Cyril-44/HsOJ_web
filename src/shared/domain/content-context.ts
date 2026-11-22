@@ -6,7 +6,7 @@ export function blogContext(kind: WorkspaceKind, personalWorkspace: boolean) {
     postVisibility: personalWorkspace
       ? ('private' as const)
       : kind === 'team'
-        ? ('domain' as const)
+        ? ('team' as const)
         : ('public' as const),
     noticeKey: personalWorkspace
       ? 'domain.notice.individual'
