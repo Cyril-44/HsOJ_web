@@ -51,7 +51,7 @@ try {
   }
   await route.fulfill({contentType:'application/json',headers,body:JSON.stringify({data})})
  })
- const page=await context.newPage();page.setDefaultTimeout(12000);page.on('pageerror',error=>errors.push(error.message))
+ const page=await context.newPage();page.setDefaultTimeout(12000);page.on('pageerror',error=>errors.push(error.message));await page.clock.install()
  await page.goto(`${base}/problems/workspace-fixture/edit?tab=testdata`)
  await page.locator('.workspace-editor').waitFor()
  assert.equal(await page.locator('.testdata-status').count(),0)
@@ -62,6 +62,7 @@ try {
  await toggle.check()
  assert.equal(await page.locator('.subtask-name').inputValue(),'Subtask 1')
  assert.equal(await page.locator('.subtask-scoring-toggle').innerText(),'Min')
+ await page.clock.fastForward(60_100)
  await firstPatchStarted
  // The first autosave is held: it must never mask or disable local editing.
  assert.equal(await overlay.count(),0)
@@ -69,8 +70,11 @@ try {
  const firstPatchFinished=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/problems/workspace-fixture/editor'&&response.request().method()==='PATCH')
  releasePatch()
  await firstPatchFinished
+ const secondPatchFinished=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/problems/workspace-fixture/editor'&&response.request().method()==='PATCH')
  await toggle.uncheck()
- await page.waitForResponse(response=>new URL(response.url()).pathname==='/api/problems/workspace-fixture/editor'&&response.request().method()==='PATCH')
+ await page.clock.fastForward(60_100)
+ await secondPatchFinished
+ await page.clock.resume()
  assert.equal(patches.at(-1).testdata.groups[0].name,'Default')
  assert.equal(patches.at(-1).testdata.groups[0].scoringType,'sum')
  await toggle.check()

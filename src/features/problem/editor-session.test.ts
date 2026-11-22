@@ -37,7 +37,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe('one whole-problem save queue', () => {
-  it('debounces module changes and only acknowledges captured input', async () => {
+  it('batches module changes into one-minute autosaves and only acknowledges captured input', async () => {
     const session = new ProblemEditorSession()
     session.reset('task', 1)
     let text = 'one',
@@ -58,13 +58,16 @@ describe('one whole-problem save queue', () => {
           }
     })
     session.schedule()
-    await vi.advanceTimersByTimeAsync(1500)
+    await vi.advanceTimersByTimeAsync(30_000)
     text = 'two'
     session.schedule()
-    await vi.advanceTimersByTimeAsync(1999)
+    await vi.advanceTimersByTimeAsync(29_999)
     expect(requests.patch).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     expect(requests.patch).toHaveBeenCalledTimes(1)
+    expect(requests.patch.mock.calls[0]![1]).toMatchObject({
+      branches: [{ title: 'two' }],
+    })
     text = 'three'
     pending.resolve(ack(2))
     await Promise.resolve()

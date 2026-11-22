@@ -48,6 +48,7 @@ const ALL_SECTIONS: readonly ProblemHistorySection[] = [
 const SYNC_CHANNEL = 'hsoj.problem-editor-sync'
 const SYNC_STORAGE_KEY = 'oj.problem-editor-sync'
 const SYNC_COOLDOWN_MS = 5_000
+export const AUTOSAVE_INTERVAL_MS = 60_000
 
 const fileRevisionReceipts = new Map<string, Map<number, number>>()
 const activeFileWrites = new Map<string, Set<Promise<void>>>()
@@ -169,7 +170,7 @@ export class ProblemEditorSession {
     this.lastSyncedAt = Date.now()
     this.syncInFlight = null
     clearOldFileState()
-    clearTimeout(this.timer)
+    this.clearSchedule()
     this.attachCrossTabSync()
   }
 
@@ -216,12 +217,20 @@ export class ProblemEditorSession {
     }
   }
 
+  private clearSchedule() {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer)
+      this.timer = undefined
+    }
+  }
+
+  /** Schedule one background draft save 1 minute after the first unsaved edit. */
   schedule() {
-    clearTimeout(this.timer)
-    if (!this.slug || !this.version.value) return
+    if (!this.slug || !this.version.value || this.timer !== undefined) return
     this.timer = setTimeout(() => {
+      this.timer = undefined
       void this.flush('自动保存草稿', false).catch(() => undefined)
-    }, 2000)
+    }, AUTOSAVE_INTERVAL_MS)
   }
 
   private attachCrossTabSync() {
@@ -545,7 +554,7 @@ export class ProblemEditorSession {
   }
 
   flush(reason: string, strict = true) {
-    clearTimeout(this.timer)
+    this.clearSchedule()
     if (!strict) {
       const epoch = this.epoch
       const slug = this.slug
@@ -563,7 +572,7 @@ export class ProblemEditorSession {
   }
 
   publish(reason: string) {
-    clearTimeout(this.timer)
+    this.clearSchedule()
     const uploads = activeWritesFor(`${resourceGeneration.value}:${this.slug}`)
     return this.enqueue(async (epoch, slug) => {
       await Promise.all(uploads)
@@ -604,7 +613,7 @@ export class ProblemEditorSession {
     expectedRevision: number,
     reason: string,
   ) {
-    clearTimeout(this.timer)
+    this.clearSchedule()
     const uploads = activeWritesFor(`${resourceGeneration.value}:${this.slug}`)
     return this.enqueue(async (epoch, slug) => {
       await Promise.all(uploads)
@@ -788,7 +797,7 @@ export class ProblemEditorSession {
   }
 
   async idle() {
-    clearTimeout(this.timer)
+    this.clearSchedule()
     const epoch = this.epoch
     await this.queue.catch(() => undefined)
     await this.waitForParallelWrites(epoch)
@@ -799,7 +808,7 @@ export class ProblemEditorSession {
     this.attached = false
     this.saving.value = false
     this.syncInFlight = null
-    clearTimeout(this.timer)
+    this.clearSchedule()
     this.providers.clear()
     this.syncHandlers.clear()
     this.detachCrossTabSync()

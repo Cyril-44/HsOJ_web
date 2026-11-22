@@ -71,6 +71,7 @@ try {
   page.setDefaultTimeout(10000)
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
+  await page.clock.install()
   await page.goto(`${base}/problems/editor-fixture/edit`)
   const tabs = page.locator('.editor-tabs [role=tab]')
   console.log('Editor configuration')
@@ -274,6 +275,7 @@ try {
   await recording.uncheck()
   await page.locator('.case-head-btn--done').click()
   await page.waitForFunction(() => !document.querySelector('.case-head-btn--done'))
+  await page.clock.fastForward(60_100)
   await recordingSaved
   const writesBeforeRemoveCancel = writes.length
   const groupsBeforeRemoveCancel = await groups.count()
@@ -293,7 +295,9 @@ try {
   assert.equal(await selectedCases(0), 5, 'without Subtasks the header selects the single default group')
   await groupCheck(0).click()
   assert.equal(await selectedCases(0), 0)
+  await page.clock.fastForward(60_100)
   await defaultModeSaved
+  await page.clock.resume()
 
   console.log('User permissions modal')
   await page.goto(`${base}/admin/users`)
