@@ -7,6 +7,7 @@ import {
   type CdnProvider,
 } from '../assets/cdn'
 import { installRawHtmlPolicy } from './raw-html-policy'
+import { installTableRowspanMerge } from './table-rowspan'
 import { highlightCode } from './highlight'
 import {
   echartsExtension,
@@ -88,6 +89,7 @@ async function configure(module: { config: (options: Record<string, unknown>) =>
   module.config({
     markdownItConfig: (md: Parameters<typeof installRawHtmlPolicy>[0]) => {
       installRawHtmlPolicy(md)
+      installTableRowspanMerge(md)
       md.set({
         highlight: (source: string, rawLanguage: string) => {
           const language = rawLanguage.trim().split(/\s+/)[0] ?? ''

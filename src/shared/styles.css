@@ -458,6 +458,12 @@ textarea {
   line-height: 1.6;
   vertical-align: top;
 }
+.markdown-body th[rowspan],
+.markdown-body td[rowspan],
+.markdown-editor-shell .md-editor-preview table th[rowspan],
+.markdown-editor-shell .md-editor-preview table td[rowspan] {
+  vertical-align: middle;
+}
 .markdown-body th,
 .markdown-editor-shell .md-editor-preview table th {
   background: var(--surface-muted);

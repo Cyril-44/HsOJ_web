@@ -60,6 +60,13 @@ const statement = [
   `<a href="https://external.invalid/file" data-file-id="${ids.forged}" data-file-image="true" data-file-name="Forged.png">Injected link</a>`,
   '<span style="background:url(https://external.invalid/inline-style)" onclick="window.__rawHtmlExecuted = true">Safe inline layout</span>',
   '<table><tr><td colspan="2" style="background:url(https://external.invalid/style)">Safe table layout</td></tr></table>',
+  [
+    '| 测试点 | $n$ | 特殊性质 |',
+    '|:-:|:-:|:-:|',
+    '| 1 | $\\le 4 \\times 10^5$ | A |',
+    '| 2 | ^ | ^ |',
+    '| 3 | ^ | \\^ |',
+  ].join('\n'),
   '<script>window.__rawHtmlExecuted = true</script><img src="https://external.invalid/raw-image" onerror="window.__rawHtmlExecuted = true">',
   '```mermaid\ngraph TD\n  A[Start] --> B[Finish]\n```',
   '```mermaid\nclassDiagram\n  class User {\n    +String id\n  }\n```',
@@ -320,7 +327,13 @@ try {
   assert.equal(await page.locator('.markdown-body script, .markdown-body img[src*="raw-image"]').count(), 0)
   assert.equal(await page.evaluate(() => window.__rawHtmlExecuted ?? false), false)
   assert.equal(await page.locator('.markdown-body td[colspan="2"]').textContent(), 'Safe table layout')
-  assert.equal(await page.locator('.markdown-body td[style]').count(), 0)
+  assert.equal(await page.locator('.markdown-body td[colspan="2"][style]').count(), 0)
+  assert.equal(await page.locator('.markdown-body td[rowspan="3"]').count(), 1)
+  assert.equal(await page.locator('.markdown-body td[rowspan="3"] .katex').count(), 1)
+  assert.equal((await page.locator('.markdown-body td[rowspan="2"]').textContent())?.trim(), 'A')
+  assert.equal(await page.locator('.markdown-body td[rowspan="2"]').evaluate((node) => getComputedStyle(node).verticalAlign), 'middle')
+  assert.equal(await page.locator('.markdown-body td[rowspan="2"]').evaluate((node) => getComputedStyle(node).textAlign), 'center')
+  assert.equal(await page.locator('.markdown-body tbody tr').filter({ hasText: '3' }).locator('td').nth(1).textContent(), '^')
   assert.equal(await page.locator('.markdown-body span:has-text("Safe inline layout")[style]').count(), 0)
   assert.equal(await page.evaluate(() => window.hsojChartFixtureRan ?? false), false)
   await page.locator('.markdown-body .md-editor-mermaid svg.flowchart').waitFor()
@@ -329,7 +342,7 @@ try {
   const fallbackHeights = await page.locator('.markdown-body .md-editor-echarts[data-hsoj-chart-fallback="true"]').evaluateAll((items) => items.map((item) => ({ height: item.getBoundingClientRect().height, inline: item.getAttribute('style'), computed: getComputedStyle(item).height })))
   assert(fallbackHeights.every(({ height }) => height < 120), `rejected chart source stays compact: ${JSON.stringify(fallbackHeights)}`)
   await page.locator('.markdown-body .markdown-code-block .code-copy-button').waitFor()
-  assert.equal(await page.locator('.markdown-body .katex').count(), 1)
+  assert.equal(await page.locator('.markdown-body .katex').count(), 3)
   assert.equal(await page.locator('.markdown-body').filter({ hasText: 'Whitespace marker: $ $.' }).count(), 1)
   assert.equal(
     await page.locator('.markdown-body .md-editor-copy-button:visible').count(),
@@ -424,7 +437,10 @@ try {
   const editor = page.locator('.markdown-editor-shell').first()
   await editor.waitFor()
   await editor.locator('.md-editor-preview').waitFor()
-  await editor.locator('.md-editor-preview .katex').waitFor()
+  await editor.locator('.md-editor-preview .katex').first().waitFor()
+  assert.equal(await editor.locator('.md-editor-preview td[rowspan="3"]').count(), 1)
+  assert.equal((await editor.locator('.md-editor-preview td[rowspan="2"]').textContent())?.trim(), 'A')
+  assert.equal(await editor.locator('.md-editor-preview td[rowspan="2"]').evaluate((node) => getComputedStyle(node).verticalAlign), 'middle')
   await editor.locator('.md-editor-preview .md-editor-mermaid svg.flowchart').waitFor()
   await editor.locator('.md-editor-preview .md-editor-echarts canvas').waitFor()
   assert.equal(await editor.locator('.md-editor-preview .md-editor-echarts[data-hsoj-chart-fallback="true"]').count(), 2)
