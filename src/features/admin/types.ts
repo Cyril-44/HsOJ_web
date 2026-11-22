@@ -88,6 +88,7 @@ export type AuditEvent = {
     method?: string
     path?: string
     outcome?: string
+    reason?: string
     ip?: string
   }
   actorId?: string
@@ -106,12 +107,8 @@ export type AuditEvent = {
   occurredAt: string
 }
 
-export type LogActionOption = { source: string; action: string }
 export type LogFilters = {
   operationIds?: string
-  sources?: string
-  actions?: string
-  groups?: string
   actorIds?: string
   from?: string
   to?: string
@@ -134,15 +131,4 @@ export type AdminLogSettings = {
   catalog: AdminOperationCatalogItem[]
   enabled: Record<string, boolean>
   revisionNo: number
-}
-
-export type AdminOperation = {
-  sources: string[]
-  id: string
-  actorId: string
-  action: string
-  reason: string
-  occurredAt: string
-  rows: number
-  restorable: boolean
 }

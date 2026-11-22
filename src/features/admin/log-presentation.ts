@@ -1,37 +1,6 @@
 import type { AuditEvent } from './types'
 
-export const SUPPORTED_AUDIT_LOG_GROUPS = [
-  'account_security',
-  'drive_operations',
-] as const
-
-export type AuditLogGroupId = (typeof SUPPORTED_AUDIT_LOG_GROUPS)[number]
-
 type Translator = (key: string) => string
-
-export function isAuditLogGroupId(value: string): value is AuditLogGroupId {
-  return SUPPORTED_AUDIT_LOG_GROUPS.includes(value as AuditLogGroupId)
-}
-
-export function auditLogGroup(
-  event: { source: string; action: string },
-): AuditLogGroupId | null {
-  if (event.source === 'auth') return 'account_security'
-  if (event.source !== 'user') return null
-  return event.action.startsWith('drive_')
-    ? 'drive_operations'
-    : 'account_security'
-}
-
-export function auditLogTypeLabel(
-  event: { source: string; action: string },
-  t: Translator,
-): string {
-  const group = auditLogGroup(event)
-  return group
-    ? t(`adminLogs.groups.${group}`)
-    : t(`adminLogs.source.${event.source}`)
-}
 
 function knownLocationPart(value: string | undefined): string | undefined {
   const trimmed = value?.trim()

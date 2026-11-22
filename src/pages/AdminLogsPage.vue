@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
@@ -10,7 +10,6 @@ import type {
   LogFilters,
 } from '../features/admin/types'
 import { useUserNames } from '../shared/user-names/useUserNames'
-import OperationHistoryPanel from '../features/admin/components/OperationHistoryPanel.vue'
 import AdminLogTable from '../features/admin/components/AdminLogTable.vue'
 import AdminLogFilters from '../features/admin/components/AdminLogFilters.vue'
 import OperationTreeSelect from '../features/admin/components/OperationTreeSelect.vue'
@@ -26,9 +25,6 @@ const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n()
 const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
-const activeTab = ref<'audit' | 'operations'>('audit')
-const operationsVisited = ref(false)
-const tabId = useId()
 const filters = ref<LogFilters>({})
 const catalog = ref<AdminLogSettings['catalog']>([])
 const settings = ref<AdminLogSettings>()
@@ -98,16 +94,6 @@ const {
       }),
 })
 
-function selectTab(tab: 'audit' | 'operations') {
-  if (tab === 'operations') operationsVisited.value = true
-  activeTab.value = tab
-}
-async function moveTab(event: KeyboardEvent, target?: 'audit' | 'operations') {
-  const tabList = (event.currentTarget as HTMLElement).parentElement
-  selectTab(target ?? (activeTab.value === 'audit' ? 'operations' : 'audit'))
-  await nextTick()
-  tabList?.querySelector<HTMLElement>('[aria-selected=true]')?.focus()
-}
 async function loadSettings() {
   if (settingsLoading.value || settingsSaving.value) return
   settingsLoading.value = true
@@ -196,47 +182,8 @@ watch(
           </div>
         </div>
       </details>
-      <div
-        class="tabs log-tabs"
-        role="tablist"
-        :aria-label="$t('adminLogs.title')"
-      >
-        <button
-          v-for="tab in ['audit', 'operations'] as const"
-          :id="`${tabId}-${tab}-tab`"
-          :key="tab"
-          role="tab"
-          type="button"
-          :class="{ active: activeTab === tab }"
-          :aria-selected="activeTab === tab"
-          :aria-controls="`${tabId}-${tab}-panel`"
-          :tabindex="activeTab === tab ? 0 : -1"
-          @click="selectTab(tab)"
-          @keydown.right.prevent="moveTab"
-          @keydown.left.prevent="moveTab"
-          @keydown.home.prevent="moveTab($event, 'audit')"
-          @keydown.end.prevent="moveTab($event, 'operations')"
-        >
-          {{
-            $t(
-              tab === 'audit' ? 'adminLogs.auditTab' : 'operationHistory.title',
-            )
-          }}
-        </button>
-      </div>
-      <div
-        v-show="activeTab === 'audit'"
-        :id="`${tabId}-audit-panel`"
-        role="tabpanel"
-        :aria-labelledby="`${tabId}-audit-tab`"
-      >
-        <AdminLogFilters
-          v-model="filters"
-          mode="audit"
-          :sources="[]"
-          :actions="[]"
-          :show-types="false"
-        />
+      <div class="audit-log-content">
+        <AdminLogFilters v-model="filters" />
         <details
           class="operation-filter"
           :open="operationFilterOpen"
@@ -294,13 +241,13 @@ watch(
               {{ $t('adminLogs.col.time') }}
             </th>
             <th scope="col">
-              {{ $t('adminLogs.col.source') }}
+              {{ $t('adminLogs.col.type') }}
             </th>
             <th scope="col">
               {{ $t('adminLogs.col.actor') }}
             </th>
             <th scope="col">
-              {{ $t('adminLogs.col.summary') }}
+              {{ $t('adminLogs.col.detail') }}
             </th>
             <th scope="col">
               {{ $t('adminLogs.col.requestId') }}
@@ -310,7 +257,7 @@ watch(
             <td class="mono log-time">
               {{ new Date(event.occurredAt).toLocaleString() }}
             </td>
-            <td class="log-type">
+            <td class="log-type mono">
               {{ event.type }}
             </td>
             <td class="log-actor" :title="event.actorId || ''">
@@ -323,11 +270,13 @@ watch(
             </td>
             <td class="log-summary">
               <div class="log-summary-main">
-                {{ event.detail?.path || '—' }} ·
-                {{ event.detail?.outcome || '—'
-                }}<span v-if="event.statusCode">
+                {{ event.detail?.outcome || '—' }}
+                <span v-if="event.statusCode">
                   · HTTP {{ event.statusCode }}</span
                 >
+              </div>
+              <div v-if="event.detail?.reason" class="log-summary-reason">
+                {{ event.detail.reason }}
               </div>
               <div
                 v-if="auditIpLine(event, t, locale)"
@@ -345,14 +294,6 @@ watch(
           :total="total"
           @update:page="go"
         />
-      </div>
-      <div
-        v-show="activeTab === 'operations'"
-        :id="`${tabId}-operations-panel`"
-        role="tabpanel"
-        :aria-labelledby="`${tabId}-operations-tab`"
-      >
-        <OperationHistoryPanel v-if="operationsVisited" />
       </div>
     </section>
   </section>
@@ -435,33 +376,7 @@ watch(
   font-size: 0.76rem;
   cursor: pointer;
 }
-.log-tabs {
-  margin: 0 -16px;
-  padding: 0 16px;
-  gap: 18px;
-  border-bottom: 1px solid var(--border);
-}
-.log-tabs button {
-  padding: 11px 0;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-.log-tabs button.active {
-  border-bottom-color: var(--primary);
-  background: transparent;
-  color: var(--primary);
-}
-.admin-logs-panel :deep(.log-hint) {
-  margin: 0;
-  padding: 12px 0;
-  font-size: 0.8rem;
-  line-height: 1.5;
-}
-.admin-logs-panel :deep(.log-state) {
+.log-state {
   display: flex;
   align-items: center;
   justify-content: center;

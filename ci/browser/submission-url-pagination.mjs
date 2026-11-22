@@ -108,24 +108,23 @@ try {
     }
     if (path === '/contests/00000000-0000-4000-8000-000000000030/submissions')
       return envelope(route, pagedResult(path, page, pageSize))
-    if (path === '/admin/logs' || path === '/admin/operations') {
-      const operation = path.endsWith('/operations')
-      const item = operation
-        ? { id: `operation-${page}`, sources: ['problem'], actorId: user.id, action: 'UpdateProblem', reason: 'Fixture', occurredAt: '2026-11-05T08:00:00Z', rows: 1, restorable: false }
-        : { id: `audit-${page}`, operationId: 'fixture-operation', type: 'Fixture request', actorId: user.id, detail: { method: 'GET', path: `/fixture/audit/page-${page}`, outcome: 'success' }, statusCode: 200, requestId: `request-${page}`, occurredAt: '2026-11-05T08:00:00Z' }
-      const result = {
-        items: [item],
+    if (path === '/admin/logs') {
+      return envelope(route, {
+        items: [{
+          id: 'audit-' + page,
+          operationId: 'fixture-operation',
+          type: 'GET /fixture/{id}',
+          actorId: user.id,
+          detail: { method: 'GET', path: '/fixture/{id}', outcome: 'success', reason: '/fixture/audit/page-' + page },
+          statusCode: 200,
+          requestId: 'request-' + page,
+          occurredAt: '2026-11-05T08:00:00Z',
+        }],
         total: 251,
         page,
         pageSize,
-      }
-      if (operation) {
-        result.availableSources = ['problem']
-        result.availableActions = [{ source: 'problem', action: 'UpdateProblem' }]
-      } else {
-        result.catalog = [{ operationId: 'fixture-operation', method: 'GET', path: '/fixture/{id}', family: 'fixture', captcha: null }]
-      }
-      return envelope(route, result)
+        catalog: [{ operationId: 'fixture-operation', method: 'GET', path: '/fixture/{id}', family: 'fixture', captcha: null }],
+      })
     }
     if (path === '/admin/logs/settings')
       return envelope(route, { catalog: [], enabled: {}, revisionNo: 1 })
@@ -300,24 +299,17 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('keep'), 'contest')
   assert.equal(new URL(page.url()).hash, '#contest')
 
-  await page.goto(`${base}/admin/logs?page=2&operationsPage=3&keep=admin#logs`)
+  await page.goto(base + '/admin/logs?page=2&keep=admin#logs')
   await page.getByText('/fixture/audit/page-2').waitFor()
   assert.equal(requestsFor('/admin/logs', 2).length, 1)
-  assert.equal(requestsFor('/admin/operations', 3).length, 0, 'operations tab stays lazy')
-  await page.getByRole('tab', { name: '操作记录' }).click()
-  await page.getByText('UpdateProblem').last().waitFor()
-  assert.equal(requestsFor('/admin/operations', 3).length, 1)
   await page.getByRole('button', { name: '第 4 页', exact: true }).click()
-  await page.waitForFunction(() => new URL(location.href).searchParams.get('operationsPage') === '4')
-  assert.equal(new URL(page.url()).searchParams.get('page'), '2', 'audit page remains independent')
+  await page.getByText('/fixture/audit/page-4').waitFor()
+  assert.equal(new URL(page.url()).searchParams.get('page'), '4')
   assert.equal(new URL(page.url()).searchParams.get('keep'), 'admin')
   assert.equal(new URL(page.url()).hash, '#logs')
   await page.goBack()
-  await page.waitForFunction(() => new URL(location.href).searchParams.get('operationsPage') === '3')
-  await page.getByRole('tab', { name: '审计日志' }).click()
+  await page.getByText('/fixture/audit/page-2').waitFor()
   assert.equal(new URL(page.url()).searchParams.get('page'), '2')
-  assert.equal(new URL(page.url()).searchParams.get('operationsPage'), '3')
-  assert.deepEqual(requestsFor('/admin/operations', 3).map((item) => item.page), [3, 3])
 
   const beforeAdminSubmissions = requests.length
   await page.goto(`${base}/admin/submissions?page=3&keep=admin-submissions#results`)

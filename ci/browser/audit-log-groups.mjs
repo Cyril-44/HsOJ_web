@@ -32,6 +32,11 @@ events.push(
   { id: id(46), operationId: 'auth_login', type: 'auth', actorId: actor.id, detail: { method: 'POST', path: 'Date exclusion event', outcome: 'success' }, occurredAt: '2026-10-26T00:00:00Z' },
   { id: id(50), operationId: 'drive_upload', type: 'user', actorId: actor.id, detail: { method: 'POST', path: 'Drive upload', outcome: 'success', ip: '203.0.113.30' }, ipLocation: { kind: 'location', countryCode: 'DE', region: 'Berlin', city: 'Berlin', isp: 'Fixture Berlin Net' }, occurredAt: '2026-10-25T00:00:00Z' },
 )
+for (const event of events) {
+  const operation = catalog.find((item) => item.operationId === event.operationId)
+  event.type = `${operation.method} ${operation.path}`
+  event.detail = { ...event.detail, reason: event.detail.path, path: operation.path }
+}
 const reads = []
 const browser = await chromium.launch({ headless: true })
 try {
@@ -49,7 +54,7 @@ try {
     else if (path === '/auth/refresh') data = { user: actor, accessToken: token }
     else if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
     else if (path === '/admin/logs/settings') data = { revisionNo: 1, enabled: {}, catalog }
-    else if (path === '/admin/logs' || path === '/admin/operations') {
+    else if (path === '/admin/logs') {
       const params = Object.fromEntries(url.searchParams)
       reads.push({ ...params, path })
       const selected = params.operationIds?.split(',') ?? []
@@ -61,15 +66,15 @@ try {
         (!from || new Date(event.occurredAt) >= from) &&
         (!to || new Date(event.occurredAt) < to))
       const page = Number(params.page || 1), pageSize = Number(params.pageSize || 50)
-      data = { items: filtered.slice((page - 1) * pageSize, page * pageSize), total: filtered.length, page, pageSize, catalog, availableSources: [], availableActions: [] }
+      data = { items: filtered.slice((page - 1) * pageSize, page * pageSize), total: filtered.length, page, pageSize, catalog }
     } else if (path === '/admin/users') data = { items: [actor], total: 1 }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
   })
   const page = await context.newPage()
   page.setDefaultTimeout(12000)
   await page.goto(`${base}/admin/logs`)
-  const audit = page.getByRole('tabpanel', { name: '审计日志', exact: true })
-  const summary = (text) => audit.locator('.log-summary-main').filter({ hasText: text }).first()
+  const audit = page.locator('.audit-log-content')
+  const summary = (text) => audit.locator('.log-summary-reason').filter({ hasText: text }).first()
   await summary('Problem file event 1').waitFor()
   assert.equal(await audit.getByRole('columnheader', { name: 'IP 地址', exact: true }).count(), 0)
   assert.equal(await audit.locator('.log-ip').count(), 0, 'raw IP is never exposed in its own column')

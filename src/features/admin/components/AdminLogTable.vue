@@ -46,11 +46,13 @@ defineProps<{ label: string }>()
 .admin-log-table :deep(tbody tr:hover) {
   background: var(--surface-muted);
 }
-.admin-log-table :deep(.log-time),
-.admin-log-table :deep(.log-type),
-.admin-log-table :deep(.log-actions) {
+.admin-log-table :deep(.log-time) {
   width: 1%;
   white-space: nowrap;
+}
+.admin-log-table :deep(.log-type) {
+  min-width: 10rem;
+  overflow-wrap: anywhere;
 }
 .admin-log-table :deep(.log-actor) {
   width: 9rem;
@@ -72,9 +74,5 @@ defineProps<{ label: string }>()
   font-size: 0.72rem;
   line-height: 1.35;
   overflow-wrap: anywhere;
-}
-.admin-log-table :deep(.log-target) {
-  margin-left: 6px;
-  font-size: 0.75rem;
 }
 </style>

@@ -1,8 +1,6 @@
 import { http, unwrapResponse } from '../../shared/api/http'
 import type {
-  AdminOperation,
   LogFilters,
-  LogActionOption,
   AuditEvent,
   BatchPermissionsRequest,
   BatchPermissionsResult,
@@ -23,20 +21,6 @@ export const adminLogApi = {
       pageSize: number
       catalog: import('./types').AdminOperationCatalogItem[]
     }>(http.get('/admin/logs', { params: query })),
-  operations: (
-    query: Omit<LogFilters, 'groups'> & { page: number; pageSize: number },
-  ) => {
-    return unwrapResponse<{
-      items: AdminOperation[]
-      total: number
-      availableSources: string[]
-      availableActions: LogActionOption[]
-    }>(
-      http.get('/admin/operations', {
-        params: { ...query, groups: undefined },
-      }),
-    )
-  },
 }
 
 export const adminLogSettingsApi = {

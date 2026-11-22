@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, reactive, ref, type Ref } from 'vue'
-import type { AdminOperation, AuditEvent, LogFilters } from './types'
+import type { AuditEvent, LogFilters } from './types'
 
 const api = vi.hoisted(() => ({
   events: vi.fn(),
-  operations: vi.fn(),
   settings: vi.fn(),
 }))
 const routerMocks = vi.hoisted(() => ({
@@ -17,8 +16,6 @@ vi.mock('./api', () => ({
 }))
 vi.mock('vue', async (original) => ({
   ...(await original<typeof import('vue')>()),
-  onMounted: vi.fn(),
-  useId: () => 'logs-test',
   useSSRContext: () => ({ modules: new Set() }),
 }))
 vi.mock('vue-i18n', async (original) => ({
@@ -37,11 +34,8 @@ vi.mock('../../shared/user-names/useUserNames', () => ({
 vi.mock('../../shared/notifications/notifications', () => ({
   useNotificationMessage: () => ref(''),
 }))
-vi.mock('./components/AdminTabs.vue', () => ({ default: {} }))
 vi.mock('./components/AdminLogTable.vue', () => ({ default: {} }))
-vi.mock('./components/OperationHistoryPanel.vue', () => ({ default: {} }))
 vi.mock('../../shared/components/PaginationBar.vue', () => ({ default: {} }))
-vi.mock('../../shared/components/ReasonAction.vue', () => ({ default: {} }))
 import AdminLogsPage from '../../pages/AdminLogsPage.vue'
 import AdminLogFilters from './components/AdminLogFilters.vue'
 
@@ -53,55 +47,13 @@ type Paged<T> = {
 }
 type Page = Paged<AuditEvent> & {
   events: Ref<AuditEvent[]>
-  selectTab: (tab: 'audit' | 'operations') => void
-  activeTab: Ref<string>
-  operationsVisited: Ref<boolean>
   filters: Ref<LogFilters>
 }
-type History = Paged<AdminOperation>
-type FilterOption = {
-  kind: 'group' | 'source' | 'action'
-  value: string
-  label: string
-}
 type FilterControls = {
-  updateSelection: (option: FilterOption, checked: boolean) => void
-  isSelected: (option: FilterOption) => boolean
-  search: Ref<string>
-  filteredCategories: Ref<
-    Array<{
-      kind: 'group' | 'source'
-      value: string
-      label: string
-      children: Array<{
-        kind: 'action'
-        value: string
-        label: string
-        source: string
-        action: string
-      }>
-    }>
-  >
-  actionOptions: Ref<
-    Array<{ kind: 'action'; value: string; label: string; detail: string }>
-  >
-  categories: Ref<
-    Array<{
-      kind: 'group' | 'source'
-      value: string
-      label: string
-      children: Array<{
-        kind: 'action'
-        value: string
-        label: string
-        source: string
-        action: string
-      }>
-    }>
-  >
-  isIndeterminate: (
-    category: FilterControls['categories']['value'][number],
-  ) => boolean
+  from: Ref<string | null>
+  to: Ref<string | null>
+  actors: Ref<Array<{ id: string }>>
+  reset: () => void
 }
 const scopes: ReturnType<typeof effectScope>[] = []
 afterEach(() => {
@@ -124,23 +76,13 @@ function setup<T>(
 const event = {
   id: 'event',
   operationId: 'update_problem',
-  type: 'PATCH /problems/{problemId}',
-  detail: { method: 'PATCH', path: '/problems/123', outcome: 'success' },
+  type: 'PATCH /problems/{slug}',
+  detail: { method: 'PATCH', path: '/problems/{slug}', outcome: 'success' },
   actorId: 'author',
   statusCode: 200,
   requestId: 'request-1',
   occurredAt: '2026-10-25T00:00:00Z',
 }
-const operation = {
-  id: 'original',
-  actorId: 'author',
-  action: 'UpdateProblem',
-  reason: 'Edit statement',
-  occurredAt: '2026-10-25T00:00:00Z',
-  rows: 2,
-  restorable: true,
-}
-
 beforeEach(() => {
   vi.clearAllMocks()
   auth.user.role = 'admin'
@@ -149,12 +91,11 @@ beforeEach(() => {
     total: 120,
     catalog: [],
   })
-  api.operations.mockResolvedValue({ items: [operation], total: 120 })
   api.settings.mockResolvedValue({ catalog: [], enabled: {}, revisionNo: 1 })
 })
 
-describe('log tabs and history', () => {
-  it('keeps audit filters and pages while switching tabs', async () => {
+describe('request audit logs', () => {
+  it('restarts paging on filter changes and refreshes the current filtered page', async () => {
     const page = setup<Page>(AdminLogsPage)
     await page.load(2)
     page.filters.value = { operationIds: 'update_problem' }
@@ -165,11 +106,6 @@ describe('log tabs and history', () => {
       operationIds: 'update_problem',
     })
     await page.load(2)
-    page.selectTab('operations')
-    expect(page.operationsVisited.value).toBe(true)
-    page.selectTab('audit')
-    expect(page.page.value).toBe(2)
-    expect(page.filters.value.operationIds).toBe('update_problem')
     expect(page.events.value).toEqual([event])
     await page.load()
     expect(api.events.mock.calls.at(-1)?.[0]).toMatchObject({
@@ -182,7 +118,6 @@ describe('log tabs and history', () => {
     auth.user.role = 'user'
     setup<Page>(AdminLogsPage)
     expect(api.events).not.toHaveBeenCalled()
-    expect(api.operations).not.toHaveBeenCalled()
     auth.user.role = 'admin'
     await nextTick()
     expect(api.events).toHaveBeenCalledOnce()
@@ -211,235 +146,36 @@ describe('log tabs and history', () => {
     expect(page.page.value).toBe(1)
   })
 
-  it('keeps operations history read only', async () => {
-    const { default: component } = await vi.importActual<{ default: unknown }>(
-      './components/OperationHistoryPanel.vue',
-    )
-    const history = setup<History>(component)
-    await history.load()
-    expect(history.items.value).toEqual([operation])
-    expect('restore' in history).toBe(false)
+  it('recovers a failed request audit page with the selected filters', async () => {
+    const page = setup<Page>(AdminLogsPage)
+    await page.load()
+    api.events.mockRejectedValueOnce(new Error('offline'))
+    await page.load(2)
+    expect(page.hasError.value).toBe(true)
+    await page.load()
+    expect(page.hasError.value).toBe(false)
+    expect(page.events.value).toEqual([event])
+    expect(api.events.mock.calls.at(-1)?.[0]).toMatchObject({ page: 2 })
   })
 
-  it('recovers failed operation list requests', async () => {
-    const { default: component } = await vi.importActual<{ default: unknown }>(
-      './components/OperationHistoryPanel.vue',
-    )
-    const history = setup<History>(component)
-    await history.load()
-    api.operations.mockRejectedValueOnce(new Error('offline'))
-    await history.load()
-    expect(history.hasError.value).toBe(true)
-    await history.load()
-    expect(history.hasError.value).toBe(false)
-    expect(history.items.value).toEqual([operation])
-  })
-
-  it('enables audit groups while operation filters remain raw only', () => {
-    const auditEmit = vi.fn()
-    const auditFilters = setup<FilterControls>(
-      AdminLogFilters,
-      {
-        modelValue: { sources: 'problem' },
-        mode: 'audit',
-        sources: ['problem'],
-        actions: [{ source: 'user', action: 'drive_read' }],
-        groups: ['account_security', 'drive_operations'],
-      },
-      { expose: vi.fn(), emit: auditEmit },
-    )
-    auditFilters.updateSelection(
-      { kind: 'group', value: 'account_security', label: 'Account security' },
-      true,
-    )
-    expect(auditEmit).toHaveBeenLastCalledWith('update:modelValue', {
-      sources: 'problem',
-      actions: undefined,
-      groups: 'account_security',
-    })
-
-    const operationEmit = vi.fn()
-    const operationFilters = setup<FilterControls>(
-      AdminLogFilters,
-      {
-        modelValue: { groups: 'account_security' },
-        mode: 'operations',
-        sources: ['problem', 'auth', 'user'],
-        actions: [],
-      },
-      { expose: vi.fn(), emit: operationEmit },
-    )
-    operationFilters.updateSelection(
-      { kind: 'source', value: 'auth', label: 'Login and tokens' },
-      true,
-    )
-    expect(operationEmit).toHaveBeenLastCalledWith('update:modelValue', {
-      groups: undefined,
-      sources: 'auth',
-      actions: undefined,
-    })
-  })
-
-  it('classifies audit action details without changing operation labels', () => {
-    const auditFilters = setup<FilterControls>(AdminLogFilters, {
-      modelValue: {},
-      mode: 'audit',
-      sources: [],
-      actions: [
-        { source: 'auth', action: 'login_success' },
-        { source: 'user', action: 'drive_upload' },
-      ],
-      groups: ['account_security', 'drive_operations'],
-    })
-    expect(
-      auditFilters.actionOptions.value.map(({ detail }) => detail),
-    ).toEqual([
-      'adminLogs.groups.account_security',
-      'adminLogs.groups.drive_operations',
-    ])
-
-    const operationFilters = setup<FilterControls>(AdminLogFilters, {
-      modelValue: {},
-      mode: 'operations',
-      sources: ['user'],
-      actions: [{ source: 'user', action: 'profile_update' }],
-    })
-    expect(operationFilters.actionOptions.value).toHaveLength(1)
-    expect(operationFilters.actionOptions.value[0]?.detail).toBe(
-      'adminLogs.source.user',
-    )
-  })
-
-  it('groups children under major audit categories and preserves exact action selection', () => {
+  it('preserves the operation filter when applying the date and actor filters', async () => {
     const emit = vi.fn()
     const filters = setup<FilterControls>(
       AdminLogFilters,
-      {
-        modelValue: {},
-        mode: 'audit',
-        sources: ['auth', 'user', 'problem'],
-        actions: [
-          { source: 'auth', action: 'login_success' },
-          { source: 'user', action: 'profile_update' },
-          { source: 'user', action: 'drive_upload' },
-          { source: 'problem', action: 'file_upload' },
-        ],
-        groups: ['account_security', 'drive_operations'],
-      },
+      { modelValue: { operationIds: 'update_problem' } },
       { expose: vi.fn(), emit },
     )
-    expect(
-      filters.categories.value.map((category) => [
-        category.value,
-        category.children.map((child) => child.action),
-      ]),
-    ).toEqual([
-      ['account_security', ['login_success', 'profile_update']],
-      ['drive_operations', ['drive_upload']],
-      ['problem', ['file_upload']],
-    ])
-    const partialSelection = setup<FilterControls>(AdminLogFilters, {
-      modelValue: { actions: 'user:profile_update' },
-      mode: 'audit',
-      sources: ['auth', 'user', 'problem'],
-      actions: [
-        { source: 'auth', action: 'login_success' },
-        { source: 'user', action: 'profile_update' },
-        { source: 'user', action: 'drive_upload' },
-        { source: 'problem', action: 'file_upload' },
-      ],
-      groups: ['account_security', 'drive_operations'],
-    })
-    expect(
-      partialSelection.isIndeterminate(partialSelection.categories.value[0]!),
-    ).toBe(true)
-    const account = filters.categories.value[0]!
-    filters.updateSelection(account, true)
+    filters.from.value = '2026-10-25'
+    filters.to.value = '2026-10-25'
+    filters.actors.value = [{ id: 'author' }]
+    await nextTick()
     expect(emit).toHaveBeenLastCalledWith('update:modelValue', {
-      groups: 'account_security',
-      sources: undefined,
-      actions: undefined,
+      operationIds: 'update_problem',
+      from: new Date(2026, 9, 25).toISOString(),
+      to: new Date(2026, 9, 26).toISOString(),
+      actorIds: 'author',
     })
-    const selectedParent = setup<FilterControls>(
-      AdminLogFilters,
-      {
-        modelValue: { groups: 'account_security' },
-        mode: 'audit',
-        sources: ['auth', 'user', 'problem'],
-        actions: [
-          { source: 'auth', action: 'login_success' },
-          { source: 'user', action: 'profile_update' },
-          { source: 'user', action: 'drive_upload' },
-          { source: 'problem', action: 'file_upload' },
-        ],
-        groups: ['account_security', 'drive_operations'],
-      },
-      { expose: vi.fn(), emit },
-    )
-    selectedParent.updateSelection(
-      selectedParent.categories.value[0]!.children[0]!,
-      false,
-    )
-    expect(emit).toHaveBeenLastCalledWith('update:modelValue', {
-      groups: undefined,
-      sources: undefined,
-      actions: 'user:profile_update',
-    })
-  })
-
-  it('keeps header state and clearing scoped to the full category while search narrows children', () => {
-    const emit = vi.fn()
-    const props = {
-      mode: 'audit',
-      sources: ['auth', 'user', 'problem'],
-      actions: [
-        { source: 'auth', action: 'login_success' },
-        { source: 'user', action: 'profile_update' },
-        { source: 'problem', action: 'file_upload' },
-      ],
-      groups: ['account_security', 'drive_operations'],
-    }
-    const partial = setup<FilterControls>(
-      AdminLogFilters,
-      {
-        ...props,
-        modelValue: { actions: 'auth:login_success' },
-      },
-      { expose: vi.fn(), emit },
-    )
-    partial.search.value = 'login_success'
-    const filteredAccount = partial.filteredCategories.value[0]!
-    expect(filteredAccount.children.map((child) => child.action)).toEqual([
-      'login_success',
-    ])
-    expect(partial.isSelected(filteredAccount)).toBe(false)
-    expect(partial.isIndeterminate(filteredAccount)).toBe(true)
-    partial.updateSelection(filteredAccount, false)
-    expect(emit).toHaveBeenLastCalledWith('update:modelValue', {
-      groups: undefined,
-      sources: undefined,
-      actions: undefined,
-    })
-
-    const broad = setup<FilterControls>(
-      AdminLogFilters,
-      {
-        ...props,
-        modelValue: {
-          groups: 'account_security',
-          actions: 'auth:login_success,problem:file_upload',
-        },
-      },
-      { expose: vi.fn(), emit },
-    )
-    broad.search.value = 'login_success'
-    const searchedAccount = broad.filteredCategories.value[0]!
-    expect(broad.isSelected(searchedAccount)).toBe(true)
-    broad.updateSelection(searchedAccount.children[0]!, false)
-    expect(emit).toHaveBeenLastCalledWith('update:modelValue', {
-      groups: undefined,
-      sources: undefined,
-      actions: 'problem:file_upload,user:profile_update',
-    })
+    filters.reset()
+    expect(emit).toHaveBeenLastCalledWith('update:modelValue', {})
   })
 })
