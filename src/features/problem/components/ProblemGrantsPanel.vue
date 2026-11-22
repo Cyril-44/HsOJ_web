@@ -440,33 +440,31 @@ onBeforeUnmount(() => {
         <span class="summary-label">{{ t('problemAccess.scope') }}</span
         ><strong>{{ loaded ? scopeLabel : '—' }}</strong>
       </div>
-      <ReasonAction
-        :action-label="
-          t(
-            sitewide
-              ? 'problemAccess.disableSitewide'
-              : 'problemAccess.enableSitewide',
-          )
-        "
-        :auto-reason="
-          t(
-            sitewide
-              ? 'problemAccess.disablePublic'
-              : 'problemAccess.enablePublic',
-          )
-        "
-        :button-class="
-          sitewide ? 'sitewide-button sitewide-enabled' : 'sitewide-button'
-        "
-        :aria-pressed="sitewide"
-        :disabled="canStartAction"
-        @run="requestScope"
-      />
-      <div v-if="resource !== 'contest'" class="testdata-download-setting">
-        <span class="summary-label">{{
-          t('problemAccess.testdataDownloads')
-        }}</span>
+      <div class="access-actions">
         <ReasonAction
+          :action-label="
+            t(
+              sitewide
+                ? 'problemAccess.disableSitewide'
+                : 'problemAccess.enableSitewide',
+            )
+          "
+          :auto-reason="
+            t(
+              sitewide
+                ? 'problemAccess.disablePublic'
+                : 'problemAccess.enablePublic',
+            )
+          "
+          :button-class="
+            sitewide ? 'sitewide-button sitewide-enabled' : 'sitewide-button'
+          "
+          :aria-pressed="sitewide"
+          :disabled="canStartAction"
+          @run="requestScope"
+        />
+        <ReasonAction
+          v-if="resource !== 'contest'"
           :action-label="
             t(
               testdataDownloadsEnabled
@@ -490,9 +488,6 @@ onBeforeUnmount(() => {
           :disabled="disabled || !!pending"
           @run="setTestdataDownloads(!testdataDownloadsEnabled, $event)"
         />
-        <p class="muted testdata-download-hint">
-          {{ t('problemAccess.testdataDownloadsHint') }}
-        </p>
       </div>
       <div v-if="loaded" class="collaboration-summary">
         <span>{{
@@ -735,15 +730,12 @@ onBeforeUnmount(() => {
   border-radius: 5px;
   background: var(--surface);
 }
-.testdata-download-setting {
-  display: grid;
-  justify-items: start;
-  gap: 6px;
-  max-width: 420px;
-}
-.testdata-download-hint {
-  margin: 0;
-  font-size: 12px;
+.access-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
 }
 .owner-summary {
   display: flex;

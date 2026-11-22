@@ -1699,11 +1699,8 @@ export default {
     disableSitewide: '停用全站访问',
     replaceGlobalDeny: '现有的全站查看拒绝规则将被替换为查看授予。',
     refreshRules: '重新加载规则',
-    testdataDownloads: '允许已授权的查看者下载测试数据',
     enableTestdataDownloads: '开启测试数据下载',
     disableTestdataDownloads: '关闭测试数据下载',
-    testdataDownloadsHint:
-      '需要同时拥有题目和提交记录的查看权限；此设置也适用于已有的评测结果快照。',
   },
   grants: {
     batchDelete: '撤销所选（{count}）',

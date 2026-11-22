@@ -1790,11 +1790,8 @@ export default {
     replaceGlobalDeny:
       'The current sitewide view denial will be replaced with a view grant.',
     refreshRules: 'Reload rules',
-    testdataDownloads: 'Allow authorized viewers to download test data',
     enableTestdataDownloads: 'Enable test data downloads',
     disableTestdataDownloads: 'Disable test data downloads',
-    testdataDownloadsHint:
-      'View permission for both the problem and submission is required. This setting applies to existing result snapshots.',
   },
   grants: {
     batchDelete: 'Revoke selected ({count})',

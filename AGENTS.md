@@ -4,6 +4,10 @@ Follow the workspace-level `AGENTS.md` for project-wide architecture and securit
 
 Use GPT-6 Luna (`gpt-6-luna`) for all implementation work, including code changes, fixes, refactors, and related tests or documentation. Use reasoning effort `medium` by default; choose `xhigh` for scoped investigation or design only when complex uncertainty justifies it. If Luna is unavailable, report the limitation instead of silently substituting another implementation model. The primary agent owns requirements, architecture, detailed work plans, independent diff review and verification, integration, commits, deployment, and reporting. Follow the workspace guide for bounded delegation and optional risk-based independent review.
 
+## Interface Copy
+
+Keep action labels, current state, and necessary feedback beside controls. Put permission requirements, defaults, and other explanatory details in the feature's documentation under `docs/`. See [User Access](docs/problems/edit.md#user-access).
+
 ## Delivery
 
 - For every authorized change in this repository, complete the relevant validation, commit the task changes with `git -c user.name=Codex -c user.email=Codex@localhost commit ...`, and push them to the configured GitHub upstream before delivery.
