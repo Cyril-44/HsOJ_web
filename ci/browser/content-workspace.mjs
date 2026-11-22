@@ -32,7 +32,6 @@ const moderator = {
 const now = '2026-11-06T10:00:00Z'
 const post = {
   id: id(10),
-  teamId: '00000000-0000-0000-0000-000000000000',
   authorId: owner.id,
   slug: 'content-fixture',
   title: 'Revision workspace',
@@ -48,7 +47,6 @@ const post = {
 }
 const discussion = {
   id: id(20),
-  teamId: '00000000-0000-0000-0000-000000000000',
   authorId: owner.id,
   title: 'Discussion workspace',
   body: 'Latest discussion body',

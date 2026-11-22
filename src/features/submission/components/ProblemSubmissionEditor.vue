@@ -220,7 +220,7 @@ async function submit() {
         : await submissionApi.createAnswers(
             {
               problemSlug: problem.value.slug,
-              teamId: teamId.value || null,
+              ...(teamId.value ? { teamId: teamId.value } : {}),
               openSource: isPublic.value && openSource.value,
               isPublic: isPublic.value,
               reason: t('submission.reasons.submit'),
@@ -269,7 +269,7 @@ async function submit() {
           problemSlug: problem.value.slug,
           language: languageRef.value,
           ...sources,
-          teamId: teamId.value || null,
+          ...(teamId.value ? { teamId: teamId.value } : {}),
           openSource: isPublic.value && openSource.value,
           isPublic: isPublic.value,
           reason: t('submission.reasons.submit'),

@@ -103,7 +103,6 @@ const discussion = {
 const contestId = id(7)
 const contest = {
   id: contestId,
-  teamId: '00000000-0000-0000-0000-000000000000',
   name: 'Search fixture',
   startsAt: now,
   endsAt: '2026-11-01T12:00:00Z',
