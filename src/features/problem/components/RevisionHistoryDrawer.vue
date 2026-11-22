@@ -263,86 +263,143 @@ watch(
 
 <style scoped>
 .revision-drawer {
-  width: min(1000px, calc(100vw - 2rem));
-  max-height: min(85vh, 900px);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 1rem;
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(1100px, 96vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 100vw;
+  margin: 0;
+  padding: 20px;
+  border: 0;
+  box-sizing: border-box;
   color: var(--text);
   background: var(--surface);
+  box-shadow: -8px 0 30px #0004;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.revision-drawer[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 .revision-drawer::backdrop {
-  background: rgb(0 0 0 / 45%);
+  background: #0009;
 }
 .history-header,
 .history-actions,
-.history-pages {
+.history-pages,
+.history-tabs {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 8px;
+}
+.history-header,
+.history-tabs,
+.revision-drawer > p {
+  flex: none;
+}
+.revision-drawer > p {
+  margin: 0;
+}
+.history-header h2 {
+  margin: 0;
+  font-size: 1.1rem;
 }
 .history-tabs {
-  display: flex;
-  gap: 0.5rem;
-  margin: 0.75rem 0;
+  justify-content: start;
   border-bottom: 1px solid var(--border);
 }
 .history-tabs button {
   border: 0;
-  border-bottom: 2px solid transparent;
-  padding: 0.65rem 0.8rem;
-  color: inherit;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+  padding: 10px 14px;
+  color: var(--muted);
   background: transparent;
   cursor: pointer;
 }
 .history-tabs button[aria-selected='true'] {
-  border-color: var(--primary);
+  border-bottom-color: var(--primary);
   color: var(--primary);
 }
 .history-columns {
   display: grid;
-  grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.6fr);
-  gap: 1rem;
-  min-height: 420px;
+  grid-template-columns: minmax(200px, 27%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  gap: 20px;
+}
+.history-list,
+.history-preview-body {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 .history-list {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  overflow: auto;
+  gap: 4px;
 }
 .history-list > button {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.25rem;
+  display: grid;
+  flex-shrink: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+  gap: 4px;
   text-align: left;
-  padding: 0.65rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  padding: 10px;
+  border: 0;
+  border-radius: 6px;
   color: inherit;
   background: transparent;
   cursor: pointer;
+  transition:
+    background-color 140ms,
+    box-shadow 140ms;
 }
 .history-list > button.active {
-  border-color: var(--primary);
-  background: var(--surface-muted);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.history-list > button:focus-visible {
+  background: var(--primary-soft);
+  box-shadow: inset 3px 0 var(--primary);
+}
+.history-list > button:not(.active):hover:not(:focus-visible) {
+  background: var(--primary-soft-hover);
 }
 .history-list small {
-  opacity: 0.7;
+  opacity: 0.65;
 }
 .history-pages {
+  position: sticky;
+  bottom: 0;
+  flex-shrink: 0;
   margin-top: auto;
-  padding-top: 0.5rem;
+  padding: 8px 0;
+  background: var(--surface);
 }
 .history-preview {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  overflow: auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.history-actions {
+  flex: none;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
 }
 .history-preview-body {
-  max-height: 65vh;
-  overflow: auto;
+  flex: 1;
+  padding-top: 14px;
 }
 pre {
   white-space: pre-wrap;
@@ -351,9 +408,15 @@ pre {
   border-radius: 8px;
   background: var(--surface-muted);
 }
-@media (max-width: 650px) {
+@media (max-width: 700px) {
+  .revision-drawer {
+    width: 100vw;
+    padding: 12px;
+  }
   .history-columns {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 30%) minmax(0, 1fr);
+    gap: 12px;
   }
 }
 </style>
