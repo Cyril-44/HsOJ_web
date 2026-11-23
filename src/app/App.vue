@@ -5,7 +5,10 @@ import { onMounted, watch } from 'vue'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { useTheme } from '../shared/theme/useTheme'
 import UploadQueuePanel from '../features/file/UploadQueuePanel.vue'
+import DownloadQueuePanel from '../features/file/DownloadQueuePanel.vue'
+import PageTransitionOverlay from '../shared/navigation/PageTransitionOverlay.vue'
 import { uploadQueue } from '../features/file/upload-jobs'
+import { downloadQueue } from '../features/file/download-jobs'
 import { resourceGeneration } from '../shared/files/resources'
 import { useI18n } from 'vue-i18n'
 import { isRecaptchaV3Configured } from '../shared/domain/useRecaptcha'
@@ -58,15 +61,22 @@ function onCdnSelection(event: Event) {
 onMounted(() => auth.loadCurrentUser())
 watch(
   () => `${auth.user?.id ?? ''}:${resourceGeneration.value}`,
-  (value) => uploadQueue.setAccount(value),
+  (value) => {
+    uploadQueue.setAccount(value)
+    downloadQueue.setAccount(value)
+  },
   { immediate: true },
 )
 </script>
 
 <template>
   <NConfigProvider :theme="naiveTheme" :theme-overrides="themeOverrides">
+    <PageTransitionOverlay />
     <NotificationCenter />
-    <UploadQueuePanel />
+    <div class="transfer-tray">
+      <UploadQueuePanel />
+      <DownloadQueuePanel />
+    </div>
     <RouterView v-slot="{ Component, route }">
       <div
         v-if="showCdnSelector && !route.meta.ideWorkspace"
@@ -135,5 +145,26 @@ watch(
   background: var(--surface);
   color: var(--text);
   font: inherit;
+}
+
+.transfer-tray {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 85;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: flex-end;
+  gap: 0.65rem;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 4.5rem);
+  pointer-events: none;
+}
+
+@media (max-width: 860px) {
+  .transfer-tray {
+    flex-direction: column;
+    width: min(23rem, calc(100vw - 2rem));
+  }
 }
 </style>

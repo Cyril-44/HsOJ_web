@@ -289,9 +289,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div v-else-if="isLoading" class="status-card">
-      {{ $t('common.loading') }}
-    </div>
+    <template v-else-if="isLoading && !board" />
 
     <!-- 实时榜：fully_open / acm（及赛后 csp/noi、管理员视角） -->
     <div

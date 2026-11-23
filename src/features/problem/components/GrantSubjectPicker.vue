@@ -173,9 +173,7 @@ onBeforeUnmount(() => {
           {{ t('common.retry') }}
         </button>
       </p>
-      <p v-else-if="loading" class="muted">
-        {{ t('common.loading') }}
-      </p>
+      <template v-else-if="loading" />
       <template v-else>
         <div class="subject-options">
           <label

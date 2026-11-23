@@ -287,9 +287,7 @@ onMounted(loadSettings)
       </div>
     </div>
 
-    <div v-if="isLoading" class="card status-card">
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="isLoading" />
 
     <div v-else class="settings-grid">
       <form
@@ -351,9 +349,10 @@ onMounted(loadSettings)
           class="secondary"
           type="button"
           :disabled="isProfileLoading || busyAction !== null"
+          :aria-busy="isProfileLoading || undefined"
           @click="loadProfile"
         >
-          {{ isProfileLoading ? $t('common.loading') : $t('common.retry') }}
+          {{ $t('common.retry') }}
         </button>
         <ReasonAction
           :action-label="savingLabel('profile')"
@@ -406,7 +405,7 @@ onMounted(loadSettings)
             {{ preferencesHistoryError }}
             <button class="secondary" type="button" @click="loadPreferencesHistory">{{ $t('common.retry') }}</button>
           </p>
-          <p v-else-if="preferencesHistoryLoading" class="muted">{{ $t('common.loading') }}</p>
+          <template v-else-if="preferencesHistoryLoading" />
           <p v-else-if="!preferencesHistory.length" class="muted">{{ $t('settings.preferencesHistory.empty') }}</p>
           <ol v-else class="preferences-history__list">
             <li v-for="revision in preferencesHistory" :key="revision.id">

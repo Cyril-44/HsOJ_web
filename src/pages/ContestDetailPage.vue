@@ -167,9 +167,7 @@ watch(id, (resource) => {
     <RouterLink class="back-link" :to="workspacePath('/contests')">
       ← {{ $t('contest.list') }}
     </RouterLink>
-    <div v-if="loading" class="card status-card">
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="loading" />
     <template v-else-if="contest">
       <header class="contest-header">
         <div class="contest-header-main">

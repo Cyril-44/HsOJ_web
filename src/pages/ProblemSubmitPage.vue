@@ -77,12 +77,7 @@ onBeforeUnmount(() => {
     >
       ← {{ $t('problem.detail') }}
     </RouterLink>
-    <div
-      v-if="loading"
-      class="card status-card"
-    >
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="loading" />
     <div
       v-else-if="error || !problem"
       class="card status-card"
@@ -107,11 +102,10 @@ onBeforeUnmount(() => {
           class="primary"
           type="button"
           :disabled="!editor?.canSubmit"
+          :aria-busy="editor?.isSubmitting || undefined"
           @click="editor?.submit()"
         >
-          {{
-            editor?.isSubmitting ? $t('common.loading') : $t('common.submit')
-          }}
+          {{ $t('common.submit') }}
         </button>
       </div>
       <p

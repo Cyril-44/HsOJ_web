@@ -69,12 +69,7 @@ onMounted(load)
       </RouterLink>
     </div>
 
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="isLoading" />
 
     <template v-else>
       <div class="card">

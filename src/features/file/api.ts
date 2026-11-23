@@ -43,6 +43,11 @@ export {
 } from '../../shared/files/payload'
 import { assertUploadSize, assertFileContent } from '../../shared/files/payload'
 import { attachmentPath, attachmentCollectionPath, type AttachmentScope } from '../../shared/files/attachment-scope'
+import {
+  readResponseBytesWithProgress,
+  type DownloadProgressCallback,
+} from './download-stream'
+import { downloadQueue, isDownloadCancelled } from './download-jobs'
 
 function sessionToken() {
   const token = localStorage.getItem('oj.accessToken')
@@ -88,6 +93,7 @@ export async function fileRequest(
     /** 外链导入等慢请求需要放宽超时（默认 30s）。 */
     timeoutMs?: number
     signal?: AbortSignal
+    onDownloadProgress?: DownloadProgressCallback
   } = {},
 ): Promise<Response> {
   const generation = resourceGeneration.value
@@ -101,14 +107,17 @@ export async function fileRequest(
     headers['Idempotency-Key'] = createIdempotencyKey()
   }
   const controller = new AbortController()
-  const abort = () => controller.abort()
+  const abort = () => controller.abort(options.signal?.reason)
   options.signal?.addEventListener('abort', abort, { once: true })
   if (options.signal?.aborted) abort()
   const unregister = registerFileRequest(controller)
-  const timeout = setTimeout(
-    () => controller.abort(),
-    options.timeoutMs ?? 30000,
-  )
+  const timeoutDuration =
+    options.timeoutMs ?? (options.onDownloadProgress ? 60_000 : 30_000)
+  let timeout = setTimeout(() => controller.abort(), timeoutDuration)
+  const resetTimeout = () => {
+    clearTimeout(timeout)
+    timeout = setTimeout(() => controller.abort(), timeoutDuration)
+  }
   const checkSession = () => {
     if (
       generation !== resourceGeneration.value ||
@@ -145,7 +154,17 @@ export async function fileRequest(
       })
       checkSession()
       if (response.ok) {
-        const bytes = await response.arrayBuffer()
+        const bytes = options.onDownloadProgress
+          ? await readResponseBytesWithProgress(
+              response,
+              options.onDownloadProgress,
+              {
+                signal: controller.signal,
+                checkSession,
+                onActivity: resetTimeout,
+              },
+            )
+          : await response.arrayBuffer()
         checkSession()
         return new Response(response.status === 204 ? null : bytes, {
           status: response.status,
@@ -330,10 +349,20 @@ export const fileApi = {
       method: 'POST', payload, timeoutMs: UPLOAD_TIMEOUT_MS, signal,
     })
   },
-  attachmentBlob(id: string, scope: AttachmentScope) {
+  attachmentBlob(
+    id: string,
+    scope: AttachmentScope,
+    options: {
+      signal?: AbortSignal
+      onProgress?: DownloadProgressCallback
+    } = {},
+  ) {
     const token = sessionToken()
     const generation = resourceGeneration.value
-    return fileRequest(attachmentPath(id, scope)).then(async (response) => {
+    return fileRequest(attachmentPath(id, scope), {
+      signal: options.signal,
+      onDownloadProgress: options.onProgress,
+    }).then(async (response) => {
       const blob = await response.blob()
       if (
         generation !== resourceGeneration.value ||
@@ -351,11 +380,19 @@ export const fileApi = {
       ? response.domains.filter((domain): domain is string => typeof domain === 'string')
       : []
   },
-  async batch(entries: DownloadEntry[]): Promise<Blob> {
+  async batch(
+    entries: DownloadEntry[],
+    options: {
+      signal?: AbortSignal
+      onProgress?: DownloadProgressCallback
+    } = {},
+  ): Promise<Blob> {
     const response = await fileRequest('/personal/files/download-batch', {
       method: 'POST',
       payload: { entries },
       timeoutMs: 120_000,
+      signal: options.signal,
+      onDownloadProgress: options.onProgress,
     })
     return response.blob()
   },
@@ -427,11 +464,21 @@ export const fileApi = {
   },
   pointer: (id: string) =>
     fileJson<FileDownload>(`${idPath(id)}/download-url`),
-  async blob(id: string, category?: FileCategory) {
+  async blob(
+    id: string,
+    category?: FileCategory,
+    options: {
+      signal?: AbortSignal
+      onProgress?: DownloadProgressCallback
+    } = {},
+  ) {
     void category
     const token = sessionToken()
     const generation = resourceGeneration.value
-    const response = await fileRequest(`${idPath(id)}/raw`)
+    const response = await fileRequest(`${idPath(id)}/raw`, {
+      signal: options.signal,
+      onDownloadProgress: options.onProgress,
+    })
     const blob = await response.blob()
     if (
       generation !== resourceGeneration.value ||
@@ -446,8 +493,51 @@ export async function downloadFile(
   name: string,
   category?: FileCategory,
 ) {
-  const blob = await fileApi.blob(id, category)
-  await downloadBlob(blob, name || id)
+  const filename = name || id
+  try {
+    const blob = await downloadQueue.run({ filename }, ({ signal, reportProgress }) =>
+      fileApi.blob(id, category, { signal, onProgress: reportProgress }),
+    )
+    await downloadBlob(blob, filename)
+  } catch (error) {
+    if (isDownloadCancelled(error)) return
+    throw error
+  }
+}
+
+export async function downloadAttachmentFile(
+  id: string,
+  scope: AttachmentScope,
+  name: string,
+) {
+  const filename = name || id
+  try {
+    const blob = await downloadQueue.run({ filename }, ({ signal, reportProgress }) =>
+      fileApi.attachmentBlob(id, scope, { signal, onProgress: reportProgress }),
+    )
+    await downloadBlob(blob, filename)
+  } catch (error) {
+    if (isDownloadCancelled(error)) return
+    throw error
+  }
+}
+
+export async function downloadBatchFiles(
+  entries: DownloadEntry[],
+  filename: string,
+) {
+  const targetName = filename || 'files.zip'
+  try {
+    const blob = await downloadQueue.run(
+      { filename: targetName },
+      ({ signal, reportProgress }) =>
+        fileApi.batch(entries, { signal, onProgress: reportProgress }),
+    )
+    await downloadBlob(blob, targetName)
+  } catch (error) {
+    if (isDownloadCancelled(error)) return
+    throw error
+  }
 }
 
 /** Save an already authenticated response body with the normal managed URL lifecycle. */

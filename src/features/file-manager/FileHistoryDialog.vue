@@ -132,13 +132,6 @@ watch(
       </div>
     </header>
     <p
-      v-if="listLoading && items.length === 0"
-      class="loading-status"
-      role="status"
-    >
-      {{ t('common.loading') }}
-    </p>
-    <p
       v-if="error"
       class="history-error"
       role="alert"
@@ -335,13 +328,6 @@ watch(
           class="empty-history"
         >
           {{ t('fileHistory.emptyHistory') }}
-        </p>
-        <p
-          v-if="detailLoading"
-          class="loading"
-          role="status"
-        >
-          {{ t('common.loading') }}
         </p>
       </section>
     </div>

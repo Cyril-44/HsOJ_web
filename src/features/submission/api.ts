@@ -2,6 +2,7 @@ import { SubmissionEventDecoder } from './live'
 import { answerForm } from './answer-files'
 import type { TemporaryUploadedFile } from './temporary-files'
 import { fileRequest, UPLOAD_TIMEOUT_MS } from '../file/api'
+import type { DownloadProgressCallback } from '../file/download-stream'
 import { resolveRecaptchaHeaders } from '../../shared/api/recaptcha'
 import {
   apiBaseUrl,
@@ -96,9 +97,17 @@ export const submissionApi = {
     revisionId: string,
     caseId: string,
     kind: 'input' | 'answer',
+    options: {
+      signal?: AbortSignal
+      onProgress?: DownloadProgressCallback
+    } = {},
   ) =>
     fileRequest(
       `/submissions/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revisionId)}/cases/${encodeURIComponent(caseId)}/testdata/${kind}`,
+      {
+        signal: options.signal,
+        onDownloadProgress: options.onProgress,
+      },
     ),
   rejudgeProblem: (slug: string, reason: string) =>
     unwrapResponse<{ queued: number }>(

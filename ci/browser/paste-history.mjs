@@ -173,51 +173,36 @@ try {
   const pageErrors = []
   page.on('pageerror', (error) => pageErrors.push(error.message))
   await page.goto(`${base}/pastebin/${pasteId}`)
-  const initialMask = page.locator('.paste-page-mask')
-  await initialMask.waitFor({ state: 'visible' })
-  const maskGeometry = await initialMask.evaluate((element) => {
-    const rect = element.getBoundingClientRect()
-    const surface = element.parentElement.getBoundingClientRect()
-    const navigation = [
-      ...document.querySelectorAll('.top-navigation, .side-navigation'),
-    ]
-      .map((item) => item.getBoundingClientRect())
-      .filter((rect) => rect.width && rect.height)
-    return {
-      mask: {
-        left: rect.left,
-        top: rect.top,
-        right: rect.right,
-        bottom: rect.bottom,
-      },
-      surface: {
-        left: surface.left,
-        top: surface.top,
-        right: surface.right,
-        bottom: surface.bottom,
-      },
-      navigation,
-    }
-  })
-  assert(
-    maskGeometry.mask.left >= maskGeometry.surface.left &&
-      maskGeometry.mask.top >= maskGeometry.surface.top &&
-      maskGeometry.mask.right <= maskGeometry.surface.right &&
-      maskGeometry.mask.bottom <= maskGeometry.surface.bottom,
-    'initial detail load mask must stay inside the Pastebin display panel',
+  const topBar = page.locator('.page-transition-bar')
+  const dimScrim = page.locator('.page-transition-scrim')
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.page-transition-bar.is-visible') !== null &&
+      document.querySelector('.page-transition-scrim.is-active') !== null,
   )
-  assert(
-    maskGeometry.navigation.every(
-      (rect) =>
-        maskGeometry.mask.right <= rect.left ||
-        maskGeometry.mask.left >= rect.right ||
-        maskGeometry.mask.bottom <= rect.top ||
-        maskGeometry.mask.top >= rect.bottom,
-    ),
-    'initial detail load mask must leave navigation uncovered',
+  assert.equal(
+    await page.locator('.paste-page-mask').count(),
+    0,
+    'Pastebin must not render a special page-level loading mask',
+  )
+  assert.equal(
+    await page.getByText(/Loading…|加载中…/).count(),
+    0,
+    'Pastebin initial load must not render visible Loading... text',
+  )
+  assert.equal(
+    await dimScrim.evaluate((el) => getComputedStyle(el).pointerEvents),
+    'none',
+    'global transition scrim must remain non-blocking',
   )
   initialGate.resolve()
   await page.getByText('Current revision body', { exact: true }).waitFor()
+  await page.waitForFunction(
+    () =>
+      !document.querySelector('.page-transition-bar.is-visible') &&
+      !document.querySelector('.page-transition-scrim.is-active'),
+  )
+  void topBar
   assert.equal(
     await page.getByText(/^v21$/).count(),
     0,
@@ -315,33 +300,23 @@ try {
   initialGate = deferred()
   holdInitial = true
   await page.reload()
-  await initialMask.waitFor({ state: 'visible' })
-  const lightInitialGeometry = await initialMask.evaluate((element) => {
-    const mask = element.getBoundingClientRect()
-    const surface = element.parentElement.getBoundingClientRect()
-    const navigation = [
-      ...document.querySelectorAll('.top-navigation, .side-navigation'),
-    ]
-      .map((item) => item.getBoundingClientRect())
-      .filter((rect) => rect.width && rect.height)
-    return { mask, surface, navigation }
-  })
-  assert(
-    lightInitialGeometry.mask.left >= lightInitialGeometry.surface.left &&
-      lightInitialGeometry.mask.top >= lightInitialGeometry.surface.top &&
-      lightInitialGeometry.mask.right <= lightInitialGeometry.surface.right &&
-      lightInitialGeometry.mask.bottom <= lightInitialGeometry.surface.bottom &&
-      lightInitialGeometry.navigation.every(
-        (rect) =>
-          lightInitialGeometry.mask.right <= rect.left ||
-          lightInitialGeometry.mask.left >= rect.right ||
-          lightInitialGeometry.mask.bottom <= rect.top ||
-          lightInitialGeometry.mask.top >= rect.bottom,
-      ),
-    'light theme initial mask must stay inside the Pastebin panel and leave navigation uncovered',
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.page-transition-bar.is-visible') !== null &&
+      document.querySelector('.page-transition-scrim.is-active') !== null,
+  )
+  assert.equal(
+    await page.locator('.paste-page-mask').count(),
+    0,
+    'light theme Pastebin must not render a special page-level loading mask',
   )
   initialGate.resolve()
   await page.getByText('Current revision body', { exact: true }).waitFor()
+  await page.waitForFunction(
+    () =>
+      !document.querySelector('.page-transition-bar.is-visible') &&
+      !document.querySelector('.page-transition-scrim.is-active'),
+  )
   await page.getByRole('button', { name: 'History', exact: true }).click()
   const lightDrawer = page.getByRole('dialog', { name: 'History' })
   await lightDrawer.locator('.history-list button').first().waitFor()

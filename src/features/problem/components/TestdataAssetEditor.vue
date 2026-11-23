@@ -74,9 +74,7 @@ function edit(event: Event) {
         v-if="size !== undefined"
         class="muted"
       >{{ size }} B</small></strong>
-    <p v-if="loading">
-      {{ $t('common.loading') }}
-    </p>
+    <template v-if="loading" />
     <p
       v-else-if="error"
       role="alert"

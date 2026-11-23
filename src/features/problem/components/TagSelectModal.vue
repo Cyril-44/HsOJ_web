@@ -170,13 +170,7 @@ defineExpose({ show })
       >
         {{ loadError }}
       </p>
-      <p
-        v-else-if="loading && filtered.length === 0"
-        class="muted"
-        aria-live="polite"
-      >
-        {{ $t('common.loading') }}
-      </p>
+      <template v-else-if="loading && filtered.length === 0" />
       <p
         v-else-if="filtered.length === 0"
         class="muted"
@@ -189,9 +183,10 @@ defineExpose({ show })
       type="button"
       class="secondary tag-modal-more"
       :disabled="loading"
+      :aria-busy="loading || undefined"
       @click="loadMore"
     >
-      {{ loading ? $t('common.loading') : $t('common.loadMore') }}
+      {{ $t('common.loadMore') }}
     </button>
     <div class="tag-modal-actions">
       <span class="muted">{{ $t('tagModal.selectedCount', { n: draft.length }) }}</span>

@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getApiErrorMessage } from '../shared/api/http'
 import { driveApi } from '../features/drive/api'
+import { downloadBlob } from '../features/file/api'
+import { downloadQueue, isDownloadCancelled } from '../features/file/download-jobs'
 import type { PublicDriveShare } from '../features/drive/types'
 
 const route = useRoute()
@@ -63,27 +65,32 @@ async function download() {
   downloading.value = true
   errorMessage.value = ''
   try {
-    const result = await driveApi.publicShareDownload(
-      shareToken,
-      password.value || undefined,
-      controller.signal,
+    const initialName = share.value.name || 'shared-files.zip'
+    const result = await downloadQueue.run(
+      { filename: initialName, signal: controller.signal },
+      async ({ signal, reportProgress, setFilename }) => {
+        const downloaded = await driveApi.publicShareDownload(
+          shareToken,
+          password.value || undefined,
+          signal,
+          reportProgress,
+        )
+        const resolvedName = attachmentFilename(downloaded.contentDisposition)
+        if (resolvedName) setFilename(resolvedName)
+        return downloaded
+      },
     )
     if (run !== downloadGeneration || shareToken !== token.value) return
-    const url = URL.createObjectURL(result.blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download =
+    const filename =
       attachmentFilename(result.contentDisposition) ||
       share.value.name ||
       'shared-files.zip'
-    document.body.append(anchor)
-    anchor.click()
-    anchor.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    await downloadBlob(result.blob, filename)
     password.value = ''
   } catch (cause) {
     if (
       run === downloadGeneration &&
+      !isDownloadCancelled(cause) &&
       controller.signal.reason?.name !== 'AbortError'
     )
       errorMessage.value = getApiErrorMessage(cause)
@@ -110,10 +117,7 @@ onBeforeUnmount(() => {
   <main class="page share-download-page">
     <section class="card share-download-card">
       <h1>{{ $t('fileShare.title') }}</h1>
-      <p v-if="loading" class="muted" role="status">
-        {{ $t('common.loading') }}
-      </p>
-      <template v-else-if="share">
+      <template v-if="!loading && share">
         <p v-if="share.name" class="share-name">{{ share.name }}</p>
         <p class="muted">
           {{
@@ -143,8 +147,9 @@ onBeforeUnmount(() => {
             class="primary"
             type="submit"
             :disabled="downloading || (share.passwordRequired && !password)"
+            :aria-busy="downloading || undefined"
           >
-            {{ downloading ? $t('common.loading') : $t('fileShare.download') }}
+            {{ $t('fileShare.download') }}
           </button>
         </form>
       </template>

@@ -114,14 +114,9 @@ onMounted(loadTeams)
     </SearchPanel>
       </template>
 
+    <template v-if="isLoading && teams.length === 0" />
     <div
-      v-if="isLoading"
-      class="card status-card"
-    >
-      {{ $t('common.loading') }}
-    </div>
-    <div
-      v-else-if="teams.length === 0"
+      v-else-if="!isLoading && teams.length === 0"
       class="card status-card"
     >
       {{ $t('common.empty') }}

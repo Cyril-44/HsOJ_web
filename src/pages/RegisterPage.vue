@@ -154,8 +154,9 @@ async function register() {
         class="primary"
         type="submit"
         :disabled="auth.isLoading || !captchaReady"
+        :aria-busy="auth.isLoading || undefined"
       >
-        {{ auth.isLoading ? $t('common.loading') : $t('auth.register') }}
+        {{ $t('auth.register') }}
       </button>
       <RouterLink class="secondary-action" to="/login">
         {{ $t('auth.backToLogin') }}

@@ -42,9 +42,7 @@ onMounted(load)
 
 <template>
   <section class="page">
-    <div v-if="isLoading" class="card status-card">
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="isLoading" />
     <div v-else-if="errorMessage" class="card status-card">
       <button class="primary" type="button" @click="load">
         {{ $t('common.retry') }}

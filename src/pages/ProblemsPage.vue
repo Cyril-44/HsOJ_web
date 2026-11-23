@@ -353,15 +353,13 @@ onMounted(async () => {
     </SearchPanel>
       </template>
 
-    <div v-if="isLoading" class="card status-card">
-      {{ $t('common.loading') }}
-    </div>
-    <div v-else-if="hasError" class="card status-card">
+    <template v-if="isLoading && problems.length === 0" />
+    <div v-else-if="!isLoading && hasError" class="card status-card">
       <button class="primary" type="button" @click="reload">
         {{ $t('common.retry') }}
       </button>
     </div>
-    <div v-else-if="problems.length === 0" class="card status-card">
+    <div v-else-if="!isLoading && problems.length === 0" class="card status-card">
       {{ $t('problem.noProblems') }}
     </div>
     <template v-else>

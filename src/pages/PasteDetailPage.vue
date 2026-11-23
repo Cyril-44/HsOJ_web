@@ -238,9 +238,10 @@ const historyLoadRevision = async (
               type="button"
               class="primary"
               :disabled="saving || !body.trim()"
+              :aria-busy="saving || undefined"
               @click="save()"
             >
-              {{ saving ? $t('common.loading') : $t('common.save') }}
+              {{ $t('common.save') }}
             </button>
             <button
               v-if="id"
@@ -260,16 +261,6 @@ const historyLoadRevision = async (
             height="min(65vh, 650px)"
           />
           <MarkdownRenderer v-else :source="current?.body ?? ''" />
-          <div
-            v-if="saving"
-            class="paste-global-mask"
-            role="status"
-            aria-live="polite"
-          >
-            <span class="paste-spinner" aria-hidden="true" />{{
-              $t('common.loading')
-            }}
-          </div>
         </article>
         <ContentHistoryDrawer
           :open="historyOpen && canEdit"
@@ -286,19 +277,9 @@ const historyLoadRevision = async (
           @restore="(revision) => save(revision.revisionNo)"
         />
       </template>
-      <div v-else-if="loadError" class="card detail-error" role="alert">
+      <div v-else-if="!loading && loadError" class="card detail-error" role="alert">
         <span>{{ loadError }}</span
         ><button type="button" @click="load">{{ $t('common.retry') }}</button>
-      </div>
-      <div
-        v-if="loading"
-        class="paste-global-mask paste-page-mask"
-        role="status"
-        aria-live="polite"
-      >
-        <span class="paste-spinner" aria-hidden="true" />{{
-          $t('common.loading')
-        }}
       </div>
     </div>
   </section>
@@ -386,34 +367,6 @@ const historyLoadRevision = async (
   justify-content: center;
   gap: 12px;
   min-height: 150px;
-}
-.paste-global-mask {
-  position: absolute;
-  z-index: 3;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
-  backdrop-filter: blur(4px);
-  border-radius: var(--radius);
-}
-.paste-page-mask {
-  z-index: 2;
-}
-.paste-spinner {
-  width: 20px;
-  height: 20px;
-  border: 2px solid color-mix(in srgb, var(--primary) 25%, transparent);
-  border-top-color: var(--primary);
-  border-radius: 50%;
-  animation: paste-spin 0.7s linear infinite;
-}
-@keyframes paste-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 @media (max-width: 650px) {
   .paste-heading {

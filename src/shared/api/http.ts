@@ -9,6 +9,10 @@ import {
   resolveRecaptchaPolicy,
 } from '../domain/recaptcha-settings'
 import { API_ERROR_REASON_KEYS, apiErrorMessageKey } from './error-codes'
+import {
+  pageTransition,
+  setPageTransitionApiBaseUrl,
+} from '../navigation/page-transition'
 
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
 
@@ -22,6 +26,7 @@ function resolveBaseUrl(value: string | undefined): string {
 }
 
 export const apiBaseUrl = resolveBaseUrl(configuredBaseUrl)
+setPageTransitionApiBaseUrl(apiBaseUrl)
 
 export const http = axios.create({
   baseURL: apiBaseUrl,
@@ -70,55 +75,74 @@ export function createIdempotencyKey(): string {
 }
 
 http.interceptors.request.use(async (config) => {
-  // 懒刷新：access 过期（或临期）时先换新再发请求，省掉一次必败的 401
-  // 往返；登录/注册/刷新本身不参与。失败不阻断——交由 401 兜底路径处理。
-  const requestPath = config.url ?? ''
-  if (
-    !/\/auth\/(login|register|refresh|logout|capabilities)(?:[?]|$)/.test(
-      requestPath,
+  // Synchronously register eligible GET requests before async auth/captcha awaits
+  // so initial page loads are captured within the route settle window.
+  const trackedConfig = config as TrackedRequestConfig
+  if (!trackedConfig._pageTransitionDone) {
+    trackedConfig._pageTransitionDone = pageTransition.trackPageRequest(
+      config.method,
+      config.url,
     )
-  ) {
-    const token = await getValidAccessToken()
-    if (token) config.headers.Authorization = `Bearer ${token}`
   }
 
-  const method = config.method?.toLowerCase()
-  if (['post', 'put', 'patch', 'delete'].includes(method ?? '')) {
-    if (!config.headers['Idempotency-Key']) {
-      config.headers['Idempotency-Key'] = createIdempotencyKey()
+  try {
+    // 懒刷新：access 过期（或临期）时先换新再发请求，省掉一次必败的 401
+    // 往返；登录/注册/刷新本身不参与。失败不阻断——交由 401 兜底路径处理。
+    const requestPath = config.url ?? ''
+    if (
+      !/\/auth\/(login|register|refresh|logout|capabilities)(?:[?]|$)/.test(
+        requestPath,
+      )
+    ) {
+      const token = await getValidAccessToken()
+      if (token) config.headers.Authorization = `Bearer ${token}`
     }
-    if (config.data && typeof config.data === 'object')
-      assertUploadSize(config.data)
-  }
-  const base = new URL(apiBaseUrl, window.location.origin)
-  const target = new URL(http.getUri(config), window.location.origin)
-  const basePath = base.pathname.replace(/\/$/, '')
-  if (
-    target.origin === base.origin &&
-    (!basePath || target.pathname.startsWith(`${basePath}/`))
-  ) {
-    const path = target.pathname.slice(basePath.length)
-    const requestMethod = method || 'get'
-    if (!isFixedRecaptchaExempt(path, requestMethod)) {
-      const action = await resolveRecaptchaPolicy(path, requestMethod)
-      ;(config as CaptchaRetryConfig)._captchaPath = path
-      ;(config as CaptchaRetryConfig)._captchaAction = action ?? undefined
-      if (
-        action &&
-        !config.headers['X-Recaptcha-Token'] &&
-        !config.headers['X-Recaptcha-Proof']
-      ) {
-        const headers = await recaptchaHeaders(action)
-        for (const [key, value] of Object.entries(headers))
-          config.headers.set(key, value)
+
+    const method = config.method?.toLowerCase()
+    if (['post', 'put', 'patch', 'delete'].includes(method ?? '')) {
+      if (!config.headers['Idempotency-Key']) {
+        config.headers['Idempotency-Key'] = createIdempotencyKey()
+      }
+      if (config.data && typeof config.data === 'object')
+        assertUploadSize(config.data)
+    }
+    const base = new URL(apiBaseUrl, window.location.origin)
+    const target = new URL(http.getUri(config), window.location.origin)
+    const basePath = base.pathname.replace(/\/$/, '')
+    if (
+      target.origin === base.origin &&
+      (!basePath || target.pathname.startsWith(`${basePath}/`))
+    ) {
+      const path = target.pathname.slice(basePath.length)
+      const requestMethod = method || 'get'
+      if (!isFixedRecaptchaExempt(path, requestMethod)) {
+        const action = await resolveRecaptchaPolicy(path, requestMethod)
+        ;(config as CaptchaRetryConfig)._captchaPath = path
+        ;(config as CaptchaRetryConfig)._captchaAction = action ?? undefined
+        if (
+          action &&
+          !config.headers['X-Recaptcha-Token'] &&
+          !config.headers['X-Recaptcha-Proof']
+        ) {
+          const headers = await recaptchaHeaders(action)
+          for (const [key, value] of Object.entries(headers))
+            config.headers.set(key, value)
+        }
       }
     }
+    return config
+  } catch (error) {
+    trackedConfig._pageTransitionDone?.()
+    trackedConfig._pageTransitionDone = undefined
+    throw error
   }
-  return config
 })
 
-type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean }
-type CaptchaRetryConfig = InternalAxiosRequestConfig & {
+type TrackedRequestConfig = InternalAxiosRequestConfig & {
+  _pageTransitionDone?: () => void
+}
+type RetryConfig = TrackedRequestConfig & { _retry?: boolean }
+type CaptchaRetryConfig = TrackedRequestConfig & {
   _captchaPath?: string
   _captchaAction?: string
   _captchaRetry?: boolean
@@ -346,9 +370,22 @@ export function getApiErrorMessage(
   }) as string
 }
 
+function releaseTrackedRequest(config: TrackedRequestConfig | undefined) {
+  if (!config?._pageTransitionDone) return
+  const done = config._pageTransitionDone
+  config._pageTransitionDone = undefined
+  done()
+}
+
 http.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    releaseTrackedRequest(response.config as TrackedRequestConfig | undefined)
+    return response
+  },
   async (error: unknown) => {
+    const trackedConfig = axios.isAxiosError(error)
+      ? (error.config as TrackedRequestConfig | undefined)
+      : undefined
     if (axios.isAxiosError(error) && error.response?.status === 403) {
       const config = error.config as CaptchaRetryConfig | undefined
       const code = (error.response.data as { error?: { code?: string } })?.error
@@ -380,14 +417,17 @@ http.interceptors.response.use(
         }
       }
     }
-    if (!axios.isAxiosError(error) || error.response?.status !== 401)
+    if (!axios.isAxiosError(error) || error.response?.status !== 401) {
+      releaseTrackedRequest(trackedConfig)
       return Promise.reject(error)
+    }
     const config = error.config as RetryConfig | undefined
     if (
       !config ||
       config._retry ||
       /\/auth\/(login|register|refresh)(?:[?]|$)/.test(config.url || '')
     ) {
+      releaseTrackedRequest(trackedConfig)
       return Promise.reject(error)
     }
     config._retry = true
@@ -401,6 +441,7 @@ http.interceptors.response.use(
       config.headers.delete('X-Recaptcha-Token')
       return http(config)
     } catch (refreshError) {
+      releaseTrackedRequest(trackedConfig)
       // Only tear the session down when the refresh cookie itself is
       // rejected (401). Transient failures — network blips, a racing
       // retry that lost the single-use rotation — keep the stored token

@@ -306,13 +306,11 @@ function formatBytes(value: number) {
 </template>
 <style scoped>
 .upload-queue {
-  position: fixed;
-  right: 1rem;
-  bottom: 1rem;
-  z-index: 900;
+  position: relative;
   width: min(23rem, calc(100vw - 2rem));
-  max-height: 50vh;
+  max-height: 45vh;
   overflow: auto;
+  pointer-events: auto;
   background: var(--surface-raised);
   color: var(--text);
   border: 1px solid var(--border);

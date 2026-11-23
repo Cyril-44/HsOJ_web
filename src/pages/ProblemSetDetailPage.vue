@@ -317,12 +317,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="page problem-set-detail">
-    <div
-      v-if="loading"
-      class="card status-card"
-    >
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="loading" />
     <div
       v-else-if="error"
       class="card status-card"
@@ -420,8 +415,9 @@ onBeforeUnmount(() => {
           <button
             class="primary"
             :disabled="saving"
+            :aria-busy="saving || undefined"
           >
-            {{ saving ? $t('common.loading') : $t('common.save') }}
+            {{ $t('common.save') }}
           </button>
           <small class="muted">{{
             set.teamId
@@ -451,12 +447,7 @@ onBeforeUnmount(() => {
             v-model="query"
             type="search"
             :placeholder="$t('problemSet.searchProblems')"
-          ></label><span
-            v-if="searchLoading"
-            class="muted"
-          >{{
-            $t('common.loading')
-          }}</span>
+          ></label>
           <p
             v-if="searchError"
             class="error-text"
@@ -592,12 +583,7 @@ onBeforeUnmount(() => {
             {{ $t('common.retry') }}
           </button>
         </p>
-        <div
-          v-else-if="scoreLoading"
-          class="card status-card"
-        >
-          {{ $t('common.loading') }}
-        </div>
+        <template v-else-if="scoreLoading && !scores" />
         <div
           v-else-if="scores"
           class="scores-wrap"
@@ -697,14 +683,9 @@ onBeforeUnmount(() => {
             {{ $t('common.retry') }}
           </button>
         </p>
+        <template v-else-if="historyLoading && !historyItems.length" />
         <div
-          v-else-if="historyLoading"
-          class="card status-card"
-        >
-          {{ $t('common.loading') }}
-        </div>
-        <div
-          v-else-if="!historyItems.length"
+          v-else-if="!historyLoading && !historyItems.length"
           class="card status-card"
         >
           {{ $t('problemSet.noHistory') }}

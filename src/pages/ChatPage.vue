@@ -454,9 +454,10 @@ onBeforeUnmount(() =>
           /><button
             class="primary send-message"
             :disabled="sending || !draft.trim() || peer === auth.user?.id"
+            :aria-busy="sending || undefined"
             @click="send"
           >
-            {{ sending ? $t('common.loading') : $t('social.send') }}
+            {{ $t('social.send') }}
           </button>
         </div>
       </div>

@@ -609,10 +609,8 @@ defineExpose({ reload: () => load(1) })
     <p v-if="actionError" class="error-message" role="alert">
       {{ actionError }}
     </p>
-    <div v-if="isLoading" class="card status-card">
-      {{ $t('common.loading') }}
-    </div>
-    <div v-else-if="!flatRows.length" class="card status-card">
+    <template v-if="isLoading && !flatRows.length" />
+    <div v-else-if="!isLoading && !flatRows.length" class="card status-card">
       {{ $t('reply.noReplies') }}
     </div>
     <div v-else class="reply-list">
@@ -797,9 +795,8 @@ defineExpose({ reload: () => load(1) })
             v-if="revisionState[reply.id].loading"
             class="reply-loading-mask"
             role="status"
-          >
-            {{ $t('common.loading') }}
-          </div>
+            aria-busy="true"
+          />
         </section>
         <MarkdownRenderer v-else :source="reply.body" />
         <p v-if="reply.deletedAt" class="muted">
@@ -819,18 +816,16 @@ defineExpose({ reload: () => load(1) })
         >
           {{ $t('common.loadMore') }}
         </button>
-        <span v-if="childLoading.has(reply.id)" class="muted" role="status">{{
-          $t('common.loading')
-        }}</span>
       </article>
       <button
         v-if="hasMore"
         class="secondary"
         type="button"
         :disabled="isLoadingMore"
+        :aria-busy="isLoadingMore || undefined"
         @click="loadMore"
       >
-        {{ isLoadingMore ? $t('common.loading') : $t('common.loadMore') }}
+        {{ $t('common.loadMore') }}
       </button>
     </div>
     <ConfirmDialog

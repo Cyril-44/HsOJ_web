@@ -639,9 +639,6 @@ onBeforeUnmount(() => {
         </div>
       </fieldset>
     </form>
-    <p v-if="loading && !loaded" class="muted">
-      {{ t('common.loading') }}
-    </p>
     <div v-if="loaded" class="grant-tables">
       <ProblemGrantTable
         v-model:selected="selectedIds"

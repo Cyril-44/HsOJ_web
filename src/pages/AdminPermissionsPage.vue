@@ -132,9 +132,7 @@ function refreshUsers() {
     </SearchPanel>
     <PaginationBar v-model:page="page" :pages="pages" :total="total" />
 
-    <div v-if="isLoading" class="card status-card">
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="isLoading" />
     <div v-else-if="errorMessage" class="card status-card">
       <p role="alert">
         {{ errorMessage }}

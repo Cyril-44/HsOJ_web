@@ -127,12 +127,7 @@ watch(
       >
         {{ success }}
       </p>
-      <div
-        v-if="loading"
-        class="card status-card"
-      >
-        {{ $t('common.loading') }}
-      </div>
+      <template v-if="loading" />
       <section
         v-else-if="current"
         class="card stack-form"

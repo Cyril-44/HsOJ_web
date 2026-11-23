@@ -72,17 +72,11 @@ onBeforeUnmount(() => {
       </li>
     </ul>
     <p
-      v-else
+      v-else-if="!loading"
       class="home-card-empty"
       role="status"
     >
-      {{
-        loading
-          ? $t('common.loading')
-          : failed
-            ? $t('home.countdownUnavailable')
-            : $t('home.noEvents')
-      }}
+      {{ failed ? $t('home.countdownUnavailable') : $t('home.noEvents') }}
     </p>
   </section>
 </template>

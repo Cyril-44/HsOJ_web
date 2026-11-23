@@ -10,10 +10,15 @@ import { createIdempotencyKey, getApiErrorMessage } from '../shared/api/http'
 import { copyText } from '../shared/clipboard/clipboard'
 import { notify } from '../shared/notifications/notifications'
 import {
+  downloadBlob,
   downloadFile,
   FileRequestError,
   isValidImportUrl,
 } from '../features/file/api'
+import {
+  downloadQueue,
+  isDownloadCancelled,
+} from '../features/file/download-jobs'
 import FileImportDomainLinks from '../features/file/FileImportDomainLinks.vue'
 import FileManager from '../features/file-manager/FileManager.vue'
 import FileHistoryDialog from '../features/file-manager/FileHistoryDialog.vue'
@@ -495,24 +500,22 @@ async function downloadSelection(items: FileManagerEntry[]) {
   working.value = true
   errorMessage.value = ''
   try {
-    let blob: Blob
-    let filename: string
     if (items.length === 1 && items[0]!.kind === 'file') {
       await downloadFile(items[0]!.fileId!, items[0]!.name, 'userdata')
       return
     }
-    blob = await driveApi.downloadEntries(items.map((item) => item.id))
-    filename = 'drive-files.zip'
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = filename
-    document.body.append(anchor)
-    anchor.click()
-    anchor.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    const filename = 'drive-files.zip'
+    const blob = await downloadQueue.run(
+      { filename },
+      ({ signal, reportProgress }) =>
+        driveApi.downloadEntries(
+          items.map((item) => item.id),
+          { signal, onProgress: reportProgress },
+        ),
+    )
+    await downloadBlob(blob, filename)
   } catch (cause) {
-    errorMessage.value = getApiErrorMessage(cause)
+    if (!isDownloadCancelled(cause)) errorMessage.value = getApiErrorMessage(cause)
   } finally {
     working.value = false
   }
@@ -1595,9 +1598,6 @@ onBeforeUnmount(() => {
       </p>
       <p v-if="shareError" class="drive-form-error" role="alert">
         {{ shareError }}
-      </p>
-      <p v-if="shareLoading" class="muted" role="status">
-        {{ $t('common.loading') }}
       </p>
       <h3>{{ $t('drive.share.existing') }}</h3>
       <ul class="drive-share-list">

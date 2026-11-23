@@ -96,13 +96,7 @@ function updateScope(value: string) {
       </template>
     </SearchPanel>
       </template>
-    <div
-      v-if="isLoading"
-      class="card"
-      role="status"
-    >
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="isLoading" />
     <button
       v-else-if="hasError"
       @click="load(page)"

@@ -172,12 +172,6 @@ function fetchMessages(event: Event) {
         $t('social.noMessages')
       }}</span>
     </vue-advanced-chat>
-    <p
-      v-else
-      role="status"
-    >
-      {{ $t('common.loading') }}
-    </p>
   </div>
 </template>
 <style scoped>

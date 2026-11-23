@@ -178,10 +178,8 @@ onBeforeUnmount(() => {
           {{ $t('common.retry') }}
         </button>
       </div>
-      <div v-else-if="loading" class="card status-card" role="status">
-        {{ $t('common.loading') }}
-      </div>
-      <div v-else-if="items.length === 0" class="card status-card">
+      <template v-else-if="loading && items.length === 0" />
+      <div v-else-if="!loading && items.length === 0" class="card status-card">
         {{ $t('trash.empty') }}
       </div>
       <template v-else>

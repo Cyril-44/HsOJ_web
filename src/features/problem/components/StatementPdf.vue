@@ -125,9 +125,6 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div class="statement-pdf">
-    <p v-if="loading">
-      {{ $t('common.loading') }}
-    </p>
     <p v-if="error" role="alert">
       {{ error }}
       <button type="button" @click="load">

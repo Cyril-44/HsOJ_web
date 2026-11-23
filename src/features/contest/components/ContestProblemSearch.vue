@@ -126,9 +126,7 @@ onBeforeUnmount(() => {
         :aria-label="t('contest.problemSearch')"
         @mousedown.prevent
       >
-        <p v-if="loading">
-          {{ t('common.loading') }}
-        </p>
+        <template v-if="loading" />
         <button
           v-else-if="failed"
           type="button"

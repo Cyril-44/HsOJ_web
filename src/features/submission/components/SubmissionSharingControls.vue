@@ -93,12 +93,7 @@ function toggleHistory(event: Event) {
     </p>
     <details @toggle="toggleHistory">
       <summary>{{ $t('submission.sharing.history') }}</summary>
-      <p
-        v-if="loading"
-        role="status"
-      >
-        {{ $t('common.loading') }}
-      </p>
+      <template v-if="loading" />
       <ol
         v-else
         class="sharing-history"

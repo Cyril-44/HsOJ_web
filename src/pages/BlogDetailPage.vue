@@ -277,9 +277,7 @@ function formatTime(iso: string): string {
       ← {{ $t('blog.title') }}
     </RouterLink>
 
-    <div v-if="isLoading" class="card status-card">
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="isLoading" />
 
     <template v-else-if="post">
       <div class="content-actionbar">

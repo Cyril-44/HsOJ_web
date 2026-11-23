@@ -195,7 +195,7 @@ watch(
           {{ $t('common.cancel') }}
         </button>
       </form>
-      <p v-if="loading" class="message">{{ $t('common.loading') }}</p>
+      <template v-if="loading && !banks.length" />
       <div v-else-if="banks.length" class="table-wrap">
         <table>
           <thead>

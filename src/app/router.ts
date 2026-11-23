@@ -8,9 +8,15 @@ const ChatPage = () => import('../pages/ChatPage.vue')
 const TeamInvitationPage = () => import('../pages/TeamInvitationPage.vue')
 const FavoritesPage = () => import('../pages/FavoritesPage.vue')
 import type { RouteRecordRaw } from 'vue-router'
-import { createRouter, createWebHistory } from 'vue-router'
+import {
+  createRouter,
+  createWebHistory,
+  isNavigationFailure,
+  NavigationFailureType,
+} from 'vue-router'
 import { i18n } from '../shared/i18n'
 import { applyRouteTitle } from '../shared/navigation/usePageTitle'
+import { pageTransition } from '../shared/navigation/page-transition'
 import { useAuthStore } from '../features/auth/stores/auth'
 import AppLayout from '../layouts/AppLayout.vue'
 import AdminLayout from '../layouts/AdminLayout.vue'
@@ -465,7 +471,10 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({ history: createWebHistory(), routes })
 
-router.beforeEach(async (to) => {
+router.beforeEach(async (to, from) => {
+  if (from.matched.length === 0 || to.path !== from.path) {
+    pageTransition.beginNavigation()
+  }
   const auth = useAuthStore()
   if (to.meta.authRequired && !auth.isAuthenticated) {
     await auth.loadCurrentUser()
@@ -509,11 +518,29 @@ router.beforeEach(async (to) => {
   return true
 })
 
-router.afterEach((to) => {
+router.afterEach((to, _from, failure) => {
   // 基础标题；详情（题目名/博客名…）由 usePageTitle 登记并随行。
-  applyRouteTitle(
-    `${i18n.global.t(String(to.meta.title ?? 'common.appName'))} · HsOJ`,
-  )
+  if (!failure) {
+    applyRouteTitle(
+      `${i18n.global.t(String(to.meta.title ?? 'common.appName'))} · HsOJ`,
+    )
+    pageTransition.markRouteSettled(false)
+    return
+  }
+  // Cancelled navigations were superseded by a newer beforeEach; let the newer navId own the transition.
+  if (isNavigationFailure(failure, NavigationFailureType.cancelled)) return
+  if (
+    isNavigationFailure(
+      failure,
+      NavigationFailureType.aborted | NavigationFailureType.duplicated,
+    )
+  ) {
+    pageTransition.markRouteSettled(true)
+  }
+})
+
+router.onError(() => {
+  pageTransition.failNavigation()
 })
 
 export default router

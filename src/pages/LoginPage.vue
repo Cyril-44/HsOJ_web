@@ -100,8 +100,9 @@ async function login() {
         class="primary"
         type="submit"
         :disabled="auth.isLoading || !captchaReady"
+        :aria-busy="auth.isLoading || undefined"
       >
-        {{ auth.isLoading ? $t('common.loading') : $t('common.login') }}
+        {{ $t('common.login') }}
       </button>
       <RouterLink
         class="secondary-action"

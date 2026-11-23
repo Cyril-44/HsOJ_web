@@ -11,6 +11,10 @@ import { contestApi } from '../../contest/api'
 import { teamApi } from '../../team/api'
 import { submissionApi } from '../api'
 import { useAuthStore } from '../../auth/stores/auth'
+import {
+  loadSubmissionDraft,
+  saveSubmissionDraft,
+} from '../submission-draft'
 import { submissionSourceError } from '../source-errors'
 import { answerFiles, answersReady, type AnswerDraft } from '../answer-files'
 import {
@@ -43,6 +47,7 @@ const props = defineProps<{
 }>()
 const router = useRouter()
 const { t } = useI18n()
+const auth = useAuthStore()
 const problem = computed(() => props.problem)
 const inContest = computed(() => Boolean(props.contestId && props.contestLabel))
 const outputOnly = computed(
@@ -60,7 +65,7 @@ const partnerSource = ref('')
 const teamId = ref('')
 const teams = ref<TeamProfile[]>([])
 const teamQuery = ref('')
-const openSource = ref(useAuthStore().user?.defaultCodeOpen ?? false)
+const openSource = ref(auth.user?.defaultCodeOpen ?? false)
 const isPublic = ref(false)
 const answers = ref<AnswerDraft[]>([])
 const submissionFiles = computed(() => problem.value.submissionFiles ?? [])
@@ -77,7 +82,7 @@ const pickerRef = ref<InstanceType<typeof LanguagePicker> | null>(null)
 const confirmDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 const errorMessage = useNotificationMessage('error')
 const fileMessage = useNotificationMessage('success')
-const { confirmVisible, lastTemplate, switchTo, confirm, cancel } =
+const { confirmVisible, lastTemplate, switchTo: switchTemplateTo, confirm: confirmTemplate, cancel } =
   useLanguageTemplate(() => problem.value, source, languageRef, partnerSource)
 const editorLanguage = computed(
   () => languageRef.value.split('/')[0] || 'plaintext',
@@ -107,17 +112,106 @@ const sampleSource = computed(() => ({
 let mounted = true
 let teamGeneration = 0
 let fileGeneration = [0, 0]
+let draftTimer: ReturnType<typeof setTimeout> | undefined
+let lastSavedSnapshot = ''
+
+function currentDraftSnapshot(): string {
+  return JSON.stringify([
+    languageRef.value,
+    source.value,
+    dualSource.value ? partnerSource.value : '',
+  ])
+}
+
+function persistDraftNow() {
+  if (draftTimer !== undefined) {
+    clearTimeout(draftTimer)
+    draftTimer = undefined
+  }
+  const value = problem.value
+  if (
+    !value?.slug ||
+    value.currentRevision.typeCode === 'output_only' ||
+    !isRefAllowed(value, languageRef.value)
+  )
+    return
+  const snapshot = currentDraftSnapshot()
+  if (snapshot === lastSavedSnapshot) return
+  if (
+    saveSubmissionDraft(auth.user?.id, value.slug, {
+      languageRef: languageRef.value,
+      source: source.value,
+      ...(dualSource.value ? { partnerSource: partnerSource.value } : {}),
+    })
+  ) {
+    lastSavedSnapshot = snapshot
+  }
+}
+
+function scheduleDraftSave() {
+  const value = problem.value
+  if (
+    !value?.slug ||
+    value.currentRevision.typeCode === 'output_only' ||
+    !isRefAllowed(value, languageRef.value)
+  )
+    return
+  if (currentDraftSnapshot() === lastSavedSnapshot) return
+  if (draftTimer !== undefined) clearTimeout(draftTimer)
+  draftTimer = setTimeout(() => {
+    draftTimer = undefined
+    persistDraftNow()
+  }, 200)
+}
+
+function switchTo(next: string): boolean {
+  const applied = switchTemplateTo(next)
+  if (applied) persistDraftNow()
+  return applied
+}
+
+function confirm() {
+  confirmTemplate()
+  persistDraftNow()
+}
+
 watch(
   () => props.problem,
   (value) => {
+    if (draftTimer !== undefined) {
+      clearTimeout(draftTimer)
+      draftTimer = undefined
+    }
+    const isOutput = value.currentRevision.typeCode === 'output_only'
+    const isDual = isDualSource(
+      value.currentRevision.typeCode,
+      value.currentRevision.typeConfig,
+    )
     const first = firstLanguageRef(value) ?? ''
-    languageRef.value = first
-    source.value = templateFor(value, first) ?? ''
-    partnerSource.value = source.value
-    lastTemplate.value = source.value
+    const saved = isOutput
+      ? null
+      : loadSubmissionDraft(auth.user?.id, value.slug)
+    if (saved && isRefAllowed(value, saved.languageRef)) {
+      languageRef.value = saved.languageRef
+      source.value = saved.source
+      const fallbackTemplate = templateFor(value, saved.languageRef) ?? ''
+      partnerSource.value = isDual
+        ? (saved.partnerSource ?? fallbackTemplate)
+        : saved.source
+      lastTemplate.value = fallbackTemplate
+    } else {
+      languageRef.value = first
+      source.value = isOutput ? '' : (templateFor(value, first) ?? '')
+      partnerSource.value = source.value
+      lastTemplate.value = source.value
+    }
+    lastSavedSnapshot = currentDraftSnapshot()
   },
   { immediate: true },
 )
+watch([languageRef, source, partnerSource], () => {
+  scheduleDraftSave()
+})
 watch(confirmVisible, (visible) => {
   if (visible) confirmDialog.value?.show()
 })
@@ -165,8 +259,13 @@ watch(
   { flush: 'sync' },
 )
 useDebouncedSearch(teamQuery, 300, () => void loadTeams())
-onMounted(() => void loadTeams())
+onMounted(() => {
+  window.addEventListener('beforeunload', persistDraftNow)
+  void loadTeams()
+})
 onBeforeUnmount(() => {
+  persistDraftNow()
+  window.removeEventListener('beforeunload', persistDraftNow)
   mounted = false
   teamGeneration++
   fileGeneration = fileGeneration.map((value) => value + 1)
@@ -194,6 +293,7 @@ async function uploadSourceFile(event: Event, partner = false) {
     if (next) languageRef.value = next
     if (partner) partnerSource.value = text
     else source.value = text
+    persistDraftNow()
     fileMessage.value = t('problemSubmit.sourceRead', {
       name: file.name,
       size: file.size,
@@ -243,6 +343,7 @@ async function submit() {
     errorMessage.value = t('problemSubmit.codeRequired')
     return
   }
+  persistDraftNow()
   let sources: { source: string; partnerSource?: string }
   try {
     sources = submissionSources(

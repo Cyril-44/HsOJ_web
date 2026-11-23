@@ -200,10 +200,8 @@ async function remove(item: FavoriteItem) {
           {{ error }}
           <button type="button" @click="load">{{ $t('common.retry') }}</button>
         </p>
-        <p v-if="loading" class="favorites-state" role="status">
-          {{ $t('favorites.loading') }}
-        </p>
-        <p v-else-if="!items.length" class="favorites-state">
+        <template v-if="loading && !items.length" />
+        <p v-else-if="!loading && !items.length" class="favorites-state">
           {{ $t('favorites.empty') }}
         </p>
         <div v-else-if="view === 'list'" class="favorites-table-wrap">

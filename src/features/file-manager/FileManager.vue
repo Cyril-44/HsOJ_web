@@ -500,11 +500,9 @@ onBeforeUnmount(() => {
           </div>
         </Teleport>
       </div>
-      <div v-if="loading" class="file-manager-status" role="status">
-        {{ $t('common.loading') }}
-      </div>
+      <template v-if="loading && sortedEntries.length === 0" />
       <div
-        v-else-if="sortedEntries.length === 0"
+        v-else-if="!loading && sortedEntries.length === 0"
         class="file-manager-status muted"
       >
         {{ $t('fileManager.empty') }}

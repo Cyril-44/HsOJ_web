@@ -474,9 +474,7 @@ defineExpose({ leave, dirty, paused, draggedFiles, applyDroppedFiles })
         {{ $t('common.retry') }}
       </button>
     </p>
-    <p v-else-if="loading" class="card">
-      {{ $t('common.loading') }}
-    </p>
+    <template v-else-if="loading" />
     <template v-else-if="ready">
       <p v-if="paused" class="card" role="status">
         {{

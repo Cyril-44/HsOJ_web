@@ -140,11 +140,9 @@ onMounted(load)
         </SearchPanel>
       </template>
 
-      <div v-if="isLoading" class="card status-card">
-        {{ $t('common.loading') }}
-      </div>
+      <template v-if="isLoading && items.length === 0" />
       <div
-        v-else-if="items.length === 0 && !errorMessage"
+        v-else-if="!isLoading && items.length === 0 && !errorMessage"
         class="card status-card"
       >
         {{ $t('common.empty') }}

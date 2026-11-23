@@ -57,9 +57,6 @@ onBeforeUnmount(() => {
 <template>
   <section class="page invitation-page">
     <div class="card invitation-card">
-      <p v-if="loading">
-        {{ t('common.loading') }}
-      </p>
       <template v-if="preview">
         <h1>{{ preview.name }}</h1>
         <p class="muted">
@@ -84,8 +81,12 @@ onBeforeUnmount(() => {
           <p class="muted">
             {{ t('contest.access.acceptHint') }}
           </p>
-          <button class="primary" :disabled="busy || !password">
-            {{ t(busy ? 'common.loading' : 'contest.access.accept') }}
+          <button
+            class="primary"
+            :disabled="busy || !password"
+            :aria-busy="busy || undefined"
+          >
+            {{ t('contest.access.accept') }}
           </button>
         </form>
       </template>

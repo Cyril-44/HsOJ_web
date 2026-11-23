@@ -214,10 +214,8 @@ onMounted(() => load())
         />
       </div>
     </form>
-    <p v-if="loading">
-      {{ t('common.loading') }}
-    </p>
-    <p v-else-if="!items.length" class="muted">
+    <template v-if="loading && !items.length" />
+    <p v-else-if="!loading && !items.length" class="muted">
       {{ t('contest.access.noInvitations') }}
     </p>
     <div v-for="item in items" :key="item.id" class="invitation-row">

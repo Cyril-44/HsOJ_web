@@ -1320,7 +1320,7 @@ onBeforeUnmount(() => {
         </h1>
       </div>
       <p class="muted editor-status">
-        <template v-if="isSaving"> {{ $t('common.loading') }}… </template>
+        <template v-if="isSaving"> {{ $t('common.saving') }} </template>
         <template
           v-else-if="revisionDirty || metaChanged() || testdataPanel?.dirty"
         >
@@ -1371,18 +1371,14 @@ onBeforeUnmount(() => {
           {{ $t('problemEditor.historyToggle') }}
         </button>
         <ReasonAction
-          :action-label="
-            isSaving ? $t('common.loading') : $t('problemEditor.saveDraft')
-          "
+          :action-label="$t('problemEditor.saveDraft')"
           :auto-reason="draftReason()"
           button-class="secondary editor-action"
           :disabled="isLoading || isSaving || configUploads > 0"
           @run="(reason: string) => save(reason, false)"
         />
         <ReasonAction
-          :action-label="
-            isSaving ? $t('common.loading') : $t('problemEditor.savePublish')
-          "
+          :action-label="$t('problemEditor.savePublish')"
           :auto-reason="publishReason()"
           button-class="primary editor-action editor-action--publish"
           :disabled="isLoading || isSaving || configUploads > 0"
@@ -1416,9 +1412,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div v-if="isLoading" class="card status-card">
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="isLoading" />
     <div
       v-else-if="initialLoadFailed"
       class="card status-card editor-load-error"
@@ -1479,24 +1473,20 @@ onBeforeUnmount(() => {
           <div
             v-if="
               (editorPanel === 'config' || isNew) &&
-              (referencesLoading || referenceError)
+              !referencesLoading &&
+              referenceError
             "
             class="status-card"
             role="status"
           >
-            <template v-if="referencesLoading">{{
-              $t('common.loading')
-            }}</template>
-            <template v-else
-              >{{ referenceError }}
-              <button
-                type="button"
-                class="secondary"
-                @click="loadReferenceData()"
-              >
-                {{ $t('common.retry') }}
-              </button></template
+            {{ referenceError }}
+            <button
+              type="button"
+              class="secondary"
+              @click="loadReferenceData()"
             >
+              {{ $t('common.retry') }}
+            </button>
           </div>
           <form
             v-if="editorPanel === 'config'"

@@ -172,7 +172,7 @@ watch(
         "
       >
         <summary>{{ $t('adminLogs.settings') }}</summary>
-        <p v-if="settingsLoading" role="status">{{ $t('common.loading') }}</p>
+        <template v-if="settingsLoading" />
         <div v-else-if="settings" class="audit-setting-list">
           <OperationTreeSelect
             v-model="settingsSelected"
@@ -235,9 +235,7 @@ watch(
             show-selected
           />
         </details>
-        <div v-if="isLoading" class="log-state" role="status">
-          {{ $t('common.loading') }}
-        </div>
+        <template v-if="isLoading" />
         <div v-else-if="hasError" class="log-state" role="alert">
           {{ $t('errors.requestFailed') }}
           <button class="secondary small-button" type="button" @click="load()">

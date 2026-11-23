@@ -381,10 +381,9 @@ function invalidate() {
           class="history-loading-mask history-preview-mask"
           role="status"
           aria-live="polite"
+          :aria-label="title"
         >
-          <span class="history-spinner" aria-hidden="true" />{{
-            $t('common.loading')
-          }}
+          <span class="history-spinner" aria-hidden="true" />
         </div>
       </section>
     </div>
@@ -393,10 +392,9 @@ function invalidate() {
       class="history-loading-mask history-viewport-mask"
       role="status"
       aria-live="polite"
+      :aria-label="title"
     >
-      <span class="history-spinner" aria-hidden="true" />{{
-        $t('common.loading')
-      }}
+      <span class="history-spinner" aria-hidden="true" />
     </div>
   </dialog>
   <Teleport to="body">

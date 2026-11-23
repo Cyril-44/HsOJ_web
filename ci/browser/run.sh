@@ -7,7 +7,7 @@ if [[ $# -eq 0 ]]; then
   set -- "$@" ci/browser/social.mjs ci/browser/team-members.mjs ci/browser/team-detail-route-transition.mjs
   set -- "$@" ci/browser/paste-history.mjs ci/browser/admin-trash.mjs ci/browser/content-workspace.mjs ci/browser/submission-url-pagination.mjs ci/browser/search-panels.mjs ci/browser/management-search-panels.mjs
   set -- "$@" ci/browser/account-navigation.mjs ci/browser/markdown-attachments.mjs ci/browser/audit-log-groups.mjs
-  set -- "$@" ci/browser/favorites.mjs ci/browser/problem-sets.mjs ci/browser/site-pages.mjs ci/browser/problem-history.mjs
+  set -- "$@" ci/browser/favorites.mjs ci/browser/problem-sets.mjs ci/browser/site-pages.mjs ci/browser/problem-history.mjs ci/browser/download-progress.mjs ci/browser/page-transition-ripple.mjs
 fi
 preview_port="$(node --input-type=module -e 'import net from "node:net";const s=net.createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
 VITE_API_BASE_URL=/api VITE_HITOKOTO_API_URL="${VITE_HITOKOTO_API_URL:-https://quotes.fixture.invalid/v1}" VITE_RECAPTCHA_V3_SITE_KEY="${BROWSER_RECAPTCHA_SITE_KEY:-}" VITE_RECAPTCHA_V2_SITE_KEY="${BROWSER_RECAPTCHA_SITE_KEY:-}" node node_modules/vite/bin/vite.js --host 127.0.0.1 --port "$preview_port" --strictPort > /tmp/hsoj-web-ci-vite.log 2>&1 &

@@ -116,9 +116,7 @@ watch(allowed, (value) => value && void load(), { immediate: true })
     <div v-if="!allowed" class="card status-card">
       {{ $t('adminLogs.adminOnly') }}
     </div>
-    <div v-else-if="loading" class="card status-card">
-      {{ $t('common.loading') }}
-    </div>
+    <template v-else-if="loading" />
     <section v-else-if="settings" class="card stack-form">
       <p class="muted">{{ $t('adminRecaptcha.hint') }}</p>
       <p v-if="!settings.deploymentEnabled" role="status">

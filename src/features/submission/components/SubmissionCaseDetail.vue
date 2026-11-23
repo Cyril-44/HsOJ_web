@@ -2,6 +2,7 @@
 import { notify } from '../../../shared/notifications/notifications'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { downloadBlob, downloadFile } from '../../file/api'
+import { downloadQueue, isDownloadCancelled } from '../../file/download-jobs'
 import { submissionApi } from '../api'
 import { useI18n } from 'vue-i18n'
 import type {
@@ -67,7 +68,7 @@ function previewText(
     return t('submission.artifact.previewUnavailable')
   const value = artifactOf(item, key)?.preview
   if (value !== undefined) return value || t('submission.artifact.emptyFile')
-  if (props.loading) return t('common.loading')
+  if (props.loading) return ''
   if (props.failed) return t('submission.artifact.previewUnavailable')
   return t('submission.artifact.noPreview')
 }
@@ -142,25 +143,32 @@ async function download(
   )
   if (!testdataAuthorized && !artifact.fileId) return
   try {
+    const filename = downloadName(item, key)
     if (testdataAuthorized) {
-      const response = await submissionApi.downloadTestdata(
-        props.submissionId,
-        props.revisionId,
-        item.caseId,
-        key as 'input' | 'answer',
+      const blob = await downloadQueue.run(
+        { filename },
+        async ({ signal, reportProgress }) => {
+          const response = await submissionApi.downloadTestdata(
+            props.submissionId,
+            props.revisionId,
+            item.caseId,
+            key as 'input' | 'answer',
+            { signal, onProgress: reportProgress },
+          )
+          return response.blob()
+        },
       )
-      const blob = await response.blob()
-      await downloadBlob(blob, downloadName(item, key))
+      await downloadBlob(blob, filename)
       return
     }
     if (!artifact.fileId) return
     await downloadFile(
       artifact.fileId,
-      downloadName(item, key),
+      filename,
       ['input', 'answer'].includes(key) ? 'testdata' : 'userdata',
     )
   } catch (error) {
-    notify(getApiErrorMessage(error), 'error')
+    if (!isDownloadCancelled(error)) notify(getApiErrorMessage(error), 'error')
   }
 }
 

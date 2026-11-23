@@ -13,7 +13,7 @@ import { autoAssetName } from '../file-tree'
 import { formatScoreInput, parseScoreInput } from '../testdata-draft'
 import { createProblemFilesApi } from '../problem-files-api'
 import { useProblemEditorSession } from '../editor-session'
-import { fileApi } from '../../file/api'
+import { downloadBatchFiles } from '../../file/api'
 import { notify } from '../../../shared/notifications/notifications'
 import TestdataAssetEditor from './TestdataAssetEditor.vue'
 import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
@@ -603,15 +603,7 @@ async function downloadCases(keys: string[]) {
       addAsset(`${stem}.ans`, item.expectedOutput)
     }
   }
-  const blob = await fileApi.batch(entries)
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `${props.slug}-testdata.zip`
-  document.body.append(anchor)
-  anchor.click()
-  anchor.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  await downloadBatchFiles(entries, `${props.slug}-testdata.zip`)
 }
 
 async function menuDownloadCase() {

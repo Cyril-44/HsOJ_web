@@ -44,9 +44,7 @@ watch(
 
 <template>
   <section class="site-page" aria-live="polite">
-    <p v-if="loading" class="site-page-status" role="status">
-      {{ t('sitePages.loading') }}
-    </p>
+    <template v-if="loading" />
     <div v-else-if="failed" class="site-page-status" role="alert">
       {{ t('sitePages.error') }}
     </div>

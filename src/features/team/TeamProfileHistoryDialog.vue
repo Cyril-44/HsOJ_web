@@ -82,7 +82,7 @@ defineExpose({ show })
         <button class="secondary" type="button" @click="dialog?.close()">{{ $t('common.close') }}</button>
       </header>
       <p v-if="error" class="error-message" role="alert">{{ error }}</p>
-      <p v-if="loading" class="muted" role="status">{{ $t('common.loading') }}</p>
+      <template v-if="loading" />
       <div v-else class="team-history-content">
         <nav class="team-history-list" :aria-label="$t('contentHistory.title')">
           <button

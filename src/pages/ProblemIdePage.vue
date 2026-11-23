@@ -186,20 +186,14 @@ onBeforeUnmount(() => {
           class="primary ide-submit"
           type="button"
           :disabled="!editor?.canSubmit"
+          :aria-busy="editor?.isSubmitting || undefined"
           @click="editor?.submit()"
         >
-          {{
-            editor?.isSubmitting ? $t('common.loading') : $t('common.submit')
-          }}
+          {{ $t('common.submit') }}
         </button>
       </div>
     </div>
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="isLoading" />
     <div
       v-else-if="!problem"
       class="card status-card"

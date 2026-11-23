@@ -59,13 +59,7 @@ onMounted(() => {
           {{ $t('home.edit') }}
         </button>
       </header>
-      <p
-        v-if="loading"
-        class="home-card-empty"
-        role="status"
-      >
-        {{ $t('common.loading') }}
-      </p>
+      <template v-if="loading" />
       <div
         v-else-if="error"
         class="home-load-error"

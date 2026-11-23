@@ -19,6 +19,7 @@ import App from './App.vue'
 import router from './router'
 import { i18n } from '../shared/i18n'
 import { vPermission } from '../shared/domain/vPermission'
+import { installClickRipple } from '../shared/ui/ripple'
 import '../shared/styles.css'
 
 const naive = create({
@@ -37,6 +38,8 @@ const naive = create({
     NTooltip,
   ],
 })
+
+installClickRipple()
 
 createApp(App)
   .use(createPinia())

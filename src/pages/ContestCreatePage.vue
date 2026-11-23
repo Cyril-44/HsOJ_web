@@ -350,9 +350,7 @@ function onConfigRestored(revision: ContestConfigRevision) {
         @run="saveWithReason"
       />
     </div>
-    <div v-if="loading" class="card status-card">
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="loading" />
     <template v-else-if="editing ? editable : can('contest.create')">
       <div class="card contest-form">
         <nav

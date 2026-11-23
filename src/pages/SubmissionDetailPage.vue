@@ -359,12 +359,7 @@ async function downloadCompileOutput() {
         />
       </div>
     </div>
-    <div
-      v-if="isLoading"
-      class="card status-card"
-    >
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="isLoading" />
     <div
       v-else-if="hasError"
       class="card status-card"

@@ -114,8 +114,9 @@ onMounted(loadLlm)
             class="primary"
             type="submit"
             :disabled="llmSaving"
+            :aria-busy="llmSaving || undefined"
           >
-            {{ llmSaving ? $t('common.loading') : $t('common.save') }}
+            {{ $t('common.save') }}
           </button>
         </div>
       </form>

@@ -63,13 +63,7 @@ onMounted(load)
 <template>
   <section class="page">
     <h1>{{ $t('social.invitations') }}</h1>
-    <div
-      v-if="loading"
-      class="card"
-      role="status"
-    >
-      {{ $t('common.loading') }}
-    </div>
+    <template v-if="loading" />
     <article
       v-else-if="invitation"
       class="card"

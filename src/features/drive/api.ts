@@ -10,6 +10,7 @@ import {
   resolveRecaptchaHeaders,
 } from '../../shared/api/recaptcha'
 import { responseData } from '../../shared/api/response'
+import { pageTransition } from '../../shared/navigation/page-transition'
 import {
   subscribeUploadStream,
   type UploadClientProgressEvent,
@@ -22,6 +23,10 @@ import {
   multipartJson,
   UPLOAD_TIMEOUT_MS,
 } from '../file/api'
+import {
+  readResponseBlobWithProgress,
+  type DownloadProgressCallback,
+} from '../file/download-stream'
 import type {
   Drive,
   DriveEntry,
@@ -227,11 +232,19 @@ export const driveApi = {
     }),
 
   /** One bounded ZIP request; the API expands selected directories securely. */
-  downloadEntries: (entryIds: string[]) =>
+  downloadEntries: (
+    entryIds: string[],
+    options: {
+      signal?: AbortSignal
+      onProgress?: DownloadProgressCallback
+    } = {},
+  ) =>
     fileRequest('/personal/files/download-batch', {
       method: 'POST',
       payload: { driveEntryIds: entryIds },
       timeoutMs: 120_000,
+      signal: options.signal,
+      onDownloadProgress: options.onProgress,
     }).then((response) => response.blob()),
 
   history: (query: { page?: number; pageSize?: number } = {}) =>
@@ -359,31 +372,39 @@ export const driveApi = {
   /** Public capability metadata: no bearer token, no protected contents. */
   publicShare: async (token: string) => {
     const path = `/personal/shares/${encodeURIComponent(token)}`
-    const send = async (forceCaptcha = false) => {
-      const { headers: captcha } = await resolveRecaptchaHeaders(
-        path,
-        'GET',
-        forceCaptcha,
-      )
-      return fetch(`${apiBaseUrl}${path}`, {
-        headers: captcha,
-        credentials: 'omit',
-        cache: 'no-store',
-        redirect: 'error',
-      })
-    }
-    let response = await send()
-    if (response.status === 403) {
-      const payload = (await response
-        .clone()
-        .json()
-        .catch(() => ({}))) as { error?: { code?: string } }
-      if (isRecaptchaRetryError(response.status, payload.error?.code, false))
-        response = await send(true)
-    }
-    return responseData<PublicDriveShare>(
-      await response.text(),
-      response.status,
+    return pageTransition.trackRequestPromise(
+      (async () => {
+        const send = async (forceCaptcha = false) => {
+          const { headers: captcha } = await resolveRecaptchaHeaders(
+            path,
+            'GET',
+            forceCaptcha,
+          )
+          return fetch(`${apiBaseUrl}${path}`, {
+            headers: captcha,
+            credentials: 'omit',
+            cache: 'no-store',
+            redirect: 'error',
+          })
+        }
+        let response = await send()
+        if (response.status === 403) {
+          const payload = (await response
+            .clone()
+            .json()
+            .catch(() => ({}))) as { error?: { code?: string } }
+          if (
+            isRecaptchaRetryError(response.status, payload.error?.code, false)
+          )
+            response = await send(true)
+        }
+        return responseData<PublicDriveShare>(
+          await response.text(),
+          response.status,
+        )
+      })(),
+      path,
+      'GET',
     )
   },
 
@@ -392,6 +413,7 @@ export const driveApi = {
     token: string,
     password?: string,
     signal?: AbortSignal,
+    onProgress?: DownloadProgressCallback,
   ) => {
     const path = `/personal/shares/${encodeURIComponent(token)}/download`
     const body = JSON.stringify(password ? { password } : {})
@@ -433,7 +455,9 @@ export const driveApi = {
       responseData<never>(text, response.status)
     }
     throwIfAborted()
-    const blob = await response.blob()
+    const blob = onProgress
+      ? await readResponseBlobWithProgress(response, onProgress, { signal })
+      : await response.blob()
     throwIfAborted()
     return {
       blob,

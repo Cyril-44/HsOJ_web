@@ -153,7 +153,7 @@ onUnmounted(() => {
       :aria-label="$t('favorites.title')"
     >
       <template v-if="safe">
-        <p v-if="busy" role="status">{{ $t('favorites.loading') }}</p>
+        <template v-if="busy" />
         <button
           v-else-if="!statusKnown"
           class="favorite-action"

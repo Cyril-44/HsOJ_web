@@ -9,7 +9,7 @@ import { uploadBatches } from '../../file/upload-queue'
 import type { ProblemFilesUploadRequest } from '../../file/FileUploadField.vue'
 import { uploadQueue, uploadAccountKey } from '../../file/upload-jobs'
 import type { UploadProgressEvent } from '../../file/upload-stream'
-import { downloadFile, fileApi } from '../../file/api'
+import { downloadBatchFiles, downloadFile } from '../../file/api'
 import FileManager from '../../file-manager/FileManager.vue'
 import type { FileManagerEntry } from '../../file-manager/types'
 import {
@@ -686,15 +686,7 @@ async function downloadSelection(rows: FileManagerEntry[]) {
       const file = expanded[0]!
       await downloadFile(file.id, baseName(file.path), 'testdata')
     } else {
-      const blob = await fileApi.batch(archiveEntries)
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = 'problem-files.zip'
-      document.body.append(link)
-      link.click()
-      link.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      await downloadBatchFiles(archiveEntries, 'problem-files.zip')
     }
   } catch (error) {
     notify(getApiErrorMessage(error), 'error')

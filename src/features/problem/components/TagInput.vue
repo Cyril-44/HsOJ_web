@@ -245,9 +245,7 @@ onBeforeUnmount(cancelSearch)
           >Enter ↵</kbd
         >
       </li>
-      <li v-if="searching && !options.length" class="tag-menu-status">
-        {{ t('common.loading') }}
-      </li>
+      <template v-if="searching && !options.length" />
       <li
         v-else-if="!options.length && normalDraft && includesTag(normalDraft)"
         class="tag-menu-status"

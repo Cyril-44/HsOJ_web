@@ -156,8 +156,9 @@ defineExpose({ show })
           type="submit"
           class="primary"
           :disabled="saving"
+          :aria-busy="saving || undefined"
         >
-          {{ saving ? $t('common.loading') : $t('common.save') }}
+          {{ $t('common.save') }}
         </button>
       </footer>
     </form>

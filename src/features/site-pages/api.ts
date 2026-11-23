@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { http, unwrapResponse } from '../../shared/api/http'
+import { pageTransition } from '../../shared/navigation/page-transition'
 import type { SiteHome } from './types'
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8080').replace(/\/+$/, '')
@@ -29,9 +30,11 @@ export async function fetchSitePage(
   signal: AbortSignal,
 ): Promise<SitePage> {
   // Public content must not trigger auth refresh or CAPTCHA request policy.
-  const response = await axios.get<unknown>(
-    `${apiBaseUrl}/site-pages/${page}`,
-    { params: { locale }, signal },
+  const url = `${apiBaseUrl}/site-pages/${page}`
+  const response = await pageTransition.trackRequestPromise(
+    axios.get<unknown>(url, { params: { locale }, signal }),
+    `/site-pages/${page}`,
+    'GET',
   )
   const value = response.data
   const payload =

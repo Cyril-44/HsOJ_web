@@ -439,13 +439,10 @@ onMounted(() => {
               type="button"
               class="secondary"
               :disabled="busy || uploading || initializing"
+              :aria-busy="uploading || undefined"
               @click="fileInput?.click()"
             >
-              {{
-                uploading
-                  ? $t('common.loading')
-                  : $t('temporarySubmission.chooseFiles')
-              }}
+              {{ $t('temporarySubmission.chooseFiles') }}
             </button>
             <button
               type="button"
@@ -478,8 +475,9 @@ onMounted(() => {
               type="submit"
               class="primary submit-button"
               :disabled="!ready"
+              :aria-busy="busy || undefined"
             >
-              {{ busy ? $t('common.loading') : $t('temporarySubmission.run') }}
+              {{ $t('temporarySubmission.run') }}
             </button>
           </div>
         </div>
@@ -525,7 +523,7 @@ onMounted(() => {
             >
               <small>{{
                 uploading
-                  ? $t('common.loading')
+                  ? $t('temporarySubmission.uploadingFiles')
                   : $t('temporarySubmission.pendingFiles')
               }}</small>
               <span
@@ -608,9 +606,10 @@ onMounted(() => {
                 :title="
                   selected.size > 1048576 ? $t('fork.largeFile') : undefined
                 "
+                :aria-busy="editBusy || undefined"
                 @click="editSelected"
               >
-                {{ editBusy ? $t('common.loading') : $t('fork.editFile') }}
+                {{ $t('fork.editFile') }}
               </button>
             </div>
             <template v-if="editingSource">
@@ -730,9 +729,10 @@ onMounted(() => {
             type="button"
             class="primary"
             :disabled="uploading"
+            :aria-busy="uploading || undefined"
             @click="saveEditedFile"
           >
-            {{ uploading ? $t('common.loading') : $t('fork.saveFile') }}
+            {{ $t('fork.saveFile') }}
           </button>
         </div>
       </NModal>
@@ -786,12 +786,9 @@ onMounted(() => {
             type="submit"
             class="primary"
             :disabled="uploading || !links.trim()"
+            :aria-busy="uploading || undefined"
           >
-            {{
-              uploading
-                ? $t('common.loading')
-                : $t('temporarySubmission.importFiles')
-            }}
+            {{ $t('temporarySubmission.importFiles') }}
           </button>
         </form>
       </NModal>

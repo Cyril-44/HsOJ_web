@@ -169,8 +169,12 @@ function searchNow() {
           >
             {{ $t('common.cancel') }}
           </button>
-          <button class="primary" :disabled="saving || !name.trim()">
-            {{ saving ? $t('common.loading') : $t('problemSet.create') }}
+          <button
+            class="primary"
+            :disabled="saving || !name.trim()"
+            :aria-busy="saving || undefined"
+          >
+            {{ $t('problemSet.create') }}
           </button>
         </div>
       </form>
@@ -187,14 +191,9 @@ function searchNow() {
           {{ $t('common.retry') }}
         </button>
       </p>
+      <template v-if="loading && !items.length" />
       <div
-        v-if="loading"
-        class="card status-card"
-      >
-        {{ $t('common.loading') }}
-      </div>
-      <div
-        v-else-if="!items.length"
+        v-else-if="!loading && !items.length"
         class="card status-card"
       >
         {{ $t('problemSet.empty') }}

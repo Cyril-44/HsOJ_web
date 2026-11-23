@@ -75,11 +75,11 @@ onBeforeUnmount(() => {
       </footer>
     </blockquote>
     <p
-      v-else
+      v-else-if="!loading"
       class="home-card-empty"
       role="status"
     >
-      {{ loading ? $t('common.loading') : $t('home.quoteUnavailable') }}
+      {{ $t('home.quoteUnavailable') }}
     </p>
     <p
       v-if="quote && failed"

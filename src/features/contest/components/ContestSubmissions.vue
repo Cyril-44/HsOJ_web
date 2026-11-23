@@ -67,12 +67,7 @@ onMounted(() => void load())
         </label>
       </template>
     </SearchPanel>
-    <p
-      v-if="isLoading"
-      role="status"
-    >
-      {{ $t('common.loading') }}
-    </p>
+    <template v-if="isLoading" />
     <button
       v-else-if="hasError"
       class="secondary"

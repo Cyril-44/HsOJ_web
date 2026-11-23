@@ -185,7 +185,6 @@ watch(
       {{ error }}
       <button type="button" @click="load">{{ t('common.retry') }}</button>
     </p>
-    <p v-if="loading" role="status">{{ t('common.loading') }}</p>
     <div class="history-columns">
       <nav aria-label="修订列表" class="history-list">
         <button
