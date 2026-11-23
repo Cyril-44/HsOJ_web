@@ -37,6 +37,9 @@ export const http = axios.create({
   baseURL: apiBaseUrl,
   timeout: 10000,
   withCredentials: true,
+  // HsOJ authenticates via Bearer + HttpOnly refresh cookie rather than XSRF-TOKEN;
+  // disabling prevents Axios 1.21+'s per-request async cookieStore.get() delay before xhr.send().
+  withXSRFToken: false,
 })
 
 let fallbackUuidCounter = 0

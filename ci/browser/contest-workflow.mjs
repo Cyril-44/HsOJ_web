@@ -334,7 +334,7 @@ try {
   const oldConfig=configHistory.getByRole('button').filter({hasText:'older configuration'})
   await oldConfig.waitFor()
   await oldConfig.click()
-  const configRestore=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith(`/history/config/${id(60)}/restore`))
+  const configRestore=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith(`/history/config/${id(60)}/restore`))
   await configHistory.locator('.history-detail').getByRole('button',{name:'恢复此配置',exact:true}).click()
   assert.equal(await page.locator('.reason-panel:visible').count(), 0)
   await configRestore

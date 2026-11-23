@@ -44,6 +44,12 @@ describe('createIdempotencyKey', () => {
   })
 })
 
+describe('http client defaults', () => {
+  it('disables unused XSRF cookie lookups', () => {
+    expect(http.defaults.withXSRFToken).toBe(false)
+  })
+})
+
 /* ---------------------------------------------------------------------------
  * 401 → refresh → retry 流程：单飞轮换 + 会话保留语义。
  * ------------------------------------------------------------------------- */
