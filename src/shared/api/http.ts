@@ -13,6 +13,11 @@ import {
   pageTransition,
   setPageTransitionApiBaseUrl,
 } from '../navigation/page-transition'
+import {
+  clearRoutePrefetch,
+  consumeHttpPrefetch,
+  normalizePrefetchKey,
+} from '../navigation/prefetch-handoff'
 
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
 
@@ -75,9 +80,32 @@ export function createIdempotencyKey(): string {
 }
 
 http.interceptors.request.use(async (config) => {
+  const trackedConfig = config as TrackedRequestConfig
+  const verb = (config.method ?? 'get').toLowerCase()
+
+  // Any mutation invalidates unconsumed route prefetch entries immediately.
+  if (['post', 'put', 'patch', 'delete'].includes(verb)) {
+    clearRoutePrefetch()
+  }
+
+  // One-shot handoff: consume matching GET response/error prefetched during
+  // router.beforeResolve in the same microtask without issuing a duplicate request.
+  if (verb === 'get' && !trackedConfig._isRoutePrefetch) {
+    const key = normalizePrefetchKey(http.getUri(config))
+    const handoff = consumeHttpPrefetch(key)
+    if (handoff) {
+      trackedConfig._prefetchedHandoff = true
+      config.adapter = async () => {
+        const outcome = await handoff
+        if (outcome.ok) return { ...outcome.response, config }
+        throw outcome.error
+      }
+      return config
+    }
+  }
+
   // Synchronously register eligible GET requests before async auth/captcha awaits
   // so initial page loads are captured within the route settle window.
-  const trackedConfig = config as TrackedRequestConfig
   if (!trackedConfig._pageTransitionDone) {
     trackedConfig._pageTransitionDone = pageTransition.trackPageRequest(
       config.method,
@@ -140,6 +168,8 @@ http.interceptors.request.use(async (config) => {
 
 type TrackedRequestConfig = InternalAxiosRequestConfig & {
   _pageTransitionDone?: () => void
+  _isRoutePrefetch?: boolean
+  _prefetchedHandoff?: boolean
 }
 type RetryConfig = TrackedRequestConfig & { _retry?: boolean }
 type CaptchaRetryConfig = TrackedRequestConfig & {
@@ -172,6 +202,7 @@ export async function getValidAccessToken(): Promise<string | null> {
 }
 
 export function expireSession() {
+  clearRoutePrefetch()
   clearFileResources()
   localStorage.removeItem('oj.accessToken')
   window.dispatchEvent?.(new Event('oj:session-expired'))
@@ -386,6 +417,11 @@ http.interceptors.response.use(
     const trackedConfig = axios.isAxiosError(error)
       ? (error.config as TrackedRequestConfig | undefined)
       : undefined
+    // Prefetched errors already completed the full 401/403 retry pipeline during
+    // router.beforeResolve; surface the settled error directly to the page.
+    if (trackedConfig?._prefetchedHandoff) {
+      return Promise.reject(error)
+    }
     if (axios.isAxiosError(error) && error.response?.status === 403) {
       const config = error.config as CaptchaRetryConfig | undefined
       const code = (error.response.data as { error?: { code?: string } })?.error

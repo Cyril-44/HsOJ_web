@@ -1,5 +1,6 @@
 import DiscussionCreatePage from '../pages/DiscussionCreatePage.vue'
 import ContestCreatePage from '../pages/ContestCreatePage.vue'
+import ContestInvitationPage from '../pages/ContestInvitationPage.vue'
 import BlogCreatePage from '../pages/BlogCreatePage.vue'
 import type { RouteRecordRaw } from 'vue-router'
 import BlogDetailPage from '../pages/BlogDetailPage.vue'
@@ -10,6 +11,8 @@ import DiscussionDetailPage from '../pages/DiscussionDetailPage.vue'
 import DiscussionsPage from '../pages/DiscussionsPage.vue'
 import ProblemDetailPage from '../pages/ProblemDetailPage.vue'
 import ProblemEditPage from '../pages/ProblemEditPage.vue'
+import ProblemSetDetailPage from '../pages/ProblemSetDetailPage.vue'
+import ProblemSetsPage from '../pages/ProblemSetsPage.vue'
 import ProblemSubmitPage from '../pages/ProblemSubmitPage.vue'
 import ProblemSubmissionsPage from '../pages/ProblemSubmissionsPage.vue'
 import ProblemsPage from '../pages/ProblemsPage.vue'
@@ -40,7 +43,7 @@ export function createWorkspaceRoutes(
           {
             path: 'problem-sets',
             name: `${scope}-problem-sets`,
-            component: () => import('../pages/ProblemSetsPage.vue'),
+            component: ProblemSetsPage,
             meta: {
               title: 'problemSet.title',
               authRequired: true,
@@ -50,7 +53,7 @@ export function createWorkspaceRoutes(
           },
           {
             path: 'problem-sets/:id',
-            component: () => import('../pages/ProblemSetDetailPage.vue'),
+            component: ProblemSetDetailPage,
             meta: {
               title: 'problemSet.title',
               authRequired: true,
@@ -216,7 +219,7 @@ export function createWorkspaceRoutes(
     },
     {
       path: 'contests/invitations/:invitationId/accept',
-      component: () => import('../pages/ContestInvitationPage.vue'),
+      component: ContestInvitationPage,
       meta: {
         title: 'contest.access.invitations',
         authRequired: true,
@@ -226,7 +229,7 @@ export function createWorkspaceRoutes(
     },
     {
       path: 'contests/invitations/:invitationId',
-      component: () => import('../pages/ContestInvitationPage.vue'),
+      component: ContestInvitationPage,
       meta: {
         title: 'contest.access.invitations',
         authRequired: true,

@@ -1,3 +1,4 @@
+import * as mdEditorModule from 'md-editor-v3'
 import katex from 'katex'
 import origins from '../assets/cdn-origins.json'
 import { markdownHighlightInstance } from './highlight'
@@ -73,6 +74,10 @@ export function configureMarkdownEditorAssets(module: {
   if (configurationPromise) return configurationPromise
   configurationPromise = configure(module)
   return configurationPromise
+}
+
+export function ensureMarkdownEditorReady(): Promise<void> {
+  return configureMarkdownEditorAssets(mdEditorModule)
 }
 
 async function configure(module: { config: (options: Record<string, unknown>) => void }) {

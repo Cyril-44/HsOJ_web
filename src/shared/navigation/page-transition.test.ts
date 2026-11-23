@@ -48,13 +48,27 @@ describe('pageTransition', () => {
     expect(pageTransition.finishing.value).toBe(false)
 
     done2()
-    vi.advanceTimersByTime(35)
+    vi.advanceTimersByTime(20)
     expect(pageTransition.finishing.value).toBe(true)
     expect(pageTransition.dimmed.value).toBe(false)
 
-    vi.advanceTimersByTime(320)
+    vi.advanceTimersByTime(280)
     expect(pageTransition.mode.value).toBe('idle')
     expect(pageTransition.visible.value).toBe(false)
+  })
+
+  it('keeps navigation loading active indefinitely while routePending (beforeResolve API waiting)', () => {
+    pageTransition.beginNavigation()
+    pageTransition.trackPageRequest('GET', '/submissions/slow')
+    vi.advanceTimersByTime(60_000)
+    expect(pageTransition.mode.value).toBe('navigation')
+    expect(pageTransition.dimmed.value).toBe(true)
+    expect(pageTransition.finishing.value).toBe(false)
+
+    pageTransition.markRouteSettled(true)
+    expect(pageTransition.finishing.value).toBe(true)
+    vi.advanceTimersByTime(280)
+    expect(pageTransition.mode.value).toBe('idle')
   })
 
   it('seamlessly absorbs chained child-route requests within debounce window', () => {
@@ -63,14 +77,14 @@ describe('pageTransition', () => {
     const parentDone = pageTransition.trackPageRequest('GET', '/teams/1')
     vi.advanceTimersByTime(80)
     parentDone()
-    vi.advanceTimersByTime(15)
+    vi.advanceTimersByTime(10)
     const childDone = pageTransition.trackPageRequest('GET', '/problems')
     vi.advanceTimersByTime(100)
     expect(pageTransition.dimmed.value).toBe(true)
     expect(pageTransition.finishing.value).toBe(false)
 
     childDone()
-    vi.advanceTimersByTime(350)
+    vi.advanceTimersByTime(320)
     expect(pageTransition.mode.value).toBe('idle')
   })
 

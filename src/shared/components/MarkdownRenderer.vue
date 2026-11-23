@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { defineAsyncComponent, nextTick, onMounted, ref, shallowRef, useId, watch } from 'vue'
+import { nextTick, onMounted, ref, shallowRef, useId, watch } from 'vue'
+import * as mdEditorModule from 'md-editor-v3'
+import { MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import '../markdown/diagram-fallback.css'
 import 'highlight.js/styles/github.min.css'
@@ -12,11 +14,7 @@ import { useTheme } from '../theme/useTheme'
 import { sanitizeMermaidSvg } from '../markdown/diagram-assets'
 import type { AttachmentScope } from '../files/attachment-scope'
 
-const MdPreview = defineAsyncComponent(async () => {
-  const module = await import('md-editor-v3')
-  await configureMarkdownEditorAssets(module)
-  return module.MdPreview
-})
+void configureMarkdownEditorAssets(mdEditorModule)
 
 const props = defineProps<{ source: string; attachmentScope?: AttachmentScope }>()
 const previewId = `markdown-preview-${useId().replace(/[^a-zA-Z0-9_-]/g, '-')}`

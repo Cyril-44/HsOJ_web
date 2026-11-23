@@ -31,11 +31,14 @@ const problemDetail = {
   id: id(10),
   slug: 'draft-demo',
   ownerId: user.id,
+  bankId: id(2),
+  bank: { id: id(2), slug: 'main', displayName: 'Main', isPrimary: true, isEnabled: true },
   languages,
   currentRevisionId: id(11),
   currentRevision: {
     id: id(11),
     revisionNo: 1,
+    state: 'active',
     typeCode: 'traditional',
     typeConfig: {},
     timeLimitMs: 1000,
@@ -45,15 +48,55 @@ const problemDetail = {
         branch: 'Default',
         language: 'zh-CN',
         title: 'Demo Problem',
-        statementMode: 'markdown',
+        statementMode: 'standard',
         statement: 'Statement content.',
+        inputSpec: 'Two integers $a, b$.',
+        outputSpec: 'Print $a + b$.',
+        constraints: '$1 \\le a, b \\le 10^9$',
         samples: [{ input: '1 2\n', output: '3\n' }],
       },
     ],
   },
   revisions: [],
-  permissions: { edit: false, assignPermissions: false },
+  permissions: { edit: true, assignPermissions: false },
   tags: [],
+}
+
+const sampleSubmissionId = id(80)
+const failingSubmissionId = id(89)
+const sampleSubmission = {
+  id: sampleSubmissionId,
+  userId: user.id,
+  problemSlug: 'draft-demo',
+  problemId: problemDetail.id,
+  problemTitle: 'Demo Problem',
+  language: 'cpp/17',
+  source: 'int main() { return 0; }',
+  sourceAvailable: true,
+  codePermission: 'owner',
+  createdAt: '2026-11-22T12:00:00Z',
+  currentRevision: {
+    id: id(81),
+    revisionNo: 1,
+    trigger: 'submit',
+    status: 'done',
+    verdict: 'accepted',
+    verdictCode: 'accepted',
+    score: 100,
+    maxScore: 100,
+    totalTimeMs: 44,
+    maxTimeMs: 14,
+    peakMemoryKb: 2048,
+    createdAt: '2026-11-22T12:00:00Z',
+    finishedAt: '2026-11-22T12:00:01Z',
+    cases: [
+      { caseId: id(82), caseNo: 1, status: 'done', verdictCode: 'accepted', verdict: 'accepted', score: 25, maxScore: 25, timeMs: 10, memoryKb: 1024 },
+      { caseId: id(83), caseNo: 2, status: 'done', verdictCode: 'accepted', verdict: 'accepted', score: 25, maxScore: 25, timeMs: 11, memoryKb: 1024 },
+      { caseId: id(84), caseNo: 3, status: 'done', verdictCode: 'accepted', verdict: 'accepted', score: 25, maxScore: 25, timeMs: 12, memoryKb: 2048 },
+      { caseId: id(85), caseNo: 4, status: 'done', verdictCode: 'accepted', verdict: 'accepted', score: 25, maxScore: 25, timeMs: 14, memoryKb: 2048 },
+    ],
+  },
+  revisions: [],
 }
 
 const deferred = () => {
@@ -65,6 +108,7 @@ const deferred = () => {
 }
 
 const gates = new Map()
+const getCounts = new Map()
 const pageErrors = []
 const browser = await chromium.launch({ headless: true })
 try {
@@ -102,6 +146,9 @@ try {
     const url = new URL(request.url())
     if (!url.pathname.startsWith('/api/')) return route.continue()
     const path = url.pathname.slice(4)
+    if (request.method() === 'GET') {
+      getCounts.set(path, (getCounts.get(path) ?? 0) + 1)
+    }
     const key = `${request.method()} ${path}${url.search}`
     if (gates.has(key)) {
       const gate = gates.get(key)
@@ -113,6 +160,14 @@ try {
       await gate.promise
     }
 
+    if (path === `/submissions/${failingSubmissionId}`) {
+      return route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'internal_error', message: 'fixture failure' } }),
+      })
+    }
+
     let data = { items: [], total: 0, page: 1, pageSize: 20 }
     if (path === '/auth/me') data = user
     else if (path === '/auth/recaptcha-policy')
@@ -122,9 +177,27 @@ try {
         revision: { revisionNo: 1, enabled: {} },
         catalog: [],
       }
+    else if (path === '/problems/catalog/banks')
+      data = { items: [problemDetail.bank] }
+    else if (path === '/problems/catalog/types')
+      data = { items: [{ code: 'traditional', displayName: 'Traditional', isEnabled: true }] }
+    else if (path === '/problems/catalog/languages')
+      data = { items: languages }
     else if (path === '/problems')
       data = { items: [problemDetail], total: 1, page: 1, pageSize: 50 }
     else if (path === '/problems/draft-demo') data = problemDetail
+    else if (path === '/problems/draft-demo/editor') data = problemDetail
+    else if (path === '/submissions' && request.method() === 'GET')
+      data = {
+        items: [
+          sampleSubmission,
+          { ...sampleSubmission, id: failingSubmissionId },
+        ],
+        total: 2,
+        page: 1,
+        pageSize: 50,
+      }
+    else if (path === `/submissions/${sampleSubmissionId}`) data = sampleSubmission
     else if (path === '/blogs')
       data = {
         items: [
@@ -233,11 +306,12 @@ try {
     )
   }
 
-  // 1) Slow route navigation + ripple + global bar & dim + zero Loading... & zero false empty state
+  // 1) Slow route navigation stays on old page + native Navigation API spinner + ripple + global bar & dim
   await page.goto(`${base}/problems`)
   await page.getByText('Demo Problem', { exact: true }).waitFor()
 
   // Hold detail fetch when navigating from list -> detail
+  const detailCountBefore = getCounts.get('/problems/draft-demo') ?? 0
   const detailGate = deferred()
   gates.set('GET /problems/draft-demo', detailGate)
   await page.getByText('Demo Problem', { exact: true }).click()
@@ -247,6 +321,20 @@ try {
       document.querySelector('.page-transition-scrim.is-active') !== null,
   )
   assert((await page.evaluate(() => window.__rippleSpawns)) >= 1, 'clicking problem link must trigger Android ripple')
+  assert.equal(
+    await page.evaluate(() => new URL(window.location.href).pathname),
+    '/problems',
+    'must remain on previous page (/problems) until target API completes',
+  )
+  assert(
+    await page.getByText('Demo Problem', { exact: true }).isVisible(),
+    'previous page content must stay visible while waiting for next page API',
+  )
+  assert.equal(
+    await page.evaluate(() => Boolean(window.navigation?.transition)),
+    true,
+    'browser native Navigation API transition must be active while waiting for API',
+  )
   await assertNoLoadingText('ProblemDetail loading')
   await page.screenshot({ path: `${screenshotDir}/transition-light-desktop.png` })
 
@@ -256,6 +344,124 @@ try {
     () =>
       !document.querySelector('.page-transition-bar.is-visible') &&
       !document.querySelector('.page-transition-scrim.is-active'),
+  )
+  assert.equal(
+    (getCounts.get('/problems/draft-demo') ?? 0) - detailCountBefore,
+    1,
+    'prefetched problem detail must be consumed once without duplicate GET',
+  )
+  assert.equal(
+    await page.evaluate(() => Boolean(window.navigation?.transition)),
+    false,
+    'browser native Navigation API transition must stop once page switches',
+  )
+
+  // 1b) ProblemDetail -> ProblemEdit: stays on ProblemDetail until editor API completes, then renders ALL sections + md-editor-v3 immediately!
+  const editorCountBefore = getCounts.get('/problems/draft-demo/editor') ?? 0
+  const editGate = deferred()
+  gates.set('GET /problems/draft-demo/editor', editGate)
+  await page.locator('.side-action--edit').click()
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.page-transition-bar.is-visible') !== null &&
+      document.querySelector('.page-transition-scrim.is-active') !== null,
+  )
+  assert(
+    await page.getByText('Statement content.', { exact: true }).isVisible(),
+    'must stay on ProblemDetail while editor snapshot is still loading',
+  )
+  assert.equal(
+    await page.locator('.statement-title-input').count(),
+    0,
+    'must not expose partial ProblemEditPage before editor snapshot arrives',
+  )
+  assert.equal(
+    await page.evaluate(() => Boolean(window.navigation?.transition)),
+    true,
+    'browser native loading transition must run while ProblemEdit API is pending',
+  )
+  editGate.resolve()
+  await page.waitForURL('**/problems/draft-demo/edit')
+  await page.locator('.statement-title-input').waitFor()
+  assert.equal(
+    await page.locator('.statement-title-input').inputValue(),
+    'Demo Problem',
+    'ProblemEdit title must be immediately populated on switch',
+  )
+  assert.equal(
+    await page.locator('.statement-editor .md-editor').count(),
+    5,
+    'all 5 statement/input/output/sample-explanation/constraints md-editor sections must render immediately on switch',
+  )
+  assert.equal(
+    (getCounts.get('/problems/draft-demo/editor') ?? 0) - editorCountBefore,
+    1,
+    'ProblemEdit must consume prefetched snapshot without duplicate GET',
+  )
+
+  // 1c) Submissions list -> SubmissionDetail: stays on Submissions list until API returns, then shows ALL 4 .case-tile blocks immediately!
+  await page.goto(`${base}/submissions`)
+  const subLink = page.locator(`a[href="/submissions/${sampleSubmissionId}"]`).first()
+  await subLink.waitFor()
+  const subCountBefore = getCounts.get(`/submissions/${sampleSubmissionId}`) ?? 0
+  const subGate = deferred()
+  gates.set(`GET /submissions/${sampleSubmissionId}`, subGate)
+  await subLink.click()
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.page-transition-bar.is-visible') !== null &&
+      document.querySelector('.page-transition-scrim.is-active') !== null,
+  )
+  assert.equal(
+    await page.evaluate(() => new URL(window.location.href).pathname),
+    '/submissions',
+    'must stay on Submissions list while submission detail API is pending',
+  )
+  assert.equal(
+    await page.locator('.case-tile').count(),
+    0,
+    'submission detail must not mount before API response arrives',
+  )
+  assert.equal(
+    await page.evaluate(() => Boolean(window.navigation?.transition)),
+    true,
+    'browser native loading transition must run while submission API is pending',
+  )
+  subGate.resolve()
+  await page.waitForURL(`**/submissions/${sampleSubmissionId}`)
+  assert.equal(
+    await page.locator('.case-tile').count(),
+    4,
+    'all 4 test-case tiles must already be rendered immediately on entering SubmissionDetail',
+  )
+  assert.equal(
+    (getCounts.get(`/submissions/${sampleSubmissionId}`) ?? 0) - subCountBefore,
+    1,
+    'SubmissionDetail must consume prefetched response without duplicate GET',
+  )
+  assert(
+    await page.evaluate(() => Boolean(window.history.state?.back)),
+    'history.state.back must remain intact after native Navigation API transition',
+  )
+
+  // 1d) Error path (500): stays on Submissions list while pending, then cleanly switches to error/retry UI with single GET
+  await page.goto(`${base}/submissions`)
+  const failLink = page.locator(`a[href="/submissions/${failingSubmissionId}"]`).first()
+  await failLink.waitFor()
+  const failCountBefore = getCounts.get(`/submissions/${failingSubmissionId}`) ?? 0
+  const failGate = deferred()
+  gates.set(`GET /submissions/${failingSubmissionId}`, failGate)
+  await failLink.click()
+  await page.waitForFunction(
+    () => document.querySelector('.page-transition-scrim.is-active') !== null,
+  )
+  failGate.resolve()
+  await page.waitForURL(`**/submissions/${failingSubmissionId}`)
+  await page.locator('.status-card button').waitFor()
+  assert.equal(
+    (getCounts.get(`/submissions/${failingSubmissionId}`) ?? 0) - failCountBefore,
+    1,
+    'prefetched error must be handed off once without duplicate GET',
   )
 
   // 2) Navigate to blog detail -> click back-link to slow blogs list
@@ -271,14 +477,23 @@ try {
       document.querySelector('.page-transition-scrim.is-active') !== null,
   )
   assert(
+    await page.getByText('Blog detail body.', { exact: true }).isVisible(),
+    'blog detail must stay visible while slow blogs list is loading',
+  )
+  assert(
     (await page.evaluate(() => window.__rippleSpawns)) > beforeBackRipples,
     'clicking back-link must trigger Android ripple',
   )
   await assertNoLoadingText('Blogs list loading via back-link')
   assert.equal(
-    await page.getByText('暂无数据', { exact: true }).count(),
+    await page.evaluate(() => new URL(window.location.href).pathname),
+    '/blogs/hello-blog',
+    'must remain on blog detail URL until blogs list API completes',
+  )
+  assert.equal(
+    await page.getByRole('heading', { name: '博客', exact: true }).count(),
     0,
-    'Blogs list must not flash empty state while loading',
+    'Blogs list must not mount or flash empty state while loading',
   )
 
   // Dark theme transition screenshot & mobile screenshot

@@ -20,7 +20,10 @@ import router from './router'
 import { i18n } from '../shared/i18n'
 import { vPermission } from '../shared/domain/vPermission'
 import { installClickRipple } from '../shared/ui/ripple'
+import { ensureMarkdownEditorReady } from '../shared/markdown/editor-assets'
 import '../shared/styles.css'
+
+void ensureMarkdownEditorReady()
 
 const naive = create({
   components: [

@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, useId } from 'vue'
+import { computed, ref, useId } from 'vue'
+import * as mdEditorModule from 'md-editor-v3'
+import { MdEditor } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import '../markdown/diagram-fallback.css'
 import FileUploadField from '../../features/file/FileUploadField.vue'
@@ -19,14 +21,9 @@ import type { AttachmentScope } from '../files/attachment-scope'
 /**
  * 全站统一的 Markdown 编辑器（md-editor-v3 封装，与题目编辑同款）：
  * 主题跟随明暗切换、界面语言跟随 i18n、预览经 DOMPurify 净化。
- * 涉及 Markdown 的编辑框一律使用本组件。
+ * 涉及 Markdown 的编辑框一律使用本组件；编辑器随首屏直接加载，切页即立即可用。
  */
-// 编辑器主体按需加载（744 KB 家族块），不阻塞首屏。
-const MdEditor = defineAsyncComponent(async () => {
-  const module = await import('md-editor-v3')
-  await configureMarkdownEditorAssets(module)
-  return module.MdEditor
-})
+void configureMarkdownEditorAssets(mdEditorModule)
 
 const props = withDefaults(
   defineProps<{

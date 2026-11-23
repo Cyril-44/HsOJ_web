@@ -2,11 +2,16 @@ import ContestInvitationPage from '../pages/ContestInvitationPage.vue'
 import TemporarySubmissionPage from '../pages/TemporarySubmissionPage.vue'
 import TeamCreatePage from '../pages/TeamCreatePage.vue'
 import ShareDownloadPage from '../pages/ShareDownloadPage.vue'
-const PastebinPage = () => import('../pages/PastebinPage.vue')
-const PasteDetailPage = () => import('../pages/PasteDetailPage.vue')
-const ChatPage = () => import('../pages/ChatPage.vue')
-const TeamInvitationPage = () => import('../pages/TeamInvitationPage.vue')
-const FavoritesPage = () => import('../pages/FavoritesPage.vue')
+import PastebinPage from '../pages/PastebinPage.vue'
+import PasteDetailPage from '../pages/PasteDetailPage.vue'
+import ChatPage from '../pages/ChatPage.vue'
+import TeamInvitationPage from '../pages/TeamInvitationPage.vue'
+import FavoritesPage from '../pages/FavoritesPage.vue'
+import SitePage from '../pages/SitePage.vue'
+import ProblemSetsPage from '../pages/ProblemSetsPage.vue'
+import ProblemSetDetailPage from '../pages/ProblemSetDetailPage.vue'
+import AdminFileImportDomainsPage from '../pages/AdminFileImportDomainsPage.vue'
+import AdminProblemBanksPage from '../pages/AdminProblemBanksPage.vue'
 import type { RouteRecordRaw } from 'vue-router'
 import {
   createRouter,
@@ -17,6 +22,14 @@ import {
 import { i18n } from '../shared/i18n'
 import { applyRouteTitle } from '../shared/navigation/usePageTitle'
 import { pageTransition } from '../shared/navigation/page-transition'
+import {
+  cancelActiveRoutePrefetch,
+  prefetchRoute,
+} from '../shared/navigation/route-prefetch'
+import {
+  startNativeNavIndicator,
+  type NativeNavHandle,
+} from '../shared/navigation/native-nav-indicator'
 import { useAuthStore } from '../features/auth/stores/auth'
 import AppLayout from '../layouts/AppLayout.vue'
 import AdminLayout from '../layouts/AdminLayout.vue'
@@ -100,25 +113,25 @@ const routes: RouteRecordRaw[] = [
       { path: 'home', component: HomePage, meta: { title: 'nav.home' } },
       {
         path: 'about',
-        component: () => import('../pages/SitePage.vue'),
+        component: SitePage,
         props: { page: 'about' },
         meta: { title: 'sitePages.about' },
       },
       {
         path: 'about/terms-of-service',
-        component: () => import('../pages/SitePage.vue'),
+        component: SitePage,
         props: { page: 'terms-of-service' },
         meta: { title: 'sitePages.termsOfService' },
       },
       {
         path: 'about/privacy-policy',
-        component: () => import('../pages/SitePage.vue'),
+        component: SitePage,
         props: { page: 'privacy-policy' },
         meta: { title: 'sitePages.privacyPolicy' },
       },
       {
         path: 'about/disclaimer',
-        component: () => import('../pages/SitePage.vue'),
+        component: SitePage,
         props: { page: 'disclaimer' },
         meta: { title: 'sitePages.disclaimer' },
       },
@@ -204,7 +217,7 @@ const routes: RouteRecordRaw[] = [
           },
           {
             path: 'problem-sets',
-            component: () => import('../pages/ProblemSetsPage.vue'),
+            component: ProblemSetsPage,
             meta: {
               title: 'problemSet.title',
               authRequired: true,
@@ -213,7 +226,7 @@ const routes: RouteRecordRaw[] = [
           },
           {
             path: 'problem-sets/:problemSetId',
-            component: () => import('../pages/ProblemSetDetailPage.vue'),
+            component: ProblemSetDetailPage,
             meta: {
               title: 'problemSet.title',
               authRequired: true,
@@ -282,7 +295,7 @@ const routes: RouteRecordRaw[] = [
           },
           {
             path: 'file-import-domains',
-            component: () => import('../pages/AdminFileImportDomainsPage.vue'),
+            component: AdminFileImportDomainsPage,
             meta: { title: 'adminImportDomains.title', authRequired: true },
           },
           {
@@ -307,7 +320,7 @@ const routes: RouteRecordRaw[] = [
           },
           {
             path: 'problem-banks',
-            component: () => import('../pages/AdminProblemBanksPage.vue'),
+            component: AdminProblemBanksPage,
             meta: { title: 'adminBanks.title', authRequired: true },
           },
         ],
@@ -369,7 +382,7 @@ const routes: RouteRecordRaw[] = [
           },
           {
             path: 'problem-sets',
-            component: () => import('../pages/ProblemSetsPage.vue'),
+            component: ProblemSetsPage,
             meta: {
               title: 'problemSet.title',
               authRequired: true,
@@ -378,7 +391,7 @@ const routes: RouteRecordRaw[] = [
           },
           {
             path: 'problem-sets/:problemSetId',
-            component: () => import('../pages/ProblemSetDetailPage.vue'),
+            component: ProblemSetDetailPage,
             meta: {
               title: 'problemSet.title',
               authRequired: true,
@@ -471,8 +484,14 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({ history: createWebHistory(), routes })
 
+let activeResolveId = 0
+let activeResolveHandle: NativeNavHandle | null = null
+let guardBeganTransition = false
+
 router.beforeEach(async (to, from) => {
-  if (from.matched.length === 0 || to.path !== from.path) {
+  const crossPath = from.matched.length === 0 || to.path !== from.path
+  guardBeganTransition = crossPath
+  if (crossPath) {
     pageTransition.beginNavigation()
   }
   const auth = useAuthStore()
@@ -518,7 +537,36 @@ router.beforeEach(async (to, from) => {
   return true
 })
 
+router.beforeResolve(async (to, from) => {
+  const shouldPrefetch = from.matched.length === 0 || to.path !== from.path
+  if (!shouldPrefetch) return true
+
+  const resolveId = ++activeResolveId
+  const abortController = new AbortController()
+  let stoppedByBrowser = false
+  const handle = startNativeNavIndicator(() => {
+    stoppedByBrowser = true
+    abortController.abort()
+  })
+  activeResolveHandle = handle
+
+  try {
+    await prefetchRoute(to, from, abortController.signal)
+    if (stoppedByBrowser && resolveId === activeResolveId) {
+      return false
+    }
+    return true
+  } finally {
+    if (resolveId === activeResolveId) {
+      activeResolveHandle = null
+      await handle.stop()
+    }
+  }
+})
+
 router.afterEach((to, _from, failure) => {
+  const startedThisGuard = guardBeganTransition
+  guardBeganTransition = false
   // 基础标题；详情（题目名/博客名…）由 usePageTitle 登记并随行。
   if (!failure) {
     applyRouteTitle(
@@ -529,17 +577,24 @@ router.afterEach((to, _from, failure) => {
   }
   // Cancelled navigations were superseded by a newer beforeEach; let the newer navId own the transition.
   if (isNavigationFailure(failure, NavigationFailureType.cancelled)) return
-  if (
-    isNavigationFailure(
-      failure,
-      NavigationFailureType.aborted | NavigationFailureType.duplicated,
-    )
-  ) {
+  // Duplicated clicks on the same route must not cut short an in-flight prefetch.
+  if (isNavigationFailure(failure, NavigationFailureType.duplicated)) {
+    if (startedThisGuard) pageTransition.markRouteSettled(true)
+    return
+  }
+  if (isNavigationFailure(failure, NavigationFailureType.aborted)) {
+    cancelActiveRoutePrefetch()
+    void activeResolveHandle?.stop()
+    activeResolveHandle = null
     pageTransition.markRouteSettled(true)
   }
 })
 
 router.onError(() => {
+  guardBeganTransition = false
+  cancelActiveRoutePrefetch()
+  void activeResolveHandle?.stop()
+  activeResolveHandle = null
   pageTransition.failNavigation()
 })
 

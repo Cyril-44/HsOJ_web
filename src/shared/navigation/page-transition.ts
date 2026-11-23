@@ -10,10 +10,10 @@ export function setPageTransitionApiBaseUrl(baseUrl: string) {
 
 export type TransitionMode = 'idle' | 'navigation' | 'activity'
 
-const NAV_SETTLE_CAPTURE_MS = 70
-const NAV_CHAIN_DEBOUNCE_MS = 30
+const NAV_SETTLE_CAPTURE_MS = 24
+const NAV_CHAIN_DEBOUNCE_MS = 16
 const ACTIVITY_SHOW_DELAY_MS = 120
-const FINISH_DURATION_MS = 300
+const FINISH_DURATION_MS = 260
 const SAFETY_TIMEOUT_MS = 15_000
 
 const mode = ref<TransitionMode>('idle')
@@ -131,16 +131,9 @@ export const pageTransition = {
     finishing.value = false
     mode.value = 'navigation'
 
-    safetyTimer = setTimeout(() => {
-      safetyTimer = undefined
-      if (current === navId && mode.value === 'navigation') {
-        routePending = false
-        settleWindowOpen = false
-        navRequests.clear()
-        finishTransition(current)
-      }
-    }, SAFETY_TIMEOUT_MS)
-
+    // Do not force-close while `routePending` is true (router.beforeResolve is
+    // actively waiting for target-route APIs); safety fallback starts after
+    // `markRouteSettled(false)` once the view has switched.
     return current
   },
 
@@ -154,6 +147,16 @@ export const pageTransition = {
       finishTransition(current)
       return
     }
+    safetyTimer = clearTimer(safetyTimer)
+    safetyTimer = setTimeout(() => {
+      safetyTimer = undefined
+      if (current === navId && mode.value === 'navigation') {
+        routePending = false
+        settleWindowOpen = false
+        navRequests.clear()
+        finishTransition(current)
+      }
+    }, SAFETY_TIMEOUT_MS)
     settleWindowOpen = true
     settleTimer = clearTimer(settleTimer)
     settleTimer = setTimeout(() => {

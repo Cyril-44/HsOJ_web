@@ -11,6 +11,7 @@ import {
 } from '../../shared/api/recaptcha'
 import { responseData } from '../../shared/api/response'
 import { pageTransition } from '../../shared/navigation/page-transition'
+import { consumeCustomPrefetch } from '../../shared/navigation/prefetch-handoff'
 import {
   subscribeUploadStream,
   type UploadClientProgressEvent,
@@ -370,7 +371,15 @@ export const driveApi = {
     ),
 
   /** Public capability metadata: no bearer token, no protected contents. */
-  publicShare: async (token: string) => {
+  publicShare: async (
+    token: string,
+    options?: { skipHandoff?: boolean; signal?: AbortSignal },
+  ) => {
+    const key = `public-share:${token}`
+    if (!options?.skipHandoff) {
+      const handoff = consumeCustomPrefetch<PublicDriveShare>(key)
+      if (handoff) return handoff
+    }
     const path = `/personal/shares/${encodeURIComponent(token)}`
     return pageTransition.trackRequestPromise(
       (async () => {
@@ -385,6 +394,7 @@ export const driveApi = {
             credentials: 'omit',
             cache: 'no-store',
             redirect: 'error',
+            signal: options?.signal,
           })
         }
         let response = await send()
