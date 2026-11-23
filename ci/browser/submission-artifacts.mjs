@@ -14,7 +14,7 @@ const caseResult = { caseId: id(5), caseNo: 1, status: 'done', verdict: 'wrong_a
   artifacts: { input: { fileId: id(6), bytes: 5000, truncated: false }, output: { fileId: id(7), bytes: 4096, truncated: true }, answer: { fileId: id(8), bytes: 0, truncated: false }, checkerOutput: { fileId: id(10), bytes: checkerMessage.length, preview: checkerPreview, truncated: true } } }
 const oldRevision = { id: id(3), revisionNo: 1, verdict: 'wrong_answer', verdictCode: 'wrong_answer', status: 'done', score: 0, maxScore: 100, totalTimeMs: 1, peakMemoryKb: 100, createdAt: '2026-10-24T00:00:00Z', finishedAt: '2026-10-24T00:00:01Z', cases: [caseResult] }
 let current = { ...oldRevision, id: id(4), revisionNo: 2, verdict: 'compile_error', verdictCode: 'compile_error', message: compiler, compileOutput: { preview: compiler, truncated: true, bytes: 5000, fileId: id(9) }, cases: [{ ...caseResult, verdict: 'compile_error', verdictCode: 'compile_error', message: compiler, artifacts: undefined }] }
-let denyInput = false, failPreview = true
+let denyInput = false, denyOutput = false, failPreview = true
 const previewRequests = []
 const testdataDownloads = []
 const browser = await chromium.launch({ headless: true })
@@ -42,7 +42,7 @@ try {
       const historical = path.includes(`/revisions/${oldRevision.id}/`)
       data = { artifacts: {
         input: denyInput ? { status: 'forbidden', bytes: 5000, truncated: false } : { status: 'ready', downloadable: true, preview: historical ? 'original input' : 'i'.repeat(1023), bytes: 5000, truncated: true },
-        output: { status: 'ready', preview: 'o'.repeat(1024), bytes: 4096, truncated: true },
+        output: denyOutput ? { status: 'forbidden', bytes: 4096, truncated: true } : { status: 'ready', preview: 'o'.repeat(1024), bytes: 4096, truncated: true },
         answer: { status: 'ready', preview: '', bytes: 0, truncated: false },
         checkerOutput: { status: 'ready', preview: checkerPreview, bytes: checkerMessage.length, truncated: true },
       } }
@@ -95,6 +95,7 @@ try {
   await previews.nth(0).filter({ hasText: /^i+$/ }).waitFor()
   assert.equal((await previews.nth(0).innerText()).length, 1023)
   assert.equal((await previews.nth(1).innerText()).length, 1024)
+  assert.equal(await page.locator('.case-artifact').filter({ hasText: '选手输出' }).getByRole('button', { name: '下载完整文件' }).count(), 1, 'authorized output should retain its download action')
   assert.equal(await previews.nth(2).innerText(), '（空文件）')
   assert.equal(await page.getByText('（无预览内容）', { exact: true }).count(), 0)
   assert((await page.locator('.case-artifact').first().innerText()).includes('已截断'))
@@ -115,10 +116,13 @@ try {
   assert.equal((await historicalDownload).suggestedFilename(), 'preview-fixture_case_1.in')
   assert.equal(testdataDownloads.at(-1), `/submissions/${id(2)}/revisions/${oldRevision.id}/cases/${id(5)}/testdata/input`)
   denyInput = true
+  denyOutput = true
   await page.reload()
   await page.locator('.case-row').click()
-  await page.getByText('无权预览此测试文件', { exact: true }).waitFor()
-  assert.equal((await page.locator('.case-artifact-preview').nth(1).innerText()).length, 1024)
+  await page.locator('.case-artifact').filter({ hasText: '输入' }).getByText('无权预览此测试文件', { exact: true }).waitFor()
+  const deniedOutput = page.locator('.case-artifact').filter({ hasText: '选手输出' })
+  await deniedOutput.getByText('无权预览此测试文件', { exact: true }).waitFor()
+  assert.equal(await deniedOutput.getByRole('button', { name: '下载完整文件' }).count(), 0, 'forbidden output must not expose a stale fileId download action')
   await assertSingleChecker()
   current = { ...current, cases: [{ ...caseResult, message: 'Independent runtime diagnostic' }] }
   await page.reload()

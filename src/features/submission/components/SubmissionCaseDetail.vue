@@ -84,6 +84,9 @@ function artifactsOf(item: SubmissionCaseResult) {
 
 /** Test data uses a per-artifact server capability; temporary legacy files use UUID downloads. */
 function downloadable(item: SubmissionCaseResult, key: string): boolean {
+  const preview =
+    props.previews?.artifacts[key as keyof SubmissionCasePreview['artifacts']]
+  if (preview?.status === 'forbidden') return false
   const artifact = item.artifacts?.[
     key as keyof NonNullable<SubmissionCaseResult['artifacts']>
   ]
@@ -91,16 +94,9 @@ function downloadable(item: SubmissionCaseResult, key: string): boolean {
   if (!['input', 'answer'].includes(key)) return Boolean(artifact.fileId)
   // This capability comes from the authenticated, submission-bound preview
   // response and is scoped to this exact pinned revision/artifact.
-  if (props.previews?.artifacts[key as keyof SubmissionCasePreview['artifacts']]?.downloadable)
-    return true
+  if (preview?.downloadable) return true
   // Keep the existing owner/admin raw-file path for current revisions.
   return props.testdataDownloads === true && Boolean(artifact.fileId)
-}
-
-function testdataDownloadUnavailable(): boolean {
-  return props.testdataDownloads === false && !(['input', 'answer'] as const).some(
-    (key) => props.previews?.artifacts[key]?.downloadable,
-  )
 }
 
 function filenameSafe(value: string): string {
@@ -190,12 +186,6 @@ function formatBytes(bytes?: number): string {
         })
       }}
     </p>
-    <p
-      v-if="testdataDownloadUnavailable()"
-      class="muted history-download-note"
-    >
-      {{ $t('submission.artifact.testdataDownloadsDisabled') }}
-    </p>
     <pre
       v-if="
         item.message &&
@@ -284,11 +274,6 @@ function formatBytes(bytes?: number): string {
 .case-detail {
   padding: 4px 6px 12px;
   border-top: 1px dashed color-mix(in srgb, currentColor 15%, transparent);
-}
-
-.history-download-note {
-  font-size: 12px;
-  margin: 6px 0 0;
 }
 
 .case-artifacts {

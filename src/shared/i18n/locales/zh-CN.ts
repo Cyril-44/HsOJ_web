@@ -1904,7 +1904,6 @@ export default {
       previewUnavailable: '预览暂时无法加载',
       emptyFile: '（空文件）',
       retryPreview: '重新加载预览',
-      testdataDownloadsDisabled: '当前提交仅提供输入和答案预览。',
     },
     reasons: {
       submit: '提交代码',

@@ -1998,8 +1998,6 @@ export default {
       previewUnavailable: 'Preview is temporarily unavailable',
       emptyFile: '(empty file)',
       retryPreview: 'Reload previews',
-      testdataDownloadsDisabled:
-        'Input and answer are available as previews for this submission.',
     },
     reasons: {
       submit: 'Submit code',
