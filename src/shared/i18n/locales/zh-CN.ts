@@ -1369,14 +1369,14 @@ export default {
   },
   validation: {
     required: '此项为必填',
-    emailInvalid: '邮箱格式不正确（应为 name@example.com）',
+    emailInvalid: "邮箱格式不正确（应为 name{'@'}example.com）",
     emailTooLong: '邮箱最长 {max} 个字符',
     passwordMin: '密码至少 {min} 个字符',
     passwordMax: '密码最长 {max} 个字符',
     displayNameMax: '显示名称最长 {max} 个字符',
     passwordMismatch: '两次输入的密码不一致',
     slugInvalid:
-      '标识符需匹配 ^[a-z0-9][a-z0-9_-]{1,127}$（小写字母/数字开头，可含 - 和 _）',
+      "标识符需匹配 ^[a-z0-9][a-z0-9_-]{'{1,127}'}$（小写字母/数字开头，可含 - 和 _）",
     uuidInvalid: '不是有效的 UUID',
   },
   problemFiles: {

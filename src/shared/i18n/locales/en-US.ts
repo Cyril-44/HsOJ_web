@@ -1428,14 +1428,14 @@ export default {
   },
   validation: {
     required: 'This field is required',
-    emailInvalid: 'Invalid email address (expected name@example.com)',
+    emailInvalid: "Invalid email address (expected name{'@'}example.com)",
     emailTooLong: 'The email must be at most {max} characters',
     passwordMin: 'The password must be at least {min} characters',
     passwordMax: 'The password must be at most {max} characters',
     displayNameMax: 'The display name must be at most {max} characters',
     passwordMismatch: 'The passwords do not match',
     slugInvalid:
-      'The slug must match ^[a-z0-9][a-z0-9_-]{1,127}$ (lowercase letters/digits first, - and _ allowed)',
+      "The slug must match ^[a-z0-9][a-z0-9_-]{'{1,127}'}$ (lowercase letters/digits first, - and _ allowed)",
     uuidInvalid: 'Not a valid UUID',
   },
   problemFiles: {
