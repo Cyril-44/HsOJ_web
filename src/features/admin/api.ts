@@ -41,6 +41,10 @@ export const siteAdminApi = {
     unwrapResponse<{ passwordChanged: boolean }>(
       http.patch(`/admin/users/${userId}/password`, { newPassword, reason }),
     ),
+  setUserTags: (userId: string, tags: string[], reason: string) =>
+    unwrapResponse<{ userId: string; tags: string[] }>(
+      http.put(`/admin/users/${userId}/tags`, { tags, reason }),
+    ),
   users: (
     query: {
       q?: string

@@ -189,6 +189,38 @@ describe('file tree utilities', () => {
     ])
   })
 
+  it('多子目录同时拖入时按目录隔离配对，不覆盖同名且不跨目录错配', () => {
+    const sub1In = f('s1-in', 'sub1/1.in')
+    const sub1Ans = f('s1-ans', 'sub1/1.ans')
+    const sub2In = f('s2-in', 'sub2/1.in')
+    const sub2Ans = f('s2-ans', 'sub2/1.ans')
+    const sub10In = f('s10-in', 'sub10/1.in')
+    const sub10Out = f('s10-out', 'sub10/1.out')
+    expect(
+      pairForDrop([sub10Out, sub10In, sub2In, sub1Ans, sub1In, sub2Ans]),
+    ).toEqual([
+      { input: sub1In, answer: sub1Ans },
+      { input: sub2In, answer: sub2Ans },
+      { input: sub10In, answer: sub10Out },
+    ])
+
+    // 两子目录各缺一侧时绝不跨目录错配
+    const onlyInA = f('only-a', 'dirA/1.in')
+    const onlyAnsB = f('only-b', 'dirB/1.ans')
+    expect(pairForDrop([onlyInA, onlyAnsB])).toEqual([
+      { input: onlyInA, answer: null },
+      { input: null, answer: onlyAnsB },
+    ])
+
+    // 同目录内 .out 优先于 .ans（不依赖遍历顺序）
+    const inFile = f('in', 'd/1.in')
+    const ansFile = f('ans', 'd/1.ans')
+    const outFile = f('out', 'd/1.out')
+    expect(pairForDrop([inFile, ansFile, outFile])).toEqual([
+      { input: inFile, answer: outFile },
+    ])
+  })
+
   it('缺路径/空路径条目不炸树（旧后端兼容）', () => {
     const bad = [
       { id: 'x', path: undefined as unknown as string, size: 1 },

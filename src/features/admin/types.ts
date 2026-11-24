@@ -44,6 +44,7 @@ export type AdminUserRow = {
   defaultPermissions?: PermissionCode[]
   isActive?: boolean
   siteRole?: SiteAdminUser['role']
+  tags?: string[]
 }
 
 /** 站点用户目录（openapi AdminUser，/admin/users）。 */
@@ -56,6 +57,7 @@ export type SiteAdminUser = {
   email: string
   displayName: string
   role: 'user' | 'moderator' | 'admin'
+  tags?: string[]
   isActive: boolean
   createdAt: string
 }

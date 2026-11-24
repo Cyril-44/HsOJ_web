@@ -1,11 +1,13 @@
 import { http, unwrapResponse } from '../../shared/api/http'
 import { fileJson } from '../file/api'
 import {
+  createDraftCase,
   createDraftGroup,
   draftFromRevision,
   serializeDraft,
   type DraftGroup,
 } from './testdata-draft'
+import type { ImportPlan } from './problem-package'
 import type { TestCaseGroup, TestCaseGroupInput, TestCaseType } from './types'
 export const PREVIEW_LIMIT = 1024
 export type TestdataDocument = {
@@ -115,4 +117,94 @@ export function workspaceSignature(document: TestdataDocument) {
 }
 export function previewable(text: string) {
   return new TextEncoder().encode(text).byteLength < PREVIEW_LIMIT
+}
+
+function uniqueGroupName(base: string, used: Set<string>): string {
+  if (!used.has(base)) {
+    used.add(base)
+    return base
+  }
+  let suffix = 2
+  while (used.has(`${base} (${suffix})`)) suffix++
+  const candidate = `${base} (${suffix})`
+  used.add(candidate)
+  return candidate
+}
+
+/** 将包导入方案合入当前测试数据文档，保留子任务计分、分值、时空与依赖。 */
+export function applyImportPlan(
+  document: TestdataDocument,
+  plan: ImportPlan,
+): TestdataDocument {
+  const hasExplicitStructure =
+    plan.groups.length > 1 ||
+    plan.groups.some(
+      (group) =>
+        group.score !== null ||
+        group.scoringType !== undefined ||
+        group.timeLimitMs !== undefined ||
+        group.memoryLimitKb !== undefined ||
+        (group.dependencyGroupNames?.length ?? 0) > 0,
+    )
+
+  const planGroups = plan.groups.map((group, index) =>
+    createDraftGroup({
+      name: group.name || `Subtask ${index + 1}`,
+      scoringType:
+        group.scoringType ?? (plan.groups.length > 1 ? 'group_min' : 'sum'),
+      score: group.score === null ? undefined : group.score,
+      timeLimitMs: group.timeLimitMs,
+      memoryLimitKb: group.memoryLimitKb,
+      dependencyGroupNames: [...(group.dependencyGroupNames ?? [])],
+      cases: group.cases.map((item) =>
+        createDraftCase({
+          type: document.typeCode,
+          input: { fileId: item.inputId },
+          ...(item.answerId
+            ? { expectedOutput: { fileId: item.answerId } }
+            : {}),
+        }),
+      ),
+    }),
+  )
+
+  if (planGroups.length === 0) return document
+
+  if (!hasExplicitStructure && planGroups.length === 1) {
+    if (document.groups.length === 0) {
+      return { ...document, groups: [planGroups[0]] }
+    }
+    const nextGroups = document.groups.map((g, idx) =>
+      idx === 0 ? { ...g, cases: [...g.cases, ...planGroups[0].cases] } : g,
+    )
+    return { ...document, groups: nextGroups }
+  }
+
+  const isBlankPlaceholder =
+    document.groups.length === 1 && document.groups[0].cases.length === 0
+  const baseGroups = isBlankPlaceholder ? [] : document.groups
+  const usedNames = new Set(baseGroups.map((g) => g.name.trim()).filter(Boolean))
+  const renameMap = new Map<string, string>()
+  const renamedGroups = planGroups.map((group) => {
+    const oldName = group.name.trim()
+    const nextName = uniqueGroupName(oldName, usedNames)
+    renameMap.set(oldName, nextName)
+    return { ...group, name: nextName }
+  })
+  for (const group of renamedGroups) {
+    group.dependencyGroupNames = group.dependencyGroupNames.map(
+      (dep) => renameMap.get(dep) ?? dep,
+    )
+  }
+
+  const nextGroups = [...baseGroups, ...renamedGroups]
+  const enableSubtasks =
+    document.subtaskMode ||
+    nextGroups.length > 1 ||
+    renamedGroups.some((g) => g.scoringType === 'group_min')
+  return {
+    ...document,
+    subtaskMode: enableSubtasks,
+    groups: nextGroups,
+  }
 }

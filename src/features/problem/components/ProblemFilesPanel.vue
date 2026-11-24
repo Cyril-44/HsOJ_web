@@ -221,7 +221,7 @@ function actionsForEntry(entry: FileManagerEntry | null): ContextMenuItem[] {
   const file = entry.kind === 'file'
   const actions: ContextMenuItem[] = [
     { key: 'download', label: t('problemFiles.menuDownload'), icon: '⬇' },
-    ...(file
+    ...(file || selectedFiles.value.length > 0
       ? [
           {
             key: 'import',
@@ -709,13 +709,30 @@ async function importSelected() {
   errorMessage.value = ''
   try {
     const byPath = new Map(fileRows.value.map((file) => [file.path, file]))
+    const dirs = selectedFiles.value.map((file) => parentPath(file.path))
+    let commonDir = dirs[0] ?? ''
+    for (const dir of dirs.slice(1)) {
+      while (
+        commonDir &&
+        dir !== commonDir &&
+        !dir.startsWith(`${commonDir}/`)
+      ) {
+        commonDir = parentPath(commonDir)
+      }
+    }
     const loader = async (name: string) => {
+      const clean = name.replace(/^\.\//, '')
+      const preferred =
+        commonDir && !clean.startsWith(`${commonDir}/`)
+          ? byPath.get(`${commonDir}/${clean}`)
+          : undefined
       const file =
-        byPath.get(name) ??
+        preferred ??
+        byPath.get(clean) ??
         [...byPath.values()].find(
           (candidate) =>
-            candidate.path.replace(/^.*\//, '') === name ||
-            candidate.path.endsWith(`/${name}`),
+            candidate.path.replace(/^.*\//, '') === clean ||
+            candidate.path.endsWith(`/${clean}`),
         )
       return file ? problemFilesApi.text(props.slug, file.id) : null
     }
@@ -725,6 +742,9 @@ async function importSelected() {
     }))
     const plan = await buildImportPlan(mapped, loader)
     if (plan.groups.every((group) => group.cases.length === 0)) {
+      if (plan.warnings.length > 0) {
+        notify(plan.warnings.join('；'), 'warning')
+      }
       errorMessage.value = t('problemFiles.noPairs')
       return
     }
@@ -739,6 +759,9 @@ async function importSelected() {
       }),
       'success',
     )
+    if (plan.warnings.length > 0) {
+      notify(plan.warnings.join('；'), 'warning')
+    }
   } catch (error) {
     errorMessage.value = getApiErrorMessage(error)
   } finally {

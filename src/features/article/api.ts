@@ -77,6 +77,11 @@ export const postApi = {
     unwrapResponse<{ isPinned: boolean; commentsLocked: boolean }>(
       http.patch(`/admin/blogs/${encodeURIComponent(slug)}/settings`, payload),
     ),
+
+  vote: (slug: string, vote: import('./types').PostVoteValue) =>
+    unwrapResponse<import('./types').PostVoteSummary>(
+      http.put(`/blogs/${encodeURIComponent(slug)}/vote`, { vote }),
+    ),
 }
 
 /** 博客评论 preserve their blog parent in every API path. */

@@ -14,6 +14,8 @@ import MarkdownEditor from '../components/MarkdownEditor.vue'
 import ReasonAction from '../components/ReasonAction.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SearchPanel from '../components/SearchPanel.vue'
+import UserTags from '../components/UserTags.vue'
+import ReplyReactions from './ReplyReactions.vue'
 import { useAuthStore } from '../../features/auth/stores/auth'
 import { getApiErrorMessage } from '../api/http'
 import type { Reply, ReplyRevision } from './types'
@@ -27,6 +29,7 @@ const props = withDefaults(
     showFloorNumbers?: boolean
     showBulkThreadControls?: boolean
     allowReplyTo?: boolean
+    allowReactions?: boolean
   }>(),
   {
     query: undefined,
@@ -34,6 +37,7 @@ const props = withDefaults(
     showFloorNumbers: true,
     showBulkThreadControls: false,
     allowReplyTo: true,
+    allowReactions: true,
   },
 )
 const emit = defineEmits<{ 'reply-to': [reply: Reply]; changed: [] }>()
@@ -44,6 +48,7 @@ const committedQuery = ref(props.query?.q ?? '')
 const view = ref<'linear' | 'tree'>('linear')
 const isLoading = ref(true)
 const isLoadingMore = ref(false)
+const busyReactions = ref<Record<string, string | null>>({})
 const errorMessage = useNotificationMessage('error')
 const actionError = useNotificationMessage('error')
 const editingId = ref('')
@@ -518,6 +523,21 @@ async function confirmReplyRestore() {
     return
   await restoreRevision(current, request.revision.id, request.reason)
 }
+async function toggleReaction(reply: Reply, emoji: string, nextReacted: boolean) {
+  if (!auth.isAuthenticated || !props.allowReactions || busyReactions.value[reply.id]) return
+  busyReactions.value = { ...busyReactions.value, [reply.id]: emoji }
+  actionError.value = ''
+  try {
+    const res = await props.api.setReaction(reply.id, emoji, nextReacted)
+    reply.reactions = res.reactions ?? []
+  } catch (cause) {
+    actionError.value = getApiErrorMessage(cause)
+  } finally {
+    const nextBusy = { ...busyReactions.value }
+    delete nextBusy[reply.id]
+    busyReactions.value = nextBusy
+  }
+}
 onMounted(() => void load())
 onBeforeUnmount(() => {
   generation++
@@ -666,6 +686,11 @@ defineExpose({ reload: () => load(1) })
               reply.authorDisplayName ?? reply.authorId.slice(0, 8)
             }}</RouterLink
           >
+          <UserTags
+            :role="reply.authorRole"
+            :tags="reply.authorTags"
+            compact
+          />
           <span class="muted reply-time">{{
             new Date(reply.createdAt).toLocaleString()
           }}</span>
@@ -799,6 +824,13 @@ defineExpose({ reload: () => load(1) })
           />
         </section>
         <MarkdownRenderer v-else :source="reply.body" />
+        <ReplyReactions
+          v-if="!reply.deletedAt"
+          :reactions="reply.reactions"
+          :disabled="!allowReactions || !auth.isAuthenticated"
+          :busy-emoji="busyReactions[reply.id] ?? null"
+          @toggle="(emoji, nextReacted) => toggleReaction(reply, emoji, nextReacted)"
+        />
         <p v-if="reply.deletedAt" class="muted">
           {{ $t('reply.retractedNote') }}
         </p>

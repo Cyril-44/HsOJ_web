@@ -15,6 +15,12 @@ export type ModerationRequest = {
   reason: string
 }
 
+export type ReplyReactionSummary = {
+  emoji: string
+  count: number
+  reacted: boolean
+}
+
 /** 楼层（讨论楼层 / 博客评论共用，贴吧模式：floor 从 1 递增）。 */
 export type Reply = {
   id: string
@@ -22,6 +28,9 @@ export type Reply = {
   floor: number
   authorId: string
   authorDisplayName?: string
+  authorRole?: 'user' | 'moderator' | 'admin'
+  authorTags?: string[]
+  reactions?: ReplyReactionSummary[]
   body: string
   revisionNo: number
   state: ContentRevisionState

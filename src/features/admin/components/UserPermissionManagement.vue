@@ -20,6 +20,7 @@ import {
   roleLabelKey,
 } from '../../../shared/domain/role-catalog'
 import type { PermissionRole } from '../../../shared/domain/types'
+import UserTags from '../../../shared/components/UserTags.vue'
 import PermissionMatrixDialog from './PermissionMatrixDialog.vue'
 
 /**
@@ -133,6 +134,18 @@ function manageable(row: AdminUserRow): boolean {
   )
 }
 
+function canEditRowTags(row: AdminUserRow): boolean {
+  return (
+    props.permissionTarget.kind === 'site' &&
+    props.currentRole === 'super_admin' &&
+    row.isActive !== false
+  )
+}
+
+function canOpenRowDialog(row: AdminUserRow): boolean {
+  return manageable(row) || canEditRowTags(row)
+}
+
 function disabledReason(row: AdminUserRow): string {
   if (row.userId === props.currentUserId)
     return t('permissions.cannotManageSelf')
@@ -203,10 +216,19 @@ const columns = computed<DataTableColumns<AdminUserRow>>(() => [
   {
     title: t('permissions.column.user'),
     key: 'displayName',
-    minWidth: 180,
+    minWidth: 200,
     render: (row) =>
       h('span', { class: 'permission-user-cell' }, [
-        h('span', row.displayName),
+        h('span', { class: 'permission-user-name-row' }, [
+          h('span', row.displayName),
+          row.tags?.length
+            ? h(UserTags, {
+                tags: row.tags,
+                showRole: false,
+                compact: true,
+              })
+            : null,
+        ]),
         h(
           'span',
           { class: 'permission-user-id' },
@@ -285,12 +307,12 @@ const columns = computed<DataTableColumns<AdminUserRow>>(() => [
         NButton,
         {
           size: 'small',
-          disabled: !manageable(row),
+          disabled: !canOpenRowDialog(row),
           onClick: () => openDialog([row]),
         },
         { default: () => t('permissions.adjust') },
       )
-      const permissionAction = manageable(row)
+      const permissionAction = canOpenRowDialog(row)
         ? button
         : h(
             NTooltip,
@@ -416,6 +438,7 @@ function onApplied() {
       :targets="dialogTargets"
       :permission-target="permissionTarget"
       :current-role="currentRole"
+      :current-user-id="currentUserId"
       :preset="dialogPreset"
       @applied="onApplied"
     />
@@ -473,6 +496,13 @@ function onApplied() {
   align-items: flex-start;
   gap: 2px;
   overflow-wrap: anywhere;
+}
+
+:deep(.permission-user-name-row) {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 :deep(.permission-user-id) {

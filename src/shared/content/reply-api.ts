@@ -4,6 +4,7 @@ import type {
   ReplyCreateRequest,
   ReplyListQuery,
   ReplyListResult,
+  ReplyReactionSummary,
   ReplyRevision,
   ReplyRevisionMeta,
   ReplyUpdateRequest,
@@ -39,6 +40,11 @@ export type ReplyApi = {
     revisionId: string,
     reason: string,
   ) => Promise<Reply>
+  setReaction: (
+    id: string,
+    emoji: string,
+    reacted: boolean,
+  ) => Promise<{ reactions: ReplyReactionSummary[] }>
 }
 
 export function createReplyApi(config: {
@@ -84,6 +90,10 @@ export function createReplyApi(config: {
         http.post(`${itemUrl(id)}/revisions/${revisionId}/restore`, {
           reason,
         }),
+      ),
+    setReaction: (id, emoji, reacted) =>
+      unwrapResponse<{ reactions: ReplyReactionSummary[] }>(
+        http.put(`${itemUrl(id)}/reactions`, { emoji, reacted }),
       ),
   }
 }

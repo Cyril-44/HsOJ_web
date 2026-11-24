@@ -5,6 +5,7 @@ import { authApi } from '../features/auth/api'
 import type { PublicProfile } from '../features/auth/types'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
+import UserTags from '../shared/components/UserTags.vue'
 
 /**
  * 个人主页布局：结构对齐团队页——顶栏下方横栏导航
@@ -136,7 +137,14 @@ watch(
           }}
         </span>
         <span class="profile-identity-text">
-          <strong>{{ profile?.displayName ?? userId.slice(0, 8) }}</strong>
+          <span class="profile-identity-name-row">
+            <strong>{{ profile?.displayName ?? userId.slice(0, 8) }}</strong>
+            <UserTags
+              :role="profile?.role"
+              :tags="profile?.tags"
+              compact
+            />
+          </span>
           <span class="profile-identity-signature">
             {{ profile?.signature || $t('team.noSignature') }}
           </span>

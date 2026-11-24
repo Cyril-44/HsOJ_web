@@ -1,20 +1,229 @@
 import { describe, expect, it } from 'vitest'
-import { buildImportPlan } from './problem-package'
+import { __testing, buildImportPlan } from './problem-package'
 
 const file = (id: string, name: string) => ({ id, name, size: 10 })
 
 describe('problem package import', () => {
   it('洛谷/SYZOJ 平面配对：in+out、in+ans、落单输入', async () => {
     const plan = await buildImportPlan(
-      [file('a', 'a.in'), file('b', 'a.out'), file('c', 'b.in'), file('d', 'b.ans'), file('e', 'c.in')],
-      async (name) => (name === 'problem.json' ? null : null),
+      [
+        file('a', 'a.in'),
+        file('b', 'a.out'),
+        file('c', 'b.in'),
+        file('d', 'b.ans'),
+        file('e', 'c.in'),
+      ],
+      async () => null,
     )
     expect(plan.format).toBe('luogu')
+    expect(plan.warnings).toEqual([])
     expect(plan.groups[0].cases).toEqual([
       { inputId: 'a', answerId: 'b' },
       { inputId: 'c', answerId: 'd' },
       { inputId: 'e', answerId: null },
     ])
+  })
+
+  it('通用配对按目录隔离，多子目录同名文件不覆盖也不跨目录错配', () => {
+    const { cases } = __testing.pairFiles([
+      file('s2-ans', 'sub2/1.ans'),
+      file('s1-in', 'sub1/1.in'),
+      file('s1-ans', 'sub1/1.ans'),
+      file('s2-in', 'sub2/1.in'),
+      file('a-in', 'only-in/2.in'),
+      file('b-ans', 'only-ans/2.ans'),
+    ])
+    expect(cases).toEqual([
+      { inputId: 'a-in', answerId: null },
+      { inputId: 's1-in', answerId: 's1-ans' },
+      { inputId: 's2-in', answerId: 's2-ans' },
+    ])
+  })
+
+  it('洛谷经典 config.yml：40/60 子任务分值（均分与单点总分写法均准确累加）', async () => {
+    const yaml = [
+      '1.in:',
+      '  timeLimit: 1000',
+      '  memoryLimit: 256000',
+      '  score: 20',
+      '  subtaskId: 1',
+      '2.in:',
+      '  timeLimit: 1000',
+      '  memoryLimit: 256000',
+      '  score: 20',
+      '  subtaskId: 1',
+      '3.in:',
+      '  timeLimit: 2000',
+      '  memoryLimit: 512000',
+      '  score: 60',
+      '  subtaskId: 2',
+      '4.in:',
+      '  timeLimit: 2000',
+      '  memoryLimit: 512000',
+      '  score: 0',
+      '  subtaskId: 2',
+    ].join('\n')
+    const plan = await buildImportPlan(
+      [
+        file('c1', '1.in'),
+        file('a1', '1.ans'),
+        file('c2', '2.in'),
+        file('a2', '2.ans'),
+        file('c3', '3.in'),
+        file('a3', '3.out'),
+        file('c4', '4.in'),
+        file('a4', '4.out'),
+      ],
+      async (name) => (name === 'config.yml' ? yaml : null),
+    )
+    expect(plan.format).toBe('luogu')
+    expect(plan.warnings).toEqual([])
+    expect(plan.groups).toEqual([
+      {
+        name: 'Subtask 1',
+        score: 40,
+        scoringType: 'group_min',
+        timeLimitMs: 1000,
+        memoryLimitKb: 256000,
+        cases: [
+          { inputId: 'c1', answerId: 'a1' },
+          { inputId: 'c2', answerId: 'a2' },
+        ],
+      },
+      {
+        name: 'Subtask 2',
+        score: 60,
+        scoringType: 'group_min',
+        timeLimitMs: 2000,
+        memoryLimitKb: 512000,
+        cases: [
+          { inputId: 'c3', answerId: 'a3' },
+          { inputId: 'c4', answerId: 'a4' },
+        ],
+      },
+    ])
+  })
+
+  it('洛谷/Hydro subtasks 风格 config.yml：保留 40/60 组、依赖与时空限制，不被 problem.yaml 覆盖', async () => {
+    const configYml = [
+      'type: default',
+      'time: 1s',
+      'memory: 256m',
+      'subtasks:',
+      '  - id: 1',
+      '    score: 40',
+      '    type: min',
+      '    cases:',
+      '      - input: sub1/1.in',
+      '        output: sub1/1.out',
+      '  - id: 2',
+      '    score: 60',
+      '    type: min',
+      '    if: [1]',
+      '    time: 2.5s',
+      '    memory: 512m',
+      '    cases:',
+      '      - input: sub2/1.in',
+      '        output: sub2/1.ans',
+    ].join('\n')
+    const problemYaml = 'time: 3s\nmemory: 512m\n'
+    const plan = await buildImportPlan(
+      [
+        file('i1', 'sub1/1.in'),
+        file('o1', 'sub1/1.out'),
+        file('i2', 'sub2/1.in'),
+        file('o2', 'sub2/1.ans'),
+        file('cfg', 'config.yml'),
+      ],
+      async (name) => {
+        if (name === 'config.yml') return configYml
+        if (name === 'problem.yaml') return problemYaml
+        return null
+      },
+    )
+    expect(plan.format).toBe('hydro')
+    expect(plan.warnings).toEqual([])
+    expect(plan.timeLimitMs).toBe(1000)
+    expect(plan.memoryLimitKb).toBe(262144)
+    expect(plan.groups).toEqual([
+      {
+        name: 'Subtask 1',
+        score: 40,
+        scoringType: 'group_min',
+        cases: [{ inputId: 'i1', answerId: 'o1' }],
+      },
+      {
+        name: 'Subtask 2',
+        score: 60,
+        scoringType: 'group_min',
+        timeLimitMs: 2500,
+        memoryLimitKb: 524288,
+        dependencyGroupNames: ['Subtask 1'],
+        cases: [{ inputId: 'i2', answerId: 'o2' }],
+      },
+    ])
+  })
+
+  it('无 subtaskId 但分值不等（40/60）时按分值拆组保真并给出提示', async () => {
+    const yaml = [
+      '1.in:',
+      '  score: 40',
+      '2.in:',
+      '  score: 60',
+    ].join('\n')
+    const plan = await buildImportPlan(
+      [file('i1', '1.in'), file('o1', '1.out'), file('i2', '2.in'), file('o2', '2.out')],
+      async (name) => (name === 'config.yaml' ? yaml : null),
+    )
+    expect(plan.groups.map((g) => ({ name: g.name, score: g.score, scoringType: g.scoringType }))).toEqual([
+      { name: 'Group 1', score: 40, scoringType: 'sum' },
+      { name: 'Group 2', score: 60, scoringType: 'sum' },
+    ])
+    expect(plan.warnings.some((w) => w.includes('未设置 subtaskId'))).toBe(true)
+  })
+
+  it('config.yml 异常场景（Tab 缩进、缺失文件、未覆盖测试点、isPretest、组内不同时空）均产出清晰 warnings', async () => {
+    const tabPlan = await buildImportPlan(
+      [file('i1', '1.in'), file('o1', '1.out')],
+      async (name) => (name === 'config.yml' ? '1.in:\n\tscore: 100\n' : null),
+    )
+    expect(tabPlan.groups).toHaveLength(1)
+    expect(tabPlan.groups[0].cases).toEqual([{ inputId: 'i1', answerId: 'o1' }])
+    expect(tabPlan.warnings[0]).toContain('Tab')
+
+    const partialYaml = [
+      '1.in:',
+      '  subtaskId: 1',
+      '  score: 40',
+      '  timeLimit: 1000',
+      '  isPretest: true',
+      '2.in:',
+      '  subtaskId: 1',
+      '  score: 60',
+      '  timeLimit: 2500',
+      'missing.in:',
+      '  subtaskId: 1',
+      '  score: 10',
+    ].join('\n')
+    const richPlan = await buildImportPlan(
+      [
+        file('i1', '1.in'),
+        file('o1', '1.out'),
+        file('i2', '2.in'),
+        file('o2', '2.out'),
+        file('i3', '3.in'),
+        file('o3', '3.out'),
+      ],
+      async (name) => (name === 'config.yml' ? partialYaml : null),
+    )
+    expect(richPlan.groups).toHaveLength(2)
+    expect(richPlan.groups[0].score).toBe(100)
+    expect(richPlan.groups[0].timeLimitMs).toBe(2500)
+    expect(richPlan.groups[1].cases).toEqual([{ inputId: 'i3', answerId: 'o3' }])
+    expect(richPlan.warnings.some((w) => w.includes('missing.in'))).toBe(true)
+    expect(richPlan.warnings.some((w) => w.includes('isPretest'))).toBe(true)
+    expect(richPlan.warnings.some((w) => w.includes('最大值 2500 ms'))).toBe(true)
+    expect(richPlan.warnings.some((w) => w.includes('兜底分组'))).toBe(true)
   })
 
   it('LOJ problem.json：subtasks 分组与计分', async () => {
@@ -28,9 +237,12 @@ describe('problem package import', () => {
     }
     const plan = await buildImportPlan(
       [
-        file('f1', 'cases/1.in'), file('f2', 'cases/1.out'),
-        file('f3', 'cases/2.in'), file('f4', 'cases/2.out'),
-        file('f5', 'cases/3.in'), file('f6', 'cases/3.ans'),
+        file('f1', 'cases/1.in'),
+        file('f2', 'cases/1.out'),
+        file('f3', 'cases/2.in'),
+        file('f4', 'cases/2.out'),
+        file('f5', 'cases/3.in'),
+        file('f6', 'cases/3.ans'),
       ],
       async (name) => (name === 'problem.json' ? JSON.stringify(meta) : null),
     )
@@ -55,9 +267,12 @@ describe('problem package import', () => {
     ].join('\n')
     const plan = await buildImportPlan(
       [
-        file('u1', '1.in'), file('u2', '1.out'),
-        file('u3', '2.in'), file('u4', '2.out'),
-        file('u5', '3.in'), file('u6', '3.out'),
+        file('u1', '1.in'),
+        file('u2', '1.out'),
+        file('u3', '2.in'),
+        file('u4', '2.out'),
+        file('u5', '3.in'),
+        file('u6', '3.out'),
       ],
       async (name) => (name === 'problem.conf' ? conf : null),
     )

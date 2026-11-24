@@ -272,7 +272,7 @@ describe('statementToMarkdown', () => {
     return result
   }
 
-  it('serializes standard mode with a single sample using H2 headings only', () => {
+  it('serializes standard mode with an H1 title and H2 section headings', () => {
     const md = statementToMarkdown(
       {
         branch: 'Default',
@@ -288,7 +288,7 @@ describe('statementToMarkdown', () => {
     )
     expect(md).toBe(
       [
-        '## A + B Problem',
+        '# A + B Problem',
         '## 题面\n\nCompute `a + b`.',
         '## 输入说明\n\nTwo integers.',
         '## 输出说明\n\nTheir sum.',
@@ -297,8 +297,10 @@ describe('statementToMarkdown', () => {
         '## 约定\n\n$1 \\le a, b \\le 10^9$',
       ].join('\n\n'),
     )
+    const outsideHeadings = extractHeadingsOutsideFences(md)
+    expect(outsideHeadings[0]).toBe('# A + B Problem')
     expect(
-      extractHeadingsOutsideFences(md).every((line) => line.startsWith('## ')),
+      outsideHeadings.slice(1).every((line) => line.startsWith('## ')),
     ).toBe(true)
   })
 
@@ -322,7 +324,7 @@ describe('statementToMarkdown', () => {
     )
     expect(md).toBe(
       [
-        '## Multi Sample',
+        '# Multi Sample',
         '## 题面\n\nLine 1',
         '## 输出说明\n\nOut spec',
         '## 样例输入 1\n\n````\n```\ncode\n```\n````',
@@ -332,8 +334,10 @@ describe('statementToMarkdown', () => {
         '## 样例输出 2\n\n```\ny\n```',
       ].join('\n\n'),
     )
+    const outsideHeadings = extractHeadingsOutsideFences(md)
+    expect(outsideHeadings[0]).toBe('# Multi Sample')
     expect(
-      extractHeadingsOutsideFences(md).every((line) => line.startsWith('## ')),
+      outsideHeadings.slice(1).every((line) => line.startsWith('## ')),
     ).toBe(true)
   })
 
@@ -355,7 +359,7 @@ describe('statementToMarkdown', () => {
     ).toBe('')
   })
 
-  it('serializes markdown mode without duplicating identical H2 title and preserves line-1 indentation', () => {
+  it('serializes markdown mode without duplicating identical H1 title and preserves line-1 indentation', () => {
     expect(
       statementToMarkdown(
         {
@@ -366,7 +370,7 @@ describe('statementToMarkdown', () => {
         },
         headings,
       ),
-    ).toBe('## Indented Code\n\n    first line code\n    second line')
+    ).toBe('# Indented Code\n\n    first line code\n    second line')
 
     expect(
       statementToMarkdown(
@@ -374,11 +378,11 @@ describe('statementToMarkdown', () => {
           branch: 'MD',
           title: 'Already Titled',
           statementMode: 'markdown',
-          statement: '## Already Titled\n\nBody text.',
+          statement: '# Already Titled\n\nBody text.',
         },
         headings,
       ),
-    ).toBe('## Already Titled\n\nBody text.')
+    ).toBe('# Already Titled\n\nBody text.')
 
     expect(
       statementToMarkdown(
@@ -433,7 +437,7 @@ describe('statementToMarkdown', () => {
     )
     expect(md).toBe(
       [
-        '## Custom Problem',
+        '# Custom Problem',
         '## 题面\n\nBody',
         '## 输入说明\n\nIn',
         '## 输出说明\n\nOut',
@@ -449,8 +453,10 @@ describe('statementToMarkdown', () => {
       ].join('\n\n'),
     )
     expect(md).not.toContain('Ignored PDF')
+    const outsideHeadings = extractHeadingsOutsideFences(md)
+    expect(outsideHeadings[0]).toBe('# Custom Problem')
     expect(
-      extractHeadingsOutsideFences(md).every((line) => line.startsWith('## ')),
+      outsideHeadings.slice(1).every((line) => line.startsWith('## ')),
     ).toBe(true)
 
     expect(

@@ -12,9 +12,10 @@ import { useProblemEditorSession } from '../editor-session'
 import ProblemFilesPanel from './ProblemFilesPanel.vue'
 import SplitPane from '../../../shared/components/SplitPane.vue'
 import { pairForDrop, type TreeFile } from '../file-tree'
-import { createDraftGroup, createDraftCase } from '../testdata-draft'
+import { createDraftCase } from '../testdata-draft'
 import type { ImportPlan } from '../problem-package'
 import {
+  applyImportPlan,
   emptyWorkspace,
   workspacePayload,
   testdataWorkspaceApi,
@@ -326,35 +327,9 @@ const fileReferences = computed<
   return map
 })
 
-/** 文件空间批量导入：识别出的分组/用例**合并**进现有草稿（保留既有分组）。 */
+/** 文件空间批量导入：识别出的分组/用例合并进现有草稿（空白占位组则直接替换）。 */
 function applyImport(plan: ImportPlan) {
-  const planGroups = plan.groups.map((group, index) =>
-    createDraftGroup({
-      name: group.name || `Subtask ${index + 1}`,
-      score: group.score ?? 0,
-      cases: group.cases.map((item) =>
-        createDraftCase({
-          input: { fileId: item.inputId },
-          ...(item.answerId
-            ? { expectedOutput: { fileId: item.answerId } }
-            : {}),
-        }),
-      ),
-    }),
-  )
-  if (plan.groups.length > 1) {
-    document.value = {
-      ...document.value,
-      subtaskMode: true,
-      groups: [...document.value.groups, ...planGroups],
-    }
-  } else {
-    // 单组导入：并入当前文档的第一个分组，不强制开启子任务模式。
-    const target = document.value.groups[0] ?? planGroups[0]
-    if (document.value.groups.length === 0)
-      document.value = { ...document.value, groups: [planGroups[0]] }
-    else target.cases.push(...planGroups[0].cases)
-  }
+  document.value = applyImportPlan(document.value, plan)
   notify(t('problemFiles.applied'), 'success')
 }
 

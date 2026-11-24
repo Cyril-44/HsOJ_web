@@ -12,6 +12,7 @@ import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import ReplyList from '../shared/content/ReplyList.vue'
 import ReplyComposer from '../shared/content/ReplyComposer.vue'
 import ContentHistoryDrawer from '../shared/content/ContentHistoryDrawer.vue'
+import UserTags from '../shared/components/UserTags.vue'
 import { useWorkspace } from '../shared/domain/useWorkspace'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { useAuthStore } from '../features/auth/stores/auth'
@@ -363,8 +364,9 @@ function formatTime(iso: string): string {
         </div>
         <p class="muted discussion-op-meta">
           <RouterLink :to="`/users/${discussion.authorId}/profile`">
-            {{ $t('discussion.op') }}
+            {{ discussion.authorDisplayName || $t('discussion.op') }}
           </RouterLink>
+          <UserTags :role="discussion.authorRole" :tags="discussion.authorTags" compact />
           · {{ formatTime(discussion.createdAt) }} ·
           {{ $t('discussion.floorCount', { n: discussion.floorCount }) }}
         </p>
@@ -398,6 +400,7 @@ function formatTime(iso: string): string {
           ref="floorListRef"
           :api="floors"
           :can-moderate="canModerate"
+          :allow-reactions="!isLocked"
           show-bulk-thread-controls
           :query="{ sort: 'floor', order: 'asc' }"
           @reply-to="(reply) => (replyTarget = reply)"

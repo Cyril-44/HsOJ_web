@@ -115,23 +115,76 @@ export function cascadeSelect(
   return next
 }
 
-/** 拖拽载荷：松手时按基底名配对（X.in + X.out/.ans → 一组）。 */
+export function splitTestdataPath(rawPath: string): {
+  dir: string
+  stem: string
+  role: 'in' | 'out' | 'ans' | null
+} {
+  const normalized = rawPath.replace(/\\/g, '/').replace(/^\/+/, '')
+  const slash = normalized.lastIndexOf('/')
+  const dir = slash < 0 ? '' : normalized.slice(0, slash)
+  const fileName = slash < 0 ? normalized : normalized.slice(slash + 1)
+  if (/\.in$/i.test(fileName))
+    return { dir, stem: fileName.slice(0, -3), role: 'in' }
+  if (/\.out$/i.test(fileName))
+    return { dir, stem: fileName.slice(0, -4), role: 'out' }
+  if (/\.ans$/i.test(fileName))
+    return { dir, stem: fileName.slice(0, -4), role: 'ans' }
+  return { dir, stem: fileName, role: null }
+}
+
+export function compareRelativePaths(a: string, b: string): number {
+  if (a === b) return 0
+  if (!a) return -1
+  if (!b) return 1
+  const segA = a.split('/')
+  const segB = b.split('/')
+  const len = Math.min(segA.length, segB.length)
+  for (let i = 0; i < len; i++) {
+    const cmp = compareFileManagerNames(segA[i]!, segB[i]!)
+    if (cmp !== 0) return cmp
+  }
+  return segA.length - segB.length
+}
+
+/** 拖拽载荷：按 (所在目录, 基底名) 隔离配对（X.in + X.out/.ans → 一组，.out 优先 .ans）。 */
 export type DragPair = { input: TreeFile | null; answer: TreeFile | null }
 export function pairForDrop(files: TreeFile[]): DragPair[] {
-  const inputs = new Map<string, TreeFile>()
-  const answers = new Map<string, TreeFile>()
-  for (const file of files) {
-    const base = file.path.replace(/^.*\//, '').replace(/\.(in|out|ans)$/i, '')
-    if (/\.in$/i.test(file.path)) inputs.set(base, file)
-    else if (/\.(out|ans)$/i.test(file.path)) answers.set(base, file)
+  type Bucket = {
+    dir: string
+    stem: string
+    input: TreeFile | null
+    answer: TreeFile | null
+    answerRole: 'out' | 'ans' | null
   }
-  const bases = [...new Set([...inputs.keys(), ...answers.keys()])].sort(
-    compareFileManagerNames,
-  )
-  return bases.map((base) => ({
-    input: inputs.get(base) ?? null,
-    answer: answers.get(base) ?? null,
-  }))
+  const buckets = new Map<string, Bucket>()
+  for (const file of files) {
+    const { dir, stem, role } = splitTestdataPath(file.path)
+    if (!role) continue
+    const key = `${dir}\0${stem}`
+    let bucket = buckets.get(key)
+    if (!bucket) {
+      bucket = { dir, stem, input: null, answer: null, answerRole: null }
+      buckets.set(key, bucket)
+    }
+    if (role === 'in') {
+      if (!bucket.input) bucket.input = file
+    } else if (role === 'out') {
+      if (bucket.answerRole !== 'out') {
+        bucket.answer = file
+        bucket.answerRole = 'out'
+      }
+    } else if (!bucket.answer) {
+      bucket.answer = file
+      bucket.answerRole = 'ans'
+    }
+  }
+  return [...buckets.values()]
+    .sort((a, b) => {
+      const dirCmp = compareRelativePaths(a.dir, b.dir)
+      return dirCmp !== 0 ? dirCmp : compareFileManagerNames(a.stem, b.stem)
+    })
+    .map(({ input, answer }) => ({ input, answer }))
 }
 
 /** 手动编辑回存的自动命名：<组名>-<序号>.in / .ans（组名清洗）。 */

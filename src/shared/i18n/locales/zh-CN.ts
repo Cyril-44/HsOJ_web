@@ -803,6 +803,8 @@ export default {
     revisionReadOnly: '历史预览 · 只读',
     invalidRevision: '请输入 1 到最新版本之间的修订号',
     restoreConfirm: '将回复修订 #{revisionNo} 恢复为新版本？现有历史将保留。',
+    addReaction: '添加表情',
+    reactionPicker: '选择回应表情',
     reasons: {
       edit: '编辑回复内容',
       retract: '撤回回复并保留历史',
@@ -882,6 +884,8 @@ export default {
     commentsReadOnly: '该博客的评论区目前只读。',
     commentsUnlocked: '评论已开启',
     unpinned: '已取消置顶',
+    like: '赞',
+    dislike: '踩',
     reasons: {
       edit: '编辑博客内容',
       retract: '删除博客并保留历史',
@@ -935,10 +939,7 @@ export default {
     },
     dialog: {
       title: '批量权限调整（{count} 名用户）',
-      triStateHint: '未勾选 = 继承角色默认权限',
-      conflict: '同一权限不能同时「允许」与「禁止」',
       reason: '操作原因（审计）',
-      reasonPlaceholder: '请填写操作原因（1-2048 字符），将写入管理员审计日志',
       applied: '已应用变更，共 {count} 名用户',
     },
     group: {
@@ -1250,7 +1251,6 @@ export default {
   },
   adminCapabilities: {
     title: '协管员管理权限',
-    clear: '清除覆盖',
     logs: '查看审计日志',
     submissions: '查看提交记录元数据',
     trash: '管理回收站',
@@ -1374,10 +1374,16 @@ export default {
     searchPlaceholder: '昵称 / 签名',
     joinedAt: '注册于',
     banned: 'Banned',
-    role: {
-      moderator: '版主',
-      admin: '管理员',
-    },
+  },
+  userTags: {
+    title: '用户标签',
+    placeholder: '输入标签后回车或点击添加',
+    add: '添加',
+    empty: '暂无标签',
+    preview: '显示预览：',
+    tooLong: '单个标签最多 {max} 个字符',
+    tooMany: '最多设置 {max} 个标签',
+    saved: '用户标签已更新',
   },
   validation: {
     required: '此项为必填',
@@ -2211,12 +2217,9 @@ export default {
     teams: '团队',
     view: '查看',
     edit: '编辑',
-    currentUnknown: '未知',
     defaultAllow: '允许（默认）',
     defaultDeny: '拒绝（默认）',
     defaultMixed: '混合（默认）',
-    defaultUnknown: '未知（默认）',
-    unchanged: '保持不变',
     mixed: '各不相同',
     targetCount: '已选择 {count} 个对象（最多 100 个）',
     grantsSaved: '题目权限已统一保存',

@@ -313,7 +313,7 @@ function appendSampleBlocks(
   if (explanation) blocks.push(explanation)
 }
 
-/** 将当前分支题面序列化为完整 Markdown；所有生成的标题均使用 H2（`##`）。 */
+/** 将当前分支题面序列化为完整 Markdown；题目主标题使用 H1（`#`），各板块标题使用 H2（`##`）。 */
 export function statementToMarkdown(
   content: LocalizedContent,
   headings: StatementMarkdownHeadings,
@@ -322,7 +322,7 @@ export function statementToMarkdown(
   if (mode === 'pdf') return ''
 
   const title = content.title.trim()
-  const titleHeading = title ? `## ${title}` : ''
+  const titleHeading = title ? `# ${title}` : ''
 
   if (mode === 'markdown') {
     const body = normalizeMarkdownBody(content.statement)

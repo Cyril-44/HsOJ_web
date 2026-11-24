@@ -11,10 +11,21 @@ export type {
   PostVisibility,
 } from '../../shared/content/types'
 
+export type PostVoteValue = 'none' | 'like' | 'dislike'
+
+export type PostVoteSummary = {
+  likeCount: number
+  dislikeCount: number
+  myVote?: '' | 'like' | 'dislike'
+}
+
 export type Post = {
   id: string
   teamId?: string
   authorId: string
+  authorDisplayName?: string
+  authorRole?: 'user' | 'moderator' | 'admin'
+  authorTags?: string[]
   slug: string
   title: string
   body: string
@@ -25,6 +36,9 @@ export type Post = {
   currentRevisionId?: string
   revisionNo: number
   commentCount: number
+  likeCount: number
+  dislikeCount: number
+  myVote?: '' | 'like' | 'dislike'
   deletedAt?: string | null
   createdAt: string
   updatedAt: string
@@ -35,6 +49,8 @@ export type PostListItem = {
   teamId?: string
   authorId: string
   authorDisplayName?: string
+  authorRole?: 'user' | 'moderator' | 'admin'
+  authorTags?: string[]
   slug: string
   title: string
   visibility: PostVisibility
@@ -42,6 +58,9 @@ export type PostListItem = {
   isPinned: boolean
   commentsLocked: boolean
   commentCount?: number
+  likeCount?: number
+  dislikeCount?: number
+  myVote?: '' | 'like' | 'dislike'
   createdAt: string
   updatedAt: string
 }

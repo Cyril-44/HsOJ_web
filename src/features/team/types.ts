@@ -29,6 +29,7 @@ export type TeamMember = {
   userId: string
   role: TeamRole
   displayName?: string
+  tags?: string[]
   isActive?: boolean
 }
 

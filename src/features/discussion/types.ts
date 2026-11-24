@@ -13,6 +13,9 @@ export type Discussion = {
   id: string
   teamId?: string
   authorId: string
+  authorDisplayName?: string
+  authorRole?: 'user' | 'moderator' | 'admin'
+  authorTags?: string[]
   title: string
   body: string
   isLocked: boolean
@@ -31,6 +34,8 @@ export type DiscussionListItem = {
   teamId?: string
   authorId: string
   authorDisplayName?: string
+  authorRole?: 'user' | 'moderator' | 'admin'
+  authorTags?: string[]
   title: string
   isLocked: boolean
   isPinned: boolean

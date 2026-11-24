@@ -13,6 +13,7 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
+import UserTags from '../shared/components/UserTags.vue'
 import { localDateRange } from '../shared/utils/date-range'
 
 /** 博客目录：全域与团队复用；搜索、可见性、排序和分页由服务端完成。 */
@@ -204,9 +205,28 @@ onMounted(load)
           <span class="blog-row-main">
             <span class="blog-row-title">{{ item.title }}</span>
             <span class="muted blog-row-meta">
-              {{ item.authorDisplayName ?? item.authorId.slice(0, 8) }} ·
-              {{ formatTime(item.createdAt) }} ·
-              {{ $t('blog.commentCount', { n: item.commentCount ?? 0 }) }}
+              <span class="blog-row-author">
+                {{ item.authorDisplayName ?? item.authorId.slice(0, 8) }}
+                <UserTags :role="item.authorRole" :tags="item.authorTags" compact />
+              </span>
+              · {{ formatTime(item.createdAt) }} ·
+              {{ $t('blog.commentCount', { n: item.commentCount ?? 0 }) }} ·
+              <span class="blog-row-votes">
+                <span class="blog-row-vote" :title="$t('blog.like')">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M7 10v12" />
+                    <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
+                  </svg>
+                  {{ item.likeCount ?? 0 }}
+                </span>
+                <span class="blog-row-vote" :title="$t('blog.dislike')">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M17 14V2" />
+                    <path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" />
+                  </svg>
+                  {{ item.dislikeCount ?? 0 }}
+                </span>
+              </span>
             </span>
           </span>
           <span class="blog-row-badges">
@@ -307,7 +327,24 @@ onMounted(load)
 }
 
 .blog-row-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
   font-size: 13px;
+}
+
+.blog-row-author,
+.blog-row-votes,
+.blog-row-vote {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.blog-row-votes {
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
 }
 
 .blog-row-badges {

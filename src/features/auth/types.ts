@@ -8,6 +8,7 @@ export type User = {
   displayName: string
   preferredLocale: Locale
   role: UserRole
+  tags?: string[]
   /** Effective platform capabilities, returned by GET /auth/me. */
   adminPermissions?: import('../admin/capabilities').AdminCapability[]
   allowPermissions?: import('../../shared/domain/types').PermissionCode[]
@@ -41,6 +42,8 @@ export type PublicProfile = {
   bio: string
   signature: string
   avatarUrl: string
+  role?: UserRole
+  tags?: string[]
   updatedAt: string
 }
 
@@ -50,6 +53,7 @@ export type PublicUserSummary = {
   displayName: string
   signature?: string
   role?: UserRole
+  tags?: string[]
   isActive: boolean
   createdAt?: string
 }

@@ -209,7 +209,7 @@ try {
   assert(button.x>=bounds.x&&button.x+button.width<=bounds.x+bounds.width,'copy control must stay at the upper right while code scrolls')
   await page.screenshot({path:'/tmp/hsoj-markdown-copy-mobile.png',fullPage:true})
 
-  // Side actions: fork button displays fork icon and copy-markdown exports current branch with H2 headings only.
+  // Side actions: fork button displays fork icon and copy-markdown exports title as H1 and section headings as H2.
   const extractHeadingsOutsideFences = (markdown) => {
     const headings = []
     let activeFence = ''
@@ -276,7 +276,7 @@ try {
   await copyMarkdownButton.click()
   const standardMarkdown = await page.evaluate(() => navigator.clipboard.readText())
   assert.equal(standardMarkdown, [
-    '## 标准题面',
+    '# 标准题面',
     '## 题面\n\n给定两个整数 $a, b$。',
     '## 输入说明\n\n一行两个整数。',
     '## 输出说明\n\n输出它们的和。',
@@ -287,7 +287,9 @@ try {
     '两数之和为 $30$。',
     '## 约定\n\n$1 \\le a, b \\le 10^9$',
   ].join('\n\n'))
-  assert(extractHeadingsOutsideFences(standardMarkdown).every((line) => line.startsWith('## ')))
+  const standardHeadings = extractHeadingsOutsideFences(standardMarkdown)
+  assert.equal(standardHeadings[0], '# 标准题面')
+  assert(standardHeadings.slice(1).every((line) => line.startsWith('## ')))
   assert.equal((await copyMarkdownButton.innerText()).trim(), '已复制')
   assert(await copyMarkdownButton.evaluate((element) => element.classList.contains('is-copied')))
 
@@ -297,13 +299,15 @@ try {
   await copyMarkdownButton.click()
   const customMarkdown = await page.evaluate(() => navigator.clipboard.readText())
   assert.equal(customMarkdown, [
-    '## 自定义题面',
+    '# 自定义题面',
     '## 背景介绍\n\n自定义正文内容。',
     '## 样例输入\n\n```\nfoo\n```',
     '## 样例输出\n\n```\nbar\n```',
     '自定义解释。',
   ].join('\n\n'))
-  assert(extractHeadingsOutsideFences(customMarkdown).every((line) => line.startsWith('## ')))
+  const customHeadings = extractHeadingsOutsideFences(customMarkdown)
+  assert.equal(customHeadings[0], '# 自定义题面')
+  assert(customHeadings.slice(1).every((line) => line.startsWith('## ')))
 
   await page.locator('.branch-select').selectOption('PdfOnly')
   assert.equal(await copyMarkdownButton.count(), 0, 'PDF-only branches hide copy-markdown action')

@@ -12,6 +12,7 @@ import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import ReplyList from '../shared/content/ReplyList.vue'
 import ReplyComposer from '../shared/content/ReplyComposer.vue'
 import ContentHistoryDrawer from '../shared/content/ContentHistoryDrawer.vue'
+import UserTags from '../shared/components/UserTags.vue'
 import { useWorkspace } from '../shared/domain/useWorkspace'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { useAuthStore } from '../features/auth/stores/auth'
@@ -269,6 +270,23 @@ async function submitComment(payload: { body: string; parentId?: string }) {
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString()
 }
+
+const isVoting = ref(false)
+async function submitVote(target: 'like' | 'dislike') {
+  if (!post.value || !auth.isAuthenticated || isVoting.value) return
+  const next = post.value.myVote === target ? 'none' : target
+  isVoting.value = true
+  try {
+    const summary = await postApi.vote(slug.value, next)
+    post.value.likeCount = summary.likeCount
+    post.value.dislikeCount = summary.dislikeCount
+    post.value.myVote = summary.myVote ?? ''
+  } catch (error: unknown) {
+    errorMessage.value = getApiErrorMessage(error)
+  } finally {
+    isVoting.value = false
+  }
+}
 </script>
 
 <template>
@@ -377,8 +395,9 @@ function formatTime(iso: string): string {
         </div>
         <p class="muted blog-post-meta">
           <RouterLink :to="`/users/${post.authorId}/profile`">
-            {{ $t('blog.author') }}
+            {{ post.authorDisplayName || $t('blog.author') }}
           </RouterLink>
+          <UserTags :role="post.authorRole" :tags="post.authorTags" compact />
           · {{ formatTime(post.createdAt) }} ·
           {{ $t('blog.revisionNo', { n: post.revisionNo }) }}
         </p>
@@ -387,6 +406,41 @@ function formatTime(iso: string): string {
         </p>
 
         <MarkdownRenderer v-show="!isEditing" :source="post.body" />
+
+        <div v-if="!isEditing" class="blog-vote-bar">
+          <button
+            type="button"
+            class="blog-vote-btn"
+            :class="{ active: post.myVote === 'like' }"
+            :disabled="!auth.isAuthenticated || isVoting || Boolean(post.deletedAt)"
+            :aria-pressed="post.myVote === 'like'"
+            :aria-label="`${$t('blog.like')} ${post.likeCount ?? 0}`"
+            @click="submitVote('like')"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 10v12" />
+              <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
+            </svg>
+            <span>{{ $t('blog.like') }}</span>
+            <span class="vote-count">{{ post.likeCount ?? 0 }}</span>
+          </button>
+          <button
+            type="button"
+            class="blog-vote-btn blog-vote-btn--dislike"
+            :class="{ active: post.myVote === 'dislike' }"
+            :disabled="!auth.isAuthenticated || isVoting || Boolean(post.deletedAt)"
+            :aria-pressed="post.myVote === 'dislike'"
+            :aria-label="`${$t('blog.dislike')} ${post.dislikeCount ?? 0}`"
+            @click="submitVote('dislike')"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 14V2" />
+              <path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" />
+            </svg>
+            <span>{{ $t('blog.dislike') }}</span>
+            <span class="vote-count">{{ post.dislikeCount ?? 0 }}</span>
+          </button>
+        </div>
 
         <form v-if="isEditing" class="blog-edit-form" @submit.prevent>
           <label>
@@ -412,6 +466,7 @@ function formatTime(iso: string): string {
           :api="comments"
           :can-moderate="canModerate"
           :allow-reply-to="!post.commentsLocked"
+          :allow-reactions="!post.commentsLocked"
           :query="{ sort: 'floor', order: 'asc' }"
           @reply-to="(reply) => (commentTarget = reply)"
         />
@@ -557,5 +612,82 @@ function formatTime(iso: string): string {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
+}
+
+.blog-vote-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px dashed color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.blog-vote-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #d1d5db);
+  background: var(--surface, #ffffff);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.blog-vote-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--primary, #2563eb) 45%, var(--border, #d1d5db));
+  background: color-mix(in srgb, var(--primary, #2563eb) 8%, var(--surface, #ffffff));
+}
+
+.blog-vote-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.blog-vote-btn.active {
+  border-color: rgba(22, 163, 74, 0.55);
+  background: rgba(34, 197, 94, 0.14);
+  color: #15803d;
+}
+
+.blog-vote-btn--dislike.active {
+  border-color: rgba(220, 38, 38, 0.55);
+  background: rgba(239, 68, 68, 0.14);
+  color: #b91c1c;
+}
+
+.blog-vote-btn .vote-count {
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme='dark'] .blog-vote-btn.active {
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.2);
+}
+
+:root[data-theme='dark'] .blog-vote-btn--dislike.active {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.2);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .blog-vote-btn.active {
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.2);
+  }
+
+  :root:not([data-theme='light']) .blog-vote-btn--dislike.active {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.2);
+  }
 }
 </style>

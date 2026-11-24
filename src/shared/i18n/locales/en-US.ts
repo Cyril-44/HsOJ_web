@@ -834,6 +834,8 @@ export default {
     invalidRevision: 'Enter a revision between 1 and the latest version',
     restoreConfirm:
       'Restore reply revision #{revisionNo} as a new version? Existing history will be preserved.',
+    addReaction: 'Add reaction',
+    reactionPicker: 'Choose a reaction',
     reasons: {
       edit: 'Edit reply content',
       retract: 'Retract reply while retaining history',
@@ -913,6 +915,8 @@ export default {
     commentsReadOnly: 'Comments are read only for this post.',
     commentsUnlocked: 'Comments enabled',
     unpinned: 'Post unpinned',
+    like: 'Like',
+    dislike: 'Dislike',
     reasons: {
       edit: 'Edit post content',
       retract: 'Delete blog while retaining history',
@@ -968,11 +972,7 @@ export default {
     },
     dialog: {
       title: 'Batch permission update ({count} user(s))',
-      triStateHint: 'Unchecked = inherit role defaults',
-      conflict: 'A permission cannot be both allowed and denied',
       reason: 'Reason (audited)',
-      reasonPlaceholder:
-        'Describe why (1-2048 chars); recorded in the admin audit log',
       applied: 'Applied to {count} user(s)',
     },
     group: {
@@ -1302,7 +1302,6 @@ export default {
   },
   adminCapabilities: {
     title: 'Moderator admin permissions',
-    clear: 'Clear override',
     logs: 'View audit logs',
     submissions: 'View submission metadata',
     trash: 'Manage deleted content',
@@ -1433,10 +1432,16 @@ export default {
     searchPlaceholder: 'Name / signature',
     joinedAt: 'Joined',
     banned: 'Banned',
-    role: {
-      moderator: 'Moderator',
-      admin: 'Admin',
-    },
+  },
+  userTags: {
+    title: 'User tags',
+    placeholder: 'Enter a tag and press Enter or Add',
+    add: 'Add',
+    empty: 'No tags yet',
+    preview: 'Preview:',
+    tooLong: 'A tag can be at most {max} characters',
+    tooMany: 'At most {max} tags are allowed',
+    saved: 'User tags updated',
   },
   validation: {
     required: 'This field is required',
@@ -2320,12 +2325,9 @@ export default {
     teams: 'Teams',
     view: 'View',
     edit: 'Edit',
-    currentUnknown: 'Unknown',
     defaultAllow: 'Allow (default)',
     defaultDeny: 'Deny (default)',
     defaultMixed: 'Mixed (default)',
-    defaultUnknown: 'Unknown (default)',
-    unchanged: 'Keep unchanged',
     mixed: 'Mixed',
     targetCount: '{count} targets selected (maximum 100)',
     grantsSaved: 'Problem permissions saved',

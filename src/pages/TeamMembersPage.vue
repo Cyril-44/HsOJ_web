@@ -71,6 +71,7 @@ const rows = computed<AdminUserRow[]>(() =>
   members.value.map((member) => ({
     ...member,
     displayName: member.displayName || member.userId.slice(0, 8),
+    tags: member.tags ?? [],
     allowPermissions: member.allowPermissions ?? [],
     denyPermissions: member.denyPermissions ?? [],
     defaultPermissions: member.defaultPermissions,

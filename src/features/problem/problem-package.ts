@@ -1,9 +1,14 @@
+import { compareFileManagerNames } from '../file-manager/file-manager'
+import { compareRelativePaths, splitTestdataPath, type TreeFile } from './file-tree'
+import { buildLuoguConfigPlan } from './luogu-config'
+
 /**
  * 题目数据包识别：把题目文件空间里选中的文件导成测试数据工作台文档。
  *
  * 支持的布局（按文件名模式自动识别，元数据文件存在时细化分组/计分）：
- * - 洛谷 / SYZOJ / Hydro：`X.in` + `X.out`/`X.ans` 平面配对（Hydro 的
- *   `problem.yaml` 出现时提供时间/内存提示，测试点仍按配对生成）；
+ * - 洛谷：`X.in` + `X.out`/`X.ans` 配对（存在 `config.yml`/`config.yaml` 时解析
+ *   子任务、单点/子任务分值、时空限制、依赖关系并给出异常提示）；
+ * - Hydro / SYZOJ：`X.in` + `X.out`/`X.ans` 配对（`problem.yaml` 提供时间/内存提示）；
  * - UOJ：`data` 风格 `X_1.in`/`X_1.out` 配对 + `problem.conf`
  *   （n_subtasks、subtask_score_N、in_subtask_N_M）划分子任务；
  * - LOJ：任意基底名配对 + `problem.json`（subtasks[].score 与
@@ -19,6 +24,10 @@ export type ImportedCase = { inputId: string; answerId: string | null }
 export type ImportedGroup = {
   name: string
   score: number | null
+  scoringType?: 'sum' | 'group_min'
+  timeLimitMs?: number
+  memoryLimitKb?: number
+  dependencyGroupNames?: string[]
   cases: ImportedCase[]
 }
 
@@ -37,28 +46,61 @@ function baseName(name: string): string {
 }
 
 function role(name: string): 'in' | 'out' | 'ans' | null {
-  if (/\.in$/i.test(name)) return 'in'
-  if (/\.out$/i.test(name)) return 'out'
-  if (/\.ans$/i.test(name)) return 'ans'
-  return null
+  return splitTestdataPath(name).role
 }
 
-/** 平面配对：基底名 → 输入/答案文件。落单的输入保留（answer=null）。 */
+/** 路径隔离配对：(所在目录, 基底名) → 输入/答案文件（.out 优先 .ans，绝不跨目录错配）。 */
 function pairFiles(files: PackageFile[]) {
-  const inputs = new Map<string, PackageFile>()
-  const answers = new Map<string, PackageFile>()
-  const leftovers: PackageFile[] = []
-  for (const file of files) {
-    const part = role(file.name)
-    const base = baseName(file.name)
-    if (part === 'in') inputs.set(base, file)
-    else if (part === 'out' || part === 'ans') {
-      if (!answers.has(base)) answers.set(base, file)
-    } else leftovers.push(file)
+  type Bucket = {
+    dir: string
+    stem: string
+    input: PackageFile | null
+    answer: PackageFile | null
+    answerRole: 'out' | 'ans' | null
   }
+  const buckets = new Map<string, Bucket>()
+  const leftovers: PackageFile[] = []
+  const answers = new Map<string, PackageFile>()
+
+  for (const file of files) {
+    const { dir, stem, role: part } = splitTestdataPath(file.name)
+    if (!part) {
+      leftovers.push(file)
+      continue
+    }
+    const key = `${dir}\0${stem}`
+    let bucket = buckets.get(key)
+    if (!bucket) {
+      bucket = { dir, stem, input: null, answer: null, answerRole: null }
+      buckets.set(key, bucket)
+    }
+    if (part === 'in') {
+      if (!bucket.input) bucket.input = file
+    } else if (part === 'out') {
+      if (bucket.answerRole !== 'out') {
+        bucket.answer = file
+        bucket.answerRole = 'out'
+      }
+      answers.set(key, bucket.answer!)
+    } else if (!bucket.answer) {
+      bucket.answer = file
+      bucket.answerRole = 'ans'
+      answers.set(key, file)
+    }
+  }
+
+  const ordered = [...buckets.values()].sort((a, b) => {
+    const dc = compareRelativePaths(a.dir, b.dir)
+    return dc !== 0 ? dc : compareFileManagerNames(a.stem, b.stem)
+  })
   const cases: ImportedCase[] = []
-  for (const [base, input] of inputs)
-    cases.push({ inputId: input.id, answerId: answers.get(base)?.id ?? null })
+  for (const bucket of ordered) {
+    if (!bucket.input) continue
+    cases.push({
+      inputId: bucket.input.id,
+      answerId: bucket.answer?.id ?? null,
+    })
+  }
   return { cases, answers, leftovers }
 }
 
@@ -74,6 +116,42 @@ async function parseJson(loader: MetadataLoader, name: string) {
 
 async function loadText(loader: MetadataLoader, name: string) {
   return loader(name)
+}
+
+function parseProblemYamlHints(raw: string | null) {
+  const time = /^time:\s*([\d.]+)\s*(ms|s)?$/im.exec(raw ?? '')
+  const memory = /^memory:\s*(\d+)\s*(mb|m|kb|k)?$/im.exec(raw ?? '')
+  let timeLimitMs: number | undefined
+  if (time) {
+    const n = Number(time[1])
+    if (Number.isFinite(n) && n > 0) {
+      timeLimitMs =
+        time[2]?.toLowerCase() === 'ms' ? Math.round(n) : Math.round(n * 1000)
+    }
+  }
+  let memoryLimitKb: number | undefined
+  if (memory) {
+    const n = Number(memory[1])
+    if (Number.isFinite(n) && n > 0) {
+      const unit = (memory[2] ?? 'm').toLowerCase()
+      memoryLimitKb = unit === 'kb' || unit === 'k' ? n : n * 1024
+    }
+  }
+  return { timeLimitMs, memoryLimitKb }
+}
+
+function findMatchingSelectedPath(
+  selected: PackageFile[],
+  candidates: string[],
+): string | undefined {
+  for (const candidate of candidates) {
+    const hit = selected.find((file) => {
+      const base = file.name.replace(/^.*\//, '').toLowerCase()
+      return base === candidate.toLowerCase()
+    })
+    if (hit) return hit.name
+  }
+  return undefined
 }
 
 /**
@@ -99,32 +177,65 @@ export async function buildImportPlan(
       memory?: number
     } | null
     if (meta) {
-      const byRole = new Map(selected.map((f) => [`${baseName(f.name)}:${role(f.name)}`, f]))
-      const pick = (base: string, part: 'in' | 'out' | 'ans') =>
-        byRole.get(`${base}:${part}`)
-      const answer = (base: string) =>
-        pick(base, 'out') ?? pick(base, 'ans') ?? null
+      const byDirRole = new Map<string, PackageFile>()
+      const byBaseRole = new Map<string, PackageFile[]>()
+      for (const file of selected) {
+        const info = splitTestdataPath(file.name)
+        if (!info.role) continue
+        const dirKey = `${info.dir}\0${info.stem}:${info.role}`
+        if (!byDirRole.has(dirKey)) byDirRole.set(dirKey, file)
+        const baseKey = `${info.stem}:${info.role}`
+        const list = byBaseRole.get(baseKey) ?? []
+        list.push(file)
+        byBaseRole.set(baseKey, list)
+      }
+      const pick = (ref: string, part: 'in' | 'out' | 'ans') => {
+        const info = splitTestdataPath(ref)
+        if (info.dir) {
+          const exact = byDirRole.get(`${info.dir}\0${info.stem}:${part}`)
+          if (exact) return exact
+        }
+        const candidates = byBaseRole.get(`${info.stem}:${part}`) ?? []
+        return candidates.length === 1 ? candidates[0] : candidates[0]
+      }
+      const answer = (ref: string, inputDir?: string) => {
+        const stem = baseName(ref)
+        if (inputDir !== undefined) {
+          return (
+            byDirRole.get(`${inputDir}\0${stem}:out`) ??
+            byDirRole.get(`${inputDir}\0${stem}:ans`) ??
+            null
+          )
+        }
+        return pick(ref, 'out') ?? pick(ref, 'ans') ?? null
+      }
       const groups: ImportedGroup[] = []
-      const claimed = new Set<string>()
+      const claimedIds = new Set<string>()
       for (const [index, subtask] of (meta.subtasks ?? []).entries()) {
         const cases: ImportedCase[] = []
         for (const ref of subtask.cases ?? []) {
-          const base = baseName(ref)
-          const input = pick(base, 'in')
+          const input = pick(ref, 'in')
           if (!input) continue
-          claimed.add(base)
-          cases.push({ inputId: input.id, answerId: answer(base)?.id ?? null })
+          claimedIds.add(input.id)
+          const inputDir = splitTestdataPath(input.name).dir
+          cases.push({
+            inputId: input.id,
+            answerId: answer(ref, inputDir)?.id ?? null,
+          })
         }
         if (cases.length > 0)
           groups.push({
-            name: subtask.cases && subtask.cases.length > 0 ? `Subtask ${index + 1}` : '',
+            name:
+              subtask.cases && subtask.cases.length > 0
+                ? `Subtask ${index + 1}`
+                : '',
             score: subtask.score ?? null,
             cases,
           })
       }
       // 未被 problem.json 覆盖的配对收进兜底分组。
       const rest = pairFiles(
-        selected.filter((f) => role(f.name) === 'in' && !claimed.has(baseName(f.name))),
+        selected.filter((f) => role(f.name) === 'in' && !claimedIds.has(f.id)),
       )
       if (rest.cases.length > 0)
         groups.push({ name: '', score: null, cases: rest.cases })
@@ -149,10 +260,13 @@ export async function buildImportPlan(
         if (match) conf.set(match[1], match[2].trim())
       }
       const nSubtasks = Number(conf.get('n_subtasks') ?? '0') || 0
-      const byRole = new Map(selected.map((f) => [`${baseName(f.name)}:${role(f.name)}`, f]))
+      const byRole = new Map(
+        selected.map((f) => [`${baseName(f.name)}:${role(f.name)}`, f]),
+      )
       const pick = (base: string, part: 'in' | 'out' | 'ans') =>
         byRole.get(`${base}:${part}`)
-      const answer = (base: string) => pick(base, 'out') ?? pick(base, 'ans') ?? null
+      const answer = (base: string) =>
+        pick(base, 'out') ?? pick(base, 'ans') ?? null
       const groups: ImportedGroup[] = []
       if (nSubtasks > 0) {
         // UOJ 通行格式：in_subtask_{测试点号} = 所属子任务列表（逗号/空格分隔）。
@@ -169,7 +283,10 @@ export async function buildImportPlan(
             if (subtaskNo !== subtask) continue
             const input = pick(testNo, 'in')
             if (input)
-              cases.push({ inputId: input.id, answerId: answer(testNo)?.id ?? null })
+              cases.push({
+                inputId: input.id,
+                answerId: answer(testNo)?.id ?? null,
+              })
           }
           if (cases.length > 0)
             groups.push({
@@ -179,23 +296,68 @@ export async function buildImportPlan(
             })
         }
       }
-      if (groups.length > 0)
-        return { format: 'uoj', groups, warnings }
+      if (groups.length > 0) return { format: 'uoj', groups, warnings }
     }
     warnings.push('problem.conf 解析失败，按通用配对导入')
   }
 
+  // ── 洛谷 / Hydro：config.yml / config.yaml（子任务、分值、时空限制、依赖与警告） ──
+  const selectedConfigPath = findMatchingSelectedPath(selected, [
+    'config.yml',
+    'config.yaml',
+  ])
+  let configText: string | null = null
+  let configPath = selectedConfigPath ?? 'config.yml'
+  if (selectedConfigPath) {
+    configText = await loadText(loader, selectedConfigPath)
+  } else {
+    for (const candidate of ['config.yml', 'config.yaml']) {
+      const raw = await loadText(loader, candidate)
+      if (raw !== null) {
+        configText = raw
+        configPath = candidate
+        break
+      }
+    }
+  }
+
+  const problemYamlRaw = (await has('problem.yaml'))
+    ? await loadText(loader, 'problem.yaml')
+    : null
+  const problemYamlHints = parseProblemYamlHints(problemYamlRaw)
+
+  if (configText !== null) {
+    const treeFiles: TreeFile[] = selected.map((file) => ({
+      id: file.id,
+      path: file.name,
+      size: file.size,
+    }))
+    const outcome = buildLuoguConfigPlan(
+      configText,
+      configPath,
+      treeFiles,
+      problemYamlRaw !== null,
+    )
+    warnings.push(...outcome.warnings)
+    if (outcome.groups.length > 0) {
+      return {
+        format: outcome.format,
+        groups: outcome.groups,
+        timeLimitMs: outcome.timeLimitMs ?? problemYamlHints.timeLimitMs,
+        memoryLimitKb: outcome.memoryLimitKb ?? problemYamlHints.memoryLimitKb,
+        warnings,
+      }
+    }
+  }
+
   // ── Hydro：problem.yaml 只提供提示（时间/内存），配对生成 ──
-  if (await has('problem.yaml')) {
-    const raw = await loadText(loader, 'problem.yaml')
-    const time = /^time:\s*([\d.]+)\w*$/m.exec(raw ?? '')
-    const memory = /^memory:\s*(\d+)\w*$/m.exec(raw ?? '')
+  if (problemYamlRaw !== null) {
     const { cases } = pairFiles(selected)
     return {
       format: 'hydro',
       groups: [{ name: '', score: null, cases }],
-      timeLimitMs: time ? Math.round(Number(time[1]) * 1000) : undefined,
-      memoryLimitKb: memory ? Number(memory[1]) * 1024 : undefined,
+      timeLimitMs: problemYamlHints.timeLimitMs,
+      memoryLimitKb: problemYamlHints.memoryLimitKb,
       warnings,
     }
   }

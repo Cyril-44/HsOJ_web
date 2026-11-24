@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 const base = process.env.SMOKE_URL
 assert(base)
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const account = (n, displayName, role = 'user') => ({ id: id(n), displayName, email: `user${n}@example.com`, role, isActive: true, createdAt: '2026-10-24T00:00:00Z', allowPermissions: [], denyPermissions: [] })
+const account = (n, displayName, role = 'user') => ({ id: id(n), displayName, email: `user${n}@example.com`, role, tags: [], isActive: true, createdAt: '2026-10-24T00:00:00Z', allowPermissions: [], denyPermissions: [] })
 const actor = { ...account(1, 'Current administrator', 'admin'), preferredLocale: 'zh-CN' }
 const reader = { ...account(2, 'Reader'), allowPermissions: ['contest.create'], denyPermissions: ['blog.create'], defaultPermissions: ['problem.create'] }
 const fresh = account(3, 'Fresh result')
@@ -37,6 +37,13 @@ try {
         (!url.searchParams.has('role') || user.role === url.searchParams.get('role')) &&
         (!url.searchParams.has('active') || user.isActive === (url.searchParams.get('active') === 'true')))
       data = { items: filtered.slice((page - 1) * 50, page * 50), total: filtered.length, page, pageSize: 50 }
+    } else if (path.endsWith('/tags') && method === 'PUT') {
+      const body = request.postDataJSON(), targetId = path.split('/')[3]
+      const user = users.find(u => u.id === targetId)
+      assert(user && body.reason.trim())
+      writes.push({ path, body })
+      user.tags = [...(body.tags || [])]
+      data = { userId: user.id, tags: user.tags }
     } else if (path.endsWith('/password') && method === 'PATCH') {
       const body=request.postDataJSON();assert.equal(body.newPassword,'new-password-fixture');assert(body.reason.trim());writes.push({path,body});data={passwordChanged:true}
     } else if (path.startsWith('/admin/users/') && method === 'PATCH') {
@@ -106,7 +113,18 @@ try {
   assert(await selfSelection.evaluate(node => Boolean(node.closest('.n-checkbox--disabled'))))
   await selfSelection.click({ force: true })
   assert.equal(await selfSelection.getAttribute('aria-checked'), 'false')
-  assert(await row('Peer administrator').getByRole('button', { name: '调整权限', exact: true }).isDisabled())
+  assert.equal(await row('Peer administrator').getByRole('button', { name: '调整权限', exact: true }).isDisabled(), false, 'platform admin can edit tags on peer admin')
+  await row('Peer administrator').getByRole('button', { name: '调整权限', exact: true }).click()
+  const peerDialog = page.locator('.permission-dialog')
+  await peerDialog.waitFor()
+  assert.equal(await peerDialog.locator('.permission-groups').count(), 0, 'peer admin adjust shows tags-only without permission groups')
+  await peerDialog.locator('.user-tags-input-row input').fill('出题人')
+  await peerDialog.locator('.user-tags-input-row button').click()
+  await peerDialog.getByRole('button', { name: '应用变更', exact: true }).click()
+  await peerDialog.waitFor({ state: 'hidden' })
+  assert.equal(writes.filter(w => w.path.endsWith('/tags')).length, 1)
+  writes.length = 0
+  await row('Peer administrator').locator('.user-custom-tag', { hasText: '出题人' }).waitFor()
 
   // A cancelled group change cannot change the cell or send a write.
   await row('Reader').locator('.n-base-selection').click()
@@ -121,10 +139,13 @@ try {
   await panel.getByRole('button', { name: '批量调整权限', exact: true }).click()
   const preview = page.locator('.permission-dialog')
   await preview.waitFor()
-  const statusFor = code => preview.locator('.permission-item-row').filter({ has: page.locator('.permission-item-name', { hasText: code }) }).locator('.current-state')
-  assert.equal(await statusFor('创建').first().innerText(), '允许', 'active inherited permissions resolve to the server default')
-  assert.equal(await preview.locator('.permission-item-row').filter({ hasText: '发布' }).locator('.current-state').innerText(), '禁止', 'explicit deny remains effective')
-  assert.equal(await preview.locator('.permission-item-row').nth(1).locator('.current-state').innerText(), '允许', 'explicit allow overrides a deny default')
+  const sliderFor = text => preview.locator('.permission-item-row').filter({ has: page.locator('.permission-item-name', { hasText: text }) }).locator('.permission-tri-toggle')
+  assert.equal(await sliderFor('创建').first().getAttribute('data-state'), 'default')
+  assert(await sliderFor('创建').first().evaluate(el => el.classList.contains('pos-right')), 'default allow places knob right')
+  assert.equal(await sliderFor('发帖').first().getAttribute('data-state'), 'default')
+  assert(await sliderFor('发帖').first().evaluate(el => el.classList.contains('pos-left')), 'default deny places knob left')
+  assert.equal(await sliderFor('创建').nth(1).getAttribute('data-state'), 'allow', 'explicit allow shows green right')
+  assert.equal(await sliderFor('发布').first().getAttribute('data-state'), 'deny', 'explicit deny shows red left')
   await preview.getByRole('button', { name: '取消', exact: true }).click()
   await preview.waitFor({ state: 'hidden' })
   await row('Reader').getByRole('checkbox').click()
@@ -143,19 +164,13 @@ try {
   await panel.getByRole('button', { name: '批量调整权限', exact: true }).click()
   const moderatorMatrix = page.locator('.permission-dialog')
   await moderatorMatrix.waitFor()
-  const auditPermission = moderatorMatrix.locator('.permission-group label').filter({ hasText: '查看审计日志' })
-  await auditPermission.locator('.n-base-selection').click()
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('Enter')
-  assert.equal(await auditPermission.locator('.n-base-selection').innerText(), '允许')
-  const trashPermission = moderatorMatrix.locator('.permission-group label').filter({ hasText: '管理回收站' })
-  await trashPermission.locator('.n-base-selection').click()
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('Enter')
-  assert.equal(await trashPermission.locator('.n-base-selection').innerText(), '禁止')
+  const auditPermission = moderatorMatrix.locator('.admin-capabilities-card .permission-item-row').filter({ hasText: '查看审计日志' }).locator('.permission-tri-toggle')
+  await auditPermission.click()
+  assert.equal(await auditPermission.getAttribute('data-state'), 'allow')
+  const trashPermission = moderatorMatrix.locator('.admin-capabilities-card .permission-item-row').filter({ hasText: '管理回收站' }).locator('.permission-tri-toggle')
+  await trashPermission.click()
+  await trashPermission.click()
+  assert.equal(await trashPermission.getAttribute('data-state'), 'deny')
   await moderatorMatrix.getByRole('button', { name: '应用变更', exact: true }).click()
   await moderatorMatrix.waitFor({ state: 'hidden' })
   const moderatorPermissionWrite = writes.filter(write => write.path === '/admin/users/permissions').at(-1)
@@ -195,15 +210,14 @@ try {
   const matrix = page.locator('.permission-dialog')
   await matrix.waitFor()
   assert.equal(
-    await matrix.locator('.permission-item-row').first().locator('.n-base-selection').innerText(),
-    '允许（默认）',
+    await matrix.locator('.permission-item-row').first().locator('.permission-tri-toggle').getAttribute('data-state'),
+    'default',
   )
   assert.equal(
-    await matrix.locator('.permission-item-row').nth(1).locator('.n-base-selection').innerText(),
-    '拒绝（默认）',
+    await matrix.locator('.permission-item-row').nth(1).locator('.permission-tri-toggle').getAttribute('data-state'),
+    'default',
   )
-  assert.equal(await matrix.locator('.permission-group label').filter({ hasText: '查看审计日志' }).locator('.n-base-selection').innerText(), '清除覆盖')
-  assert.equal(await matrix.locator('.permission-item-row').nth(1).locator('.current-state').innerText(), '允许', 'active account permissions remain effective after reactivation')
+  assert.equal(await matrix.locator('.admin-capabilities-card .permission-item-row').filter({ hasText: '查看审计日志' }).locator('.permission-tri-toggle').getAttribute('data-state'), 'default')
   assert(await page.locator('.n-modal-mask').evaluate(node => getComputedStyle(node).backgroundColor.includes('0.6')))
   await matrix.getByRole('button', { name: '应用变更', exact: true }).click()
   assert.equal(await page.locator('.reason-panel:visible').count(), 0)

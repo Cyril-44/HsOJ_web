@@ -5,6 +5,7 @@ vi.mock('../file/api', () => ({
   fileJson: vi.fn(),
 }))
 import {
+  applyImportPlan,
   emptyWorkspace,
   previewable,
   workspacePayload,
@@ -120,5 +121,77 @@ describe('testdata workspace', () => {
     draft.subtaskMode = false
     expect(workspaceSignature(draft)).not.toBe(before)
     expect(snapshot.groups[0]).not.toHaveProperty('key')
+  })
+
+  it('replaces blank placeholder and preserves 40/60 subtask scores, limits and dependencies on import', () => {
+    const blank = emptyWorkspace()
+    const imported = applyImportPlan(blank, {
+      format: 'luogu',
+      warnings: [],
+      groups: [
+        {
+          name: 'Subtask 1',
+          score: 40,
+          scoringType: 'group_min',
+          timeLimitMs: 1000,
+          memoryLimitKb: 256000,
+          cases: [{ inputId: 'f1', answerId: 'a1' }],
+        },
+        {
+          name: 'Subtask 2',
+          score: 60,
+          scoringType: 'group_min',
+          timeLimitMs: 2000,
+          memoryLimitKb: 512000,
+          dependencyGroupNames: ['Subtask 1'],
+          cases: [{ inputId: 'f2', answerId: 'a2' }],
+        },
+      ],
+    })
+    expect(imported.subtaskMode).toBe(true)
+    expect(imported.groups).toHaveLength(2)
+    expect(imported.groups[0]).toMatchObject({
+      name: 'Subtask 1',
+      score: 40,
+      scoringType: 'group_min',
+      timeLimitMs: 1000,
+      memoryLimitKb: 256000,
+    })
+    expect(imported.groups[1]).toMatchObject({
+      name: 'Subtask 2',
+      score: 60,
+      scoringType: 'group_min',
+      timeLimitMs: 2000,
+      memoryLimitKb: 512000,
+      dependencyGroupNames: ['Subtask 1'],
+    })
+
+    // Merging again preserves existing non-empty groups and deduplicates names & deps.
+    const merged = applyImportPlan(imported, {
+      format: 'luogu',
+      warnings: [],
+      groups: [
+        {
+          name: 'Subtask 1',
+          score: 40,
+          scoringType: 'group_min',
+          cases: [{ inputId: 'f3', answerId: 'a3' }],
+        },
+        {
+          name: 'Subtask 2',
+          score: 60,
+          scoringType: 'group_min',
+          dependencyGroupNames: ['Subtask 1'],
+          cases: [{ inputId: 'f4', answerId: 'a4' }],
+        },
+      ],
+    })
+    expect(merged.groups.map((g) => g.name)).toEqual([
+      'Subtask 1',
+      'Subtask 2',
+      'Subtask 1 (2)',
+      'Subtask 2 (2)',
+    ])
+    expect(merged.groups[3]!.dependencyGroupNames).toEqual(['Subtask 1 (2)'])
   })
 })
