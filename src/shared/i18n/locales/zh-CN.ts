@@ -314,6 +314,7 @@ export default {
     copied: '已复制到剪贴板',
     copyFailed: '复制失败，请手动复制',
     copy: '复制',
+    copyMarkdown: '复制 Markdown',
     sampleOutput: '样例输出',
     explanation: '解释（可选，Markdown）',
     sampleNumber: '样例 {n}',

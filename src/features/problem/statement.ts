@@ -263,3 +263,127 @@ export function reconcileContent(
         : sample,
     )
 }
+
+export type StatementMarkdownHeadings = {
+  statement: string
+  input: string
+  output: string
+  sampleInput: string
+  sampleOutput: string
+  constraints: string
+}
+
+function normalizeMarkdownBody(value: string | undefined): string {
+  if (!value || !value.trim()) return ''
+  return value.replace(/\r\n/g, '\n').replace(/^\n+|\s+$/g, '')
+}
+
+function formatCodeFence(value: string): string {
+  const normalized = value.replace(/\r\n/g, '\n')
+  const body = normalized.endsWith('\n') ? normalized.slice(0, -1) : normalized
+  let maxTicks = 0
+  for (const match of body.matchAll(/`+/g)) {
+    maxTicks = Math.max(maxTicks, match[0].length)
+  }
+  const fence = '`'.repeat(Math.max(3, maxTicks + 1))
+  return body ? `${fence}\n${body}\n${fence}` : `${fence}\n${fence}`
+}
+
+function hasSampleContent(value: StatementSample): boolean {
+  return (
+    value.input.length > 0 ||
+    value.output.length > 0 ||
+    Boolean(value.explanation?.trim())
+  )
+}
+
+function appendSampleBlocks(
+  blocks: string[],
+  value: StatementSample,
+  headings: StatementMarkdownHeadings,
+  suffix: string,
+): void {
+  blocks.push(
+    `## ${headings.sampleInput}${suffix}\n\n${formatCodeFence(value.input)}`,
+  )
+  blocks.push(
+    `## ${headings.sampleOutput}${suffix}\n\n${formatCodeFence(value.output)}`,
+  )
+  const explanation = normalizeMarkdownBody(value.explanation)
+  if (explanation) blocks.push(explanation)
+}
+
+/** 将当前分支题面序列化为完整 Markdown；所有生成的标题均使用 H2（`##`）。 */
+export function statementToMarkdown(
+  content: LocalizedContent,
+  headings: StatementMarkdownHeadings,
+): string {
+  const mode = content.statementMode ?? 'standard'
+  if (mode === 'pdf') return ''
+
+  const title = content.title.trim()
+  const titleHeading = title ? `## ${title}` : ''
+
+  if (mode === 'markdown') {
+    const body = normalizeMarkdownBody(content.statement)
+    if (!body) return ''
+    if (titleHeading && body.split('\n', 1)[0].trim() === titleHeading)
+      return body
+    return [titleHeading, body].filter(Boolean).join('\n\n')
+  }
+
+  const bodyBlocks: string[] = []
+  if (mode === 'custom') {
+    const sections = content.sections ?? []
+    const untitledSamples = sections.filter(
+      (section) =>
+        section.type === 'sample' &&
+        !section.title?.trim() &&
+        hasSampleContent(section.sample),
+    ).length
+    let untitledSampleIndex = 0
+    for (const section of sections) {
+      if (section.type === 'pdf') continue
+      if (section.type === 'markdown') {
+        const body = normalizeMarkdownBody(section.markdown)
+        if (!body) continue
+        const sectionTitle = section.title?.trim()
+        bodyBlocks.push(sectionTitle ? `## ${sectionTitle}\n\n${body}` : body)
+        continue
+      }
+      if (!hasSampleContent(section.sample)) continue
+      const sectionTitle = section.title?.trim()
+      if (sectionTitle) {
+        bodyBlocks.push(`## ${sectionTitle}`)
+        appendSampleBlocks(bodyBlocks, section.sample, headings, '')
+      } else {
+        untitledSampleIndex += 1
+        const suffix = untitledSamples > 1 ? ` ${untitledSampleIndex}` : ''
+        appendSampleBlocks(bodyBlocks, section.sample, headings, suffix)
+      }
+    }
+    if (bodyBlocks.length === 0) return ''
+    return [titleHeading, ...bodyBlocks].filter(Boolean).join('\n\n')
+  }
+
+  for (const [heading, raw] of [
+    [headings.statement, content.statement],
+    [headings.input, content.inputSpec],
+    [headings.output, content.outputSpec],
+  ] as const) {
+    const body = normalizeMarkdownBody(raw)
+    if (body) bodyBlocks.push(`## ${heading}\n\n${body}`)
+  }
+
+  const samples = (content.samples ?? []).filter(hasSampleContent)
+  for (const [index, item] of samples.entries()) {
+    const suffix = samples.length > 1 ? ` ${index + 1}` : ''
+    appendSampleBlocks(bodyBlocks, item, headings, suffix)
+  }
+
+  const constraints = normalizeMarkdownBody(content.constraints)
+  if (constraints) bodyBlocks.push(`## ${headings.constraints}\n\n${constraints}`)
+
+  if (bodyBlocks.length === 0) return ''
+  return [titleHeading, ...bodyBlocks].filter(Boolean).join('\n\n')
+}

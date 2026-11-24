@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import JudgeConfigInfo from '../features/problem/components/JudgeConfigInfo.vue'
-import { useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onMounted, ref, watch } from 'vue'
+import { notify, useNotificationMessage } from '../shared/notifications/notifications'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
@@ -13,7 +13,12 @@ import {
 } from '../features/problem/problem-meta'
 import { useAuthStore } from '../features/auth/stores/auth'
 import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
-import { availableContents, selectContent } from '../features/problem/statement'
+import {
+  availableContents,
+  selectContent,
+  statementToMarkdown,
+} from '../features/problem/statement'
+import { copyText } from '../shared/clipboard/clipboard'
 import { useUserNames } from '../shared/user-names/useUserNames'
 import { createIdempotencyKey, getApiErrorMessage } from '../shared/api/http'
 import { validateSlug } from '../shared/forms/validation'
@@ -131,6 +136,50 @@ function languageLabel(code: 'zh-CN' | 'en-US'): string {
 function syncSelectedBranch() {
   if (!availableBranches.value.some((item) => item === selectedBranch.value))
     selectedBranch.value = availableBranches.value[0] ?? ''
+}
+
+const copyableMarkdown = computed(() =>
+  content.value
+    ? statementToMarkdown(content.value, {
+        statement: t('problem.statement'),
+        input: t('problem.input'),
+        output: t('problem.output'),
+        sampleInput: t('statement.sampleInput'),
+        sampleOutput: t('statement.sampleOutput'),
+        constraints: t('statement.constraints'),
+      })
+    : '',
+)
+const copyingMarkdown = ref(false)
+const copiedMarkdown = ref(false)
+let copiedMarkdownTimer: ReturnType<typeof setTimeout> | undefined
+
+function resetCopiedMarkdown() {
+  clearTimeout(copiedMarkdownTimer)
+  copiedMarkdownTimer = undefined
+  copiedMarkdown.value = false
+}
+
+async function copyBranchMarkdown() {
+  const text = copyableMarkdown.value
+  if (!text || copyingMarkdown.value) return
+  copyingMarkdown.value = true
+  try {
+    const ok = await copyText(text)
+    if (ok) {
+      copiedMarkdown.value = true
+      clearTimeout(copiedMarkdownTimer)
+      copiedMarkdownTimer = setTimeout(() => {
+        copiedMarkdown.value = false
+        copiedMarkdownTimer = undefined
+      }, 1800)
+      notify(t('statement.copied'), 'success')
+    } else {
+      notify(t('statement.copyFailed'), 'error')
+    }
+  } finally {
+    copyingMarkdown.value = false
+  }
 }
 
 let loadGeneration = 0
@@ -325,8 +374,10 @@ watch(selectedBranch, (branch) => {
   else delete query.branch
   void router.replace({ query })
 })
+watch([selectedBranch, slug], resetCopiedMarkdown)
 watch([() => route.params.slug, contestId, contestLabel], loadProblem)
 onMounted(loadProblem)
+onBeforeUnmount(resetCopiedMarkdown)
 </script>
 
 <template>
@@ -447,6 +498,20 @@ onMounted(loadProblem)
             >
               {{ $t('discussion.title') }}
             </RouterLink>
+            <button
+              v-if="copyableMarkdown"
+              type="button"
+              class="side-action side-action--copy-markdown"
+              :class="{ 'is-copied': copiedMarkdown }"
+              :disabled="copyingMarkdown"
+              @click="copyBranchMarkdown"
+            >
+              {{
+                copiedMarkdown
+                  ? $t('sourceCopy.copiedShort')
+                  : $t('statement.copyMarkdown')
+              }}
+            </button>
             <RouterLink
               v-if="canManage"
               class="side-action side-action--edit"
@@ -814,7 +879,27 @@ onMounted(loadProblem)
 }
 .side-action--fork,
 .side-actions :deep(.side-action--fork) {
-  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='8' y='8' width='14' height='14' rx='2'/%3E%3Cpath d='M16 8V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4'/%3E%3C/svg%3E");
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='18' r='3'/%3E%3Ccircle cx='6' cy='6' r='3'/%3E%3Ccircle cx='18' cy='6' r='3'/%3E%3Cpath d='M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9'/%3E%3Cpath d='M12 12v3'/%3E%3C/svg%3E");
+}
+.side-action--copy-markdown,
+.side-actions :deep(.side-action--copy-markdown) {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='13' height='13' rx='2'/%3E%3Cpath d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/%3E%3C/svg%3E");
+}
+.side-action--copy-markdown.is-copied,
+.side-actions :deep(.side-action--copy-markdown.is-copied) {
+  color: #16a34a;
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+}
+:root[data-theme='dark'] .side-action--copy-markdown.is-copied,
+:root[data-theme='dark'] .side-actions :deep(.side-action--copy-markdown.is-copied) {
+  color: #4ade80;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .side-action--copy-markdown.is-copied,
+  :root:not([data-theme='light'])
+    .side-actions :deep(.side-action--copy-markdown.is-copied) {
+    color: #4ade80;
+  }
 }
 .side-action--testdata,
 .side-actions :deep(.side-action--testdata) {

@@ -333,6 +333,7 @@ export default {
     copied: 'Copied to clipboard',
     copyFailed: 'Copy failed; select and copy manually',
     copy: 'Copy',
+    copyMarkdown: 'Copy Markdown',
     sampleOutput: 'Sample output',
     explanation: 'Explanation (optional Markdown)',
     sampleNumber: 'Sample {n}',

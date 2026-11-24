@@ -10,6 +10,7 @@ import {
   serializeContent,
   serializeDraft,
   serializeBranches,
+  statementToMarkdown,
   validBranchName,
   switchMode,
 } from './statement'
@@ -243,5 +244,239 @@ describe('statement contract', () => {
     // 按分支名选择；未命中回退第一个可用分支。
     expect(selectContent([mixed], '不存在')?.branch).toBe('Default-中文')
     expect(selectContent([mixed], 'Default-中文')?.branch).toBe('Default-中文')
+  })
+})
+
+describe('statementToMarkdown', () => {
+  const headings = {
+    statement: '题面',
+    input: '输入说明',
+    output: '输出说明',
+    sampleInput: '样例输入',
+    sampleOutput: '样例输出',
+    constraints: '约定',
+  }
+
+  function extractHeadingsOutsideFences(markdown: string): string[] {
+    const result: string[] = []
+    let activeFence = ''
+    for (const line of markdown.split('\n')) {
+      const fenceMatch = line.match(/^(`{3,})/)
+      if (fenceMatch) {
+        if (!activeFence) activeFence = fenceMatch[1]
+        else if (line.trim() === activeFence) activeFence = ''
+        continue
+      }
+      if (!activeFence && /^#{1,6}\s/.test(line)) result.push(line)
+    }
+    return result
+  }
+
+  it('serializes standard mode with a single sample using H2 headings only', () => {
+    const md = statementToMarkdown(
+      {
+        branch: 'Default',
+        title: 'A + B Problem',
+        statementMode: 'standard',
+        statement: 'Compute `a + b`.',
+        inputSpec: 'Two integers.',
+        outputSpec: 'Their sum.',
+        samples: [{ input: '1 2\n', output: '3\n' }],
+        constraints: '$1 \\le a, b \\le 10^9$',
+      },
+      headings,
+    )
+    expect(md).toBe(
+      [
+        '## A + B Problem',
+        '## 题面\n\nCompute `a + b`.',
+        '## 输入说明\n\nTwo integers.',
+        '## 输出说明\n\nTheir sum.',
+        '## 样例输入\n\n```\n1 2\n```',
+        '## 样例输出\n\n```\n3\n```',
+        '## 约定\n\n$1 \\le a, b \\le 10^9$',
+      ].join('\n\n'),
+    )
+    expect(
+      extractHeadingsOutsideFences(md).every((line) => line.startsWith('## ')),
+    ).toBe(true)
+  })
+
+  it('numbers multiple samples, skips empty placeholders, includes explanations, and widens code fences', () => {
+    const md = statementToMarkdown(
+      {
+        branch: 'Default',
+        title: 'Multi Sample',
+        statementMode: 'standard',
+        statement: 'Line 1',
+        inputSpec: '',
+        outputSpec: 'Out spec',
+        samples: [
+          { input: '', output: '' },
+          { input: '```\ncode\n```\n', output: '42', explanation: 'Note 1' },
+          { input: 'x', output: 'y\n' },
+        ],
+        constraints: '   ',
+      },
+      headings,
+    )
+    expect(md).toBe(
+      [
+        '## Multi Sample',
+        '## 题面\n\nLine 1',
+        '## 输出说明\n\nOut spec',
+        '## 样例输入 1\n\n````\n```\ncode\n```\n````',
+        '## 样例输出 1\n\n```\n42\n```',
+        'Note 1',
+        '## 样例输入 2\n\n```\nx\n```',
+        '## 样例输出 2\n\n```\ny\n```',
+      ].join('\n\n'),
+    )
+    expect(
+      extractHeadingsOutsideFences(md).every((line) => line.startsWith('## ')),
+    ).toBe(true)
+  })
+
+  it('returns empty string for standard branches with no content', () => {
+    expect(
+      statementToMarkdown(
+        {
+          branch: 'Default',
+          title: 'Empty',
+          statementMode: 'standard',
+          statement: '  ',
+          inputSpec: '',
+          outputSpec: '',
+          samples: [{ input: '', output: '' }],
+          constraints: '',
+        },
+        headings,
+      ),
+    ).toBe('')
+  })
+
+  it('serializes markdown mode without duplicating identical H2 title and preserves line-1 indentation', () => {
+    expect(
+      statementToMarkdown(
+        {
+          branch: 'MD',
+          title: 'Indented Code',
+          statementMode: 'markdown',
+          statement: '    first line code\n    second line\n\n',
+        },
+        headings,
+      ),
+    ).toBe('## Indented Code\n\n    first line code\n    second line')
+
+    expect(
+      statementToMarkdown(
+        {
+          branch: 'MD',
+          title: 'Already Titled',
+          statementMode: 'markdown',
+          statement: '## Already Titled\n\nBody text.',
+        },
+        headings,
+      ),
+    ).toBe('## Already Titled\n\nBody text.')
+
+    expect(
+      statementToMarkdown(
+        {
+          branch: 'MD',
+          title: 'Blank',
+          statementMode: 'markdown',
+          statement: ' \n ',
+        },
+        headings,
+      ),
+    ).toBe('')
+  })
+
+  it('serializes custom sections including convertToSections output and skips PDF sections', () => {
+    const sections = convertToSections(
+      {
+        branch: 'Custom',
+        title: 'Custom Problem',
+        statementMode: 'standard',
+        statement: 'Body',
+        inputSpec: 'In',
+        outputSpec: 'Out',
+        samples: [
+          { input: '1', output: '2' },
+          { input: '3', output: '4', explanation: 'Because 3 -> 4' },
+        ],
+        constraints: 'N <= 10',
+      },
+      {
+        statement: headings.statement,
+        input: headings.input,
+        output: headings.output,
+        constraints: headings.constraints,
+      },
+    )
+    sections.push({ type: 'pdf', title: 'Ignored PDF', pdfFileId: 'pdf-1' })
+    sections.push({
+      type: 'sample',
+      title: '交互样例',
+      sample: { input: 'ask', output: 'ans' },
+    })
+
+    const md = statementToMarkdown(
+      {
+        branch: 'Custom',
+        title: 'Custom Problem',
+        statementMode: 'custom',
+        sections,
+      },
+      headings,
+    )
+    expect(md).toBe(
+      [
+        '## Custom Problem',
+        '## 题面\n\nBody',
+        '## 输入说明\n\nIn',
+        '## 输出说明\n\nOut',
+        '## 样例输入 1\n\n```\n1\n```',
+        '## 样例输出 1\n\n```\n2\n```',
+        '## 样例输入 2\n\n```\n3\n```',
+        '## 样例输出 2\n\n```\n4\n```',
+        'Because 3 -> 4',
+        '## 约定\n\nN <= 10',
+        '## 交互样例',
+        '## 样例输入\n\n```\nask\n```',
+        '## 样例输出\n\n```\nans\n```',
+      ].join('\n\n'),
+    )
+    expect(md).not.toContain('Ignored PDF')
+    expect(
+      extractHeadingsOutsideFences(md).every((line) => line.startsWith('## ')),
+    ).toBe(true)
+
+    expect(
+      statementToMarkdown(
+        {
+          branch: 'CustomPDF',
+          title: 'Only PDF',
+          statementMode: 'custom',
+          sections: [{ type: 'pdf', title: 'PDF', pdfFileId: 'pdf-1' }],
+        },
+        headings,
+      ),
+    ).toBe('')
+  })
+
+  it('returns empty string for pdf mode', () => {
+    expect(
+      statementToMarkdown(
+        {
+          branch: 'PDF',
+          title: 'PDF Problem',
+          statementMode: 'pdf',
+          pdfFileId: 'file-1',
+        },
+        headings,
+      ),
+    ).toBe('')
   })
 })

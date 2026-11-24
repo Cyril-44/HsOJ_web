@@ -9,6 +9,7 @@ const token = `header.${Buffer.from(JSON.stringify({ sub: actor.id, exp: 1999999
 const bank = { id: id(2), displayName: 'Main', kind: 'local' }
 let type = 'traditional', config = {}, sidebarSubmissions = [], heldScores
 let extraBranches = []
+let problemPermissions = { edit: false, assignPermissions: false }
 const discussionQueries = []
 const browser = await chromium.launch({ headless: true })
 try {
@@ -35,7 +36,7 @@ try {
       data={items:sidebarSubmissions}
     }
     else if (path === '/problems/info-fixture') data = {
-      id: id(3), slug: 'info-fixture', bankId: bank.id, bank, ownerId: id(4), currentRevisionId: id(5), permissions: { edit: false, assignPermissions: false }, tags: [], grants: [],
+      id: id(3), slug: 'info-fixture', bankId: bank.id, bank, ownerId: id(4), currentRevisionId: id(5), permissions: problemPermissions, tags: [], grants: [],
       currentRevision: { id: id(5), revisionNo: 1, typeCode: type, typeConfig: config, state: 'active', visibility: 'public', timeLimitMs: 1000, memoryLimitKb: 262144, branches: [{ branch: 'Default', language: 'zh-CN', title: 'Judge guidance fixture', statementMode: 'markdown', statement: 'Statement body remains readable' }, ...extraBranches] },
     }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
@@ -207,6 +208,122 @@ try {
   const bounds=await blocks.nth(1).boundingBox(),button=await blocks.nth(1).getByRole('button',{name:'复制代码',exact:true}).boundingBox()
   assert(button.x>=bounds.x&&button.x+button.width<=bounds.x+bounds.width,'copy control must stay at the upper right while code scrolls')
   await page.screenshot({path:'/tmp/hsoj-markdown-copy-mobile.png',fullPage:true})
+
+  // Side actions: fork button displays fork icon and copy-markdown exports current branch with H2 headings only.
+  const extractHeadingsOutsideFences = (markdown) => {
+    const headings = []
+    let activeFence = ''
+    for (const line of markdown.split('\n')) {
+      const fenceMatch = line.match(/^(`{3,})/)
+      if (fenceMatch) {
+        if (!activeFence) activeFence = fenceMatch[1]
+        else if (line.trim() === activeFence) activeFence = ''
+        continue
+      }
+      if (!activeFence && /^#{1,6}\s/.test(line)) headings.push(line)
+    }
+    return headings
+  }
+  problemPermissions = { edit: true, assignPermissions: false }
+  extraBranches = [
+    {
+      branch: 'Standard',
+      language: 'zh-CN',
+      title: '标准题面',
+      statementMode: 'standard',
+      statement: '给定两个整数 $a, b$。',
+      inputSpec: '一行两个整数。',
+      outputSpec: '输出它们的和。',
+      samples: [
+        { input: '1 2\n', output: '3\n' },
+        { input: '10 20\n', output: '30\n', explanation: '两数之和为 $30$。' },
+      ],
+      constraints: '$1 \\le a, b \\le 10^9$',
+    },
+    {
+      branch: 'Custom',
+      language: 'zh-CN',
+      title: '自定义题面',
+      statementMode: 'custom',
+      sections: [
+        { type: 'markdown', title: '背景介绍', markdown: '自定义正文内容。' },
+        { type: 'pdf', title: 'PDF 附件', pdfFileId: '' },
+        { type: 'sample', sample: { input: 'foo\n', output: 'bar\n', explanation: '自定义解释。' } },
+      ],
+    },
+    {
+      branch: 'PdfOnly',
+      language: 'zh-CN',
+      title: '纯 PDF 题面',
+      statementMode: 'pdf',
+      pdfFileId: '',
+    },
+  ]
+  sidebarSubmissions = []
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await openPage()
+  const forkButton = page.locator('.side-action--fork')
+  await forkButton.waitFor()
+  const forkMask = await forkButton.evaluate((element) => getComputedStyle(element, '::before').maskImage)
+  assert.match(forkMask, /^url\("?data:image\/svg\+xml.*%3Ccircle/)
+  assert.doesNotMatch(forkMask, /%3Crect/, 'fork icon must not use duplicate-square copy SVG')
+
+  const copyMarkdownButton = page.locator('.side-action--copy-markdown')
+  await page.locator('.branch-select').selectOption('Standard')
+  await copyMarkdownButton.waitFor()
+  assert.equal((await copyMarkdownButton.innerText()).trim(), '复制 Markdown')
+  await page.screenshot({ path: '/tmp/hsoj-side-actions-dark.png' })
+  await copyMarkdownButton.click()
+  const standardMarkdown = await page.evaluate(() => navigator.clipboard.readText())
+  assert.equal(standardMarkdown, [
+    '## 标准题面',
+    '## 题面\n\n给定两个整数 $a, b$。',
+    '## 输入说明\n\n一行两个整数。',
+    '## 输出说明\n\n输出它们的和。',
+    '## 样例输入 1\n\n```\n1 2\n```',
+    '## 样例输出 1\n\n```\n3\n```',
+    '## 样例输入 2\n\n```\n10 20\n```',
+    '## 样例输出 2\n\n```\n30\n```',
+    '两数之和为 $30$。',
+    '## 约定\n\n$1 \\le a, b \\le 10^9$',
+  ].join('\n\n'))
+  assert(extractHeadingsOutsideFences(standardMarkdown).every((line) => line.startsWith('## ')))
+  assert.equal((await copyMarkdownButton.innerText()).trim(), '已复制')
+  assert(await copyMarkdownButton.evaluate((element) => element.classList.contains('is-copied')))
+
+  await page.locator('.branch-select').selectOption('Custom')
+  assert.equal((await copyMarkdownButton.innerText()).trim(), '复制 Markdown', 'branch switch resets copied state')
+  assert(!(await copyMarkdownButton.evaluate((element) => element.classList.contains('is-copied'))))
+  await copyMarkdownButton.click()
+  const customMarkdown = await page.evaluate(() => navigator.clipboard.readText())
+  assert.equal(customMarkdown, [
+    '## 自定义题面',
+    '## 背景介绍\n\n自定义正文内容。',
+    '## 样例输入\n\n```\nfoo\n```',
+    '## 样例输出\n\n```\nbar\n```',
+    '自定义解释。',
+  ].join('\n\n'))
+  assert(extractHeadingsOutsideFences(customMarkdown).every((line) => line.startsWith('## ')))
+
+  await page.locator('.branch-select').selectOption('PdfOnly')
+  assert.equal(await copyMarkdownButton.count(), 0, 'PDF-only branches hide copy-markdown action')
+
+  await page.locator('.branch-select').selectOption('Standard')
+  await page.getByRole('button', { name: '切换明暗主题', exact: true }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+  await page.evaluate(() => Promise.allSettled(document.getAnimations({ subtree: true }).map((animation) => animation.finished)))
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.app-shell')).backgroundColor === 'rgb(249, 250, 251)')
+  assert.equal(
+    await forkButton.evaluate((element) => getComputedStyle(element).color),
+    await discussionAction.evaluate((element) => getComputedStyle(element).color),
+    'button and link side actions must share foreground color in light theme',
+  )
+  await page.screenshot({ path: '/tmp/hsoj-side-actions-light.png' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await copyMarkdownButton.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: '/tmp/hsoj-side-actions-mobile-light.png' })
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+
   assert.deepEqual(errors, [])
   console.log('Judge info: title-leading icon for interactive/communication guidance; file IO filenames and independent amber badge; no plain traditional icon; hover, keyboard, Escape, touch, themes and narrow screens')
 } finally { await browser.close() }
