@@ -86,9 +86,6 @@ async function configure(module: { config: (options: Record<string, unknown>) =>
   const useRemoteKatex = Boolean(urls?.katexJs && urls.katexCss)
   const useRemoteHighlight = Boolean(urls)
 
-  if (!useRemoteHighlight) {
-    await import('highlight.js/styles/atom-one-light.css')
-  }
   if (!useRemoteKatex) await import('katex/dist/katex.min.css')
 
   module.config({

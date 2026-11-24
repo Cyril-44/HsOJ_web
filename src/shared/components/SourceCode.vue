@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount } from 'vue'
 import DOMPurify from 'dompurify'
-import 'highlight.js/styles/github.min.css'
 import { highlightCode } from '../markdown/highlight'
 import { useI18n } from 'vue-i18n'
 import { copyText } from '../clipboard/clipboard'
@@ -152,8 +151,19 @@ const highlighted = computed(() =>
   overflow: auto;
   border: 0;
   border-radius: 0;
+  background: #ffffff;
+}
+:root[data-theme='dark'] .source-code pre {
+  background: #0d1117;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .source-code pre {
+    background: #0d1117;
+  }
 }
 .source-code code {
+  width: max-content;
+  min-width: 100%;
   white-space: pre;
   tab-size: 4;
 }

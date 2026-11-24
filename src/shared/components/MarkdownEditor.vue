@@ -134,32 +134,4 @@ function handlePreviewHtml(html: string) {
   gap: 8px;
   min-width: 0;
 }
-
-:global(:root[data-theme='light'] .markdown-editor-shell .md-editor-preview pre code[class*='language-']),
-:global(:root[data-theme='light'] .markdown-editor-shell .md-editor-preview code[class*='language-']) {
-  background: #fafafa;
-  color: #383a42;
-}
-
-:global(:root[data-theme='dark'] .markdown-editor-shell .md-editor-preview pre code[class*='language-']),
-:global(:root[data-theme='dark'] .markdown-editor-shell .md-editor-preview code[class*='language-']) {
-  background: #282c34;
-  color: #abb2bf;
-}
-
-:global(:root[data-theme='dark'] .md-editor-preview .hljs-comment),
-:global(:root[data-theme='dark'] .md-editor-preview .hljs-quote) {
-  color: #5c6370;
-}
-
-:global(:root[data-theme='dark'] .md-editor-preview .hljs-keyword),
-:global(:root[data-theme='dark'] .md-editor-preview .hljs-selector-tag),
-:global(:root[data-theme='dark'] .md-editor-preview .hljs-literal) {
-  color: #c678dd;
-}
-
-:global(:root[data-theme='dark'] .md-editor-preview .hljs-string),
-:global(:root[data-theme='dark'] .md-editor-preview .hljs-title) {
-  color: #98c379;
-}
 </style>

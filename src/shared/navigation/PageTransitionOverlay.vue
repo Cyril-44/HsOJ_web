@@ -42,12 +42,20 @@ const finishing = computed(() => pageTransition.finishing.value)
   background: rgba(15, 23, 42, 0.08);
   transition: opacity 180ms ease;
 }
-:global(:root[data-theme='dark']) .page-transition-scrim {
-  background: rgba(0, 0, 0, 0.24);
+:root[data-theme='dark'] .page-transition-scrim {
+  background: rgba(6, 9, 16, 0.52);
+}
+:root[data-theme='dark'] .page-transition-scrim.is-active {
+  backdrop-filter: grayscale(0.55) brightness(0.82);
+  -webkit-backdrop-filter: grayscale(0.55) brightness(0.82);
 }
 @media (prefers-color-scheme: dark) {
-  :global(:root:not([data-theme='light'])) .page-transition-scrim {
-    background: rgba(0, 0, 0, 0.24);
+  :root:not([data-theme='light']) .page-transition-scrim {
+    background: rgba(6, 9, 16, 0.52);
+  }
+  :root:not([data-theme='light']) .page-transition-scrim.is-active {
+    backdrop-filter: grayscale(0.55) brightness(0.82);
+    -webkit-backdrop-filter: grayscale(0.55) brightness(0.82);
   }
 }
 .page-transition-scrim.is-active {

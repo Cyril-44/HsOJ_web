@@ -71,7 +71,16 @@ const sampleSubmission = {
   problemId: problemDetail.id,
   problemTitle: 'Demo Problem',
   language: 'cpp/17',
-  source: 'int main() { return 0; }',
+  source: [
+    '#include <iostream>',
+    'using namespace std;',
+    'int main() {',
+    '  int a = 1, b = 2;',
+    '  // sum',
+    '  cout << a + b << "ok\\n";',
+    '  return 0;',
+    '}',
+  ].join('\n'),
   sourceAvailable: true,
   codePermission: 'owner',
   createdAt: '2026-11-22T12:00:00Z',
@@ -305,6 +314,62 @@ try {
       `${contextLabel}: found forbidden visible Loading text in body`,
     )
   }
+  const setThemeMode = async (targetTheme) => {
+    for (let i = 0; i < 3; i += 1) {
+      if ((await page.locator('html').getAttribute('data-theme')) === targetTheme) break
+      await page.getByRole('button', { name: '切换明暗主题', exact: true }).click()
+    }
+    assert.equal(await page.locator('html').getAttribute('data-theme'), targetTheme)
+    await page.waitForTimeout(320)
+  }
+  const assertSourceCodeThemeContrast = async (themeMode) => {
+    const expectedBg = themeMode === 'dark' ? 'rgb(13, 17, 23)' : 'rgb(255, 255, 255)'
+    const expectedFg = themeMode === 'dark' ? 'rgb(230, 237, 243)' : 'rgb(36, 41, 47)'
+    const metrics = await page.locator('.source-code pre code.hljs').evaluate((code) => {
+      const parseRgb = (cssColor) => {
+        const match = cssColor.match(/\d+(\.\d+)?/g)
+        return match ? match.slice(0, 3).map(Number) : [0, 0, 0]
+      }
+      const luminance = ([r, g, b]) => {
+        const linear = [r, g, b].map((channel) => {
+          const s = channel / 255
+          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+      }
+      const ratio = (c1, c2) => {
+        const l1 = luminance(parseRgb(c1))
+        const l2 = luminance(parseRgb(c2))
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+      }
+      const codeStyle = getComputedStyle(code)
+      const spans = [...code.querySelectorAll('span[class*="hljs-"]')].map((span) => {
+        const color = getComputedStyle(span).color
+        return {
+          className: span.className,
+          text: span.textContent,
+          color,
+          contrast: ratio(color, codeStyle.backgroundColor),
+        }
+      })
+      return {
+        bg: codeStyle.backgroundColor,
+        fg: codeStyle.color,
+        baseContrast: ratio(codeStyle.color, codeStyle.backgroundColor),
+        spans,
+      }
+    })
+    assert.equal(metrics.bg, expectedBg, `${themeMode}: SourceCode background must match theme`)
+    assert.equal(metrics.fg, expectedFg, `${themeMode}: SourceCode text color must match theme`)
+    assert(metrics.baseContrast >= 4.5, `${themeMode}: base text contrast ${metrics.baseContrast} < 4.5`)
+    assert(metrics.spans.length >= 6, `${themeMode}: expected highlighted hljs token spans`)
+    for (const span of metrics.spans) {
+      assert(
+        span.contrast >= 4.5,
+        `${themeMode}: low contrast (${span.contrast.toFixed(2)}) for ${span.className} (${span.color}) on ${metrics.bg}`,
+      )
+    }
+  }
 
   // 1) Slow route navigation stays on old page + native Navigation API spinner + ripple + global bar & dim
   await page.goto(`${base}/problems`)
@@ -355,6 +420,58 @@ try {
     false,
     'browser native Navigation API transition must stop once page switches',
   )
+
+  // 1a) Sample Input / Output tight spacing + borderless fill-on-hover SVG copy button
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const firstSample = page.locator('.statement-sample .sample-block').first()
+  const sampleHead = firstSample.locator('.sample-head')
+  const samplePre = firstSample.locator('pre')
+  const [headBox, preBox, preMarginTop] = await Promise.all([
+    sampleHead.boundingBox(),
+    samplePre.boundingBox(),
+    samplePre.evaluate((el) => getComputedStyle(el).marginTop),
+  ])
+  assert.equal(preMarginTop, '0px', 'sample pre must have zero top margin')
+  const sampleGap = preBox.y - (headBox.y + headBox.height)
+  assert(
+    sampleGap >= 0 && sampleGap <= 6,
+    `gap between sample head and pre must be <= 6px, got ${sampleGap}`,
+  )
+  const copyBtn = sampleHead.locator('.sample-copy-btn')
+  const idleCopyStyle = await copyBtn.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return {
+      bg: cs.backgroundColor,
+      borderWidth: cs.borderTopWidth,
+      outlineOpacity: Number(getComputedStyle(el.querySelector('.icon-outline')).opacity),
+      filledOpacity: Number(getComputedStyle(el.querySelector('.icon-filled')).opacity),
+    }
+  })
+  assert.equal(idleCopyStyle.bg, 'rgba(0, 0, 0, 0)', 'sample copy button must have no background box')
+  assert.equal(idleCopyStyle.borderWidth, '0px', 'sample copy button must have no border')
+  assert.equal(idleCopyStyle.outlineOpacity, 1, 'outline copy icon must show at rest')
+  assert.equal(idleCopyStyle.filledOpacity, 0, 'filled copy icon must stay hidden at rest')
+  await page.screenshot({ path: `${screenshotDir}/sample-light-idle.png` })
+
+  await copyBtn.hover()
+  await page.waitForTimeout(220)
+  const hoverCopyStyle = await copyBtn.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return {
+      bg: cs.backgroundColor,
+      borderWidth: cs.borderTopWidth,
+      outlineOpacity: Number(getComputedStyle(el.querySelector('.icon-outline')).opacity),
+      filledOpacity: Number(getComputedStyle(el.querySelector('.icon-filled')).opacity),
+    }
+  })
+  assert.equal(hoverCopyStyle.bg, 'rgba(0, 0, 0, 0)', 'sample copy button must stay background-free on hover')
+  assert.equal(hoverCopyStyle.borderWidth, '0px', 'sample copy button must stay borderless on hover')
+  assert.equal(hoverCopyStyle.outlineOpacity, 0, 'outline copy icon must fade out on hover')
+  assert.equal(hoverCopyStyle.filledOpacity, 1, 'filled copy icon must light up on hover')
+  await page.screenshot({ path: `${screenshotDir}/sample-light-hover.png` })
+
+  await copyBtn.click()
+  await copyBtn.locator('.icon-check').waitFor()
 
   // 1b) ProblemDetail -> ProblemEdit: stays on ProblemDetail until editor API completes, then renders ALL sections + md-editor-v3 immediately!
   const editorCountBefore = getCounts.get('/problems/draft-demo/editor') ?? 0
@@ -444,6 +561,24 @@ try {
     'history.state.back must remain intact after native Navigation API transition',
   )
 
+  // 1c-bis) Submission SourceCode light & dark syntax colors must never invert (even with stale #md-editor-hlCss)
+  await page.getByRole('button', { name: '源代码', exact: true }).click()
+  await page.locator('.source-code pre code.hljs').waitFor()
+  await page.evaluate(() => {
+    const stale = document.createElement('style')
+    stale.id = 'md-editor-hlCss'
+    stale.textContent =
+      '.hljs{color:#abb2bf;background:#282c34}.hljs-meta .hljs-string{color:#98c379}.hljs-title.function_{color:#61aeee}'
+    document.head.append(stale)
+  })
+  await assertSourceCodeThemeContrast('light')
+  await page.screenshot({ path: `${screenshotDir}/sourcecode-light-desktop.png` })
+  await setThemeMode('dark')
+  await assertSourceCodeThemeContrast('dark')
+  await page.screenshot({ path: `${screenshotDir}/sourcecode-dark-desktop.png` })
+  await setThemeMode('light')
+  await page.evaluate(() => document.getElementById('md-editor-hlCss')?.remove())
+
   // 1d) Error path (500): stays on Submissions list while pending, then cleanly switches to error/retry UI with single GET
   await page.goto(`${base}/submissions`)
   const failLink = page.locator(`a[href="/submissions/${failingSubmissionId}"]`).first()
@@ -497,11 +632,18 @@ try {
   )
 
   // Dark theme transition screenshot & mobile screenshot
-  for (let i = 0; i < 3; i += 1) {
-    if ((await page.locator('html').getAttribute('data-theme')) === 'dark') break
-    await page.getByRole('button', { name: '切换明暗主题', exact: true }).click()
-  }
-  await page.waitForTimeout(200)
+  await setThemeMode('dark')
+  await page.waitForTimeout(220)
+  const darkScrimStyle = await page.locator('.page-transition-scrim.is-active').evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return { backgroundColor: cs.backgroundColor, backdropFilter: cs.backdropFilter }
+  })
+  assert.equal(darkScrimStyle.backgroundColor, 'rgba(6, 9, 16, 0.52)')
+  assert(
+    darkScrimStyle.backdropFilter.includes('grayscale') &&
+      darkScrimStyle.backdropFilter.includes('brightness'),
+    `dark scrim must apply grayscale + brightness backdrop-filter, got ${darkScrimStyle.backdropFilter}`,
+  )
   await page.screenshot({ path: `${screenshotDir}/transition-dark-desktop.png` })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.screenshot({ path: `${screenshotDir}/transition-dark-mobile.png` })
