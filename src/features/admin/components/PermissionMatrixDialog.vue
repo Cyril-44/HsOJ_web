@@ -7,7 +7,11 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NAlert, NButton, NCard, NSelect, NInput, NModal, NTag } from 'naive-ui'
 import { adminApi } from '../api'
-import type { BatchPermissionsResult, PermissionTarget } from '../types'
+import type {
+  BatchPermissionsResult,
+  PermissionTarget,
+  PermissionOverrideCode,
+} from '../types'
 import {
   buildPermissionUpdate,
   type PermissionDraft,
@@ -18,10 +22,14 @@ import {
   permissionCodeLabelKey,
   roleLabelKey,
 } from '../../../shared/domain/role-catalog'
-import type { PermissionRole, PermissionCode } from '../../../shared/domain/types'
+import type {
+  PermissionRole,
+  PermissionCode,
+} from '../../../shared/domain/types'
 import { useTeamStore } from '../../../shared/domain/stores/team'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import ReasonAction from '../../../shared/components/ReasonAction.vue'
+import { ADMIN_CAPABILITY_ITEMS, type AdminCapability } from '../capabilities'
 
 export type PermissionTargetRow = {
   userId: string
@@ -29,8 +37,11 @@ export type PermissionTargetRow = {
   role: PermissionRole
   allowPermissions?: PermissionCode[]
   denyPermissions?: PermissionCode[]
+  adminPermissions?: AdminCapability[]
+  adminDenyPermissions?: AdminCapability[]
   defaultPermissions?: PermissionCode[]
   isActive?: boolean
+  siteRole?: 'user' | 'moderator' | 'admin'
 }
 
 const props = withDefaults(
@@ -53,6 +64,9 @@ const { t } = useI18n()
 const teamStore = useTeamStore()
 
 const draft = ref<PermissionDraft>({})
+const adminDraft = ref<
+  Partial<Record<AdminCapability, 'inherit' | 'allow' | 'deny'>>
+>({})
 const search = ref('')
 const isSubmitting = ref(false)
 const dialogError = useNotificationMessage('error')
@@ -80,6 +94,12 @@ const options = (code: PermissionCode) => [
   { value: 'allow', label: t('permissions.allow') },
   { value: 'deny', label: t('permissions.deny') },
 ]
+const adminOptions = computed(() => [
+  { value: 'unchanged', label: t('workspaceUpdates.unchanged') },
+  { value: 'inherit', label: t('adminCapabilities.clear') },
+  { value: 'allow', label: t('permissions.allow') },
+  { value: 'deny', label: t('permissions.deny') },
+])
 const visibleGroups = computed(() =>
   PERMISSION_GROUPS.map((group) => ({
     ...group,
@@ -90,11 +110,21 @@ const visibleGroups = computed(() =>
     ),
   })).filter((group) => group.codes.length),
 )
+const showAdminPermissions = computed(
+  () =>
+    props.permissionTarget.kind === 'site' &&
+    props.currentRole === 'super_admin' &&
+    props.targets.length > 0 &&
+    props.targets.every((row) =>
+      row.siteRole ? row.siteRole === 'moderator' : row.role === 'admin',
+    ),
+)
 watch(
   () => props.show,
   (open) => {
     if (!open) return
     draft.value = {}
+    adminDraft.value = {}
     search.value = ''
     dialogError.value = ''
     if (props.preset === 'shutdown-discussion') applyPresetShutdown()
@@ -110,6 +140,11 @@ function applyPresetShutdown() {
 }
 function applyPresetReset() {
   draft.value = Object.fromEntries(allCodes.map((code) => [code, 'inherit']))
+  adminDraft.value = showAdminPermissions.value
+    ? Object.fromEntries(
+        ADMIN_CAPABILITY_ITEMS.map(({ code }) => [code, 'inherit']),
+      )
+    : {}
 }
 function stateOf(code: PermissionCode): string {
   return draft.value[code] ?? 'unchanged'
@@ -135,30 +170,65 @@ function currentState(code: PermissionCode) {
     ? t(`permissions.${state}`)
     : t('workspaceUpdates.mixed')
 }
+function adminCurrentState(code: AdminCapability): string {
+  const states = props.targets.map((row) =>
+    row.adminPermissions?.includes(code) ? 'allow' : 'deny',
+  )
+  return states.every((state) => state === states[0])
+    ? t(`permissions.${states[0]}`)
+    : t('workspaceUpdates.mixed')
+}
+function setAdminState(code: AdminCapability, value: string) {
+  const next = { ...adminDraft.value }
+  if (value === 'unchanged') delete next[code]
+  else next[code] = value as 'inherit' | 'allow' | 'deny'
+  adminDraft.value = next
+}
 function currentDraft(): PermissionDraft {
   return draft.value
 }
 
-const hasAnyChange = computed(() => {
+const pendingUpdates = computed(() => {
   const draft = currentDraft()
-  return props.targets.some((row) => {
+  return props.targets.map((row) => {
     const update = buildPermissionUpdate(row.userId, draft, {
       allow: row.allowPermissions,
       deny: row.denyPermissions,
     })
-    return (
-      update.allow.length > 0 ||
-      update.deny.length > 0 ||
-      update.clear.length > 0
-    )
+    const result = {
+      ...update,
+      allow: [...update.allow] as PermissionOverrideCode[],
+      deny: [...update.deny] as PermissionOverrideCode[],
+      clear: [...update.clear] as PermissionOverrideCode[],
+    }
+    if (showAdminPermissions.value) {
+      for (const [rawCode, value] of Object.entries(adminDraft.value)) {
+        const code = rawCode as AdminCapability
+        const allowed = row.adminPermissions?.includes(code) ?? false
+        const denied = row.adminDenyPermissions?.includes(code) ?? false
+        if (value === 'inherit') {
+          if (allowed || denied) result.clear.push(code)
+        } else if (value === 'allow') {
+          if (!allowed || denied) result.allow.push(code)
+        } else if (value === 'deny') {
+          if (allowed || !denied) result.deny.push(code)
+        }
+      }
+    }
+    return result
   })
 })
+const hasAnyChange = computed(() =>
+  pendingUpdates.value.some(
+    (update) =>
+      update.allow.length > 0 ||
+      update.deny.length > 0 ||
+      update.clear.length > 0,
+  ),
+)
 
 const canSubmit = computed(
-  () =>
-    !isSubmitting.value &&
-    canManageTargets.value &&
-    hasAnyChange.value,
+  () => !isSubmitting.value && canManageTargets.value && hasAnyChange.value,
 )
 
 async function submitChanges(reason: string) {
@@ -166,17 +236,13 @@ async function submitChanges(reason: string) {
   isSubmitting.value = true
   dialogError.value = ''
   try {
-    const draft = currentDraft()
-    const updates = props.targets.map((row) =>
-      buildPermissionUpdate(row.userId, draft, {
-        allow: row.allowPermissions,
-        deny: row.denyPermissions,
-      }),
+    const result = await adminApi.batchUpdatePermissions(
+      props.permissionTarget,
+      {
+        updates: pendingUpdates.value,
+        reason: reason.trim(),
+      },
     )
-    const result = await adminApi.batchUpdatePermissions(props.permissionTarget, {
-      updates,
-      reason: reason.trim(),
-    })
     notify(
       t('permissions.dialog.applied', { count: result.items.length }),
       'success',
@@ -211,7 +277,10 @@ function roleTagType(
 /** 对外暴露：当前操作者是否可管理目标行（严格高于目标且非自己）。 */
 const canManageTargets = computed(() =>
   props.targets.every(
-    (row) => outranks(props.currentRole, row.role) && row.role !== 'owner',
+    (row) =>
+      row.isActive !== false &&
+      outranks(props.currentRole, row.role) &&
+      row.role !== 'owner',
   ),
 )
 </script>
@@ -241,22 +310,21 @@ const canManageTargets = computed(() =>
         :type="roleTagType(row.role)"
         :bordered="false"
       >
-        {{ row.displayName }} · {{ t(roleLabelKey(row.role)) }}
+        {{ row.displayName }} ·
+        {{
+          row.siteRole
+            ? t(`adminUsers.roles.${row.siteRole}`)
+            : t(roleLabelKey(row.role))
+        }}
       </NTag>
     </div>
 
     <!-- 快捷 Preset -->
     <div class="permission-presets">
-      <NButton
-        size="tiny"
-        @click="applyPresetShutdown"
-      >
+      <NButton size="tiny" @click="applyPresetShutdown">
         {{ t('permissions.preset.shutdownDiscussion') }}
       </NButton>
-      <NButton
-        size="tiny"
-        @click="applyPresetReset"
-      >
+      <NButton size="tiny" @click="applyPresetReset">
         {{ t('permissions.preset.resetDefault') }}
       </NButton>
       <span class="muted">{{ t('workspaceUpdates.permissionHint') }}</span>
@@ -297,15 +365,31 @@ const canManageTargets = computed(() =>
         </div>
       </NCard>
     </div>
+    <section v-if="showAdminPermissions" class="permission-group">
+      <h3>{{ $t('adminCapabilities.title') }}</h3>
+      <label
+        v-for="item in ADMIN_CAPABILITY_ITEMS"
+        :key="item.code"
+        class="permission-row"
+      >
+        <span
+          ><strong>{{ $t(item.label) }}</strong
+          ><small class="current-state">{{
+            adminCurrentState(item.code)
+          }}</small></span
+        >
+        <NSelect
+          :value="adminDraft[item.code] ?? 'unchanged'"
+          :options="adminOptions"
+          size="small"
+          :disabled="isSubmitting"
+          @update:value="(value: string) => setAdminState(item.code, value)"
+        />
+      </label>
+    </section>
 
-    <NAlert
-      v-if="dialogError"
-      type="error"
-      class="permission-alert"
-    >
-      {{
-        dialogError
-      }}
+    <NAlert v-if="dialogError" type="error" class="permission-alert">
+      {{ dialogError }}
     </NAlert>
 
     <template #footer>
@@ -317,10 +401,7 @@ const canManageTargets = computed(() =>
           :disabled="!canSubmit || !canManageTargets"
           @run="submitChanges"
         />
-        <NButton
-          :disabled="isSubmitting"
-          @click="emit('update:show', false)"
-        >
+        <NButton :disabled="isSubmitting" @click="emit('update:show', false)">
           {{ t('common.cancel') }}
         </NButton>
       </div>

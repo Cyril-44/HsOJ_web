@@ -51,6 +51,7 @@ export const useAuthStore = defineStore('auth', () => {
     isLoading.value = true
     try {
       applyAuth(await authApi.login({ email, password }, captchaToken))
+      if (user.value?.role === 'moderator') await loadCurrentUser()
     } finally {
       isLoading.value = false
     }

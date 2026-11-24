@@ -7,6 +7,7 @@ import {
   type TrashType,
 } from '../features/admin/trash-api'
 import { useAuthStore } from '../features/auth/stores/auth'
+import { ADMIN_CAPABILITIES, hasAdminCapability } from '../features/admin/capabilities'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import PaginationBar from '../shared/components/PaginationBar.vue'
@@ -15,7 +16,7 @@ import ReasonAction from '../shared/components/ReasonAction.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
-const isAdmin = computed(() => auth.user?.role === 'admin')
+const isAdmin = computed(() => hasAdminCapability(auth.user, ADMIN_CAPABILITIES.trash))
 const types: TrashType[] = [
   'problems',
   'contests',

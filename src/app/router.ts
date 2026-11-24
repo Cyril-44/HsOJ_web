@@ -31,6 +31,7 @@ import {
   type NativeNavHandle,
 } from '../shared/navigation/native-nav-indicator'
 import { useAuthStore } from '../features/auth/stores/auth'
+import { ADMIN_CAPABILITY_ROUTES, hasAdminCapability, firstAdminRoute } from '../features/admin/capabilities'
 import AppLayout from '../layouts/AppLayout.vue'
 import AdminLayout from '../layouts/AdminLayout.vue'
 import AdminPage from '../pages/AdminPage.vue'
@@ -497,6 +498,17 @@ router.beforeEach(async (to, from) => {
   const auth = useAuthStore()
   if (to.meta.authRequired && !auth.isAuthenticated) {
     await auth.loadCurrentUser()
+  }
+  if (to.path === '/admin' || to.path.startsWith('/admin/')) {
+    if (auth.user?.role === 'moderator' && auth.user.adminPermissions === undefined) {
+      await auth.loadCurrentUser()
+    }
+    if (to.path === '/admin' && auth.user?.role === 'moderator') {
+      const destination = firstAdminRoute(auth.user)
+      return destination ? { path: destination, replace: true } : { path: '/home', replace: true }
+    }
+    const required = ADMIN_CAPABILITY_ROUTES[to.path]
+    if (required && auth.user?.role === 'moderator' && !hasAdminCapability(auth.user, required)) return true
   }
   if (to.meta.authRequired && !auth.isAuthenticated) {
     return { path: '/login', query: { redirect: to.fullPath } }

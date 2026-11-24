@@ -12,9 +12,10 @@ import {
 import { useI18n } from 'vue-i18n'
 import { siteAdminApi } from '../features/admin/api'
 import type { AdminUserRow, SiteAdminUser } from '../features/admin/types'
+import type { PermissionCode } from '../shared/domain/types'
+import type { AdminCapability } from '../features/admin/capabilities'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { getApiErrorMessage } from '../shared/api/http'
-import { useWorkspace } from '../shared/domain/useWorkspace'
 import UserPermissionManagement from '../features/admin/components/UserPermissionManagement.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
@@ -23,15 +24,26 @@ import ReasonAction from '../shared/components/ReasonAction.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
-const { siteRole } = useWorkspace()
+const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
 const permissionRole = computed(() =>
-  siteRole.value === 'admin' ? 'super_admin' : siteRole.value === 'moderator' ? 'admin' : 'member',
+  isPlatformAdmin.value ? 'super_admin' : 'member',
 )
 type SiteRole = SiteAdminUser['role']
+type AssignableSiteRole = 'user' | 'moderator'
 const roleOptions = computed(() => [
   { value: 'user', label: t('adminUsers.roles.user') },
-  { value: 'moderator', label: t('adminUsers.roles.moderator') },
-  { value: 'admin', label: t('adminUsers.roles.admin') },
+  ...(isPlatformAdmin.value
+    ? [{ value: 'moderator' as const, label: t('adminUsers.roles.moderator') }]
+    : []),
+])
+const roleFilterOptions = computed(() => [
+  { value: 'user', label: t('adminUsers.roles.user') },
+  ...(isPlatformAdmin.value
+    ? [
+        { value: 'moderator', label: t('adminUsers.roles.moderator') },
+        { value: 'admin', label: t('adminUsers.roles.admin') },
+      ]
+    : []),
 ])
 const users = ref<SiteAdminUser[]>([])
 const usersById = computed(
@@ -107,7 +119,7 @@ async function load() {
 const dialog = ref<{
   user: SiteAdminUser
   kind: 'role' | 'isActive' | 'password'
-  nextRole?: SiteRole
+  nextRole?: AssignableSiteRole
   nextActive?: boolean
 } | null>(null)
 const dialogTitleId = useId()
@@ -120,8 +132,14 @@ watch(dialog, () => {
 const isSubmitting = ref(false)
 const dialogError = useNotificationMessage('error')
 const isSelf = (id: string) => id === auth.user?.id
+const canManageAccount = (user: SiteAdminUser) =>
+  !isSelf(user.id) && (auth.user?.role !== 'moderator' || user.role === 'user')
+const canManageAccountId = (userId: string) => {
+  const user = usersById.value.get(userId)
+  return !!user && canManageAccount(user)
+}
 
-function changeRole(userId: string, nextRole: SiteRole) {
+function changeRole(userId: string, nextRole: AssignableSiteRole) {
   const user = usersById.value.get(userId)
   if (!user || isSelf(user.id) || nextRole === user.role) return
   dialog.value = { user, kind: 'role', nextRole }
@@ -130,7 +148,7 @@ function changeRole(userId: string, nextRole: SiteRole) {
 
 function toggleActive(userId: string) {
   const user = usersById.value.get(userId)
-  if (!user || isSelf(user.id)) return
+  if (!user || !canManageAccount(user)) return
   dialog.value = { user, kind: 'isActive', nextActive: !user.isActive }
   dialogError.value = ''
 }
@@ -146,9 +164,7 @@ const dialogActionLabel = computed(() => {
     })
   }
   if (current.kind === 'password') return t('adminUsers.resetPassword')
-  return current.nextActive
-    ? t('adminUsers.activate')
-    : t('adminUsers.suspend')
+  return current.nextActive ? t('adminUsers.activate') : t('adminUsers.suspend')
 })
 const canSubmit = computed(
   () =>
@@ -160,7 +176,7 @@ const canSubmit = computed(
 )
 function changePassword(userId: string) {
   const user = usersById.value.get(userId)
-  if (!user || isSelf(userId)) return
+  if (!user || !canManageAccount(user)) return
   dialogError.value = ''
   dialog.value = { user, kind: 'password' }
 }
@@ -216,10 +232,21 @@ const permissionRows = computed<AdminUserRow[]>(() =>
     email: user.email,
     role: siteRoleToPermissionRole(user.role),
     joinedAt: user.createdAt,
-    allowPermissions: user.allowPermissions ?? [],
-    denyPermissions: user.denyPermissions ?? [],
+    allowPermissions: (user.allowPermissions ?? []).filter(
+      (code) => !code.startsWith('admin.'),
+    ) as PermissionCode[],
+    denyPermissions: (user.denyPermissions ?? []).filter(
+      (code) => !code.startsWith('admin.'),
+    ) as PermissionCode[],
+    adminPermissions: user.allowPermissions?.filter((code) =>
+      code.startsWith('admin.'),
+    ) as AdminCapability[] | undefined,
+    adminDenyPermissions: user.denyPermissions?.filter((code) =>
+      code.startsWith('admin.'),
+    ) as AdminCapability[] | undefined,
     defaultPermissions: user.defaultPermissions,
     isActive: user.isActive,
+    siteRole: user.role,
   })),
 )
 const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
@@ -288,7 +315,7 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
                   {{ $t('permissions.filter.allRoles') }}
                 </option>
                 <option
-                  v-for="option in roleOptions"
+                  v-for="option in roleFilterOptions"
                   :key="option.value"
                   :value="option.value"
                 >
@@ -312,19 +339,37 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
         </SearchPanel>
       </template>
       <template #role="{ user }">
-        <NSelect
-          :value="usersById.get(user.userId)?.role"
-          :options="roleOptions"
-          size="small"
-          :disabled="isSelf(user.userId) || isSubmitting"
-          :title="isSelf(user.userId) ? $t('adminUsers.cannotModifySelf') : ''"
-          @update:value="(value: SiteRole) => changeRole(user.userId, value)"
-        />
+        <template v-if="isPlatformAdmin">
+          <NSelect
+            :value="
+              usersById.get(user.userId)?.role === 'admin'
+                ? null
+                : usersById.get(user.userId)?.role
+            "
+            :options="roleOptions"
+            :placeholder="
+              usersById.get(user.userId)?.role === 'admin'
+                ? $t('adminUsers.roles.admin')
+                : undefined
+            "
+            size="small"
+            :disabled="isSelf(user.userId) || isSubmitting"
+            :title="
+              isSelf(user.userId) ? $t('adminUsers.cannotModifySelf') : ''
+            "
+            @update:value="
+              (value: AssignableSiteRole) => changeRole(user.userId, value)
+            "
+          />
+        </template>
+        <span v-else>{{
+          $t('adminUsers.roles.' + (usersById.get(user.userId)?.role ?? 'user'))
+        }}</span>
       </template>
       <template #actions="{ user }">
         <NButton
           size="small"
-          :disabled="isSelf(user.userId) || isSubmitting"
+          :disabled="!canManageAccountId(user.userId) || isSubmitting"
           @click="changePassword(user.userId)"
         >
           {{ $t('adminUsers.resetPassword') }}
@@ -332,7 +377,7 @@ const accountColumns = computed<DataTableColumns<AdminUserRow>>(() => [
         <NButton
           size="small"
           :type="usersById.get(user.userId)?.isActive ? 'error' : 'default'"
-          :disabled="isSelf(user.userId) || isSubmitting"
+          :disabled="!canManageAccountId(user.userId) || isSubmitting"
           :title="isSelf(user.userId) ? $t('adminUsers.cannotModifySelf') : ''"
           @click="toggleActive(user.userId)"
         >

@@ -121,6 +121,8 @@ export function prefetchRoute(
   const plan = buildRoutePrefetchPlan(to, {
     userId: auth.user?.id,
     userRole: auth.user?.role,
+    userIsActive: auth.user?.isActive,
+    adminPermissions: auth.user?.adminPermissions,
     locale: currentLocale,
     advancedEditorEnabled: isAdvancedEditorEnabled(),
     enteringUserProfileLayout:

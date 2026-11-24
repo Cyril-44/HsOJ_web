@@ -20,6 +20,7 @@ import {
 import { resourceGeneration } from '../shared/files/resources'
 import { panelBackdropBlurEnabled } from '../shared/theme/panelBackdropBlur'
 import FavoriteMenu from '../features/favorites/components/FavoriteMenu.vue'
+import { ADMIN_CAPABILITIES, hasAdminCapability } from '../features/admin/capabilities'
 
 interface NavItem {
   label: string
@@ -61,7 +62,7 @@ const navigationLinks = computed<NavItem[]>(() => {
     { label: 'nav.users', path: '/users', icon: 'personal' },
     { label: 'nav.teams', path: '/teams', icon: 'teams' },
   ]
-  return auth.user?.role === 'admin'
+  return Object.values(ADMIN_CAPABILITIES).some((capability) => hasAdminCapability(auth.user, capability))
     ? [...base, { label: 'nav.admin', path: '/admin', icon: 'admin' }]
     : base
 })

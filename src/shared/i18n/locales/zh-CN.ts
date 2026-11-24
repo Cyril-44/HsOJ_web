@@ -1248,6 +1248,17 @@ export default {
     disableReason: '停用题库',
     enableReason: '启用题库',
   },
+  adminCapabilities: {
+    title: '协管员管理权限',
+    clear: '清除覆盖',
+    logs: '查看审计日志',
+    submissions: '查看提交记录元数据',
+    trash: '管理回收站',
+    users: '管理用户',
+    recaptcha: '管理验证码设置',
+    translate: '管理翻译队列',
+    problemBanks: '管理题库',
+  },
   adminUsers: {
     resetPassword: '修改密码',
     newPassword: '新密码',

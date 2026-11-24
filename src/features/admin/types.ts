@@ -1,11 +1,13 @@
 import type { PermissionCode } from '../../shared/domain/types'
+import type { AdminCapability } from './capabilities'
+export type PermissionOverrideCode = PermissionCode | AdminCapability
 
 /** 与 openapi.yaml BatchPermissionsRequest / BatchPermissionUpdate 对齐。 */
 export type BatchPermissionUpdate = {
   userId: string
-  allow?: PermissionCode[]
-  deny?: PermissionCode[]
-  clear?: PermissionCode[]
+  allow?: PermissionOverrideCode[]
+  deny?: PermissionOverrideCode[]
+  clear?: PermissionOverrideCode[]
 }
 
 export type BatchPermissionsRequest = {
@@ -36,16 +38,20 @@ export type AdminUserRow = {
   joinedAt?: string
   allowPermissions: PermissionCode[]
   denyPermissions: PermissionCode[]
+  adminPermissions?: AdminCapability[]
+  adminDenyPermissions?: AdminCapability[]
   /** Permissions granted by the role after clearing domain overrides. */
   defaultPermissions?: PermissionCode[]
   isActive?: boolean
+  siteRole?: SiteAdminUser['role']
 }
 
 /** 站点用户目录（openapi AdminUser，/admin/users）。 */
 export type SiteAdminUser = {
   defaultPermissions?: PermissionCode[]
-  allowPermissions?: PermissionCode[]
-  denyPermissions?: PermissionCode[]
+  allowPermissions?: string[]
+  denyPermissions?: string[]
+  adminPermissions?: AdminCapability[]
   id: string
   email: string
   displayName: string

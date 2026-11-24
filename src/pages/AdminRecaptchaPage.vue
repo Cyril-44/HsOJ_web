@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
+import { ADMIN_CAPABILITIES, hasAdminCapability } from '../features/admin/capabilities'
 import { recaptchaAdminApi } from '../features/admin/api'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import OperationTreeSelect from '../features/admin/components/OperationTreeSelect.vue'
@@ -19,7 +20,7 @@ import {
 
 const { t } = useI18n()
 const auth = useAuthStore()
-const allowed = computed(() => auth.user?.role === 'admin')
+const allowed = computed(() => hasAdminCapability(auth.user, ADMIN_CAPABILITIES.recaptcha))
 const settings = ref<RecaptchaSettings>()
 const enabled = ref<Record<string, boolean>>({})
 const loading = ref(false)

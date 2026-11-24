@@ -129,7 +129,7 @@ const filteredRows = computed<AdminUserRow[]>(() => {
 /** Admin 不能管理 SuperAdmin/Owner；任何人不能调整自己的权限。 */
 function manageable(row: AdminUserRow): boolean {
   return (
-    row.userId !== props.currentUserId && outranks(props.currentRole, row.role)
+    row.isActive !== false && row.userId !== props.currentUserId && outranks(props.currentRole, row.role)
   )
 }
 

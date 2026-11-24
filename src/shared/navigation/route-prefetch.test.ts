@@ -95,6 +95,13 @@ describe('buildRoutePrefetchPlan', () => {
     enteringUserProfileLayout: false,
   }
 
+  it('prefetches delegated admin pages only when that capability is granted', () => {
+    const route = { path: '/admin/logs', params: {}, query: {}, meta: {} }
+    expect(buildRoutePrefetchPlan(route, { ...baseContext, userRole: 'moderator' }).gets).toEqual([])
+    expect(buildRoutePrefetchPlan(route, { ...baseContext, userRole: 'moderator', adminPermissions: ['admin.logs.view'] }).gets[0]?.url).toBe('/admin/logs')
+    expect(buildRoutePrefetchPlan({ ...route, path: '/admin/file-import-domains' }, { ...baseContext, userRole: 'moderator', adminPermissions: ['admin.logs.view'] }).gets).toEqual([])
+  })
+
   it('plans submission detail and problem edit tabs accurately', () => {
     const subPlan = buildRoutePrefetchPlan(
       { path: '/submissions/sub-42', params: { id: 'sub-42' }, query: {}, meta: {} },

@@ -3,6 +3,7 @@ import { PAGE_SIZES } from '../pagination'
 import { parsePageQuery } from '../composables/useServerPagination'
 import { parseProblemSlugQuery } from '../../features/discussion/problem-query'
 import type { SitePageSlug } from '../../features/site-pages/api'
+import { ADMIN_CAPABILITY_ROUTES, type AdminCapability } from '../../features/admin/capabilities'
 
 type ProblemScope = 'public' | 'owned' | 'shared' | 'all'
 
@@ -15,6 +16,8 @@ export type PlannedGetRequest = {
 export type RoutePrefetchContext = {
   userId?: string
   userRole?: string
+  userIsActive?: boolean
+  adminPermissions?: AdminCapability[]
   locale: 'zh-CN' | 'en-US'
   advancedEditorEnabled: boolean
   enteringUserProfileLayout: boolean
@@ -164,9 +167,11 @@ export function buildRoutePrefetchPlan(
     return plan
   }
 
-  // Admin routes (only prefetch if platform admin; non-admins see AdminLayout denial)
+  // Admin routes: denied pages keep the layout denial and must not fetch protected data.
   if (to.path === '/admin' || to.path.startsWith('/admin/')) {
-    if (context.userRole !== 'admin') return plan
+    if (context.userIsActive === false) return plan
+    const required = ADMIN_CAPABILITY_ROUTES[to.path]
+    if (context.userRole !== 'admin' && (!required || context.userRole !== 'moderator' || !context.adminPermissions?.includes(required))) return plan
     if (to.path === '/admin') {
       plan.gets.push({ url: '/admin/llm' })
     } else if (to.path === '/admin/users') {

@@ -67,7 +67,7 @@ export const siteAdminApi = {
   patchUser: (
     userId: string,
     payload: {
-      role?: 'user' | 'moderator' | 'admin'
+      role?: 'user' | 'moderator'
       isActive?: boolean
       reason: string
     },

@@ -1300,6 +1300,17 @@ export default {
     disableReason: 'Disable problem bank',
     enableReason: 'Enable problem bank',
   },
+  adminCapabilities: {
+    title: 'Moderator admin permissions',
+    clear: 'Clear override',
+    logs: 'View audit logs',
+    submissions: 'View submission metadata',
+    trash: 'Manage deleted content',
+    users: 'Manage users',
+    recaptcha: 'Manage CAPTCHA settings',
+    translate: 'Manage translation queue',
+    problemBanks: 'Manage problem banks',
+  },
   adminUsers: {
     resetPassword: 'Change password',
     newPassword: 'New password',

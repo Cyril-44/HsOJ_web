@@ -8,6 +8,8 @@ export type User = {
   displayName: string
   preferredLocale: Locale
   role: UserRole
+  /** Effective platform capabilities, returned by GET /auth/me. */
+  adminPermissions?: import('../admin/capabilities').AdminCapability[]
   allowPermissions?: import('../../shared/domain/types').PermissionCode[]
   denyPermissions?: import('../../shared/domain/types').PermissionCode[]
   siteAllowPermissions?: import('../../shared/domain/types').PermissionCode[]

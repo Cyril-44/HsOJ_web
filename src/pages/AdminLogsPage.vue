@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
+import { ADMIN_CAPABILITIES, hasAdminCapability } from '../features/admin/capabilities'
 import { adminLogApi, adminLogSettingsApi } from '../features/admin/api'
 import type {
   AdminLogSettings,
@@ -29,6 +30,7 @@ const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n()
 const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
+const canViewLogs = computed(() => hasAdminCapability(auth.user, ADMIN_CAPABILITIES.logs))
 const filters = ref<LogFilters>({})
 const catalog = ref<AdminLogSettings['catalog']>([])
 const settings = ref<AdminLogSettings>()
@@ -141,16 +143,16 @@ async function saveSettings() {
 watch(
   filters,
   () => {
-    if (isPlatformAdmin.value) void load(1)
+    if (canViewLogs.value) void load(1)
   },
   { deep: true },
 )
 watch(
   isPlatformAdmin,
   (allowed) => {
-    if (allowed) {
+    if (canViewLogs.value) {
       void load()
-      void loadSettings()
+      if (isPlatformAdmin.value) void loadSettings()
     }
   },
   { immediate: true },
@@ -159,10 +161,11 @@ watch(
 
 <template>
   <section class="page admin-logs">
-    <div v-if="!isPlatformAdmin" class="card status-card">
+    <div v-if="!canViewLogs" class="card status-card">
       {{ $t('adminLogs.adminOnly') }}
     </div>
     <section v-else class="card admin-logs-panel">
+      <template v-if="isPlatformAdmin">
       <details
         class="audit-settings"
         @toggle="
@@ -194,6 +197,7 @@ watch(
           </div>
         </div>
       </details>
+      </template>
       <div class="audit-log-content">
         <AdminLogFilters v-model="filters" />
         <details

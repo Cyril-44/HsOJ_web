@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
+import { ADMIN_CAPABILITIES, hasAdminCapability } from '../features/admin/capabilities'
 import { problemApi } from '../features/problem/api'
 import type { ProblemBank } from '../features/problem/types'
 import ReasonAction from '../shared/components/ReasonAction.vue'
@@ -9,7 +10,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 
 const { t } = useI18n()
 const auth = useAuthStore()
-const allowed = computed(() => auth.user?.role === 'admin')
+const allowed = computed(() => hasAdminCapability(auth.user, ADMIN_CAPABILITIES.problemBanks))
 const banks = ref<ProblemBank[]>([])
 const loading = ref(false)
 const busy = ref(false)

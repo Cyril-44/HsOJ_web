@@ -1,0 +1,3 @@
+# Moderator admin permissions
+
+Moderators start with no admin permissions. Administrators can grant them individual access to audit logs, submission metadata, the recycle bin, user management, CAPTCHA settings, the translation queue, and problem banks from **Admin → Site users → Adjust permissions**. New grants are denied by default; choose **Clear override** to remove a saved grant or denial. Submission metadata remains subject to active contest policy. These permissions do not grant access to platform settings, file import domains, or audit recording configuration. Moderators with user management access can manage ordinary user accounts only.
