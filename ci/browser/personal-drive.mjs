@@ -1269,21 +1269,25 @@ try {
   await toast.getByRole('button', { name: '关闭消息', exact: true }).click()
   await page.locator('.confirm-popover').waitFor({ state: 'detached' })
   assert.equal(shares[0].revoked, false, 'dismissing the toast closes the confirmation without revoking')
+  let patchShare = waitForApi(`/personal/drive/shares/${shares[0].id}`, 'PATCH')
   await pinnedRow.getByRole('button', { name: '撤销', exact: true }).click()
   await page
     .locator('.confirm-popover')
     .getByRole('button', { name: '撤销', exact: true })
     .click()
+  await patchShare
   assert.equal(
     shares[0].revoked,
     true,
     'deleted source does not remove its revocable pinned share',
   )
+  patchShare = waitForApi(`/personal/drive/shares/${shares[0].id}`, 'PATCH')
   await pinnedRow.getByRole('button', { name: '重新启用', exact: true }).click()
   await page
     .locator('.confirm-popover')
     .getByRole('button', { name: '重新启用', exact: true })
     .click()
+  await patchShare
   assert.equal(shares[0].revoked, false, 'share state can be re-enabled')
   await shareDialog
     .getByRole('button', { name: '关闭', exact: true })
