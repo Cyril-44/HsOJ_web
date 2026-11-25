@@ -1734,7 +1734,7 @@ export default {
     failedUnknown: 'unknown error',
     toBranch: 'Translate to {language}',
     queuedAt: 'Translation queued (#{n})…',
-    metaUpdatedBy: 'Metadata last changed by',
+    metaUpdatedBy: 'Last modified by',
   },
   ide: {
     hideStatement: 'Hide statement',

@@ -22,6 +22,12 @@ const token = `header.${Buffer.from(
   JSON.stringify({ sub: user.id, exp: 1999999999 }),
 ).toString('base64url')}.signature`
 
+const editorUser = {
+  id: id(99),
+  displayName: 'Revision Editor',
+  role: 'user',
+  tags: [],
+}
 const languages = [
   { language: 'cpp', version: '17', options: '-O2', template: '// C++17\nint main() {}\n' },
   { language: 'cpp', version: '20', options: '-O2', template: '// C++20\nint main() {}\n' },
@@ -34,6 +40,9 @@ const problemDetail = {
   bankId: id(2),
   bank: { id: id(2), slug: 'main', displayName: 'Main', isPrimary: true, isEnabled: true },
   languages,
+  updatedAt: '2026-11-22T12:00:00Z',
+  metaUpdatedBy: '00000000-0000-0000-0000-000000000000',
+  metaUpdatedAt: '0001-01-01T00:00:00Z',
   currentRevisionId: id(11),
   currentRevision: {
     id: id(11),
@@ -43,6 +52,8 @@ const problemDetail = {
     typeConfig: {},
     timeLimitMs: 1000,
     memoryLimitKb: 262144,
+    createdBy: editorUser.id,
+    createdAt: '2026-11-22T12:00:00Z',
     branches: [
       {
         branch: 'Default',
@@ -179,6 +190,7 @@ try {
 
     let data = { items: [], total: 0, page: 1, pageSize: 20 }
     if (path === '/auth/me') data = user
+    else if (path === `/users/${editorUser.id}/profile`) data = editorUser
     else if (path === '/auth/recaptcha-policy')
       data = {
         deploymentEnabled: false,
@@ -403,8 +415,34 @@ try {
   await assertNoLoadingText('ProblemDetail loading')
   await page.screenshot({ path: `${screenshotDir}/transition-light-desktop.png` })
 
+  const subSidebarGate = deferred()
+  const contestSidebarGate = deferred()
+  const profileGate = deferred()
+  gates.set('GET /submissions', subSidebarGate)
+  gates.set('GET /contests', contestSidebarGate)
+  gates.set(`GET /users/${editorUser.id}/profile`, profileGate)
   detailGate.resolve()
   await page.getByText('Statement content.', { exact: true }).waitFor()
+  // Page brightness must recover immediately after route settles without waiting for secondary sidebar/profile GETs.
+  assert.equal(
+    await page.locator('.page-transition-scrim.is-active').count(),
+    0,
+    'dim scrim must clear as soon as target page renders, even while secondary GETs are pending',
+  )
+  gates.delete('GET /submissions')
+  gates.delete('GET /contests')
+  gates.delete(`GET /users/${editorUser.id}/profile`)
+  subSidebarGate.resolve()
+  contestSidebarGate.resolve()
+  profileGate.resolve()
+
+  await page.getByText('最后修改', { exact: true }).waitFor()
+  await page.getByText('Revision Editor', { exact: true }).waitFor()
+  const sideInfoText = await page.locator('.side-info-list').first().innerText()
+  assert(!sideInfoText.includes('元数据'), 'last-modified label must omit 元数据')
+  assert(!/\bnull\b/i.test(sideInfoText), 'last-modified must never render null')
+  assert(!sideInfoText.includes('0001'), 'last-modified must never render Go zero year 0001')
+
   await page.waitForFunction(
     () =>
       !document.querySelector('.page-transition-bar.is-visible') &&

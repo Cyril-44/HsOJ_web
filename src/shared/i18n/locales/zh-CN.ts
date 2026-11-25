@@ -1648,7 +1648,7 @@ export default {
     failedUnknown: '未知错误',
     toBranch: '翻译为{language}',
     queuedAt: '翻译排队中（第 {n} 位）…',
-    metaUpdatedBy: '元数据最后修改',
+    metaUpdatedBy: '最后修改',
   },
   ide: {
     hideStatement: '收起题面',

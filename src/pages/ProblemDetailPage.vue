@@ -11,6 +11,10 @@ import {
   difficultyBadge,
   isUnratedDifficulty,
 } from '../features/problem/problem-meta'
+import {
+  isValidTimestamp,
+  resolveProblemLastModified,
+} from '../features/problem/last-modified'
 import { useAuthStore } from '../features/auth/stores/auth'
 import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
 import {
@@ -341,12 +345,14 @@ async function loadSidebarData() {
   await Promise.allSettled(requests)
 }
 
+const lastModified = computed(() => resolveProblemLastModified(problem.value))
+
 function formatContestTime(iso: string): string {
   return new Date(iso).toLocaleDateString()
 }
 
 function formatDateTime(value: string | null) {
-  return value
+  return isValidTimestamp(value)
     ? new Intl.DateTimeFormat(locale.value, {
         dateStyle: 'medium',
         timeStyle: 'short',
@@ -626,16 +632,16 @@ onBeforeUnmount(resetCopiedMarkdown)
                 <dt>{{ $t('problem.updatedAt') }}</dt>
                 <dd>{{ formatDateTime(problem.updatedAt) }}</dd>
               </div>
-              <div v-if="problem.metaUpdatedBy">
+              <div v-if="lastModified">
                 <dt>{{ $t('translation.metaUpdatedBy') }}</dt>
                 <dd>
                   <UserIdentity
                     class="meta-actor"
-                    :user-id="problem.metaUpdatedBy"
+                    :user-id="lastModified.userId"
                     compact
                   />
-                  <span class="muted side-info-note">
-                    {{ formatDateTime(problem.metaUpdatedAt ?? null) }}
+                  <span v-if="lastModified.at" class="muted side-info-note">
+                    {{ formatDateTime(lastModified.at) }}
                   </span>
                 </dd>
               </div>

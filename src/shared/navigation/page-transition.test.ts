@@ -28,63 +28,62 @@ describe('pageTransition', () => {
     expect(shouldTrackPageRequest('GET', '/personal/files/1/raw')).toBe(false)
   })
 
-  it('stays dimmed and visible across route resolve + initial GETs, then finishes smoothly', () => {
+  it('immediately clears dim on markRouteSettled without waiting for post-mount secondary GETs', () => {
     pageTransition.beginNavigation()
     expect(pageTransition.mode.value).toBe('navigation')
     expect(pageTransition.visible.value).toBe(true)
     expect(pageTransition.dimmed.value).toBe(true)
 
     pageTransition.markRouteSettled(false)
-    const done1 = pageTransition.trackPageRequest('GET', '/problems')
-    const done2 = pageTransition.trackPageRequest('GET', '/teams/1')
-
-    vi.advanceTimersByTime(100)
-    expect(pageTransition.visible.value).toBe(true)
-    expect(pageTransition.dimmed.value).toBe(true)
-
-    done1()
-    vi.advanceTimersByTime(100)
-    expect(pageTransition.visible.value).toBe(true)
-    expect(pageTransition.finishing.value).toBe(false)
-
-    done2()
-    vi.advanceTimersByTime(20)
-    expect(pageTransition.finishing.value).toBe(true)
     expect(pageTransition.dimmed.value).toBe(false)
+    expect(pageTransition.finishing.value).toBe(true)
 
-    vi.advanceTimersByTime(280)
+    // Fast post-mount secondary requests (< 120ms) finish silently without re-dimming.
+    const fastSidebar = pageTransition.trackPageRequest('GET', '/submissions')
+    const fastProfile = pageTransition.trackPageRequest('GET', '/users/1/profile')
+    vi.advanceTimersByTime(60)
+    expect(pageTransition.dimmed.value).toBe(false)
+    fastSidebar()
+    fastProfile()
+
+    vi.advanceTimersByTime(220)
     expect(pageTransition.mode.value).toBe('idle')
     expect(pageTransition.visible.value).toBe(false)
   })
 
-  it('keeps navigation loading active indefinitely while routePending (beforeResolve API waiting)', () => {
+  it('keeps navigation loading active indefinitely while routePending without leaking into activity bar', () => {
     pageTransition.beginNavigation()
-    pageTransition.trackPageRequest('GET', '/submissions/slow')
+    const prefetchDone = pageTransition.trackPageRequest('GET', '/submissions/slow')
     vi.advanceTimersByTime(60_000)
     expect(pageTransition.mode.value).toBe('navigation')
     expect(pageTransition.dimmed.value).toBe(true)
     expect(pageTransition.finishing.value).toBe(false)
 
-    pageTransition.markRouteSettled(true)
+    pageTransition.markRouteSettled(false)
+    prefetchDone()
+    expect(pageTransition.dimmed.value).toBe(false)
     expect(pageTransition.finishing.value).toBe(true)
+
     vi.advanceTimersByTime(280)
     expect(pageTransition.mode.value).toBe('idle')
   })
 
-  it('seamlessly absorbs chained child-route requests within debounce window', () => {
+  it('shows only non-dimming top activity bar when post-settle secondary GETs stay slow', () => {
     pageTransition.beginNavigation()
     pageTransition.markRouteSettled(false)
-    const parentDone = pageTransition.trackPageRequest('GET', '/teams/1')
-    vi.advanceTimersByTime(80)
-    parentDone()
-    vi.advanceTimersByTime(10)
-    const childDone = pageTransition.trackPageRequest('GET', '/problems')
-    vi.advanceTimersByTime(100)
-    expect(pageTransition.dimmed.value).toBe(true)
+    expect(pageTransition.dimmed.value).toBe(false)
+
+    const slowSidebar = pageTransition.trackPageRequest('GET', '/contests')
+    vi.advanceTimersByTime(150)
+    expect(pageTransition.mode.value).toBe('activity')
+    expect(pageTransition.visible.value).toBe(true)
+    expect(pageTransition.dimmed.value).toBe(false)
     expect(pageTransition.finishing.value).toBe(false)
 
-    childDone()
-    vi.advanceTimersByTime(320)
+    slowSidebar()
+    expect(pageTransition.finishing.value).toBe(true)
+    expect(pageTransition.dimmed.value).toBe(false)
+    vi.advanceTimersByTime(280)
     expect(pageTransition.mode.value).toBe('idle')
   })
 
@@ -104,33 +103,24 @@ describe('pageTransition', () => {
     expect(pageTransition.mode.value).toBe('idle')
   })
 
-  it('supersedes stale navigation cleanly when a newer navigation starts', () => {
+  it('handles aborted navigation and superseded navigation cleanly', () => {
     pageTransition.beginNavigation()
-    pageTransition.markRouteSettled(false)
-    const staleDone = pageTransition.trackPageRequest('GET', '/problems/a')
+    pageTransition.markRouteSettled(true)
+    expect(pageTransition.dimmed.value).toBe(false)
+    expect(pageTransition.finishing.value).toBe(true)
+    vi.advanceTimersByTime(280)
+    expect(pageTransition.mode.value).toBe('idle')
 
     pageTransition.beginNavigation()
     pageTransition.markRouteSettled(false)
-    const freshDone = pageTransition.trackPageRequest('GET', '/problems/b')
-    vi.advanceTimersByTime(80)
-
-    staleDone()
-    vi.advanceTimersByTime(50)
+    pageTransition.beginNavigation()
     expect(pageTransition.dimmed.value).toBe(true)
     expect(pageTransition.finishing.value).toBe(false)
 
-    freshDone()
-    vi.advanceTimersByTime(350)
-    expect(pageTransition.mode.value).toBe('idle')
-  })
-
-  it('falls back to idle after safety timeout if a request hangs forever', () => {
-    pageTransition.beginNavigation()
-    pageTransition.markRouteSettled(false)
-    pageTransition.trackPageRequest('GET', '/hung')
-    vi.advanceTimersByTime(15_000)
+    pageTransition.failNavigation()
+    expect(pageTransition.dimmed.value).toBe(false)
     expect(pageTransition.finishing.value).toBe(true)
-    vi.advanceTimersByTime(350)
+    vi.advanceTimersByTime(280)
     expect(pageTransition.mode.value).toBe('idle')
   })
 })

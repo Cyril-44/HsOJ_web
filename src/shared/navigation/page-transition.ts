@@ -10,36 +10,22 @@ export function setPageTransitionApiBaseUrl(baseUrl: string) {
 
 export type TransitionMode = 'idle' | 'navigation' | 'activity'
 
-const NAV_SETTLE_CAPTURE_MS = 24
-const NAV_CHAIN_DEBOUNCE_MS = 16
 const ACTIVITY_SHOW_DELAY_MS = 120
 const FINISH_DURATION_MS = 260
-const SAFETY_TIMEOUT_MS = 15_000
 
 const mode = ref<TransitionMode>('idle')
+const routePending = ref(false)
 const finishing = ref(false)
 
 let navId = 0
-let routePending = false
-let settleWindowOpen = false
-const navRequests = new Set<symbol>()
 const activityRequests = new Set<symbol>()
 
-let settleTimer: ReturnType<typeof setTimeout> | undefined
-let chainTimer: ReturnType<typeof setTimeout> | undefined
 let finishTimer: ReturnType<typeof setTimeout> | undefined
-let safetyTimer: ReturnType<typeof setTimeout> | undefined
 let activityDelayTimer: ReturnType<typeof setTimeout> | undefined
 
 function clearTimer(timer: ReturnType<typeof setTimeout> | undefined) {
   if (timer !== undefined) clearTimeout(timer)
   return undefined
-}
-
-function clearNavTimers() {
-  settleTimer = clearTimer(settleTimer)
-  chainTimer = clearTimer(chainTimer)
-  safetyTimer = clearTimer(safetyTimer)
 }
 
 function resolveApiPath(rawUrl: string): string | null {
@@ -85,7 +71,6 @@ export function shouldTrackPageRequest(
 function finishTransition(expectedNavId?: number) {
   if (expectedNavId !== undefined && expectedNavId !== navId) return
   if (mode.value === 'idle') return
-  clearNavTimers()
   activityDelayTimer = clearTimer(activityDelayTimer)
   finishing.value = true
   finishTimer = clearTimer(finishTimer)
@@ -103,75 +88,36 @@ function finishTransition(expectedNavId?: number) {
   }, FINISH_DURATION_MS)
 }
 
-function scheduleNavComplete(expectedNavId: number) {
-  chainTimer = clearTimer(chainTimer)
-  chainTimer = setTimeout(() => {
-    chainTimer = undefined
-    if (expectedNavId !== navId) return
-    if (routePending || settleWindowOpen || navRequests.size > 0) return
-    finishTransition(expectedNavId)
-  }, NAV_CHAIN_DEBOUNCE_MS)
-}
-
 export const pageTransition = {
   mode: computed(() => mode.value),
   finishing: computed(() => finishing.value),
   visible: computed(() => mode.value !== 'idle'),
-  dimmed: computed(() => mode.value === 'navigation' && !finishing.value),
+  dimmed: computed(
+    () => mode.value === 'navigation' && routePending.value && !finishing.value,
+  ),
 
   beginNavigation(): number {
     navId += 1
     const current = navId
-    clearNavTimers()
     finishTimer = clearTimer(finishTimer)
     activityDelayTimer = clearTimer(activityDelayTimer)
-    navRequests.clear()
-    routePending = true
-    settleWindowOpen = false
+    routePending.value = true
     finishing.value = false
     mode.value = 'navigation'
-
-    // Do not force-close while `routePending` is true (router.beforeResolve is
-    // actively waiting for target-route APIs); safety fallback starts after
-    // `markRouteSettled(false)` once the view has switched.
     return current
   },
 
   markRouteSettled(abortedOrDuplicated = false) {
+    void abortedOrDuplicated
     if (mode.value !== 'navigation') return
     const current = navId
-    routePending = false
-    if (abortedOrDuplicated) {
-      settleWindowOpen = false
-      navRequests.clear()
-      finishTransition(current)
-      return
-    }
-    safetyTimer = clearTimer(safetyTimer)
-    safetyTimer = setTimeout(() => {
-      safetyTimer = undefined
-      if (current === navId && mode.value === 'navigation') {
-        routePending = false
-        settleWindowOpen = false
-        navRequests.clear()
-        finishTransition(current)
-      }
-    }, SAFETY_TIMEOUT_MS)
-    settleWindowOpen = true
-    settleTimer = clearTimer(settleTimer)
-    settleTimer = setTimeout(() => {
-      settleTimer = undefined
-      if (current !== navId) return
-      settleWindowOpen = false
-      if (navRequests.size === 0) scheduleNavComplete(current)
-    }, NAV_SETTLE_CAPTURE_MS)
+    routePending.value = false
+    finishTransition(current)
   },
 
   failNavigation() {
     if (mode.value !== 'navigation') return
-    routePending = false
-    settleWindowOpen = false
-    navRequests.clear()
+    routePending.value = false
     finishTransition(navId)
   },
 
@@ -180,31 +126,15 @@ export const pageTransition = {
     url: string | undefined,
   ): () => void {
     if (!shouldTrackPageRequest(method, url)) return () => undefined
-    const token = Symbol('page-request')
 
-    if (
-      mode.value === 'navigation' &&
-      !finishing.value &&
-      (routePending ||
-        settleWindowOpen ||
-        navRequests.size > 0 ||
-        chainTimer !== undefined)
-    ) {
-      const ownerNavId = navId
-      chainTimer = clearTimer(chainTimer)
-      navRequests.add(token)
-      let released = false
-      return () => {
-        if (released) return
-        released = true
-        if (ownerNavId !== navId) return
-        navRequests.delete(token)
-        if (!routePending && !settleWindowOpen && navRequests.size === 0) {
-          scheduleNavComplete(ownerNavId)
-        }
-      }
+    // Route-blocking prefetch GETs stay covered by the navigation scrim while
+    // `routePending` is true and must not leak into `activityRequests` once
+    // the route commits.
+    if (mode.value === 'navigation' && routePending.value && !finishing.value) {
+      return () => undefined
     }
 
+    const token = Symbol('page-request')
     activityRequests.add(token)
     if (mode.value === 'idle' || finishing.value) {
       if (activityDelayTimer === undefined) {
@@ -244,13 +174,10 @@ export const pageTransition = {
 
   resetForTests() {
     navId += 1
-    clearNavTimers()
     finishTimer = clearTimer(finishTimer)
     activityDelayTimer = clearTimer(activityDelayTimer)
-    navRequests.clear()
     activityRequests.clear()
-    routePending = false
-    settleWindowOpen = false
+    routePending.value = false
     finishing.value = false
     mode.value = 'idle'
   },

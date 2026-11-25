@@ -40,7 +40,7 @@ const finishing = computed(() => pageTransition.finishing.value)
   pointer-events: none;
   opacity: 0;
   background: rgba(15, 23, 42, 0.08);
-  transition: opacity 180ms ease;
+  transition: opacity 100ms ease-out;
 }
 :root[data-theme='dark'] .page-transition-scrim {
   background: rgba(6, 9, 16, 0.52);
@@ -60,6 +60,7 @@ const finishing = computed(() => pageTransition.finishing.value)
 }
 .page-transition-scrim.is-active {
   opacity: 1;
+  transition: opacity 140ms ease;
 }
 
 .page-transition-bar {
