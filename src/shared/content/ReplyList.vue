@@ -684,9 +684,9 @@ defineExpose({ reload: () => load(1) })
           <UserIdentity
             class="reply-author"
             :user-id="reply.authorId"
-            :display-name="reply.authorDisplayName"
-            :role="reply.authorRole"
-            :tags="reply.authorTags"
+            :display-name="reply.authorDisplayName ?? reply.authorId.slice(0, 8)"
+            :role="reply.authorRole ?? 'user'"
+            :tags="reply.authorTags ?? []"
             compact
           />
           <span class="muted reply-time">{{

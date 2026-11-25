@@ -154,9 +154,9 @@ watch(
             <UserIdentity
               tag="strong"
               :user-id="profile?.userId ?? userId"
-              :display-name="profile?.displayName"
-              :role="profile?.role"
-              :tags="profile?.tags"
+              :display-name="profile?.displayName ?? userId.slice(0, 8)"
+              :role="profile?.role ?? 'user'"
+              :tags="profile?.tags ?? []"
               :link="false"
               compact
             />

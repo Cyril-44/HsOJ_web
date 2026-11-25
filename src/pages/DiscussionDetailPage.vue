@@ -365,9 +365,9 @@ function formatTime(iso: string): string {
         <p class="muted discussion-op-meta">
           <UserIdentity
             :user-id="discussion.authorId"
-            :display-name="discussion.authorDisplayName"
-            :role="discussion.authorRole"
-            :tags="discussion.authorTags"
+            :display-name="discussion.authorDisplayName ?? ''"
+            :role="discussion.authorRole ?? 'user'"
+            :tags="discussion.authorTags ?? []"
             :fallback-label="$t('discussion.op')"
             compact
           />

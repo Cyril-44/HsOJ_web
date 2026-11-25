@@ -59,8 +59,8 @@ onMounted(load)
             tag="h1"
             :user-id="profile.userId"
             :display-name="profile.displayName"
-            :role="profile.role"
-            :tags="profile.tags"
+            :role="profile.role ?? 'user'"
+            :tags="profile.tags ?? []"
             :link="false"
           />
         </div>

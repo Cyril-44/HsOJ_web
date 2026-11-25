@@ -208,9 +208,9 @@ onMounted(load)
               <span class="blog-row-author">
                 <UserIdentity
                   :user-id="item.authorId"
-                  :display-name="item.authorDisplayName"
-                  :role="item.authorRole"
-                  :tags="item.authorTags"
+                  :display-name="item.authorDisplayName ?? item.authorId.slice(0, 8)"
+                  :role="item.authorRole ?? 'user'"
+                  :tags="item.authorTags ?? []"
                   :link="false"
                   compact
                 />

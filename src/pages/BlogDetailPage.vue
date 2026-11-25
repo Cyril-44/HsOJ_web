@@ -396,9 +396,9 @@ async function submitVote(target: 'like' | 'dislike') {
         <p class="muted blog-post-meta">
           <UserIdentity
             :user-id="post.authorId"
-            :display-name="post.authorDisplayName"
-            :role="post.authorRole"
-            :tags="post.authorTags"
+            :display-name="post.authorDisplayName ?? ''"
+            :role="post.authorRole ?? 'user'"
+            :tags="post.authorTags ?? []"
             :fallback-label="$t('blog.author')"
             compact
           />

@@ -345,8 +345,8 @@ async function logout() {
             class="user-name"
             :user-id="auth.user?.id"
             :display-name="auth.user?.displayName"
-            :role="auth.user?.role"
-            :tags="auth.user?.tags"
+            :role="auth.user?.role ?? 'user'"
+            :tags="auth.user?.tags ?? []"
             :link="false"
             compact
           />

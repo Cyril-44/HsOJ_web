@@ -139,7 +139,7 @@ try {
   await page.goto(`${base}/submissions?page=3&keep=preserved#results`)
   await submissionRow(3).waitFor()
   assert.equal(await submissionRow(3).locator('.problem-link').getAttribute('href'), '/problems/P001')
-  assert.equal(await submissionRow(3).locator('.record-user').getAttribute('href'), `/users/${user.id}/profile`)
+  assert.equal(await submissionRow(3).locator('.record-user a').getAttribute('href'), `/users/${user.id}/profile`)
   assert.equal(await submissionRow(3).locator('.result-cell').getAttribute('href'), '/submissions/p3-submission')
   assert.equal(requestsFor('/submissions', 3).length, 1, 'deep link page loads once')
   assert.deepEqual(new URL(page.url()).searchParams.get('keep'), 'preserved')

@@ -123,8 +123,8 @@ onMounted(load)
                 class="user-display-name"
                 :user-id="user.id"
                 :display-name="user.displayName"
-                :role="user.role"
-                :tags="user.tags"
+                :role="user.role ?? 'user'"
+                :tags="user.tags ?? []"
                 :link="false"
                 compact
               />
