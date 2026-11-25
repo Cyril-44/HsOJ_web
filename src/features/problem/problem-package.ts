@@ -104,11 +104,17 @@ function pairFiles(files: PackageFile[]) {
   return { cases, answers, leftovers }
 }
 
-async function parseJson(loader: MetadataLoader, name: string) {
-  const raw = await loader(name)
+type LojProblemJson = {
+  subtasks?: Array<{ score?: number; cases?: string[] }>
+  time?: number
+  memory?: number
+}
+
+function parseLojJson(raw: string | null): LojProblemJson | null {
   if (raw === null) return null
   try {
-    return JSON.parse(raw) as unknown
+    const parsed = JSON.parse(raw) as unknown
+    return parsed && typeof parsed === 'object' ? (parsed as LojProblemJson) : null
   } catch {
     return null
   }
@@ -171,12 +177,17 @@ export async function buildImportPlan(
 
   // ── LOJ：problem.json（subtasks[].score + cases[]） ──
   if (await has('problem.json')) {
-    const meta = (await parseJson(loader, 'problem.json')) as {
-      subtasks?: Array<{ score?: number; cases?: string[] }>
-      time?: number
-      memory?: number
-    } | null
+    const selectedProblemJson = findMatchingSelectedPath(selected, [
+      'problem.json',
+    ])
+    const jsonText = selectedProblemJson
+      ? await loadText(loader, selectedProblemJson)
+      : await loadText(loader, 'problem.json')
+    const meta = parseLojJson(jsonText)
     if (meta) {
+      const configDir = selectedProblemJson
+        ? splitTestdataPath(selectedProblemJson).dir
+        : ''
       const byDirRole = new Map<string, PackageFile>()
       const byBaseRole = new Map<string, PackageFile[]>()
       for (const file of selected) {
@@ -189,56 +200,86 @@ export async function buildImportPlan(
         list.push(file)
         byBaseRole.set(baseKey, list)
       }
-      const pick = (ref: string, part: 'in' | 'out' | 'ans') => {
-        const info = splitTestdataPath(ref)
+      const pick = (
+        ref: string,
+        part: 'in' | 'out' | 'ans',
+        groupLabel: string,
+      ) => {
+        const cleanRef = ref
+          .replace(/\\/g, '/')
+          .replace(/^\/+/, '')
+          .replace(/^\.\//, '')
+        const info = splitTestdataPath(cleanRef)
         if (info.dir) {
-          const exact = byDirRole.get(`${info.dir}\0${info.stem}:${part}`)
-          if (exact) return exact
+          const direct = byDirRole.get(`${info.dir}\0${info.stem}:${part}`)
+          if (direct) return direct
+          if (configDir) {
+            const underConfig = byDirRole.get(
+              `${configDir}/${info.dir}\0${info.stem}:${part}`,
+            )
+            if (underConfig) return underConfig
+          }
+          warnings.push(`${groupLabel} 引用的测试点「${ref}」未在所选文件中找到`)
+          return null
+        }
+        if (configDir) {
+          const underConfig = byDirRole.get(`${configDir}\0${info.stem}:${part}`)
+          if (underConfig) return underConfig
         }
         const candidates = byBaseRole.get(`${info.stem}:${part}`) ?? []
-        return candidates.length === 1 ? candidates[0] : candidates[0]
-      }
-      const answer = (ref: string, inputDir?: string) => {
-        const stem = baseName(ref)
-        if (inputDir !== undefined) {
-          return (
-            byDirRole.get(`${inputDir}\0${stem}:out`) ??
-            byDirRole.get(`${inputDir}\0${stem}:ans`) ??
-            null
+        if (candidates.length === 1) return candidates[0]!
+        if (candidates.length > 1) {
+          warnings.push(
+            `${groupLabel} 引用的测试点「${ref}」在多个目录中存在同名文件，已跳过以避免跨目录错配`,
           )
+          return null
         }
-        return pick(ref, 'out') ?? pick(ref, 'ans') ?? null
+        warnings.push(`${groupLabel} 引用的测试点「${ref}」未在所选文件中找到`)
+        return null
+      }
+      const answer = (inputFile: PackageFile) => {
+        const info = splitTestdataPath(inputFile.name)
+        return (
+          byDirRole.get(`${info.dir}\0${info.stem}:out`) ??
+          byDirRole.get(`${info.dir}\0${info.stem}:ans`) ??
+          null
+        )
       }
       const groups: ImportedGroup[] = []
       const claimedIds = new Set<string>()
       for (const [index, subtask] of (meta.subtasks ?? []).entries()) {
+        const groupLabel = `Subtask ${index + 1}`
         const cases: ImportedCase[] = []
         for (const ref of subtask.cases ?? []) {
-          const input = pick(ref, 'in')
+          const input = pick(ref, 'in', groupLabel)
           if (!input) continue
           claimedIds.add(input.id)
-          const inputDir = splitTestdataPath(input.name).dir
+          const ans = answer(input)
+          if (ans) claimedIds.add(ans.id)
           cases.push({
             inputId: input.id,
-            answerId: answer(ref, inputDir)?.id ?? null,
+            answerId: ans?.id ?? null,
           })
         }
-        if (cases.length > 0)
+        if (cases.length > 0) {
           groups.push({
             name:
-              subtask.cases && subtask.cases.length > 0
-                ? `Subtask ${index + 1}`
-                : '',
+              subtask.cases && subtask.cases.length > 0 ? groupLabel : '',
             score: subtask.score ?? null,
             cases,
           })
+        } else if ((subtask.cases?.length ?? 0) > 0) {
+          warnings.push(`${groupLabel} 未匹配到任何测试点，已跳过`)
+        }
       }
-      // 未被 problem.json 覆盖的配对收进兜底分组。
-      const rest = pairFiles(
-        selected.filter((f) => role(f.name) === 'in' && !claimedIds.has(f.id)),
-      )
-      if (rest.cases.length > 0)
+      // 未被 problem.json 覆盖的配对收进兜底分组（保留关联 .out/.ans 答案）。
+      const rest = pairFiles(selected.filter((f) => !claimedIds.has(f.id)))
+      if (rest.cases.length > 0) {
         groups.push({ name: '', score: null, cases: rest.cases })
+        warnings.push(
+          `有 ${rest.cases.length} 个未在 problem.json 中分组的测试点，已收入兜底分组（未设分）`,
+        )
+      }
       return {
         format: 'loj',
         groups,

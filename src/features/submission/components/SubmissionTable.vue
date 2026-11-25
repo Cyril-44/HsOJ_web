@@ -5,6 +5,7 @@ import UserIdentity from '../../../shared/components/UserIdentity.vue'
 import AvatarImage from '../../file/AvatarImage.vue'
 import { useUserNames } from '../../../shared/user-names/useUserNames'
 import { formatScore } from '../../../shared/format/score'
+import { formatCodeLengthKb } from '../../../shared/format/code-length'
 import { languageDisplayName } from '../../problem/problem-languages'
 
 const props = defineProps<{
@@ -146,11 +147,17 @@ function detail(item: SubmissionView) {
               }}
             </RouterLink>
           </div>
-          <RouterLink
-            :to="detail(item)"
-            class="record-cell record-language"
-            :title="language(item.language)"
-          ><span class="metric-caption">{{ $t('submission.languageFilter') }}</span> {{ language(item.language) }}</RouterLink>
+          <div class="record-metric-line">
+            <RouterLink
+              :to="detail(item)"
+              class="record-cell record-code-length"
+            ><span class="metric-caption">{{ $t('submission.codeLength') }}</span> {{ formatCodeLengthKb(item.codeBytes) }}</RouterLink>
+            <RouterLink
+              :to="detail(item)"
+              class="record-cell record-language"
+              :title="language(item.language)"
+            ><span class="metric-caption">{{ $t('submission.languageFilter') }}</span> {{ language(item.language) }}</RouterLink>
+          </div>
         </div>
       </article>
       <slot />
@@ -350,6 +357,7 @@ function detail(item: SubmissionView) {
 .record-time,
 .record-longest-time,
 .record-memory,
+.record-code-length,
 .record-language {
   display: inline-flex;
   align-items: baseline;

@@ -1948,6 +1948,7 @@ export default {
     userSearchPlaceholder: 'Name fragment or user UUID',
     statusFilter: 'Verdict',
     languageFilter: 'Language',
+    codeLength: 'Code length',
     dateFrom: 'From',
     dateThrough: 'Through',
     retryLanguages: 'Retry language list',

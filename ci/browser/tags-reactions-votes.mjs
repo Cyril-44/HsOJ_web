@@ -220,6 +220,7 @@ try {
             problemSlug: 'p1000',
             problemTitle: 'A + B Problem',
             language: 'cpp/17',
+            codeBytes: 1280,
             createdAt: '2026-11-20T03:00:00Z',
             updatedAt: '2026-11-20T03:00:02Z',
             currentRevisionId: id(92),
@@ -248,6 +249,7 @@ try {
             problemSlug: 'p1000',
             problemTitle: 'A + B Problem',
             language: 'cpp/17',
+            codeBytes: 512,
             createdAt: '2026-11-20T02:00:00Z',
             updatedAt: '2026-11-20T02:00:02Z',
             currentRevisionId: id(94),
@@ -374,9 +376,11 @@ try {
   await page.locator('.user-list .user-custom-tag', { hasText: '出题人' }).first().waitFor()
   assert.equal(await page.locator('.user-role-badge').count(), 0, 'role pill badges must be removed on non-ACL pages')
 
-  // 1b. Submissions table preserves avatars AND shows colored usernames + custom tags
+  // 1b. Submissions table preserves avatars AND shows colored usernames + custom tags + code length in KB
   await page.goto(`${base}/submissions`)
   await page.locator('.submission-row .record-avatar').first().waitFor()
+  await page.locator('.submission-row .record-code-length', { hasText: '1.25 KB' }).waitFor()
+  await page.locator('.submission-row .record-code-length', { hasText: '0.50 KB' }).waitFor()
   await page.locator('.submission-row .user-identity-name.role-admin', { hasText: 'SiteAdmin' }).waitFor()
   await page.locator('.submission-row .user-identity-name.role-moderator', { hasText: 'ProblemSetter' }).waitFor()
   await page.locator('.submission-row .user-custom-tag', { hasText: '出题人' }).waitFor()

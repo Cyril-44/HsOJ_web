@@ -294,4 +294,93 @@ describe('problem package import', () => {
     expect(plan.memoryLimitKb).toBe(524288)
     expect(plan.groups[0].cases).toEqual([{ inputId: 'h1', answerId: 'h2' }])
   })
+
+  it('LOJ problem.json：路径缺失不跨目录偷换，重名未指定路径拒绝错配，未分组用例保留答案文件', async () => {
+    const meta = {
+      subtasks: [
+        { score: 50, cases: ['missing/1.in'] },
+        { score: 50, cases: ['dup.in'] },
+      ],
+    }
+    const plan = await buildImportPlan(
+      [
+        file('a1', 'other/1.in'),
+        file('a2', 'other/1.out'),
+        file('d1', 'dir1/dup.in'),
+        file('d1o', 'dir1/dup.out'),
+        file('d2', 'dir2/dup.in'),
+        file('d2o', 'dir2/dup.ans'),
+        file('u1', 'extra/5.in'),
+        file('u2', 'extra/5.out'),
+      ],
+      async (name) => (name === 'problem.json' ? JSON.stringify(meta) : null),
+    )
+    expect(plan.format).toBe('loj')
+    // Neither scored subtask matched, so all 4 pairs fall into the unscored fallback group WITH their answers intact.
+    expect(plan.groups).toHaveLength(1)
+    expect(plan.groups[0].name).toBe('')
+    expect(plan.groups[0].score).toBeNull()
+    expect(plan.groups[0].cases).toEqual([
+      { inputId: 'd1', answerId: 'd1o' },
+      { inputId: 'd2', answerId: 'd2o' },
+      { inputId: 'u1', answerId: 'u2' },
+      { inputId: 'a1', answerId: 'a2' },
+    ])
+    expect(plan.warnings.some((w) => w.includes('missing/1.in'))).toBe(true)
+    expect(plan.warnings.some((w) => w.includes('dup.in') && w.includes('多个目录'))).toBe(true)
+    expect(plan.warnings.some((w) => w.includes('未在 problem.json 中分组'))).toBe(true)
+  })
+
+  it('洛谷 config.yml：部分设置 subtaskId 时，未设置 ID 的测试点按分值/时空保真拆组（不均分不丢限制）', async () => {
+    const yaml = [
+      'timeLimit: 1500',
+      'memoryLimit: 131072',
+      '1.in:',
+      '  subtaskId: 1',
+      '  score: 60',
+      '2.in:',
+      '  score: 10',
+      '  timeLimit: 500',
+      '  memoryLimit: 65536',
+      '3.in:',
+      '  score: 30',
+      '  timeLimit: 2000',
+      '  memoryLimit: 262144',
+    ].join('\n')
+    const plan = await buildImportPlan(
+      [
+        file('i1', '1.in'),
+        file('o1', '1.out'),
+        file('i2', '2.in'),
+        file('o2', '2.out'),
+        file('i3', '3.in'),
+        file('o3', '3.out'),
+      ],
+      async (name) => (name === 'config.yml' ? yaml : null),
+    )
+    expect(plan.format).toBe('luogu')
+    expect(plan.timeLimitMs).toBe(1500)
+    expect(plan.memoryLimitKb).toBe(131072)
+    expect(plan.groups).toHaveLength(3)
+    expect(plan.groups[0]).toMatchObject({
+      name: 'Subtask 1',
+      score: 60,
+      scoringType: 'group_min',
+    })
+    expect(plan.groups[1]).toMatchObject({
+      name: 'Subtask 2',
+      score: 10,
+      scoringType: 'sum',
+      timeLimitMs: 500,
+      memoryLimitKb: 65536,
+    })
+    expect(plan.groups[2]).toMatchObject({
+      name: 'Subtask 3',
+      score: 30,
+      scoringType: 'sum',
+      timeLimitMs: 2000,
+      memoryLimitKb: 262144,
+    })
+    expect(plan.warnings.some((w) => w.includes('保真拆分'))).toBe(true)
+  })
 })

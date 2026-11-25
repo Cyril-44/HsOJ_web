@@ -498,6 +498,66 @@ function parseSubtaskId(val: unknown): string | number | undefined {
   return undefined
 }
 
+function appendFidelitySumGroups(
+  items: ResolvedPerCaseConfig[],
+  nameForBucket: (idx: number, bucketCount: number) => string,
+  groups: ImportedGroup[],
+  warnings: string[],
+  unscoredWarningLabel: (idx: number, name: string) => string,
+): number {
+  const buckets: Array<{
+    scoreKey: string
+    timeLimitMs?: number
+    memoryLimitKb?: number
+    items: ResolvedPerCaseConfig[]
+  }> = []
+  const signatureOf = (item: ResolvedPerCaseConfig) =>
+    `${item.score ?? ''}|${item.timeLimitMs ?? ''}|${item.memoryLimitKb ?? ''}`
+  for (const item of items) {
+    const sig = signatureOf(item)
+    const prev = buckets[buckets.length - 1]
+    if (prev && prev.scoreKey === sig) {
+      prev.items.push(item)
+    } else {
+      buckets.push({
+        scoreKey: sig,
+        timeLimitMs: item.timeLimitMs,
+        memoryLimitKb: item.memoryLimitKb,
+        items: [item],
+      })
+    }
+  }
+  for (const [idx, bucket] of buckets.entries()) {
+    const name = nameForBucket(idx, buckets.length)
+    const definedScores = bucket.items
+      .map((i) => i.score)
+      .filter((s): s is number => s !== undefined)
+    const totalScore =
+      definedScores.length === bucket.items.length && definedScores.length > 0
+        ? definedScores.reduce((a, b) => a + b, 0)
+        : null
+    if (definedScores.length > 0 && definedScores.length < bucket.items.length) {
+      warnings.push(unscoredWarningLabel(idx, name))
+    }
+    groups.push({
+      name,
+      score: totalScore,
+      scoringType: 'sum',
+      ...(bucket.timeLimitMs !== undefined
+        ? { timeLimitMs: bucket.timeLimitMs }
+        : {}),
+      ...(bucket.memoryLimitKb !== undefined
+        ? { memoryLimitKb: bucket.memoryLimitKb }
+        : {}),
+      cases: bucket.items.map((item) => ({
+        inputId: item.input.id,
+        answerId: item.answer?.id ?? null,
+      })),
+    })
+  }
+  return buckets.length
+}
+
 function compareSubtaskIds(a: string | number, b: string | number): number {
   if (typeof a === 'number' && typeof b === 'number') return a - b
   return compareFileManagerNames(String(a), String(b))
@@ -745,6 +805,15 @@ export function buildLuoguConfigPlan(
   }
 
   // Classic Luogu per-case mapping: keys end in .in / .out / .ans
+  const globalTimeMs =
+    root.timeLimit !== undefined
+      ? parseTimeMs(root.timeLimit, 'ms')
+      : parseTimeMs(root.time, 's')
+  const globalMemoryKb =
+    root.memoryLimit !== undefined
+      ? parseMemoryKb(root.memoryLimit, 'kb')
+      : parseMemoryKb(root.memory, 'mb')
+
   const entryMap = new Map<string, ResolvedPerCaseConfig>()
   let hasPretest = false
   let foundCaseKeys = 0
@@ -897,77 +966,32 @@ export function buildLuoguConfigPlan(
     }
 
     if (withoutSubtask.length > 0) {
-      warnings.push(
-        `有 ${withoutSubtask.length} 个 config.yml 测试点未设置 subtaskId，已单独归入「${`Subtask ${groups.length + 1}`}」`,
+      const baseIndex = groups.length + 1
+      const splitCount = appendFidelitySumGroups(
+        withoutSubtask,
+        (idx) => `Subtask ${baseIndex + idx}`,
+        groups,
+        warnings,
+        (_idx, name) => `${name} 内仅有部分测试点配置了分值，已保留为空待确认`,
       )
-      const groupName = `Subtask ${groups.length + 1}`
-      const definedScores = withoutSubtask
-        .map((i) => i.score)
-        .filter((s): s is number => s !== undefined)
-      groups.push({
-        name: groupName,
-        score:
-          definedScores.length === withoutSubtask.length && definedScores.length > 0
-            ? definedScores.reduce((a, b) => a + b, 0)
-            : null,
-        scoringType: 'sum',
-        cases: withoutSubtask.map((item) => ({
-          inputId: item.input.id,
-          answerId: item.answer?.id ?? null,
-        })),
-      })
+      warnings.push(
+        splitCount > 1
+          ? `有 ${withoutSubtask.length} 个 config.yml 测试点未设置 subtaskId 且分值/限制不一致，已保真拆分为 ${splitCount} 个计分组（从 Subtask ${baseIndex} 起）`
+          : `有 ${withoutSubtask.length} 个 config.yml 测试点未设置 subtaskId，已单独归入「Subtask ${baseIndex}」`,
+      )
     }
   } else {
-    // No subtaskId: check if scores/limits allow a single sum group or require splitting by (score, time, memory)
-    const buckets: Array<{
-      scoreKey: string
-      timeLimitMs?: number
-      memoryLimitKb?: number
-      items: ResolvedPerCaseConfig[]
-    }> = []
-    const signatureOf = (item: ResolvedPerCaseConfig) =>
-      `${item.score ?? ''}|${item.timeLimitMs ?? ''}|${item.memoryLimitKb ?? ''}`
-    for (const item of withoutSubtask) {
-      const sig = signatureOf(item)
-      const prev = buckets[buckets.length - 1]
-      if (prev && prev.scoreKey === sig) {
-        prev.items.push(item)
-      } else {
-        buckets.push({
-          scoreKey: sig,
-          timeLimitMs: item.timeLimitMs,
-          memoryLimitKb: item.memoryLimitKb,
-          items: [item],
-        })
-      }
-    }
-    if (buckets.length > 1) {
+    const splitCount = appendFidelitySumGroups(
+      withoutSubtask,
+      (idx, total) => (total > 1 ? `Group ${idx + 1}` : 'Default'),
+      groups,
+      warnings,
+      (idx) => `第 ${idx + 1} 组内仅有部分测试点配置了分值，已保留为空待确认`,
+    )
+    if (splitCount > 1) {
       warnings.push(
-        `config.yml 未设置 subtaskId 且测试点分值/限制不一致，已按分组保真拆分为 ${buckets.length} 组`,
+        `config.yml 未设置 subtaskId 且测试点分值/限制不一致，已按分组保真拆分为 ${splitCount} 组`,
       )
-    }
-    for (const [idx, bucket] of buckets.entries()) {
-      const definedScores = bucket.items
-        .map((i) => i.score)
-        .filter((s): s is number => s !== undefined)
-      const totalScore =
-        definedScores.length === bucket.items.length && definedScores.length > 0
-          ? definedScores.reduce((a, b) => a + b, 0)
-          : null
-      if (definedScores.length > 0 && definedScores.length < bucket.items.length) {
-        warnings.push(`第 ${idx + 1} 组内仅有部分测试点配置了分值，已保留为空待确认`)
-      }
-      groups.push({
-        name: buckets.length > 1 ? `Group ${idx + 1}` : 'Default',
-        score: totalScore,
-        scoringType: 'sum',
-        ...(bucket.timeLimitMs !== undefined ? { timeLimitMs: bucket.timeLimitMs } : {}),
-        ...(bucket.memoryLimitKb !== undefined ? { memoryLimitKb: bucket.memoryLimitKb } : {}),
-        cases: bucket.items.map((item) => ({
-          inputId: item.input.id,
-          answerId: item.answer?.id ?? null,
-        })),
-      })
     }
   }
 
@@ -976,6 +1000,8 @@ export function buildLuoguConfigPlan(
   return {
     format: 'luogu',
     groups,
+    ...(globalTimeMs !== undefined ? { timeLimitMs: globalTimeMs } : {}),
+    ...(globalMemoryKb !== undefined ? { memoryLimitKb: globalMemoryKb } : {}),
     warnings,
     recognized: true,
   }

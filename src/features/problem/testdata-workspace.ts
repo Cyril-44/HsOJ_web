@@ -138,6 +138,8 @@ export function applyImportPlan(
 ): TestdataDocument {
   const hasExplicitStructure =
     plan.groups.length > 1 ||
+    plan.timeLimitMs !== undefined ||
+    plan.memoryLimitKb !== undefined ||
     plan.groups.some(
       (group) =>
         group.score !== null ||
@@ -153,8 +155,8 @@ export function applyImportPlan(
       scoringType:
         group.scoringType ?? (plan.groups.length > 1 ? 'group_min' : 'sum'),
       score: group.score === null ? undefined : group.score,
-      timeLimitMs: group.timeLimitMs,
-      memoryLimitKb: group.memoryLimitKb,
+      timeLimitMs: group.timeLimitMs ?? plan.timeLimitMs,
+      memoryLimitKb: group.memoryLimitKb ?? plan.memoryLimitKb,
       dependencyGroupNames: [...(group.dependencyGroupNames ?? [])],
       cases: group.cases.map((item) =>
         createDraftCase({

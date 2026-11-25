@@ -194,4 +194,39 @@ describe('testdata workspace', () => {
     ])
     expect(merged.groups[3]!.dependencyGroupNames).toEqual(['Subtask 1 (2)'])
   })
+
+  it('writes package top-level time/memory defaults into imported groups without per-group overrides', () => {
+    const blank = emptyWorkspace()
+    const imported = applyImportPlan(blank, {
+      format: 'hydro',
+      timeLimitMs: 1500,
+      memoryLimitKb: 524288,
+      warnings: [],
+      groups: [
+        {
+          name: 'Subtask 1',
+          score: 40,
+          scoringType: 'group_min',
+          cases: [{ inputId: 'f1', answerId: 'a1' }],
+        },
+        {
+          name: 'Subtask 2',
+          score: 60,
+          scoringType: 'group_min',
+          timeLimitMs: 3000,
+          cases: [{ inputId: 'f2', answerId: 'a2' }],
+        },
+      ],
+    })
+    expect(imported.groups[0]).toMatchObject({
+      name: 'Subtask 1',
+      timeLimitMs: 1500,
+      memoryLimitKb: 524288,
+    })
+    expect(imported.groups[1]).toMatchObject({
+      name: 'Subtask 2',
+      timeLimitMs: 3000,
+      memoryLimitKb: 524288,
+    })
+  })
 })

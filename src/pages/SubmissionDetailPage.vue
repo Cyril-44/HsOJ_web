@@ -2,6 +2,7 @@
 import { downloadFile } from '../features/file/api'
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { formatScore } from '../shared/format/score'
+import { formatCodeLengthKb } from '../shared/format/code-length'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -696,6 +697,10 @@ async function downloadCompileOutput() {
           <div>
             <dt>{{ $t('problemSubmit.language') }}</dt>
             <dd>{{ sourceMeta }}</dd>
+          </div>
+          <div>
+            <dt>{{ $t('submission.codeLength') }}</dt>
+            <dd>{{ formatCodeLengthKb(submission.codeBytes) }}</dd>
           </div>
           <div>
             <dt>{{ $t('submission.submittedAt') }}</dt>

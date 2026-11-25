@@ -1855,6 +1855,7 @@ export default {
     userSearchPlaceholder: '姓名片段或用户 UUID',
     statusFilter: '评测结果',
     languageFilter: '语言',
+    codeLength: '代码长度',
     dateFrom: '开始日期',
     dateThrough: '结束日期',
     retryLanguages: '重试加载语言',

@@ -154,6 +154,7 @@ export type Submission = {
   problemSlug: string
   problemTitle?: string
   language: string
+  codeBytes?: number
   currentRevisionId: string
   createdAt: string
   updatedAt: string
