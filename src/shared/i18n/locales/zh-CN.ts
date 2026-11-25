@@ -2221,6 +2221,11 @@ export default {
     defaultDeny: '拒绝（默认）',
     defaultMixed: '混合（默认）',
     mixed: '各不相同',
+    unchanged: '保持不变',
+    changed: '待修改',
+    resetUnchanged: '恢复保持不变',
+    legendDefault: '默认（无色）',
+    legendMixed: '混合 · 保持不变',
     targetCount: '已选择 {count} 个对象（最多 100 个）',
     grantsSaved: '题目权限已统一保存',
     permissionHint:

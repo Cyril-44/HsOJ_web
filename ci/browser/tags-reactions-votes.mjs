@@ -29,9 +29,9 @@ const author = {
   tags: ['出题人', 'ICPC'],
   isActive: true,
   createdAt: '2026-11-01T00:00:00Z',
-  allowPermissions: ['blog.create'],
-  denyPermissions: [],
-  defaultPermissions: ['problem.create'],
+  allowPermissions: [],
+  denyPermissions: ['problem.create'],
+  defaultPermissions: ['problem.create', 'contest.create', 'blog.create'],
 }
 const member = {
   id: id(3),
@@ -41,8 +41,8 @@ const member = {
   tags: ['ACM'],
   isActive: true,
   createdAt: '2026-11-02T00:00:00Z',
-  allowPermissions: [],
-  denyPermissions: ['blog.create'],
+  allowPermissions: ['blog.create'],
+  denyPermissions: [],
   defaultPermissions: ['problem.create'],
 }
 const users = [actor, author, member]
@@ -369,22 +369,62 @@ try {
   await page.getByRole('button', { name: '批量调整权限', exact: true }).click()
   const matrix = page.locator('.permission-dialog')
   await matrix.waitFor()
-  const blogCreateSlider = matrix
-    .locator('.permission-item-row')
-    .filter({ has: page.locator('.permission-item-name', { hasText: /^发布$/ }) })
-    .locator('.permission-tri-toggle')
+  const rowFor = (text) =>
+    matrix.locator('.permission-item-row').filter({
+      has: page.locator('.permission-item-name', { hasText: text }),
+    })
+
+  // Mixed defaults with NO manual overrides must remain uncolored default (pos-center)
+  const contestCreateSlider = rowFor(/^创建$/).nth(1).locator('.permission-tri-toggle')
+  assert.equal(await contestCreateSlider.getAttribute('data-state'), 'default')
+  assert.equal(await contestCreateSlider.getAttribute('data-unchanged'), 'true')
+  assert(
+    await contestCreateSlider.evaluate(
+      (el) =>
+        el.classList.contains('state-default') &&
+        el.classList.contains('pos-center'),
+    ),
+    'mixed defaults with no overrides stay uncolored centered default',
+  )
+
+  // Mixed overrides render blue center + unchanged badge, cycle back to mixed, and revert via button
+  const blogCreateRow = rowFor(/^发布$/)
+  const blogCreateSlider = blogCreateRow.locator('.permission-tri-toggle')
   assert.equal(
     await blogCreateSlider.getAttribute('data-state'),
     'mixed',
     'differing overrides render as blue centered mixed slider',
   )
+  assert.equal(await blogCreateSlider.getAttribute('data-unchanged'), 'true')
   assert(
     await blogCreateSlider.evaluate((el) => el.classList.contains('pos-center')),
   )
+  await blogCreateSlider.click()
+  assert.equal(await blogCreateSlider.getAttribute('data-state'), 'default')
+  assert.equal(await blogCreateSlider.getAttribute('data-unchanged'), 'false')
+  await blogCreateSlider.click()
+  assert.equal(await blogCreateSlider.getAttribute('data-state'), 'allow')
+  await blogCreateSlider.click()
+  assert.equal(await blogCreateSlider.getAttribute('data-state'), 'deny')
+  await blogCreateSlider.click()
+  assert.equal(
+    await blogCreateSlider.getAttribute('data-state'),
+    'mixed',
+    'mixed stays reachable in click cycle',
+  )
+  assert.equal(await blogCreateSlider.getAttribute('data-unchanged'), 'true')
+
+  // Toggle Problem.create to allow so one changed row + mixed/default rows appear in capture
+  const problemCreateSlider = rowFor(/^创建$/).first().locator('.permission-tri-toggle')
+  await problemCreateSlider.click()
+  assert.equal(await problemCreateSlider.getAttribute('data-unchanged'), 'false')
+  await blogCreateRow.scrollIntoViewIfNeeded()
   await page.screenshot({
     path: `${captureDir}/adjust-modal-mixed-dark-desktop.png`,
     fullPage: true,
   })
+  await problemCreateSlider.locator('..').locator('.tri-reset-btn').click()
+  assert.equal(await problemCreateSlider.getAttribute('data-unchanged'), 'true')
   await matrix.getByRole('button', { name: '取消', exact: true }).click()
   await matrix.waitFor({ state: 'hidden' })
 

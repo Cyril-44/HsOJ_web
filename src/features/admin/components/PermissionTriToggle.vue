@@ -2,8 +2,10 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  keyToTriToggleValue,
   nextTriToggleValue,
   resolveTriKnobPosition,
+  resolveTriTrackTone,
   triToggleStateLabelKey,
   type TriToggleDefaultEffective,
   type TriToggleValue,
@@ -14,11 +16,13 @@ export type { TriToggleDefaultEffective, TriToggleValue }
 const props = withDefaults(
   defineProps<{
     modelValue: TriToggleValue
+    initialValue?: TriToggleValue
     defaultEffective?: TriToggleDefaultEffective
     disabled?: boolean
     label: string
   }>(),
   {
+    initialValue: undefined,
     defaultEffective: 'unknown',
     disabled: false,
   },
@@ -30,54 +34,107 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
+const isUnchanged = computed(
+  () => props.initialValue === undefined || props.modelValue === props.initialValue,
+)
+
 const knobPosition = computed(() =>
   resolveTriKnobPosition(props.modelValue, props.defaultEffective),
 )
+
+const trackTone = computed(() => resolveTriTrackTone(props.modelValue))
 
 const stateLabel = computed(() =>
   t(triToggleStateLabelKey(props.modelValue, props.defaultEffective)),
 )
 
+const changeBadgeLabel = computed(() =>
+  t(isUnchanged.value ? 'workspaceUpdates.unchanged' : 'workspaceUpdates.changed'),
+)
+
 function handleClick() {
   if (props.disabled) return
-  emit('update:modelValue', nextTriToggleValue(props.modelValue))
+  emit(
+    'update:modelValue',
+    nextTriToggleValue(props.modelValue, {
+      defaultEffective: props.defaultEffective,
+      allowKeepMixed: props.initialValue === 'mixed',
+    }),
+  )
 }
 
 function handleKeydown(event: KeyboardEvent) {
   if (props.disabled) return
-  if (event.key === 'ArrowLeft') {
+  const next = keyToTriToggleValue(event.key, {
+    defaultEffective: props.defaultEffective,
+    initialValue: props.initialValue,
+  })
+  if (next !== null) {
     event.preventDefault()
-    emit('update:modelValue', 'deny')
-  } else if (event.key === 'ArrowRight') {
-    event.preventDefault()
-    emit('update:modelValue', 'allow')
-  } else if (event.key === 'Backspace' || event.key === '0') {
-    event.preventDefault()
-    emit('update:modelValue', 'default')
+    emit('update:modelValue', next)
   }
+}
+
+function handleReset() {
+  if (props.disabled || props.initialValue === undefined) return
+  emit('update:modelValue', props.initialValue)
 }
 </script>
 
 <template>
-  <button
-    type="button"
-    class="permission-tri-toggle"
-    :class="[`state-${modelValue}`, `pos-${knobPosition}`, { disabled }]"
-    :disabled="disabled"
-    :title="stateLabel"
-    :aria-label="`${label}: ${stateLabel}`"
-    :data-state="modelValue"
-    @click="handleClick"
-    @keydown="handleKeydown"
-  >
-    <span class="tri-track" aria-hidden="true">
-      <span class="tri-thumb" />
+  <div class="tri-control" :class="{ changed: !isUnchanged }">
+    <button
+      type="button"
+      class="permission-tri-toggle"
+      :class="[
+        `state-${trackTone}`,
+        `pos-${knobPosition}`,
+        { disabled, unchanged: isUnchanged, changed: !isUnchanged },
+      ]"
+      :disabled="disabled"
+      :title="`${stateLabel} (${changeBadgeLabel})`"
+      :aria-label="`${label}: ${stateLabel} · ${changeBadgeLabel}`"
+      :data-state="modelValue"
+      :data-unchanged="String(isUnchanged)"
+      @click="handleClick"
+      @keydown="handleKeydown"
+    >
+      <span class="tri-track" aria-hidden="true">
+        <span class="tri-thumb" />
+      </span>
+      <span class="tri-caption">{{ stateLabel }}</span>
+    </button>
+
+    <span
+      class="tri-status-badge"
+      :class="isUnchanged ? 'is-unchanged' : 'is-changed'"
+    >
+      {{ changeBadgeLabel }}
     </span>
-    <span class="tri-caption">{{ stateLabel }}</span>
-  </button>
+
+    <button
+      v-if="!isUnchanged && initialValue !== undefined"
+      type="button"
+      class="tri-reset-btn"
+      :disabled="disabled"
+      :title="t('workspaceUpdates.resetUnchanged')"
+      :aria-label="`${label}: ${t('workspaceUpdates.resetUnchanged')}`"
+      @click="handleReset"
+    >
+      ↺
+    </button>
+  </div>
 </template>
 
 <style scoped>
+.tri-control {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .permission-tri-toggle {
   display: inline-flex;
   align-items: center;
@@ -91,7 +148,8 @@ function handleKeydown(event: KeyboardEvent) {
   border-radius: 999px;
 }
 
-.permission-tri-toggle:focus-visible {
+.permission-tri-toggle:focus-visible,
+.tri-reset-btn:focus-visible {
   outline: 2px solid var(--accent, #2563eb);
   outline-offset: 2px;
 }
@@ -159,7 +217,7 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 .tri-caption {
-  min-width: 78px;
+  min-width: 72px;
   text-align: left;
   font-size: 12px;
   color: var(--muted, #64748b);
@@ -179,6 +237,58 @@ function handleKeydown(event: KeyboardEvent) {
 .permission-tri-toggle.state-mixed .tri-caption {
   color: #1d4ed8;
   font-weight: 500;
+}
+
+.tri-status-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.tri-status-badge.is-unchanged {
+  color: var(--muted, #64748b);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  border-color: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.tri-status-badge.is-changed {
+  color: #1d4ed8;
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(59, 130, 246, 0.36);
+  font-weight: 600;
+}
+
+.tri-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  background: transparent;
+  color: var(--muted, #475569);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tri-reset-btn:hover:not(:disabled) {
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.tri-reset-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 :root[data-theme='dark'] .tri-track {
@@ -218,6 +328,12 @@ function handleKeydown(event: KeyboardEvent) {
   color: #93c5fd;
 }
 
+:root[data-theme='dark'] .tri-status-badge.is-changed {
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(96, 165, 250, 0.45);
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .tri-track {
     border-color: rgba(148, 163, 184, 0.35);
@@ -254,6 +370,12 @@ function handleKeydown(event: KeyboardEvent) {
 
   :root:not([data-theme='light']) .permission-tri-toggle.state-mixed .tri-caption {
     color: #93c5fd;
+  }
+
+  :root:not([data-theme='light']) .tri-status-badge.is-changed {
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.2);
+    border-color: rgba(96, 165, 250, 0.45);
   }
 }
 </style>

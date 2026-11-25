@@ -7,7 +7,7 @@ assert(base)
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const account = (n, displayName, role = 'user') => ({ id: id(n), displayName, email: `user${n}@example.com`, role, tags: [], isActive: true, createdAt: '2026-10-24T00:00:00Z', allowPermissions: [], denyPermissions: [] })
 const actor = { ...account(1, 'Current administrator', 'admin'), preferredLocale: 'zh-CN' }
-const reader = { ...account(2, 'Reader'), allowPermissions: ['contest.create'], denyPermissions: ['blog.create'], defaultPermissions: ['problem.create'] }
+const reader = { ...account(2, 'Reader'), allowPermissions: ['contest.create'], denyPermissions: ['blog.create'], defaultPermissions: ['problem.create', 'blog.create'] }
 const fresh = account(3, 'Fresh result')
 const users = [actor, reader, fresh, account(4, 'Peer administrator', 'admin'), ...Array.from({ length: 49 }, (_, i) => account(i + 5, `Directory user ${i + 5}`))]
 const token = `header.${Buffer.from(JSON.stringify({ sub: actor.id, exp: 1999999999 })).toString('base64url')}.signature`
@@ -141,7 +141,14 @@ try {
   await preview.waitFor()
   const sliderFor = text => preview.locator('.permission-item-row').filter({ has: page.locator('.permission-item-name', { hasText: text }) }).locator('.permission-tri-toggle')
   assert.equal(await sliderFor('创建').first().getAttribute('data-state'), 'default')
+  assert.equal(await sliderFor('创建').first().getAttribute('data-unchanged'), 'true')
   assert(await sliderFor('创建').first().evaluate(el => el.classList.contains('pos-right')), 'default allow places knob right')
+  await sliderFor('创建').first().click()
+  assert.equal(await sliderFor('创建').first().getAttribute('data-state'), 'deny', 'Option B merges allow with allow-default: click toggles default(right) directly to deny(left)')
+  assert.equal(await sliderFor('创建').first().getAttribute('data-unchanged'), 'false')
+  await sliderFor('创建').first().locator('..').locator('.tri-reset-btn').click()
+  assert.equal(await sliderFor('创建').first().getAttribute('data-state'), 'default', 'reset button reverts back to unchanged')
+  assert.equal(await sliderFor('创建').first().getAttribute('data-unchanged'), 'true')
   assert.equal(await sliderFor('发帖').first().getAttribute('data-state'), 'default')
   assert(await sliderFor('发帖').first().evaluate(el => el.classList.contains('pos-left')), 'default deny places knob left')
   assert.equal(await sliderFor('创建').nth(1).getAttribute('data-state'), 'allow', 'explicit allow shows green right')
@@ -169,13 +176,14 @@ try {
   assert.equal(await auditPermission.getAttribute('data-state'), 'allow')
   const trashPermission = moderatorMatrix.locator('.admin-capabilities-card .permission-item-row').filter({ hasText: '管理回收站' }).locator('.permission-tri-toggle')
   await trashPermission.click()
+  assert.equal(await trashPermission.getAttribute('data-state'), 'allow')
   await trashPermission.click()
-  assert.equal(await trashPermission.getAttribute('data-state'), 'deny')
+  assert.equal(await trashPermission.getAttribute('data-state'), 'default', 'Option B merges deny with deny-default')
   await moderatorMatrix.getByRole('button', { name: '应用变更', exact: true }).click()
   await moderatorMatrix.waitFor({ state: 'hidden' })
   const moderatorPermissionWrite = writes.filter(write => write.path === '/admin/users/permissions').at(-1)
   assert.deepEqual(moderatorPermissionWrite.body.updates[0].allow, ['admin.logs.view'])
-  assert.deepEqual(moderatorPermissionWrite.body.updates[0].deny, ['admin.trash.manage'], 'explicit denial is persisted even when the default is denied')
+  assert.deepEqual(moderatorPermissionWrite.body.updates[0].deny, [])
   await row('Reader').getByRole('button', { name: '封禁', exact: true }).click()
   await accountDialog.getByText('封禁会立即踢下线该用户的所有会话。', { exact: true }).waitFor()
   await accountDialog.getByRole('button', { name: '确定', exact: true }).click()
@@ -225,7 +233,7 @@ try {
   const reset = writes.filter(write => write.path === '/admin/users/permissions').at(-1)
   assert(reset.body.reason.trim().length > 0)
   assert.deepEqual(reset.body.updates.map(update => update.userId), [reader.id])
-  assert.deepEqual(new Set(reset.body.updates[0].clear), new Set(['contest.create', 'blog.create', 'admin.logs.view', 'admin.trash.manage']))
+  assert.deepEqual(new Set(reset.body.updates[0].clear), new Set(['contest.create', 'blog.create', 'admin.logs.view']))
   assert(await panel.getByRole('button', { name: '批量调整权限', exact: true }).isDisabled())
 
   // Pagination and new results discard selections from rows no longer visible.

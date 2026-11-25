@@ -2329,6 +2329,11 @@ export default {
     defaultDeny: 'Deny (default)',
     defaultMixed: 'Mixed (default)',
     mixed: 'Mixed',
+    unchanged: 'Unchanged',
+    changed: 'Changed',
+    resetUnchanged: 'Revert to unchanged',
+    legendDefault: 'Default (uncolored)',
+    legendMixed: 'Mixed · unchanged',
     targetCount: '{count} targets selected (maximum 100)',
     grantsSaved: 'Problem permissions saved',
     permissionHint:

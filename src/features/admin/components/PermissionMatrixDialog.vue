@@ -79,6 +79,7 @@ const sliderState = ref<Partial<Record<PermissionCode, TriToggleValue>>>({})
 const adminSliderState = ref<Partial<Record<AdminCapability, TriToggleValue>>>(
   {},
 )
+const forceResetOverrides = ref(false)
 const initialTags = ref<string[]>([])
 const editedTags = ref<string[]>([])
 const tagInput = ref('')
@@ -113,6 +114,12 @@ const canEditTags = computed(
 function initialState(code: PermissionCode): TriToggleValue {
   if (!props.targets.length) return 'default'
   const states = props.targets.map<Exclude<TriToggleValue, 'mixed'>>((row) => {
+    if (row.defaultPermissions) {
+      const def = row.defaultPermissions.includes(code)
+      if (row.denyPermissions?.includes(code)) return def ? 'deny' : 'default'
+      if (row.allowPermissions?.includes(code)) return def ? 'default' : 'allow'
+      return 'default'
+    }
     if (row.denyPermissions?.includes(code)) return 'deny'
     if (row.allowPermissions?.includes(code)) return 'allow'
     return 'default'
@@ -123,7 +130,6 @@ function initialState(code: PermissionCode): TriToggleValue {
 function initialAdminState(code: AdminCapability): TriToggleValue {
   if (!props.targets.length) return 'default'
   const states = props.targets.map<Exclude<TriToggleValue, 'mixed'>>((row) => {
-    if (row.adminDenyPermissions?.includes(code)) return 'deny'
     if (row.adminPermissions?.includes(code)) return 'allow'
     return 'default'
   })
@@ -176,6 +182,7 @@ watch(
     }
     sliderState.value = nextPerm
     adminSliderState.value = nextAdmin
+    forceResetOverrides.value = false
 
     const currentTags = [...(props.targets[0]?.tags ?? [])]
     initialTags.value = currentTags
@@ -193,14 +200,18 @@ watch(
 )
 
 function applyPresetShutdown() {
+  forceResetOverrides.value = false
   sliderState.value = {
     ...sliderState.value,
-    'discussion.create': 'deny',
-    'discussion.reply': 'deny',
+    'discussion.create':
+      defaultEffectiveFor('discussion.create') === 'deny' ? 'default' : 'deny',
+    'discussion.reply':
+      defaultEffectiveFor('discussion.reply') === 'deny' ? 'default' : 'deny',
   }
 }
 
 function applyPresetReset() {
+  forceResetOverrides.value = true
   sliderState.value = Object.fromEntries(
     allCodes.map((code) => [code, 'default']),
   ) as Partial<Record<PermissionCode, TriToggleValue>>
@@ -212,6 +223,7 @@ function applyPresetReset() {
 }
 
 function setState(code: PermissionCode, value: TriToggleValue) {
+  forceResetOverrides.value = false
   sliderState.value = {
     ...sliderState.value,
     [code]: value,
@@ -219,6 +231,7 @@ function setState(code: PermissionCode, value: TriToggleValue) {
 }
 
 function setAdminState(code: AdminCapability, value: TriToggleValue) {
+  forceResetOverrides.value = false
   adminSliderState.value = {
     ...adminSliderState.value,
     [code]: value,
@@ -250,21 +263,33 @@ function removeTag(tag: string) {
   editedTags.value = editedTags.value.filter((item) => item !== tag)
 }
 
-function currentDraft(): PermissionDraft {
+function draftForRow(row: PermissionTargetRow): PermissionDraft {
   const out: PermissionDraft = {}
   for (const code of allCodes) {
     const val = sliderState.value[code]
-    if (!val || val === 'mixed' || val === initialState(code)) continue
-    out[code] = val === 'default' ? 'inherit' : val
+    const init = initialState(code)
+    if (!val || val === 'mixed') continue
+    if (!forceResetOverrides.value && val === init) continue
+    if (val === 'default') {
+      out[code] = 'inherit'
+      continue
+    }
+    if (row.defaultPermissions) {
+      const defAllow = row.defaultPermissions.includes(code)
+      if ((val === 'allow' && defAllow) || (val === 'deny' && !defAllow)) {
+        out[code] = 'inherit'
+        continue
+      }
+    }
+    out[code] = val
   }
   return out
 }
 
 const pendingUpdates = computed(() => {
   if (!canManageTargets.value) return []
-  const draft = currentDraft()
   return props.targets.map((row) => {
-    const update = buildPermissionUpdate(row.userId, draft, {
+    const update = buildPermissionUpdate(row.userId, draftForRow(row), {
       allow: row.allowPermissions,
       deny: row.denyPermissions,
     })
@@ -277,17 +302,16 @@ const pendingUpdates = computed(() => {
     if (showAdminPermissions.value) {
       for (const item of ADMIN_CAPABILITY_ITEMS) {
         const val = adminSliderState.value[item.code]
-        if (!val || val === 'mixed' || val === initialAdminState(item.code)) {
+        if (!val || val === 'mixed') continue
+        if (!forceResetOverrides.value && val === initialAdminState(item.code)) {
           continue
         }
         const allowed = row.adminPermissions?.includes(item.code) ?? false
         const denied = row.adminDenyPermissions?.includes(item.code) ?? false
-        if (val === 'default') {
+        if (val === 'default' || val === 'deny') {
           if (allowed || denied) result.clear.push(item.code)
         } else if (val === 'allow') {
           if (!allowed || denied) result.allow.push(item.code)
-        } else if (val === 'deny') {
-          if (allowed || !denied) result.deny.push(item.code)
         }
       }
     }
@@ -486,7 +510,7 @@ function roleTagType(
 
       <div class="tri-legend">
         <span class="tri-legend-item">
-          <span class="legend-dot legend-default" />{{ t('permissions.inherit') }}
+          <span class="legend-dot legend-default" />{{ t('workspaceUpdates.legendDefault') }}
         </span>
         <span class="tri-legend-item">
           <span class="legend-dot legend-deny" />{{ t('permissions.deny') }}
@@ -495,7 +519,7 @@ function roleTagType(
           <span class="legend-dot legend-allow" />{{ t('permissions.allow') }}
         </span>
         <span class="tri-legend-item">
-          <span class="legend-dot legend-mixed" />{{ t('workspaceUpdates.mixed') }}
+          <span class="legend-dot legend-mixed" />{{ t('workspaceUpdates.legendMixed') }}
         </span>
       </div>
 
@@ -518,12 +542,16 @@ function roleTagType(
             v-for="code in group.codes"
             :key="code"
             class="permission-item-row"
+            :class="{
+              'is-changed': (sliderState[code] ?? 'default') !== initialState(code),
+            }"
           >
             <span class="permission-item-name">
               {{ t(permissionCodeLabelKey(code)) }}
             </span>
             <PermissionTriToggle
               :model-value="sliderState[code] ?? 'default'"
+              :initial-value="initialState(code)"
               :default-effective="defaultEffectiveFor(code)"
               :disabled="isSubmitting"
               :label="t(permissionCodeLabelKey(code))"
@@ -542,12 +570,18 @@ function roleTagType(
             v-for="item in ADMIN_CAPABILITY_ITEMS"
             :key="item.code"
             class="permission-item-row"
+            :class="{
+              'is-changed':
+                (adminSliderState[item.code] ?? 'default') !==
+                initialAdminState(item.code),
+            }"
           >
             <span class="permission-item-name">
               {{ t(item.label) }}
             </span>
             <PermissionTriToggle
               :model-value="adminSliderState[item.code] ?? 'default'"
+              :initial-value="initialAdminState(item.code)"
               default-effective="deny"
               :disabled="isSubmitting"
               :label="t(item.label)"
@@ -720,8 +754,18 @@ function roleTagType(
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 4px 2px;
+  padding: 5px 6px;
+  border-left: 3px solid transparent;
   border-bottom: 1px dashed color-mix(in srgb, currentColor 8%, transparent);
+  border-radius: 6px;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.permission-item-row.is-changed {
+  border-left-color: #3b82f6;
+  background: color-mix(in srgb, #3b82f6 7%, transparent);
 }
 
 .permission-item-row:last-child {
