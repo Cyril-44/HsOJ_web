@@ -13,7 +13,7 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
-import UserTags from '../shared/components/UserTags.vue'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 import { localDateRange } from '../shared/utils/date-range'
 
 /** 博客目录：全域与团队复用；搜索、可见性、排序和分页由服务端完成。 */
@@ -206,8 +206,14 @@ onMounted(load)
             <span class="blog-row-title">{{ item.title }}</span>
             <span class="muted blog-row-meta">
               <span class="blog-row-author">
-                {{ item.authorDisplayName ?? item.authorId.slice(0, 8) }}
-                <UserTags :role="item.authorRole" :tags="item.authorTags" compact />
+                <UserIdentity
+                  :user-id="item.authorId"
+                  :display-name="item.authorDisplayName"
+                  :role="item.authorRole"
+                  :tags="item.authorTags"
+                  :link="false"
+                  compact
+                />
               </span>
               · {{ formatTime(item.createdAt) }} ·
               {{ $t('blog.commentCount', { n: item.commentCount ?? 0 }) }} ·

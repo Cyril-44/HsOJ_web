@@ -14,7 +14,7 @@ import MarkdownEditor from '../components/MarkdownEditor.vue'
 import ReasonAction from '../components/ReasonAction.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SearchPanel from '../components/SearchPanel.vue'
-import UserTags from '../components/UserTags.vue'
+import UserIdentity from '../components/UserIdentity.vue'
 import ReplyReactions from './ReplyReactions.vue'
 import { useAuthStore } from '../../features/auth/stores/auth'
 import { getApiErrorMessage } from '../api/http'
@@ -674,19 +674,17 @@ defineExpose({ reload: () => load(1) })
             "
           >
             ↩ #{{ reply.parent.floor }} ·
-            {{
-              reply.parent.authorDisplayName ??
-              reply.parent.authorId.slice(0, 8)
-            }}
+            <UserIdentity
+              :user-id="reply.parent.authorId"
+              :display-name="reply.parent.authorDisplayName"
+              :link="false"
+              compact
+            />
           </button>
-          <RouterLink
+          <UserIdentity
             class="reply-author"
-            :to="`/users/${reply.authorId}/profile`"
-            >{{
-              reply.authorDisplayName ?? reply.authorId.slice(0, 8)
-            }}</RouterLink
-          >
-          <UserTags
+            :user-id="reply.authorId"
+            :display-name="reply.authorDisplayName"
             :role="reply.authorRole"
             :tags="reply.authorTags"
             compact

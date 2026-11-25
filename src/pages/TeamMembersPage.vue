@@ -10,8 +10,8 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
 import { teamApi } from '../features/team/api'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 import type {
   BlacklistEntry,
   TeamMember,
@@ -256,11 +256,11 @@ const blacklistColumns = computed<DataTableColumns<BlacklistEntry>>(() => [
     title: t('permissions.column.user'),
     minWidth: 180,
     render: (row) =>
-      h(
-        RouterLink,
-        { to: `/users/${row.userId}/profile` },
-        { default: () => row.displayName || row.userId.slice(0, 8) },
-      ),
+      h(UserIdentity, {
+        userId: row.userId,
+        displayName: row.displayName,
+        compact: true,
+      }),
   },
   { key: 'reason', title: t('permissions.dialog.reason'), minWidth: 200 },
   {

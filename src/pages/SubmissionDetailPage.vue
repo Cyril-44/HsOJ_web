@@ -5,7 +5,6 @@ import { formatScore } from '../shared/format/score'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useAuthStore } from '../features/auth/stores/auth'
 import {
   submissionApi,
   subscribeSubmissionEvents,
@@ -31,7 +30,7 @@ import VerdictBadge from '../shared/components/VerdictBadge.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import SubmissionSharingControls from '../features/submission/components/SubmissionSharingControls.vue'
-import { useUserNames } from '../shared/user-names/useUserNames'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 
 /**
  * 提交详情：总分/总耗时/最长耗时/最大内存/代码 + 按子任务分组的测试点列表
@@ -41,8 +40,6 @@ import { useUserNames } from '../shared/user-names/useUserNames'
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const auth = useAuthStore()
-const { resolve: userName } = useUserNames()
 const submissionId = computed(() => String(route.params.id ?? ''))
 const submission = ref<SubmissionView | null>(null)
 /** 题目语言元数据（displayName/编译选项）：尽力获取，失败不影响展示。 */
@@ -227,12 +224,6 @@ async function rejudge(reason: string) {
   } finally {
     isacting.value = false
   }
-}
-
-function actorLabel(actorId: string | undefined) {
-  if (!actorId) return '—'
-  if (actorId === auth.user?.id) return t('common.currentUser')
-  return `${actorId.slice(0, 8)}…`
 }
 
 function subscribeEvents() {
@@ -609,9 +600,11 @@ async function downloadCompileOutput() {
             >
               <span class="mono">#{{ item.revisionNo }}</span>
               <span>{{ triggerLabel(item) }}</span>
-              <span :title="item.requestedBy">
-                {{ actorLabel(item.requestedBy) }}
-              </span>
+              <UserIdentity
+                :user-id="item.requestedBy"
+                :link="false"
+                compact
+              />
               <span class="table-note">{{ item.reason || '—' }}</span>
               <span>
                 <VerdictBadge
@@ -697,11 +690,7 @@ async function downloadCompileOutput() {
           <div>
             <dt>{{ $t('submission.submitter') }}</dt>
             <dd>
-              <RouterLink :to="`/users/${submission.userId}/profile`">
-                {{
-                  userName(submission.userId) || submission.userId.slice(0, 8)
-                }}
-              </RouterLink>
+              <UserIdentity :user-id="submission.userId" compact />
             </dd>
           </div>
           <div>

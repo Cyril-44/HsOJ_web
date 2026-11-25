@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useTheme } from '../../shared/theme/useTheme'
 import MarkdownRenderer from '../../shared/components/MarkdownRenderer.vue'
+import UserIdentity from '../../shared/components/UserIdentity.vue'
 import type { Message } from './api'
 
 const props = defineProps<{
@@ -157,11 +158,13 @@ function fetchMessages(event: Event) {
         :class="{ 'own-message': message.senderId === currentUserId }"
       >
         <div class="message-heading">
-          <RouterLink :to="`/users/${message.senderId}/profile`">
-            {{
+          <UserIdentity
+            :user-id="message.senderId"
+            :display-name="
               message.senderId === currentUserId ? $t('social.me') : peerName
-            }}
-          </RouterLink><time>{{ new Date(message.createdAt).toLocaleString() }}</time>
+            "
+            compact
+          /><time>{{ new Date(message.createdAt).toLocaleString() }}</time>
         </div>
         <MarkdownRenderer :source="message.body" />
       </article>

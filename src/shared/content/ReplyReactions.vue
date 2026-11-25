@@ -1,7 +1,17 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ALLOWED_REACTION_EMOJIS } from './reactions'
+import zhEmojiDataUrl from 'emoji-picker-element-data/zh/cldr/data.json?url'
+import enEmojiDataUrl from 'emoji-picker-element-data/en/emojibase/data.json?url'
+import type Picker from 'emoji-picker-element/picker'
+import type { I18n as EmojiPickerI18n } from 'emoji-picker-element/shared'
 import type { ReplyReactionSummary } from './types'
 
 const props = withDefaults(
@@ -21,9 +31,23 @@ const emit = defineEmits<{
   toggle: [emoji: string, nextReacted: boolean]
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const pickerOpen = ref(false)
+const pickerLoading = ref(false)
+const pickerError = ref(false)
 const rootRef = ref<HTMLElement | null>(null)
+const triggerRef = ref<HTMLButtonElement | null>(null)
+const popoverRef = ref<HTMLElement | null>(null)
+const pickerMountRef = ref<HTMLElement | null>(null)
+const popoverStyle = ref<Record<string, string>>({})
+
+let pickerInstance: Picker | null = null
+let themeObserver: MutationObserver | null = null
+let colorSchemeQuery: MediaQueryList | null = null
+
+const isChineseLocale = computed(() =>
+  String(locale.value || '').toLowerCase().startsWith('zh'),
+)
 
 const reactedSet = computed(() => {
   const set = new Set<string>()
@@ -38,25 +62,204 @@ const visibleReactions = computed(() =>
 )
 
 function pickEmoji(emoji: string) {
-  if (props.disabled) return
+  if (props.disabled || !emoji) return
   const next = !reactedSet.value.has(emoji)
   pickerOpen.value = false
   emit('toggle', emoji, next)
 }
 
-function onDocumentClick(event: MouseEvent) {
-  if (!pickerOpen.value || !rootRef.value) return
-  if (event.target instanceof Node && !rootRef.value.contains(event.target)) {
-    pickerOpen.value = false
+function isDarkThemeActive(): boolean {
+  if (typeof document === 'undefined') return false
+  const explicit = document.documentElement.getAttribute('data-theme')
+  if (explicit === 'dark') return true
+  if (explicit === 'light') return false
+  return Boolean(
+    window.matchMedia?.('(prefers-color-scheme: dark)').matches,
+  )
+}
+
+function syncPickerTheme() {
+  if (!pickerInstance) return
+  const dark = isDarkThemeActive()
+  pickerInstance.classList.toggle('dark', dark)
+  pickerInstance.classList.toggle('light', !dark)
+}
+
+async function resolvePickerConfig(): Promise<{
+  dataSource: string
+  locale: string
+  i18n: EmojiPickerI18n
+}> {
+  if (isChineseLocale.value) {
+    const mod = await import('emoji-picker-element/i18n/zh_CN')
+    return {
+      dataSource: zhEmojiDataUrl,
+      locale: 'zh',
+      i18n: mod.default,
+    }
+  }
+  const mod = await import('emoji-picker-element/i18n/en')
+  return {
+    dataSource: enEmojiDataUrl,
+    locale: 'en',
+    i18n: mod.default,
   }
 }
 
+function updatePopoverPosition() {
+  if (typeof window === 'undefined' || !triggerRef.value) return
+  const rect = triggerRef.value.getBoundingClientRect()
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const margin = 8
+  const width = Math.min(352, Math.max(260, vw - margin * 2))
+  const height = Math.min(390, Math.max(260, vh - margin * 2))
+
+  let left = rect.left
+  if (left + width > vw - margin) {
+    left = vw - width - margin
+  }
+  if (left < margin) {
+    left = margin
+  }
+
+  let top = rect.top - height - 6
+  if (top < margin) {
+    const belowTop = rect.bottom + 6
+    top =
+      belowTop + height <= vh - margin
+        ? belowTop
+        : Math.max(margin, vh - height - margin)
+  }
+
+  popoverStyle.value = {
+    top: `${Math.round(top)}px`,
+    left: `${Math.round(left)}px`,
+    width: `${Math.round(width)}px`,
+    height: `${Math.round(height)}px`,
+  }
+}
+
+async function ensurePickerMounted() {
+  if (!pickerMountRef.value) return
+  if (pickerInstance) {
+    syncPickerTheme()
+    const cfg = await resolvePickerConfig()
+    pickerInstance.dataSource = cfg.dataSource
+    pickerInstance.locale = cfg.locale
+    pickerInstance.i18n = cfg.i18n
+    return
+  }
+
+  pickerLoading.value = true
+  pickerError.value = false
+  try {
+    const [{ Picker: PickerCtor }, cfg] = await Promise.all([
+      import('emoji-picker-element'),
+      resolvePickerConfig(),
+    ])
+    if (!pickerOpen.value || !pickerMountRef.value) return
+    const picker = new PickerCtor({
+      dataSource: cfg.dataSource,
+      locale: cfg.locale,
+      i18n: cfg.i18n,
+    })
+    picker.classList.add('hsoj-emoji-picker')
+    picker.addEventListener('emoji-click', (ev) => {
+      const unicode = ev.detail?.unicode
+      if (unicode) {
+        pickEmoji(unicode)
+      }
+    })
+    pickerMountRef.value.replaceChildren(picker)
+    pickerInstance = picker
+    syncPickerTheme()
+  } catch {
+    pickerError.value = true
+  } finally {
+    pickerLoading.value = false
+  }
+}
+
+async function togglePicker() {
+  if (props.disabled) return
+  pickerOpen.value = !pickerOpen.value
+  if (!pickerOpen.value) return
+  await nextTick()
+  updatePopoverPosition()
+  await ensurePickerMounted()
+}
+
+function onDocumentClick(event: MouseEvent) {
+  if (!pickerOpen.value) return
+  const path = typeof event.composedPath === 'function' ? event.composedPath() : []
+  if (
+    (rootRef.value && path.includes(rootRef.value)) ||
+    (popoverRef.value && path.includes(popoverRef.value))
+  ) {
+    return
+  }
+  if (
+    event.target instanceof Node &&
+    (rootRef.value?.contains(event.target) || popoverRef.value?.contains(event.target))
+  ) {
+    return
+  }
+  pickerOpen.value = false
+}
+
+function onDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && pickerOpen.value) {
+    pickerOpen.value = false
+    triggerRef.value?.focus()
+  }
+}
+
+function onViewportChange() {
+  if (pickerOpen.value) {
+    updatePopoverPosition()
+  }
+}
+
+watch(pickerOpen, (open) => {
+  if (!open) {
+    pickerInstance = null
+  }
+})
+
+watch(locale, () => {
+  if (pickerOpen.value && pickerInstance) {
+    void ensurePickerMounted()
+  }
+})
+
 onMounted(() => {
   document.addEventListener('click', onDocumentClick)
+  document.addEventListener('keydown', onDocumentKeydown)
+  window.addEventListener('resize', onViewportChange, { passive: true })
+  window.addEventListener('scroll', onViewportChange, { passive: true, capture: true })
+
+  if (typeof MutationObserver !== 'undefined') {
+    themeObserver = new MutationObserver(() => syncPickerTheme())
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    })
+  }
+  if (typeof window.matchMedia === 'function') {
+    colorSchemeQuery = window.matchMedia('(prefers-color-scheme: dark)')
+    colorSchemeQuery.addEventListener?.('change', syncPickerTheme)
+  }
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocumentClick)
+  document.removeEventListener('keydown', onDocumentKeydown)
+  window.removeEventListener('resize', onViewportChange)
+  window.removeEventListener('scroll', onViewportChange, true)
+  themeObserver?.disconnect()
+  colorSchemeQuery?.removeEventListener?.('change', syncPickerTheme)
+  pickerInstance = null
 })
 </script>
 
@@ -79,12 +282,13 @@ onBeforeUnmount(() => {
 
     <div v-if="!disabled" class="reaction-picker-wrap">
       <button
+        ref="triggerRef"
         type="button"
         class="reaction-add-btn"
         :aria-expanded="pickerOpen"
         :aria-label="t('reply.addReaction')"
         :title="t('reply.addReaction')"
-        @click.stop="pickerOpen = !pickerOpen"
+        @click.stop="void togglePicker()"
       >
         <svg
           width="14"
@@ -105,25 +309,25 @@ onBeforeUnmount(() => {
         <span aria-hidden="true">+</span>
       </button>
 
-      <div
-        v-if="pickerOpen"
-        class="reaction-picker-popover"
-        role="dialog"
-        :aria-label="t('reply.reactionPicker')"
-      >
-        <button
-          v-for="emoji in ALLOWED_REACTION_EMOJIS"
-          :key="emoji"
-          type="button"
-          class="reaction-picker-cell"
-          :class="{ reacted: reactedSet.has(emoji) }"
-          :aria-pressed="reactedSet.has(emoji)"
-          :aria-label="emoji"
-          @click.stop="pickEmoji(emoji)"
+      <Teleport to="body">
+        <div
+          v-if="pickerOpen"
+          ref="popoverRef"
+          class="reaction-picker-popover"
+          :style="popoverStyle"
+          role="dialog"
+          :aria-label="t('reply.reactionPicker')"
+          @click.stop
         >
-          {{ emoji }}
-        </button>
-      </div>
+          <div v-if="pickerLoading" class="reaction-picker-status">
+            {{ t('common.loading') }}
+          </div>
+          <div v-else-if="pickerError" class="reaction-picker-status">
+            {{ t('common.requestFailed') }}
+          </div>
+          <div ref="pickerMountRef" class="reaction-picker-mount" />
+        </div>
+      </Teleport>
     </div>
   </div>
 </template>
@@ -186,40 +390,45 @@ onBeforeUnmount(() => {
 }
 
 .reaction-picker-popover {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 6px);
-  z-index: 30;
-  display: grid;
-  grid-template-columns: repeat(6, 32px);
-  gap: 4px;
-  padding: 8px;
-  border-radius: 10px;
+  position: fixed;
+  z-index: 2500;
+  overflow: hidden;
+  border-radius: 12px;
   border: 1px solid var(--border, #d1d5db);
   background: var(--surface-raised, var(--surface, #ffffff));
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
 }
 
-.reaction-picker-cell {
-  display: inline-flex;
+.reaction-picker-mount {
+  width: 100%;
+  height: 100%;
+}
+
+.reaction-picker-mount :deep(emoji-picker) {
+  width: 100%;
+  height: 100%;
+  --border-radius: 0px;
+  --border-size: 0px;
+  --background: var(--surface-raised, var(--surface, #ffffff));
+  --border-color: var(--border, #d1d5db);
+  --input-border-color: var(--border, #d1d5db);
+  --button-hover-background: rgba(148, 163, 184, 0.16);
+  --button-active-background: rgba(37, 99, 235, 0.16);
+  --indicator-color: var(--primary, #2563eb);
+  --category-emoji-size: 1.15rem;
+  --emoji-size: 1.35rem;
+  --emoji-padding: 0.3rem;
+}
+
+.reaction-picker-status {
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 30px;
-  border-radius: 7px;
-  border: 1px solid transparent;
-  background: transparent;
-  font-size: 16px;
-  cursor: pointer;
-}
-
-.reaction-picker-cell:hover {
-  background: color-mix(in srgb, currentColor 8%, transparent);
-}
-
-.reaction-picker-cell.reacted {
-  border-color: color-mix(in srgb, var(--primary, #2563eb) 55%, transparent);
-  background: color-mix(in srgb, var(--primary, #2563eb) 16%, transparent);
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+  color: var(--ink-muted, #64748b);
+  font-size: 13px;
 }
 
 :root[data-theme='dark'] .reaction-pill.reacted {
@@ -229,7 +438,20 @@ onBeforeUnmount(() => {
 }
 
 :root[data-theme='dark'] .reaction-picker-popover {
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  border-color: #2c3547;
+  background: #171f2e;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme='dark'] .reaction-picker-mount :deep(emoji-picker) {
+  --background: #171f2e;
+  --border-color: #2c3547;
+  --input-border-color: #364154;
+  --input-font-color: #e5e7eb;
+  --category-font-color: #94a3b8;
+  --indicator-color: #60a5fa;
+  --button-hover-background: rgba(148, 163, 184, 0.18);
+  --button-active-background: rgba(96, 165, 250, 0.24);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -240,7 +462,20 @@ onBeforeUnmount(() => {
   }
 
   :root:not([data-theme='light']) .reaction-picker-popover {
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    border-color: #2c3547;
+    background: #171f2e;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  }
+
+  :root:not([data-theme='light']) .reaction-picker-mount :deep(emoji-picker) {
+    --background: #171f2e;
+    --border-color: #2c3547;
+    --input-border-color: #364154;
+    --input-font-color: #e5e7eb;
+    --category-font-color: #94a3b8;
+    --indicator-color: #60a5fa;
+    --button-hover-background: rgba(148, 163, 184, 0.18);
+    --button-active-background: rgba(96, 165, 250, 0.24);
   }
 }
 </style>

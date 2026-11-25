@@ -16,6 +16,7 @@ import { getApiErrorMessage } from '../../shared/api/http'
 import { useNotificationMessage } from '../../shared/notifications/notifications'
 import PaginationBar from '../../shared/components/PaginationBar.vue'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
+import UserIdentity from '../../shared/components/UserIdentity.vue'
 const { t } = useI18n(),
   auth = useAuthStore(),
   store = useTeamStore()
@@ -145,9 +146,11 @@ watch(canManage, (value) => {
       class="application-row"
     >
       <div>
-        <RouterLink :to="`/users/${item.userId}/profile`">
-          {{ item.displayName || item.userId.slice(0, 8) }}
-        </RouterLink>
+        <UserIdentity
+          :user-id="item.userId"
+          :display-name="item.displayName"
+          compact
+        />
         <p v-if="item.message">
           {{ item.message }}
         </p>

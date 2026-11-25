@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { SubmissionView } from '../types'
 import VerdictBadge from '../../../shared/components/VerdictBadge.vue'
+import UserIdentity from '../../../shared/components/UserIdentity.vue'
+import AvatarImage from '../../file/AvatarImage.vue'
 import { useUserNames } from '../../../shared/user-names/useUserNames'
 import { formatScore } from '../../../shared/format/score'
 import { languageDisplayName } from '../../problem/problem-languages'
@@ -9,7 +11,7 @@ const props = defineProps<{
   items: SubmissionView[]
   problemLinks?: Record<string, string>
 }>()
-const { resolve } = useUserNames()
+const { resolveIdentity } = useUserNames()
 function problemLink(item: SubmissionView) {
   return (
     props.problemLinks?.[item.problemSlug] ??
@@ -26,8 +28,11 @@ function time(value: string) {
     second: '2-digit',
   })
 }
+function identityOf(item: SubmissionView) {
+  return resolveIdentity(item.userId)
+}
 function displayName(item: SubmissionView) {
-  return resolve(item.userId) || item.userId.slice(0, 8)
+  return identityOf(item)?.displayName || item.userId.slice(0, 8)
 }
 function initials(name: string) {
   return name.trim().slice(0, 1).toLocaleUpperCase() || '?'
@@ -53,13 +58,26 @@ function detail(item: SubmissionView) {
         role="listitem"
       >
         <div class="record-person">
-          <span class="record-avatar" aria-hidden="true">{{ initials(displayName(item)) }}</span>
+          <span class="record-avatar" aria-hidden="true">
+            <AvatarImage
+              v-if="identityOf(item)?.avatarUrl"
+              :source="identityOf(item)?.avatarUrl"
+              class="record-avatar-img"
+              alt=""
+            >
+              {{ initials(displayName(item)) }}
+            </AvatarImage>
+            <template v-else>{{ initials(displayName(item)) }}</template>
+          </span>
           <div class="record-person-copy">
-            <RouterLink
+            <UserIdentity
               class="record-user"
-              :to="`/users/${item.userId}/profile`"
-              :title="displayName(item)"
-            >{{ displayName(item) }}</RouterLink>
+              :user-id="item.userId"
+              :display-name="identityOf(item)?.displayName"
+              :role="identityOf(item)?.role"
+              :tags="identityOf(item)?.tags"
+              compact
+            />
             <RouterLink :to="detail(item)" class="record-cell record-submitted">
               <time :datetime="item.createdAt">{{ time(item.createdAt) }}</time>
             </RouterLink>
@@ -179,12 +197,19 @@ function detail(item: SubmissionView) {
   flex: 0 0 34px;
   width: 34px;
   height: 34px;
+  overflow: hidden;
   place-items: center;
   border-radius: 50%;
   color: var(--primary);
   background: color-mix(in srgb, var(--primary) 14%, var(--surface));
   font-size: 14px;
   font-weight: 700;
+}
+.record-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .record-person-copy {
   display: grid;
@@ -196,9 +221,6 @@ function detail(item: SubmissionView) {
   text-decoration: none;
 }
 .record-user {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-weight: 650;
 }
 .record-submitted {

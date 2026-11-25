@@ -11,7 +11,8 @@ export default defineConfig(({ command, mode }) => {
       vue({
         template: {
           compilerOptions: {
-            isCustomElement: (tag) => tag === 'vue-advanced-chat',
+            isCustomElement: (tag) =>
+              tag === 'vue-advanced-chat' || tag === 'emoji-picker',
           },
         },
       }),
@@ -42,8 +43,11 @@ export default defineConfig(({ command, mode }) => {
               return 'monaco-editor-contrib'
             if (id.includes('md-editor-v3')) return 'editor'
             if (
+              id.includes('emoji-picker-element')
+            )
+              return 'emoji-picker'
+            if (
               id.includes('vue-advanced-chat') ||
-              id.includes('emoji-picker-element') ||
               id.includes('micromark')
             )
               return 'chat-ui'

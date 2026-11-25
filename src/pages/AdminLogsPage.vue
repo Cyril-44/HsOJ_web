@@ -10,10 +10,10 @@ import type {
   AuditEvent,
   LogFilters,
 } from '../features/admin/types'
-import { useUserNames } from '../shared/user-names/useUserNames'
 import AdminLogTable from '../features/admin/components/AdminLogTable.vue'
 import AdminLogFilters from '../features/admin/components/AdminLogFilters.vue'
 import OperationTreeSelect from '../features/admin/components/OperationTreeSelect.vue'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 import { applySelection } from '../features/admin/operation-tree'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import { useServerPagination } from '../shared/composables/useServerPagination'
@@ -70,7 +70,6 @@ const settingsSelected = computed<string[]>({
 })
 const operationFilterOpen = ref(false)
 const anonymousActorID = '00000000-0000-0000-0000-000000000000'
-const { resolve: resolveUserName } = useUserNames()
 
 const {
   page,
@@ -291,12 +290,10 @@ watch(
               </template>
             </td>
             <td class="log-actor" :title="event.actorId || ''">
-              {{
-                !event.actorId || event.actorId === anonymousActorID
-                  ? $t('adminLogs.unauthenticated')
-                  : (resolveUserName(event.actorId) ??
-                    event.actorId.slice(0, 8))
-              }}
+              <template v-if="!event.actorId || event.actorId === anonymousActorID">
+                {{ $t('adminLogs.unauthenticated') }}
+              </template>
+              <UserIdentity v-else :user-id="event.actorId" compact />
             </td>
             <td class="log-summary">
               <div class="log-summary-main">

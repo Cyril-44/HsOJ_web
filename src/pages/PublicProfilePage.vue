@@ -8,7 +8,7 @@ import { useAuthStore } from '../features/auth/stores/auth'
 import type { PublicProfile } from '../features/auth/types'
 import { getApiErrorMessage } from '../shared/api/http'
 import AvatarImage from '../features/file/AvatarImage.vue'
-import UserTags from '../shared/components/UserTags.vue'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -55,8 +55,14 @@ onMounted(load)
       </AvatarImage>
       <div>
         <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px">
-          <h1 style="margin: 0">{{ profile.displayName }}</h1>
-          <UserTags :role="profile.role" :tags="profile.tags" />
+          <UserIdentity
+            tag="h1"
+            :user-id="profile.userId"
+            :display-name="profile.displayName"
+            :role="profile.role"
+            :tags="profile.tags"
+            :link="false"
+          />
         </div>
         <RouterLink
           v-if="!isSelf"

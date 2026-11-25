@@ -11,6 +11,7 @@ import {
 } from '../features/social/api'
 import UserPicker from '../features/social/UserPicker.vue'
 import ChatMessages from '../features/social/ChatMessages.vue'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 import { mergeChatHistory } from '../features/social/chat-history'
 import { useAuthStore } from '../features/auth/stores/auth'
 import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
@@ -380,8 +381,14 @@ onBeforeUnmount(() =>
           :class="{ active: item.peerId === peer }"
           @click="chooseUser(item.peerId)"
         >
-          <strong>{{ item.peerName }}</strong
-          ><span>{{ item.preview }}</span
+          <UserIdentity
+            tag="strong"
+            :user-id="item.peerId"
+            :display-name="item.peerName"
+            :link="false"
+            compact
+          /><span
+            >{{ item.preview }}</span
           ><time>{{ new Date(item.updatedAt).toLocaleString() }}</time>
         </button>
         <p
@@ -413,9 +420,11 @@ onBeforeUnmount(() =>
         >
           <template #header>
             <header class="chat-heading">
-              <RouterLink :to="`/users/${peer}/profile`">
-                {{ current?.peerName || peer.slice(0, 8) }}
-              </RouterLink>
+              <UserIdentity
+                :user-id="peer"
+                :display-name="current?.peerName"
+                compact
+              />
               <form @submit.prevent="search">
                 <input
                   v-model="query"

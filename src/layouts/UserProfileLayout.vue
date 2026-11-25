@@ -5,7 +5,8 @@ import { authApi } from '../features/auth/api'
 import type { PublicProfile } from '../features/auth/types'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
-import UserTags from '../shared/components/UserTags.vue'
+import UserIdentity from '../shared/components/UserIdentity.vue'
+import AvatarImage from '../features/file/AvatarImage.vue'
 
 /**
  * 个人主页布局：结构对齐团队页——顶栏下方横栏导航
@@ -130,18 +131,33 @@ watch(
       </nav>
       <div class="profile-identity">
         <span class="profile-identity-avatar">
-          {{
+          <AvatarImage
+            v-if="profile?.avatarUrl"
+            :source="profile.avatarUrl"
+            class="profile-identity-avatar-img"
+            alt=""
+          >
+            {{
+              (profile?.displayName ?? userId.slice(0, 1))
+                .slice(0, 1)
+                .toUpperCase()
+            }}
+          </AvatarImage>
+          <template v-else>{{
             (profile?.displayName ?? userId.slice(0, 1))
               .slice(0, 1)
               .toUpperCase()
-          }}
+          }}</template>
         </span>
         <span class="profile-identity-text">
           <span class="profile-identity-name-row">
-            <strong>{{ profile?.displayName ?? userId.slice(0, 8) }}</strong>
-            <UserTags
+            <UserIdentity
+              tag="strong"
+              :user-id="profile?.userId ?? userId"
+              :display-name="profile?.displayName"
               :role="profile?.role"
               :tags="profile?.tags"
+              :link="false"
               compact
             />
           </span>
@@ -181,6 +197,7 @@ watch(
 .profile-identity-avatar {
   width: 36px;
   height: 36px;
+  overflow: hidden;
   border-radius: 10px;
   display: inline-flex;
   align-items: center;
@@ -189,6 +206,13 @@ watch(
   background: color-mix(in srgb, #4c6ef5 18%, transparent);
   color: #4c6ef5;
   flex: none;
+}
+
+.profile-identity-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .profile-identity-text {

@@ -4,6 +4,7 @@ import MarkdownRenderer from '../components/MarkdownRenderer.vue'
 import IconButton from '../components/IconButton.vue'
 import ReasonAction from '../components/ReasonAction.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import UserIdentity from '../components/UserIdentity.vue'
 import type { ContentRevisionPage } from './types'
 import { getApiErrorMessage } from '../api/http'
 
@@ -342,6 +343,12 @@ function invalidate() {
             ></strong
           >
           <span v-if="entry.reason">{{ entry.reason }}</span>
+          <UserIdentity
+            v-if="entry.changedBy"
+            :user-id="entry.changedBy"
+            :link="false"
+            compact
+          />
           <small>{{ new Date(entry.createdAt).toLocaleString() }}</small>
         </button>
         <p v-if="!entries.length && !listLoading" class="muted">
@@ -370,6 +377,11 @@ function invalidate() {
       >
         <div v-if="selected" class="preview-meta">
           <strong>{{ selected.title || `v${selected.revisionNo}` }}</strong>
+          <UserIdentity
+            v-if="selected.changedBy"
+            :user-id="selected.changedBy"
+            compact
+          />
           <span class="muted">{{
             new Date(selected.createdAt).toLocaleString()
           }}</span>

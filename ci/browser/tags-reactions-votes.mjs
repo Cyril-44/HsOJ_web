@@ -210,6 +210,69 @@ try {
       data = { userId: targetId, tags: body.tags || [] }
     } else if (path === '/blogs' && method === 'GET') {
       data = { items: [postState], nextCursor: '', total: 1 }
+    } else if (path === '/submissions' && method === 'GET') {
+      data = {
+        items: [
+          {
+            id: id(90),
+            userId: actor.id,
+            problemId: id(91),
+            problemSlug: 'p1000',
+            problemTitle: 'A + B Problem',
+            language: 'cpp/17',
+            createdAt: '2026-11-20T03:00:00Z',
+            updatedAt: '2026-11-20T03:00:02Z',
+            currentRevisionId: id(92),
+            currentRevision: {
+              id: id(92),
+              revisionNo: 1,
+              trigger: 'submit',
+              status: 'done',
+              verdict: 'Accepted',
+              verdictCode: 'accepted',
+              score: 100,
+              maxScore: 100,
+              totalTimeMs: 12,
+              maxTimeMs: 12,
+              peakMemoryKb: 1024,
+              createdAt: '2026-11-20T03:00:00Z',
+              finishedAt: '2026-11-20T03:00:02Z',
+              cases: [],
+            },
+            revisions: [],
+          },
+          {
+            id: id(93),
+            userId: author.id,
+            problemId: id(91),
+            problemSlug: 'p1000',
+            problemTitle: 'A + B Problem',
+            language: 'cpp/17',
+            createdAt: '2026-11-20T02:00:00Z',
+            updatedAt: '2026-11-20T02:00:02Z',
+            currentRevisionId: id(94),
+            currentRevision: {
+              id: id(94),
+              revisionNo: 1,
+              trigger: 'submit',
+              status: 'done',
+              verdict: 'Wrong Answer',
+              verdictCode: 'wrong_answer',
+              score: 0,
+              maxScore: 100,
+              totalTimeMs: 18,
+              maxTimeMs: 18,
+              peakMemoryKb: 1024,
+              createdAt: '2026-11-20T02:00:00Z',
+              finishedAt: '2026-11-20T02:00:02Z',
+              cases: [],
+            },
+            revisions: [],
+          },
+        ],
+        nextCursor: '',
+        total: 2,
+      }
     } else if (path === `/blogs/${postState.slug}` && method === 'GET') {
       data = { post: postState, revisions: [] }
     } else if (path === `/blogs/${postState.slug}/vote` && method === 'PUT') {
@@ -296,12 +359,32 @@ try {
   const page = await context.newPage()
   page.setDefaultTimeout(12000)
   const errors = []
+  const externalCdnHits = []
   page.on('pageerror', (e) => errors.push(e.message))
+  page.on('request', (req) => {
+    if (req.url().includes('cdn.jsdelivr.net')) externalCdnHits.push(req.url())
+  })
 
-  // 1. Directory user tags
+  // 1. Directory user tags & role colors (no role pill badges; topbar shows colored name + custom tags)
   await page.goto(`${base}/users`)
-  await page.locator('.user-role-badge.role-moderator').first().waitFor()
-  await page.locator('.user-custom-tag', { hasText: '出题人' }).first().waitFor()
+  await page.locator('.user-menu .user-identity-name.role-admin', { hasText: 'SiteAdmin' }).waitFor()
+  await page.locator('.user-menu .user-custom-tag', { hasText: '维护者' }).waitFor()
+  await page.locator('.user-list .user-identity-name.role-moderator', { hasText: 'ProblemSetter' }).first().waitFor()
+  await page.locator('.user-list .user-identity-name.role-admin', { hasText: 'SiteAdmin' }).first().waitFor()
+  await page.locator('.user-list .user-custom-tag', { hasText: '出题人' }).first().waitFor()
+  assert.equal(await page.locator('.user-role-badge').count(), 0, 'role pill badges must be removed on non-ACL pages')
+
+  // 1b. Submissions table preserves avatars AND shows colored usernames + custom tags
+  await page.goto(`${base}/submissions`)
+  await page.locator('.submission-row .record-avatar').first().waitFor()
+  await page.locator('.submission-row .user-identity-name.role-admin', { hasText: 'SiteAdmin' }).waitFor()
+  await page.locator('.submission-row .user-identity-name.role-moderator', { hasText: 'ProblemSetter' }).waitFor()
+  await page.locator('.submission-row .user-custom-tag', { hasText: '出题人' }).waitFor()
+  assert.equal(await page.locator('.user-role-badge').count(), 0)
+  await page.screenshot({
+    path: `${captureDir}/submissions-identity-light-desktop.png`,
+    fullPage: true,
+  })
 
   // 2. Blogs list + blog detail votes + comment reactions (light desktop)
   await page.goto(`${base}/blogs`)
@@ -328,25 +411,46 @@ try {
   await firstComment.locator('.reaction-pill', { hasText: '🔥' }).click()
   await firstComment.locator('.reaction-pill', { hasText: '4' }).waitFor()
 
-  // Comment #2 picker adds 🎉
+  // Comment #2 searchable full emoji-picker-element adds 🦄 (non-24-list emoji) offline via local JSON
   const secondComment = page.locator('.reply-item').nth(1)
   await secondComment.locator('.reaction-add-btn').click()
-  await secondComment.locator('.reaction-picker-popover').waitFor()
-  await secondComment
-    .locator('.reaction-picker-cell', { hasText: '🎉' })
-    .click()
-  await secondComment.locator('.reaction-pill', { hasText: '🎉' }).waitFor()
+  const pickerPopover = page.locator('.reaction-picker-popover')
+  await pickerPopover.waitFor()
+  const pickerEl = pickerPopover.locator('emoji-picker')
+  await pickerEl.waitFor()
+  // Wait for emoji grid buttons inside shadow DOM to render from bundled Chinese CLDR data
+  await pickerEl.locator('button.emoji').first().waitFor()
+  const searchInput = pickerEl.locator('input[type="search"], #search')
+  await searchInput.fill('独角兽')
+  await pickerEl.locator('button.emoji', { hasText: '🦄' }).first().waitFor()
+  await page.screenshot({
+    path: `${captureDir}/emoji-picker-search-light-desktop.png`,
+    fullPage: true,
+  })
+  await pickerEl.locator('button.emoji', { hasText: '🦄' }).first().click()
+  await secondComment.locator('.reaction-pill', { hasText: '🦄' }).waitFor()
+  assert.deepEqual(externalCdnHits, [], 'emoji picker must load bundled data locally without cdn.jsdelivr.net')
   await page.screenshot({
     path: `${captureDir}/blog-tags-reactions-light-desktop.png`,
     fullPage: true,
   })
 
-  // Dark theme & mobile check for blog + reactions
+  // Dark theme & mobile check for blog + reactions + open emoji picker clamping
   await page.getByRole('button', { name: '切换明暗主题', exact: true }).click()
   await page.waitForFunction(
     () => document.documentElement.dataset.theme === 'dark',
   )
   await page.setViewportSize({ width: 390, height: 844 })
+  await secondComment.locator('.reaction-add-btn').click()
+  await pickerEl.locator('button.emoji').first().waitFor()
+  const pickerBox = await pickerPopover.boundingBox()
+  assert(pickerBox && pickerBox.x >= 4 && pickerBox.x + pickerBox.width <= 388, 'mobile emoji picker must stay within viewport')
+  await page.screenshot({
+    path: `${captureDir}/emoji-picker-dark-mobile.png`,
+    fullPage: true,
+  })
+  await page.keyboard.press('Escape')
+  await pickerPopover.waitFor({ state: 'hidden' })
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

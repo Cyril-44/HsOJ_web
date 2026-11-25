@@ -4,6 +4,7 @@ import { useNotificationMessage } from '../../../shared/notifications/notificati
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useLocale } from '../../../shared/i18n/useLocale'
 import { getApiErrorMessage } from '../../../shared/api/http'
+import UserIdentity from '../../../shared/components/UserIdentity.vue'
 import { contestApi } from '../api'
 import {
   formatPenaltyMinutes,
@@ -330,9 +331,11 @@ onBeforeUnmount(() => {
               {{ entry.rank }}
             </td>
             <td class="col-user">
-              <RouterLink :to="`/users/${entry.userId}/profile`">
-                {{ entry.displayName ?? entry.userId }}
-              </RouterLink>
+              <UserIdentity
+                :user-id="entry.userId"
+                :display-name="entry.displayName"
+                compact
+              />
             </td>
             <td class="col-total">
               <strong class="total-score">{{

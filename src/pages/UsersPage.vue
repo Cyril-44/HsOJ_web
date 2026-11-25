@@ -9,7 +9,7 @@ import { useServerPagination } from '../shared/composables/useServerPagination'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
-import UserTags from '../shared/components/UserTags.vue'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 
 /** 用户目录：服务端昵称/签名搜索与分页，只展示公开只读字段。 */
 const errorMessage = useNotificationMessage('error')
@@ -119,8 +119,15 @@ onMounted(load)
           <span class="user-avatar">{{ initials(user.displayName) }}</span>
           <span class="user-main">
             <span class="user-identity">
-              <span class="user-display-name">{{ user.displayName }}</span>
-              <UserTags :role="user.role" :tags="user.tags" compact />
+              <UserIdentity
+                class="user-display-name"
+                :user-id="user.id"
+                :display-name="user.displayName"
+                :role="user.role"
+                :tags="user.tags"
+                :link="false"
+                compact
+              />
               <NTag
                 v-if="user.isActive === false"
                 type="error"

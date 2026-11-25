@@ -13,6 +13,12 @@ import { useNotificationMessage } from '../shared/notifications/notifications'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
+import UserIdentity from '../shared/components/UserIdentity.vue'
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+function isUuid(value?: string) {
+  return Boolean(value && uuidPattern.test(value))
+}
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -202,7 +208,20 @@ onBeforeUnmount(() => {
               <small class="mono">{{ item.id }}</small>
             </span>
             <span>{{ formatDateTime(item.deletedAt) }}</span>
-            <span>{{ item.deletedBy || '—' }}</span>
+            <span>
+              <UserIdentity
+                v-if="item.deletedBy && isUuid(item.deletedBy)"
+                :user-id="item.deletedBy"
+                compact
+              />
+              <UserIdentity
+                v-else-if="item.deletedBy"
+                :display-name="item.deletedBy"
+                :link="false"
+                compact
+              />
+              <template v-else>—</template>
+            </span>
             <span class="table-note">{{ item.reason || '—' }}</span>
             <span class="table-actions">
               <ReasonAction

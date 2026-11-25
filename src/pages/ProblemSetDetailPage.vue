@@ -15,6 +15,7 @@ import { getApiErrorMessage } from '../shared/api/http'
 import { difficultyBadge } from '../features/problem/problem-meta'
 import { useLocale } from '../shared/i18n/useLocale'
 import ReasonAction from '../shared/components/ReasonAction.vue'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 
 const route = useRoute()
 const id = computed(() =>
@@ -619,7 +620,13 @@ onBeforeUnmount(() => {
                   v-for="row in scores.items"
                   :key="row.userId"
                 >
-                  <th>{{ row.displayName }}</th>
+                  <th>
+                    <UserIdentity
+                      :user-id="row.userId"
+                      :display-name="row.displayName"
+                      compact
+                    />
+                  </th>
                   <td
                     v-for="problem in scores.problems"
                     :key="problem.id"

@@ -12,7 +12,7 @@ import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
-import UserTags from '../shared/components/UserTags.vue'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 import { localDateRange } from '../shared/utils/date-range'
 import { parseProblemSlugQuery } from '../features/discussion/problem-query'
 
@@ -223,8 +223,14 @@ watch([sort, order, teamId], () => void load())
           </span>
           <span class="muted discussion-meta">
             <span class="discussion-meta-author">
-              {{ item.authorDisplayName ?? item.authorId.slice(0, 8) }}
-              <UserTags :role="item.authorRole" :tags="item.authorTags" compact />
+              <UserIdentity
+                :user-id="item.authorId"
+                :display-name="item.authorDisplayName"
+                :role="item.authorRole"
+                :tags="item.authorTags"
+                :link="false"
+                compact
+              />
             </span>
             · {{ formatTime(item.createdAt) }} ·
             {{ $t('discussion.floorCount', { n: item.floorCount }) }}

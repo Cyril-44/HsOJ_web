@@ -224,7 +224,6 @@ const columns = computed<DataTableColumns<AdminUserRow>>(() => [
           row.tags?.length
             ? h(UserTags, {
                 tags: row.tags,
-                showRole: false,
                 compact: true,
               })
             : null,

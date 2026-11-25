@@ -3,8 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { http, unwrapResponse, getApiErrorMessage } from '../shared/api/http'
-import { useUserNames } from '../shared/user-names/useUserNames'
 import PaginationBar from '../shared/components/PaginationBar.vue'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 import type { Locale } from '../shared/i18n/types'
 
 /**
@@ -27,7 +27,6 @@ type TranslateTaskView = {
 
 const { t } = useI18n()
 const auth = useAuthStore()
-const { resolve: resolveUserName } = useUserNames()
 
 const tasks = ref<TranslateTaskView[]>([])
 const acting = ref('')
@@ -255,7 +254,7 @@ void auth
             <td class="mono">
               {{ task.sourceBranch || '—' }} → {{ languageLabel(task.targetLocale) }}
             </td>
-            <td>{{ resolveUserName(task.actor) || task.actor.slice(0, 8) }}</td>
+            <td><UserIdentity :user-id="task.actor" compact /></td>
             <td>{{ formatTime(task.createdAt) }}</td>
             <td>{{ duration(task) }}</td>
             <td

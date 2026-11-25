@@ -19,7 +19,7 @@ import {
   statementToMarkdown,
 } from '../features/problem/statement'
 import { copyText } from '../shared/clipboard/clipboard'
-import { useUserNames } from '../shared/user-names/useUserNames'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 import { createIdempotencyKey, getApiErrorMessage } from '../shared/api/http'
 import { validateSlug } from '../shared/forms/validation'
 import { useLocale } from '../shared/i18n/useLocale'
@@ -345,18 +345,6 @@ function formatContestTime(iso: string): string {
   return new Date(iso).toLocaleDateString()
 }
 
-/** 操作主体：解析为显示名（缓存），自己显示"我"，未解析显示截断 id。 */
-const { names: userNames, resolve: resolveUserName } = useUserNames()
-function actorLabel(actorId: string | undefined): string {
-  if (!actorId || actorId === '00000000-0000-0000-0000-000000000000') return '—'
-  if (actorId === auth.user?.id) return t('common.currentUser')
-  return userNames.value.get(actorId) ?? `${actorId.slice(0, 8)}…`
-}
-watch(
-  () => problem.value?.metaUpdatedBy,
-  (actor) => resolveUserName(actor),
-)
-
 function formatDateTime(value: string | null) {
   return value
     ? new Intl.DateTimeFormat(locale.value, {
@@ -641,12 +629,11 @@ onBeforeUnmount(resetCopiedMarkdown)
               <div v-if="problem.metaUpdatedBy">
                 <dt>{{ $t('translation.metaUpdatedBy') }}</dt>
                 <dd>
-                  <RouterLink
+                  <UserIdentity
                     class="meta-actor"
-                    :to="`/users/${problem.metaUpdatedBy}/profile`"
-                  >
-                    {{ actorLabel(problem.metaUpdatedBy) }}
-                  </RouterLink>
+                    :user-id="problem.metaUpdatedBy"
+                    compact
+                  />
                   <span class="muted side-info-note">
                     {{ formatDateTime(problem.metaUpdatedAt ?? null) }}
                   </span>

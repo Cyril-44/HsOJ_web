@@ -30,7 +30,7 @@ import { useTeamStore } from '../../../shared/domain/stores/team'
 import { useAuthStore } from '../../auth/stores/auth'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import ReasonAction from '../../../shared/components/ReasonAction.vue'
-import UserTags from '../../../shared/components/UserTags.vue'
+import UserIdentity from '../../../shared/components/UserIdentity.vue'
 import PermissionTriToggle, {
   type TriToggleDefaultEffective,
   type TriToggleValue,
@@ -490,8 +490,14 @@ function roleTagType(
         </div>
         <div v-if="targets[0]" class="user-tags-preview">
           <span class="muted">{{ t('userTags.preview') }}</span>
-          <span class="preview-name">{{ targets[0].displayName }}</span>
-          <UserTags :role="targets[0].siteRole" :tags="editedTags" compact />
+          <UserIdentity
+            :user-id="targets[0].userId"
+            :display-name="targets[0].displayName"
+            :role="targets[0].siteRole"
+            :tags="editedTags"
+            :link="false"
+            compact
+          />
         </div>
       </div>
     </NCard>

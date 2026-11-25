@@ -20,6 +20,7 @@ import {
 import { resourceGeneration } from '../shared/files/resources'
 import { panelBackdropBlurEnabled } from '../shared/theme/panelBackdropBlur'
 import FavoriteMenu from '../features/favorites/components/FavoriteMenu.vue'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 import { ADMIN_CAPABILITIES, hasAdminCapability } from '../features/admin/capabilities'
 
 interface NavItem {
@@ -340,7 +341,15 @@ async function logout() {
               {{ (auth.user?.displayName ?? '?').slice(0, 1).toUpperCase() }}
             </button>
           </NDropdown>
-          <span class="user-name">{{ auth.user?.displayName }}</span>
+          <UserIdentity
+            class="user-name"
+            :user-id="auth.user?.id"
+            :display-name="auth.user?.displayName"
+            :role="auth.user?.role"
+            :tags="auth.user?.tags"
+            :link="false"
+            compact
+          />
         </div>
       </div>
     </header>
@@ -952,17 +961,13 @@ async function logout() {
 }
 
 .user-name {
-  display: inline-block;
-  flex: 0 0 auto;
-  min-width: 64px;
-  max-width: 180px;
-  width: max-content;
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 340px;
   font-size: 0.875rem;
   color: var(--color-text-primary);
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* 5. 侧栏 Sidebar 样式 */

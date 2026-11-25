@@ -12,7 +12,7 @@ import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import ReplyList from '../shared/content/ReplyList.vue'
 import ReplyComposer from '../shared/content/ReplyComposer.vue'
 import ContentHistoryDrawer from '../shared/content/ContentHistoryDrawer.vue'
-import UserTags from '../shared/components/UserTags.vue'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 import { useWorkspace } from '../shared/domain/useWorkspace'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { useAuthStore } from '../features/auth/stores/auth'
@@ -363,10 +363,14 @@ function formatTime(iso: string): string {
           </span>
         </div>
         <p class="muted discussion-op-meta">
-          <RouterLink :to="`/users/${discussion.authorId}/profile`">
-            {{ discussion.authorDisplayName || $t('discussion.op') }}
-          </RouterLink>
-          <UserTags :role="discussion.authorRole" :tags="discussion.authorTags" compact />
+          <UserIdentity
+            :user-id="discussion.authorId"
+            :display-name="discussion.authorDisplayName"
+            :role="discussion.authorRole"
+            :tags="discussion.authorTags"
+            :fallback-label="$t('discussion.op')"
+            compact
+          />
           · {{ formatTime(discussion.createdAt) }} ·
           {{ $t('discussion.floorCount', { n: discussion.floorCount }) }}
         </p>

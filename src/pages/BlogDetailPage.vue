@@ -12,7 +12,7 @@ import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import ReplyList from '../shared/content/ReplyList.vue'
 import ReplyComposer from '../shared/content/ReplyComposer.vue'
 import ContentHistoryDrawer from '../shared/content/ContentHistoryDrawer.vue'
-import UserTags from '../shared/components/UserTags.vue'
+import UserIdentity from '../shared/components/UserIdentity.vue'
 import { useWorkspace } from '../shared/domain/useWorkspace'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
 import { useAuthStore } from '../features/auth/stores/auth'
@@ -394,10 +394,14 @@ async function submitVote(target: 'like' | 'dislike') {
           >
         </div>
         <p class="muted blog-post-meta">
-          <RouterLink :to="`/users/${post.authorId}/profile`">
-            {{ post.authorDisplayName || $t('blog.author') }}
-          </RouterLink>
-          <UserTags :role="post.authorRole" :tags="post.authorTags" compact />
+          <UserIdentity
+            :user-id="post.authorId"
+            :display-name="post.authorDisplayName"
+            :role="post.authorRole"
+            :tags="post.authorTags"
+            :fallback-label="$t('blog.author')"
+            compact
+          />
           · {{ formatTime(post.createdAt) }} ·
           {{ $t('blog.revisionNo', { n: post.revisionNo }) }}
         </p>
