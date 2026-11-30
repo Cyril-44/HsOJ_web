@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AxiosResponse } from 'axios'
+import type { LocationQuery } from 'vue-router'
 import {
   clearRoutePrefetch,
   consumeCustomPrefetch,
@@ -100,6 +101,45 @@ describe('buildRoutePrefetchPlan', () => {
     expect(buildRoutePrefetchPlan(route, { ...baseContext, userRole: 'moderator' }).gets).toEqual([])
     expect(buildRoutePrefetchPlan(route, { ...baseContext, userRole: 'moderator', adminPermissions: ['admin.logs.view'] }).gets[0]?.url).toBe('/admin/logs')
     expect(buildRoutePrefetchPlan({ ...route, path: '/admin/file-import-domains' }, { ...baseContext, userRole: 'moderator', adminPermissions: ['admin.logs.view'] }).gets).toEqual([])
+  })
+
+  it('prefetches problem submissions using the URL scope and gates All to active admins', () => {
+    const route = { path: '/problems/P001/submissions', params: { slug: 'P001' }, query: { scope: 'all', page: '3' }, meta: {} }
+    const admin = buildRoutePrefetchPlan(route, { ...baseContext, userRole: 'admin', userIsActive: true })
+    expect(admin.gets[0]?.params).toMatchObject({ problemSlug: 'P001', scope: 'all', page: 3 })
+    const ordinaryUser = buildRoutePrefetchPlan(route, baseContext)
+    expect(ordinaryUser.gets[0]?.params).toMatchObject({ problemSlug: 'P001', scope: 'public', page: 3 })
+    const inactiveAdmin = buildRoutePrefetchPlan(route, { ...baseContext, userRole: 'admin', userIsActive: false })
+    expect(inactiveAdmin.gets[0]?.params).toMatchObject({ problemSlug: 'P001', scope: 'public', page: 3 })
+    const omittedScope = buildRoutePrefetchPlan(
+      { path: '/problems/P001/submissions', params: { slug: 'P001' }, query: { page: '2' }, meta: {} },
+      baseContext,
+    )
+    expect(omittedScope.gets[0]?.params).toMatchObject({ problemSlug: 'P001', scope: 'public', page: 2 })
+  })
+
+  it('respects requested scope in team problem submission prefetches', () => {
+    const route = (scope?: string) => ({
+      path: '/team/team-1/problems/P001/submissions',
+      params: { slug: 'P001' },
+      query: (scope ? { scope, page: '2' } : { page: '2' }) as LocationQuery,
+      meta: {},
+    })
+    const mine = buildRoutePrefetchPlan(route('mine'), baseContext)
+    expect(mine.gets[0]?.params).toMatchObject({ problemSlug: 'P001', scope: 'mine', page: 2 })
+    expect(mine.gets[0]?.params).not.toHaveProperty('teamId')
+    const all = buildRoutePrefetchPlan(route('all'), { ...baseContext, userRole: 'admin', userIsActive: true })
+    expect(all.gets[0]?.params).toMatchObject({ problemSlug: 'P001', scope: 'all', page: 2 })
+    expect(all.gets[0]?.params).not.toHaveProperty('teamId')
+    const team = buildRoutePrefetchPlan(route('team'), baseContext)
+    expect(team.gets[0]?.params).toMatchObject({ problemSlug: 'P001', scope: 'team', teamId: 'team-1', page: 2 })
+    const omittedScope = buildRoutePrefetchPlan(route(), baseContext)
+    expect(omittedScope.gets[0]?.params).toMatchObject({ problemSlug: 'P001', scope: 'public', page: 2 })
+    const unresolvedTeam = buildRoutePrefetchPlan(
+      { path: '/team//problems/P001/submissions', params: { slug: 'P001' }, query: { scope: 'team' }, meta: {} },
+      baseContext,
+    )
+    expect(unresolvedTeam.gets).toEqual([])
   })
 
   it('plans submission detail and problem edit tabs accurately', () => {

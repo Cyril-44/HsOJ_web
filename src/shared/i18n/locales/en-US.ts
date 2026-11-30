@@ -2002,6 +2002,7 @@ export default {
       public: 'Public plaza',
       mine: 'Mine',
       team: 'Team',
+      all: 'All',
     },
     artifact: {
       input: 'Input',

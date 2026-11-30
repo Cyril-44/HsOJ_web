@@ -1909,6 +1909,7 @@ export default {
       public: '公开广场',
       mine: '我的',
       team: '团队',
+      all: '全部',
     },
     artifact: {
       input: '输入',

@@ -497,11 +497,20 @@ export function buildRoutePrefetchPlan(
   const problemSubsMatch = stripped.match(/^\/problems\/([^/]+)\/submissions$/)
   if (problemSubsMatch) {
     const slug = param('slug') || decodeURIComponent(problemSubsMatch[1]!)
+    const requestedScope = queryString(to.query.scope)
+    const allowedScope = requestedScope === 'team' && isTeam && teamUuid
+      ? 'team'
+      : requestedScope === 'all' && context.userRole === 'admin' && context.userIsActive !== false
+        ? 'all'
+        : requestedScope === 'mine'
+          ? 'mine'
+          : 'public'
     plan.gets.push({
       url: '/submissions',
       params: {
         problemSlug: slug,
-        scope: 'public',
+        scope: allowedScope,
+        ...(allowedScope === 'team' && teamUuid ? { teamId: teamUuid } : {}),
         page: parsePageQuery(to.query.page),
         pageSize: PAGE_SIZES.submissions,
       },

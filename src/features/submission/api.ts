@@ -21,7 +21,7 @@ import type {
 
 export type SubmissionListQuery = {
   /** mine=我的历史（默认）；public=公开广场；team=本团队完整提交流（需 teamId）。 */
-  scope?: 'mine' | 'public' | 'team'
+  scope?: 'mine' | 'public' | 'team' | 'all'
   sort?: string
   subject?: 'all' | 'personal' | 'team'
   problemSlug?: string

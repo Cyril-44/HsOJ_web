@@ -9,9 +9,10 @@ import type { SubmissionView } from '../features/submission/types'
 import { useWorkspace } from '../shared/domain/useWorkspace'
 import SubmissionTable from '../features/submission/components/SubmissionTable.vue'
 import PaginationBar from '../shared/components/PaginationBar.vue'
-import { useServerPagination } from '../shared/composables/useServerPagination'
+import { parsePageQuery, useServerPagination } from '../shared/composables/useServerPagination'
 import { useDebouncedSearch } from '../shared/composables/useDebouncedSearch'
 import SearchPanel from '../shared/components/SearchPanel.vue'
+import { useAuthStore } from '../features/auth/stores/auth'
 
 /**
  * 题目提交记录页（域感知）：某道题的公开提交记录 + 我的提交切换。
@@ -20,11 +21,18 @@ import SearchPanel from '../shared/components/SearchPanel.vue'
 const route = useRoute()
 const router = useRouter()
 const { workspacePath, teamId, isTeamWorkspace } = useWorkspace()
+const auth = useAuthStore()
 
 const slug = computed(() => String(route.params.slug ?? ''))
 
-type ScopeTab = 'public' | 'mine' | 'team'
-const scope = ref<ScopeTab>('public')
+type ScopeTab = 'public' | 'mine' | 'team' | 'all'
+const canSeeAll = computed(() => auth.user?.role === 'admin' && auth.user.isActive !== false)
+const validScope = (value: unknown): ScopeTab => {
+  const raw = Array.isArray(value) ? value[0] : value
+  if (raw === 'mine' || (raw === 'team' && isTeamWorkspace.value) || (raw === 'all' && canSeeAll.value)) return raw
+  return 'public'
+}
+const scope = ref<ScopeTab>(validScope(route.query.scope))
 
 const userQuery = ref('')
 const sortRules = ref<SortRule[]>([])
@@ -32,13 +40,12 @@ const sorting = computed(() =>
   sortRules.value.map((item) => `${item.field}:${item.direction}`).join(','),
 )
 
-const SCOPE_TABS: Array<{ value: ScopeTab; labelKey: string }> = [
+const SCOPE_TABS = computed<Array<{ value: ScopeTab; labelKey: string }>>(() => [
   { value: 'public', labelKey: 'submission.scope.public' },
   { value: 'mine', labelKey: 'submission.scope.mine' },
-]
-if (isTeamWorkspace.value) {
-  SCOPE_TABS.push({ value: 'team', labelKey: 'submission.scope.team' })
-}
+  ...(isTeamWorkspace.value ? [{ value: 'team' as const, labelKey: 'submission.scope.team' }] : []),
+  ...(canSeeAll.value ? [{ value: 'all' as const, labelKey: 'submission.scope.all' }] : []),
+])
 
 /** 服务端分页 + 提交人搜索；每次只请求一页。 */
 const {
@@ -52,12 +59,12 @@ const {
   go,
 } = useServerPagination<SubmissionView>({
   kind: 'submissions',
-  urlSync: { route, router },
+  urlSync: { route, router, watchPageQuery: false },
   fetchPage: (target, size) =>
     submissionApi.listPaged({
       problemSlug: slug.value,
       sort: sorting.value || undefined,
-      scope: scope.value === 'team' ? 'team' : scope.value,
+      scope: scope.value,
       teamId: scope.value === 'team' ? teamId.value : undefined,
       user: userQuery.value.trim() || undefined,
       page: target,
@@ -65,9 +72,17 @@ const {
     }),
 })
 
+function scopeLocation(next: ScopeTab, mode: 'push' | 'replace' = 'push', resetPage = true) {
+  const query = { ...route.query, scope: next, ...(resetPage ? { page: '1' } : {}) }
+  void (mode === 'push'
+    ? router.push({ path: route.path, query, hash: route.hash })
+    : router.replace({ path: route.path, query, hash: route.hash }))
+}
+
 function switchScope(next: ScopeTab) {
-  scope.value = next
-  reloadSearch()
+  if (next === scope.value) return
+  pendingSearch.cancel()
+  scopeLocation(next)
 }
 
 const pendingSearch = useDebouncedSearch(userQuery, 300, () => void load(1))
@@ -78,7 +93,34 @@ function reloadSearch() {
 }
 
 watch([sorting, slug], reloadSearch)
-onMounted(() => load())
+watch(() => [route.query.scope, route.query.page] as const, ([requestedScope]) => {
+  const next = validScope(requestedScope)
+  const targetPage = parsePageQuery(route.query.page)
+  const scopeChanged = scope.value !== next
+  const pageChanged = page.value !== targetPage
+  if (scopeChanged) {
+    pendingSearch.cancel()
+    scope.value = next
+  }
+  if (requestedScope !== next) {
+    const query = { ...route.query, scope: next, page: String(targetPage) }
+    void router.replace({ path: route.path, query, hash: route.hash })
+    if (scopeChanged || pageChanged) void load(targetPage, 'replace', false)
+    return
+  }
+  if (scopeChanged || pageChanged) void load(targetPage)
+}, { flush: 'sync' })
+onMounted(() => {
+  const normalized = validScope(route.query.scope)
+  const targetPage = parsePageQuery(route.query.page)
+  scope.value = normalized
+  const rawPage = Array.isArray(route.query.page) ? route.query.page[0] : route.query.page
+  if (route.query.scope !== normalized || rawPage !== String(targetPage)) {
+    const query = { ...route.query, scope: normalized, page: String(targetPage) }
+    void router.replace({ path: route.path, query, hash: route.hash })
+  }
+  void load(targetPage, 'replace', false)
+})
 </script>
 
 <template>

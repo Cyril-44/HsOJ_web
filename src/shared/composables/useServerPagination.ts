@@ -24,6 +24,7 @@ export function useServerPagination<Item>(options: {
     route: RouteLocationNormalizedLoaded
     router: Router
     key?: string
+    watchPageQuery?: boolean
   }
 }) {
   const pageSize = PAGE_SIZES[options.kind]
@@ -67,13 +68,14 @@ export function useServerPagination<Item>(options: {
   async function load(
     targetPage = page.value,
     historyMode: 'push' | 'replace' = 'replace',
+    syncUrl = true,
   ) {
     if (disposed) return
     const normalizedTarget = Number.isSafeInteger(targetPage)
       ? Math.max(1, targetPage)
       : 1
     page.value = normalizedTarget
-    syncPageUrl(normalizedTarget, historyMode)
+    if (syncUrl) syncPageUrl(normalizedTarget, historyMode)
     const run = ++generation
     isLoading.value = true
     hasError.value = false
@@ -107,7 +109,7 @@ export function useServerPagination<Item>(options: {
     )
   }
 
-  if (options.urlSync) {
+  if (options.urlSync && options.urlSync.watchPageQuery !== false) {
     watch(
       () => options.urlSync!.route.query[pageKey],
       (value) => {
