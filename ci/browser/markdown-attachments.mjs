@@ -398,13 +398,17 @@ try {
     'raw HTML, diagrams and style fixtures cannot issue external requests',
   )
 
-  let popupPromise = page.waitForEvent('popup')
+  const popups = []
+  page.on('popup', (opened) => popups.push(opened))
+  const savedUrlBeforeZoom = page.url()
   await savedImage.click()
-  let popup = await popupPromise
-  await popup.waitForLoadState('domcontentloaded')
-  assert.match(popup.url(), /^blob:/)
-  assert.equal(await popup.evaluate(() => window.opener), null)
-  await popup.close()
+  await page.locator('.medium-zoom-overlay').waitFor({ state: 'visible' })
+  await page.locator('.medium-zoom-image--opened').waitFor({ state: 'visible' })
+  await page.waitForTimeout(450)
+  assert.equal(popups.length, 0, 'clicking zoomed image attachment must not open a new tab/window')
+  assert.equal(page.url(), savedUrlBeforeZoom, 'clicking zoomed image attachment must not navigate away')
+  await page.locator('.medium-zoom-overlay').click({ position: { x: 10, y: 10 } })
+  await page.locator('.medium-zoom-image--opened').waitFor({ state: 'detached' })
 
   const downloadPromise = page.waitForEvent('download')
   await page.locator(`.markdown-body a[data-file-id="${ids.text}"]`).click()
@@ -700,12 +704,15 @@ try {
     'only the Markdown image URL may load from the external fixture host',
   )
 
-  popupPromise = page.waitForEvent('popup')
+  const editorUrlBeforeZoom = page.url()
   await editorImages.first().click()
-  popup = await popupPromise
-  await popup.waitForLoadState('domcontentloaded')
-  assert.match(popup.url(), /^blob:/)
-  await popup.close()
+  await page.locator('.medium-zoom-overlay').waitFor({ state: 'visible' })
+  await page.locator('.medium-zoom-image--opened').waitFor({ state: 'visible' })
+  await page.waitForTimeout(450)
+  assert.equal(popups.length, 0, 'clicking editor preview image attachment must not open a new tab/window')
+  assert.equal(page.url(), editorUrlBeforeZoom, 'clicking editor preview image attachment must not navigate away')
+  await page.locator('.medium-zoom-overlay').click({ position: { x: 10, y: 10 } })
+  await page.locator('.medium-zoom-image--opened').waitFor({ state: 'detached' })
 
   assert.deepEqual(errors, [])
   console.log(

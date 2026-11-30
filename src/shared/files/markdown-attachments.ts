@@ -1,4 +1,5 @@
 import { nextTick, onScopeDispose, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
+import mediumZoom, { type Zoom } from 'medium-zoom'
 import { downloadBlob, downloadFile, fileApi } from '../../features/file/api'
 import { getApiErrorMessage } from '../api/http'
 import { notify } from '../notifications/notifications'
@@ -22,6 +23,7 @@ export function useMarkdownAttachments(root: Ref<HTMLElement | null>, scope?: Ma
   let lastHtml = ''
   let disposed = false
   let observer: MutationObserver | undefined
+  let zoom: Zoom | undefined
   let hydrationScheduled = false
   let hydrationToken = 0
   const objectUrls = new Map<string, string>()
@@ -30,6 +32,7 @@ export function useMarkdownAttachments(root: Ref<HTMLElement | null>, scope?: Ma
   const notifiedErrors = new Set<string>()
 
   function resetLinks() {
+    zoom?.detach()
     root.value
       ?.querySelectorAll<HTMLAnchorElement>('a[data-file-image]')
       .forEach((link) => {
@@ -112,6 +115,11 @@ export function useMarkdownAttachments(root: Ref<HTMLElement | null>, scope?: Ma
     return request
   }
 
+  function ensureZoom(): Zoom {
+    zoom ??= mediumZoom({ background: '#00000073' })
+    return zoom
+  }
+
   function attachImage(link: HTMLAnchorElement, id: string, url: string) {
     const image = document.createElement('img')
     image.alt = link.dataset.fileName || id
@@ -120,6 +128,9 @@ export function useMarkdownAttachments(root: Ref<HTMLElement | null>, scope?: Ma
     link.dataset.attachmentState = 'loaded'
     link.dataset.resourceUrl = url
     link.append(image)
+    if (!image.classList.contains('medium-zoom-image')) {
+      ensureZoom().attach(image)
+    }
   }
 
   function markFile(link: HTMLAnchorElement) {
@@ -195,17 +206,6 @@ export function useMarkdownAttachments(root: Ref<HTMLElement | null>, scope?: Ma
     }
   }
 
-  function openOwnedWindow(url: string) {
-    const opened = window.open(url, '_blank')
-    // Keep a handle for failure cleanup while still severing the opener link.
-    if (opened) opened.opener = null
-    return opened
-  }
-
-  function openBlankWindow() {
-    return openOwnedWindow('about:blank')
-  }
-
   async function handleClick(event: MouseEvent) {
     const target = event.target
     if (!(target instanceof Element)) return
@@ -215,38 +215,37 @@ export function useMarkdownAttachments(root: Ref<HTMLElement | null>, scope?: Ma
 
     const id = link.dataset.fileId!
     const name = link.dataset.fileName || id
-    if (link.dataset.fileImage !== 'true') {
+    const downloadAttachment = async () => {
+      if (scope && toValue(scope))
+        await downloadBlob(await fileApi.attachmentBlob(id, toValue(scope)!), name)
+      else await downloadFile(id, name, 'assets')
+    }
+    if (link.dataset.fileImage !== 'true' || attachmentTypes.get(id) === 'file') {
       try {
-        if (scope && toValue(scope))
-          await downloadBlob(await fileApi.attachmentBlob(id, toValue(scope)!), name)
-        else await downloadFile(id, name, 'assets')
+        await downloadAttachment()
       } catch (error) {
         notify(getApiErrorMessage(error), 'error')
       }
       return
     }
 
-    const existing = objectUrls.get(id)
-    if (existing) {
-      openOwnedWindow(existing)
+    if (objectUrls.has(id)) {
       return
     }
 
-    // Popup permission is tied to this click, so create the empty tab before await.
-    const tab = openBlankWindow()
     try {
       const resource = await load(id)
+      if (disposed || !root.value?.contains(link) || link.dataset.fileId !== id)
+        return
       if (resource.type === 'file') {
-        tab?.close()
-        if (scope && toValue(scope))
-          await downloadBlob(await fileApi.attachmentBlob(id, toValue(scope)!), name)
-        else await downloadFile(id, name, 'assets')
+        markFile(link)
+        await downloadAttachment()
         return
       }
-      if (tab?.closed) return
-      tab!.location.href = resource.url
+      if (link.dataset.attachmentState !== 'loaded') {
+        attachImage(link, id, resource.url)
+      }
     } catch (error) {
-      tab?.close()
       notify(getApiErrorMessage(error), 'error')
     }
   }
@@ -283,6 +282,8 @@ export function useMarkdownAttachments(root: Ref<HTMLElement | null>, scope?: Ma
     generation++
     hydrationToken++
     observer?.disconnect()
+    zoom?.detach()
+    zoom = undefined
     releaseOwnedUrls()
   })
 
