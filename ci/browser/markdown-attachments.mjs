@@ -53,6 +53,8 @@ const statement = [
   `[Notes.txt](/assets/${ids.text})`,
   `![Failed image](/assets/${ids.failed})`,
   '![External image](https://external.invalid/image.png)',
+  '![Empty source]()',
+  '![Unsafe source](javascript:alert(1))',
   '[External Markdown link](https://external.invalid/markdown-link)',
   'Math: $ a + b $.',
   'Whitespace marker: $ $.',
@@ -112,6 +114,7 @@ const problem = {
 }
 
 const rawRequests = []
+const externalImageRequests = []
 const uploads = []
 const imports = []
 const writes = []
@@ -272,6 +275,14 @@ try {
   }
   const page = await context.newPage()
   page.setDefaultTimeout(15_000)
+  await page.route('https://external.invalid/image.png', async (route) => {
+    externalImageRequests.push({
+      authorization: route.request().headers().authorization,
+      captcha: route.request().headers()['x-recaptcha-token'],
+      referer: route.request().headers().referer,
+    })
+    await route.fulfill({ status: 200, contentType: 'image/png', body: png })
+  })
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(`${base}/problems/markdown-attachments`)
   const savedAnchor = page.locator(
@@ -310,10 +321,24 @@ try {
   )
 
   const external = page.locator(
-    '.markdown-body a[href="https://external.invalid/image.png"]',
+    '.markdown-body img[src="https://external.invalid/image.png"]',
   )
   assert.equal(await external.count(), 1)
-  assert.equal(await external.locator('img').count(), 0)
+  assert.equal(await external.evaluate((img) => img.naturalWidth), 8)
+  assert.equal(await external.getAttribute('referrerpolicy'), 'no-referrer')
+  assert.equal(await external.getAttribute('srcset'), null)
+  assert.equal(await external.getAttribute('sizes'), null)
+  assert.equal(await external.getAttribute('crossorigin'), null)
+  assert.equal(await page.locator('.markdown-body img[alt="Empty source"]').count(), 0)
+  assert.equal(await page.locator('.markdown-body img[alt="Unsafe source"]').count(), 0)
+  assert(externalImageRequests.length >= 1)
+  assert(
+    externalImageRequests.every(
+      ({ authorization, captcha, referer }) =>
+        authorization === undefined && captcha === undefined && referer === undefined,
+    ),
+    'native external images send no HsOJ headers or Referer',
+  )
   assert.equal(
     await page.locator('.markdown-body a[href="https://external.invalid/markdown-link"]').count(),
     1,
@@ -367,10 +392,10 @@ try {
     await page.evaluate(() =>
       performance
         .getEntriesByType('resource')
-        .some((entry) => entry.name.startsWith('https://external.invalid/')),
+        .some((entry) => entry.name.startsWith('https://external.invalid/') && !entry.name.endsWith('/image.png')),
     ),
     false,
-    'external images retain the safe link behavior',
+    'raw HTML, diagrams and style fixtures cannot issue external requests',
   )
 
   let popupPromise = page.waitForEvent('popup')
@@ -445,6 +470,20 @@ try {
   await editor.locator('.md-editor-preview .md-editor-echarts canvas').waitFor()
   assert.equal(await editor.locator('.md-editor-preview .md-editor-echarts[data-hsoj-chart-fallback="true"]').count(), 2)
   await editor.locator('.md-editor-preview .md-editor-copy-button').waitFor()
+  const editorExternalImage = editor.locator(
+    '.md-editor-preview img[src="https://external.invalid/image.png"]',
+  )
+  await editorExternalImage.waitFor()
+  assert.equal(await editorExternalImage.evaluate((img) => img.naturalWidth), 8)
+  assert.equal(await editorExternalImage.getAttribute('referrerpolicy'), 'no-referrer')
+  assert(externalImageRequests.length >= 2)
+  assert(
+    externalImageRequests.every(
+      ({ authorization, captcha, referer }) =>
+        authorization === undefined && captcha === undefined && referer === undefined,
+    ),
+    'native external image requests carry no HsOJ authorization or CAPTCHA headers',
+  )
   assert.equal(await editor.locator('script, img[src*="raw-image"]').count(), 0)
   assert.equal(await editor.evaluate(() => window.__rawHtmlExecuted ?? false), false)
   const previewButton = editor.locator(
@@ -650,6 +689,15 @@ try {
   assert(
     writes.every((path) => path === '/problems/markdown-attachments/attachments'),
     'attachment uploads and imports use the scoped problem route',
+  )
+  assert(
+    await page.evaluate(() =>
+      performance
+        .getEntriesByType('resource')
+        .filter((entry) => entry.name.startsWith('https://external.invalid/'))
+        .every((entry) => entry.name === 'https://external.invalid/image.png'),
+    ),
+    'only the Markdown image URL may load from the external fixture host',
   )
 
   popupPromise = page.waitForEvent('popup')

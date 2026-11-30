@@ -52,7 +52,8 @@ export function markdownAttachmentLabel(label: string, fallback: string) {
 
 export function sanitizedResourceHtml(html: string): string {
   const template = document.createElement('template')
-  template.innerHTML = DOMPurify.sanitize(html)
+  const sanitizeOptions = { ADD_ATTR: ['referrerpolicy'] }
+  template.innerHTML = DOMPurify.sanitize(html, sanitizeOptions)
 
   // These attributes drive authenticated attachment hydration. Clear every
   // occurrence from untrusted source HTML before creating trusted placeholders.
@@ -85,6 +86,10 @@ export function sanitizedResourceHtml(html: string): string {
 
   for (const img of template.content.querySelectorAll('img')) {
     const src = img.getAttribute('src') || ''
+    if (!src.trim()) {
+      img.replaceWith(document.createTextNode(img.getAttribute('alt') || 'Attachment'))
+      continue
+    }
     const id = assetId(src)
     const link = document.createElement('a')
     link.textContent = img.getAttribute('alt') || 'Attachment'
@@ -94,12 +99,30 @@ export function sanitizedResourceHtml(html: string): string {
       link.dataset.fileImage = 'true'
       link.dataset.fileName = img.getAttribute('alt') || id
     } else {
-      // External/active images remain links, never executable inline document content.
-      link.href = src
-      link.rel = 'noopener noreferrer'
-      link.target = '_blank'
+      // Markdown images may load passive HTTP(S) resources. Resolve and pin
+      // the URL here; DOMPurify still owns the final attribute/tag filtering.
+      let externalUrl: URL | null = null
+      try {
+        const candidate = new URL(src, window.location.href)
+        if (candidate.protocol === 'http:' || candidate.protocol === 'https:')
+          externalUrl = candidate
+      } catch {
+        // Invalid and active schemes are omitted below.
+      }
+      if (externalUrl) {
+        const safeImage = document.createElement('img')
+        const alt = img.getAttribute('alt')
+        const title = img.getAttribute('title')
+        if (alt !== null) safeImage.setAttribute('alt', alt)
+        if (title !== null) safeImage.setAttribute('title', title)
+        safeImage.setAttribute('src', externalUrl.href)
+        safeImage.setAttribute('referrerpolicy', 'no-referrer')
+        img.replaceWith(safeImage)
+        continue
+      }
+      link.textContent = img.getAttribute('alt') || 'Attachment'
     }
     img.replaceWith(link)
   }
-  return DOMPurify.sanitize(template.innerHTML)
+  return DOMPurify.sanitize(template.innerHTML, sanitizeOptions)
 }
