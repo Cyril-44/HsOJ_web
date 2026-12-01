@@ -166,7 +166,7 @@ try {
   await panel.locator('.subject-results').getByRole('button', { name: '重试', exact: true }).click()
   await panel.locator('.subject-option').filter({ hasText: 'Review team' }).locator('input').check()
   assert((await panel.locator('.target-summary').innerText()).includes('2 位用户、1 个团队'))
-  await panel.locator('input[value=edit]').check()
+  await panel.locator('.permission-pill').filter({ hasText: '编辑' }).click()
   await panel.locator('.team-role-field .n-base-selection').click()
   await page.locator('.n-base-select-option').getByText('普通成员', { exact: true }).click()
   await page.keyboard.press('Escape')
