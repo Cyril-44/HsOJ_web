@@ -39,7 +39,8 @@ const content = computed(() =>
 /** 样例标签页：custom 模式取 type=="sample" 板块，标准模板取 samples 数组。 */
 type SampleTab = {
   label: string
-  expected: StatementSample
+  expectedOutput: string | null
+  initialInput: string
   input: string
   removable: boolean
 }
@@ -51,7 +52,8 @@ function addSample() {
   customSampleSeq += 1
   sampleTabs.value.push({
     label: t('ide.customTab', { n: customSampleSeq }),
-    expected: { input: '', output: '' },
+    expectedOutput: null,
+    initialInput: '',
     input: '',
     removable: true,
   })
@@ -77,7 +79,8 @@ function rebuildSampleTabs() {
   }
   const builtin = samples.map((expected, index) => ({
     label: sectionTitle(index),
-    expected,
+    expectedOutput: typeof expected.output === 'string' ? expected.output : null,
+    initialInput: expected.input ?? '',
     input: expected.input ?? '',
     removable: false,
   }))
@@ -86,7 +89,8 @@ function rebuildSampleTabs() {
   if (!sampleTabs.value.length)
     sampleTabs.value.push({
       label: t('ide.customTab', { n: 1 }),
-      expected: { input: '', output: '' },
+      expectedOutput: null,
+      initialInput: '',
       input: '',
       removable: false,
     })
@@ -98,12 +102,19 @@ function sectionTitle(index: number): string {
 }
 
 const isRunning = ref(false)
-const runResult = ref<IdeRunResult | null>(null)
+const runResult = ref<{ result: IdeRunResult; runOnly: boolean } | null>(null)
 let runSequence = 0
 
 async function run() {
   if (isRunning.value || !editor.value?.canRun) return
-  const input = sampleTabs.value[activeTab.value]?.input ?? ''
+  const tab = sampleTabs.value[activeTab.value]
+  const input = tab?.input ?? ''
+  const traditional = problem.value?.currentRevision.typeCode === 'traditional'
+  const expectedOutput = tab && tab.expectedOutput !== null && tab.input === tab.initialInput
+    ? tab.expectedOutput
+    : null
+  const compared = traditional && expectedOutput !== null
+  const runOnly = traditional && !compared
   const sequence = ++runSequence
   isRunning.value = true
   runResult.value = null
@@ -112,8 +123,9 @@ async function run() {
     const result = await problemApi.ideRun(slug.value, {
       ...editor.value.sampleSource,
       input,
+      ...(traditional && expectedOutput !== null ? { expectedOutput } : {}),
     })
-    if (runSequence === sequence) runResult.value = result
+    if (runSequence === sequence) runResult.value = { result, runOnly }
   } catch (error: unknown) {
     if (runSequence === sequence) errorMessage.value = getApiErrorMessage(error)
   } finally {
@@ -124,8 +136,12 @@ async function run() {
 const compileFailed = computed(
   () =>
     runResult.value !== null &&
-    (runResult.value.verdict === 'compile_error' ||
-      Boolean(runResult.value.compileError)),
+    (runResult.value.result.verdict === 'compile_error' ||
+      Boolean(runResult.value.result.compileError)),
+)
+const runVerdict = computed(() => runResult.value?.result.verdict)
+const showRunCompleted = computed(
+  () => runVerdict.value === 'accepted' && runResult.value?.runOnly === true,
 )
 
 let loadRequest = 0
@@ -140,7 +156,7 @@ async function load() {
   customSampleSeq = 0
   errorMessage.value = ''
   try {
-    const detail = await problemApi.detail(slug.value)
+    const detail = await problemApi.detail(slug.value, { published: true })
     if (request !== loadRequest) return
     problem.value = detail
     rebuildSampleTabs()
@@ -305,25 +321,31 @@ onBeforeUnmount(() => {
               spellcheck="false"
             />
             </label>
+            <div
+              v-if="sampleTabs[activeTab] && sampleTabs[activeTab].expectedOutput !== null"
+              class="ide-expected"
+            ><span>{{ $t('ide.expectedOutput') }}</span><pre class="mono ide-expected-output">{{ sampleTabs[activeTab].expectedOutput }}</pre>
+            </div>
           </section>
           <section
             v-if="runResult"
             class="ide-result"
           >
             <VerdictBadge
-              :verdict-code="runResult.verdict"
+              v-if="!showRunCompleted"
+              :verdict-code="runResult.result.verdict"
               size="sm"
-            /><template v-if="compileFailed">
+            /><span v-else class="ide-run-completed">{{ $t('ide.runCompleted') }}</span><template v-if="compileFailed">
               <h3>{{ $t('submission.compileOutput') }}</h3>
               <TerminalOutput
-                :text="runResult.compileError || runResult.stderr || ''"
+                :text="runResult.result.compileError || runResult.result.stderr || ''"
               />
             </template><template v-else>
               <h3>{{ $t('ide.stdout') }}</h3>
-              <pre class="mono ide-stdout">{{ runResult.stdout }}</pre>
-              <template v-if="runResult.stderr">
+              <pre class="mono ide-stdout">{{ runResult.result.stdout }}</pre>
+              <template v-if="runResult.result.stderr">
                 <h3>{{ $t('ide.stderr') }}</h3>
-                <pre class="mono ide-stderr">{{ runResult.stderr }}</pre>
+                <pre class="mono ide-stderr">{{ runResult.result.stderr }}</pre>
               </template>
             </template>
           </section>
@@ -486,6 +508,30 @@ onBeforeUnmount(() => {
   resize: vertical;
   color: var(--text);
   background: var(--surface-raised);
+}
+.ide-expected {
+  display: grid;
+  gap: 5px;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ide-expected-output {
+  min-height: 2.5em;
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-muted);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ide-run-completed {
+  color: var(--muted);
+  font-size: 12px;
 }
 .ide-result h3 {
   margin: 10px 0 5px;

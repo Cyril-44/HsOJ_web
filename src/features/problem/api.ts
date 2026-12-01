@@ -117,8 +117,10 @@ export const problemApi = {
     unwrapResponse<ProblemDetail>(http.post('/problems', payload)),
   editor: (slug: string) =>
     unwrapResponse<ProblemEditorSnapshot>(http.get(`/problems/${slug}/editor`)),
-  detail: (slug: string) =>
-    unwrapResponse<ProblemDetail>(http.get(`/problems/${slug}`)),
+  detail: (slug: string, query: { published?: boolean } = {}) =>
+    unwrapResponse<ProblemDetail>(
+      http.get(`/problems/${slug}`, { params: query }),
+    ),
   retract: (slug: string, payload: PrivilegedReason) =>
     http.delete(`/problems/${slug}`, { data: payload }).then(() => undefined),
   restore: (slug: string, payload: PrivilegedReason) =>
@@ -149,7 +151,12 @@ export const problemApi = {
   /** 在线 IDE：同步编译运行一个样例输入，等待结果且不设固定超时。 */
   ideRun: (
     slug: string,
-    payload: { language: string; source: string; input: string },
+    payload: {
+      language: string
+      source: string
+      input: string
+      expectedOutput?: string
+    },
   ) =>
     unwrapResponse<IdeRunResult>(
       http.post(`/problems/${slug}/ide/run`, payload, { timeout: 0 }),

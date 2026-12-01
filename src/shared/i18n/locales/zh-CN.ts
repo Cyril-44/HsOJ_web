@@ -1661,6 +1661,8 @@ export default {
     samples: '样例测试点',
     sampleTab: '样例 #{n}',
     input: '输入',
+    expectedOutput: '预期输出',
+    runCompleted: '运行完成',
     stdout: '输出',
     stderr: '标准错误',
     addSample: '添加样例',

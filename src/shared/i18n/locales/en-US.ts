@@ -1747,6 +1747,8 @@ export default {
     samples: 'Sample test cases',
     sampleTab: 'Sample #{n}',
     input: 'Input',
+    expectedOutput: 'Expected output',
+    runCompleted: 'Run completed',
     stdout: 'Output',
     stderr: 'Stderr',
     addSample: 'Add sample',

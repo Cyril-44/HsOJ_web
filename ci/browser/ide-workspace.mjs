@@ -8,15 +8,15 @@ const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const user = { id: id(1), displayName: 'IDE user', role: 'user', isActive: true }
 const token = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
 const languages = ['17', '14', '20'].map(version => ({ language: 'cpp', version, options: '-O2', template: `// C++ ${version}\nint main() {}` })).concat([{ language: 'python', version: '3', template: 'print(0)' }, { language: 'go', version: '', template: 'package main\nfunc main() {}' }])
-const make = (slug, typeCode, typeConfig = {}) => ({ id: id(3), slug, ownerId: user.id, languages, currentRevisionId: id(4), currentRevision: { id: id(4), revisionNo: 1, typeCode, typeConfig, timeLimitMs: 1000, memoryLimitKb: 262144, branches: [{ branch: 'Default', language: 'zh-CN', title: `题目 ${slug}`, statementMode: 'markdown', statement: '题目说明。\n\n' + '独立题面与编辑器。\n\n'.repeat(20), samples: [{ input: '1 2\n', output: '3\n' }] }] }, revisions: [], permissions: { edit: false, assignPermissions: false }, tags: [] })
+const make = (slug, typeCode, typeConfig = {}, samples = [{ input: '1 2\n', output: '3\n' }]) => ({ id: id(3), slug, ownerId: user.id, languages, currentRevisionId: id(4), currentRevision: { id: id(4), revisionNo: 1, typeCode, typeConfig, timeLimitMs: 1000, memoryLimitKb: 262144, branches: [{ branch: 'Default', language: 'zh-CN', title: `题目 ${slug}`, statementMode: 'markdown', statement: '题目说明。\n\n' + '独立题面与编辑器。\n\n'.repeat(20), samples }] }, revisions: [], permissions: { edit: false, assignPermissions: false }, tags: [] })
 const problems = new Map([
-  ['standard', make('standard', 'traditional')], ['interactive', make('interactive', 'interactive', { interactor: { text: 'int main(){}' } })],
+  ['standard', make('standard', 'traditional', {}, [{ input: '1 2\n', output: '3\n' }, { input: 'empty answer\n', output: '' }, { input: 'no answer\n', output: null }])], ['interactive', make('interactive', 'interactive', { interactor: { text: 'int main(){}' } })],
   ...['dual_source', 'shared_source', 'single_source'].map(mode => [mode, make(mode, 'communication', { interactor: { text: 'int main(){}' }, communication: { mode } })]),
   ['answers', { ...make('answers', 'output_only'), languages: [], submissionFiles: ['answer1.out', 'answer2.out'] }],
   ['empty', { ...make('empty', 'traditional'), languages: [] }],
   ['empty-answers', { ...make('empty-answers', 'output_only'), languages: [] }],
 ])
-const submissions = new Map(), writes = [], runs = [], errors = []
+const submissions = new Map(), writes = [], runs = [], detailQueries = [], errors = []
 let failNext = false, serial = 100, authenticated = true
 const browser = await chromium.launch({ headless: true })
 try {
@@ -40,8 +40,8 @@ try {
     else if (path === '/auth/recaptcha-policy') data = { revision: { revisionNo: 1, enabled: { fixture: false } }, catalog: [{ operationId: 'fixture', family: 'read', method: 'GET', path: '/problems/{slug}', captcha: { version: 3, action: 'read', defaultEnabled: false, availability: 'enabled' } }], groups: ['read'], deploymentEnabled: false }
     else if (path === '/teams') data = { items: [{ id: id(8), name: '训练团队', kind: 'team' }], total: 1 }
     else if (path === '/problems/catalog/languages') data = { items: languages.map(item => ({ ...item, displayName: item.language === 'cpp' ? `C++ ${item.version}` : 'Python 3' })) }
-    else if (path.startsWith('/problems/') && path.endsWith('/ide/run')) { const body = request.postDataJSON(); runs.push(body); data = { verdict: 'accepted', stdout: '3\n', stderr: '' } }
-    else if (path.startsWith('/problems/')) data = problems.get(path.split('/')[2])
+    else if (path.startsWith('/problems/') && path.endsWith('/ide/run')) { const body = request.postDataJSON(); runs.push(body); data = { verdict: 'accepted', stdout: body.expectedOutput ?? '3\n', stderr: '' } }
+    else if (path.startsWith('/problems/')) { detailQueries.push({ slug: path.split('/')[2], published: url.searchParams.get('published') }); data = problems.get(path.split('/')[2]) }
     else if (path === '/submissions' && request.method() === 'POST') {
       let body, files
       if (request.headers()['content-type'].includes('multipart/form-data')) {
@@ -80,6 +80,7 @@ try {
   }
   await page.goto(`${base}/problems/standard/ide`)
   await editor.waitFor()
+  assert(detailQueries.some(query => query.slug === 'standard' && query.published === 'true'), 'IDE loads the published problem revision')
   await expectViewport()
   assert((await page.evaluate(() => window.__ideTransitions)).includes('enter'), 'opening the IDE animates its entry')
   assert.equal(await page.locator('.ide-heading').getByRole('button', { name: '运行', exact: true }).count(), 0)
@@ -132,11 +133,40 @@ try {
   const runBounds = await run.boundingBox(), sampleRow = await page.locator('.ide-tabs-row').boundingBox()
   assert(Math.abs(runBounds.x + runBounds.width - sampleRow.x - sampleRow.width) <= 2)
   await page.locator('.ide-input textarea').fill('1 2\n')
+  assert.equal(await page.locator('.ide-expected-output').innerText(), '3\n')
   await run.click()
   await page.locator('.ide-stdout').waitFor()
   assert.equal(runs.at(-1).language, 'cpp/17')
   assert.equal(runs.at(-1).input, '1 2\n')
+  assert.equal(runs.at(-1).expectedOutput, '3\n')
+  assert.equal(await page.locator('.ide-result .verdict-badge').count(), 1, 'A compared sample keeps its accepted verdict')
+  assert.equal(await page.locator('.ide-run-completed').count(), 0)
   assert(runs.at(-1).source.endsWith('// model survives resize'))
+  await page.getByRole('tab', { name: '样例 #2' }).click()
+  assert.equal(await page.locator('.ide-expected-output').count(), 1, 'An explicitly empty answer is still displayed')
+  assert.equal(await page.locator('.ide-expected-output').innerText(), '')
+  const runEmpty = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/ide/run'))
+  await run.click()
+  await runEmpty
+  await page.locator('.verdict-badge').waitFor()
+  assert.equal(runs.at(-1).expectedOutput, '', 'An explicit empty expected output is sent')
+  await page.locator('.ide-input textarea').fill('edited empty sample\n')
+  const runEdited = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/ide/run'))
+  await run.click()
+  await runEdited
+  await page.locator('.ide-run-completed').waitFor()
+  assert.equal(runs.at(-1).input, 'edited empty sample\n')
+  assert(!Object.hasOwn(runs.at(-1), 'expectedOutput'), 'Edited sample input is run without its stale expectation')
+  await page.getByRole('tab', { name: '样例 #3' }).click()
+  assert.equal(await page.locator('.ide-expected-output').count(), 0, 'Missing output differs from an explicit empty answer')
+  await page.getByRole('button', { name: '添加样例' }).click()
+  await page.locator('.ide-input textarea').fill('custom input\n')
+  const runCustom = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/ide/run'))
+  await run.click()
+  await runCustom
+  await page.locator('.ide-run-completed').waitFor()
+  assert(!Object.hasOwn(runs.at(-1), 'expectedOutput'), 'Custom input is not compared')
+  await page.getByRole('tab', { name: '样例 #1' }).click()
   await page.screenshot({ path: `${capture}/ide-fullscreen-dark.png`, fullPage: true })
   await page.keyboard.press('Escape')
   await expectViewport()
