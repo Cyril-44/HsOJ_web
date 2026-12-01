@@ -63,11 +63,20 @@ export const problemApi = {
     revisionId: string,
     expectedRevision: number,
     reason: string,
+    options?: import('./types').RestoreSectionOptions,
   ) =>
     unwrapResponse<import('./editor-session').EditorAcknowledgement>(
       http.post(
         `/problems/${encodeURIComponent(slug)}/history/${section}/${encodeURIComponent(revisionId)}/restore`,
-        { expectedRevision, reason },
+        options?.paths?.length
+          ? {
+              expectedRevision,
+              reason,
+              paths: options.paths,
+              source: options.source ?? 'after',
+              replace: Boolean(options.replace),
+            }
+          : { expectedRevision, reason },
       ),
     ),
   banks: () =>

@@ -439,7 +439,19 @@ onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', beforeUnload)
   globalThis.document.removeEventListener('visibilitychange', hidden)
 })
-defineExpose({ leave, dirty, paused, draggedFiles, applyDroppedFiles })
+function reload() {
+  void load()
+  void refreshFiles()
+}
+defineExpose({
+  leave,
+  dirty,
+  paused,
+  draggedFiles,
+  applyDroppedFiles,
+  refreshFiles,
+  reload,
+})
 </script>
 <template>
   <section class="testdata-panel stack">

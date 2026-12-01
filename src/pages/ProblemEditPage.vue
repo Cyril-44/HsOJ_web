@@ -1093,6 +1093,26 @@ function restoreReason(revision: SectionRevision) {
   })
 }
 
+function applyProblemSnapshotRevision(
+  snapshot: Awaited<ReturnType<typeof problemApi.editor>>,
+  ack: { sectionVersions?: Partial<Record<ProblemHistorySection, number>> },
+) {
+  if (!problem.value) return
+  const current = problem.value
+  current.sectionVersions = {
+    ...(current.sectionVersions ?? {}),
+    ...(snapshot.sectionVersions ?? ack.sectionVersions ?? {}),
+  }
+  current.currentRevisionId = snapshot.currentRevisionId
+  current.currentRevision.id = snapshot.currentRevision.id
+  current.currentRevision.revisionNo = snapshot.currentRevision.revisionNo
+  coordinator.reset(
+    snapshot.slug,
+    snapshot.currentRevision.revisionNo,
+    snapshot.sectionVersions,
+  )
+}
+
 async function restoreRevision(
   section: ProblemHistorySection,
   revision: SectionRevision,
@@ -1104,7 +1124,9 @@ async function restoreRevision(
   successMessage.value = ''
   try {
     const expected =
-      problem.value?.sectionVersions?.[section] ?? revision.version
+      coordinator.sectionVersions.value[section] ??
+      problem.value?.sectionVersions?.[section] ??
+      revision.version
     const ack = await coordinator.restoreSection(
       section,
       revision.id,
@@ -1114,18 +1136,7 @@ async function restoreRevision(
     const snapshot = await problemApi.editor(slug.value)
     if (problem.value) {
       const current = problem.value
-      current.sectionVersions = {
-        ...(current.sectionVersions ?? {}),
-        ...(snapshot.sectionVersions ?? ack.sectionVersions ?? {}),
-      }
-      current.currentRevisionId = snapshot.currentRevisionId
-      current.currentRevision.id = snapshot.currentRevision.id
-      current.currentRevision.revisionNo = snapshot.currentRevision.revisionNo
-      coordinator.reset(
-        snapshot.slug,
-        snapshot.currentRevision.revisionNo,
-        snapshot.sectionVersions,
-      )
+      applyProblemSnapshotRevision(snapshot, ack)
       if (section === 'statement') {
         current.currentRevision.branches = snapshot.currentRevision.branches
         const forms = buildBranchDrafts(snapshot.currentRevision.branches)
@@ -1163,6 +1174,7 @@ async function restoreRevision(
           snapshot.currentRevision.testdataRevisionId
         current.currentRevision.fileManifestId =
           snapshot.currentRevision.fileManifestId
+        testdataPanel.value?.reload()
       } else {
         aclRefreshKey.value++
       }
@@ -1173,6 +1185,49 @@ async function restoreRevision(
       error,
       t('problemEditor.errors.restoreFailed'),
     )
+  } finally {
+    restoringRevisionId.value = ''
+  }
+}
+
+async function restoreTestdataFiles(
+  revision: SectionRevision,
+  options: {
+    paths: string[]
+    source: 'before' | 'after'
+    replace: boolean
+    reason: string
+  },
+) {
+  restoringRevisionId.value = revision.id
+  await coordinator.idle()
+  errorMessage.value = ''
+  successMessage.value = ''
+  try {
+    const expected =
+      coordinator.sectionVersions.value.testdata ??
+      problem.value?.sectionVersions?.testdata ??
+      revision.version
+    const ack = await coordinator.restoreSection(
+      'testdata',
+      revision.id,
+      expected,
+      options.reason.trim() || t('fileHistory.selectedRestoreReason'),
+      {
+        paths: options.paths,
+        source: options.source,
+        replace: options.replace,
+      },
+    )
+    const snapshot = await problemApi.editor(slug.value)
+    applyProblemSnapshotRevision(snapshot, ack)
+    if (problem.value) {
+      problem.value.currentRevision.testdataRevisionId =
+        snapshot.currentRevision.testdataRevisionId
+      problem.value.currentRevision.fileManifestId =
+        snapshot.currentRevision.fileManifestId
+    }
+    testdataPanel.value?.refreshFiles()
   } finally {
     restoringRevisionId.value = ''
   }
@@ -1775,6 +1830,8 @@ onBeforeUnmount(() => {
         :open="historyOpen"
         :problem="problem"
         :slug="slug"
+        :restoring-id="restoringRevisionId"
+        :restore-files="restoreTestdataFiles"
         @restore="
           (
             section: ProblemHistorySection,

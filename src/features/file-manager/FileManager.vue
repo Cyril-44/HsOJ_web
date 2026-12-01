@@ -40,6 +40,7 @@ const props = withDefaults(
     /** Optional per-instance columns, ordered name/size/created/references. */
     configurableColumns?: boolean
     initialColumns?: Array<'size' | 'created' | 'references'>
+    checkboxes?: boolean
   }>(),
   {
     loading: false,
@@ -53,6 +54,7 @@ const props = withDefaults(
     emptyActions: () => [],
     configurableColumns: false,
     initialColumns: () => ['size', 'created'],
+    checkboxes: false,
   },
 )
 
@@ -173,6 +175,15 @@ function selectEntry(
   )
   selectionAnchor.value = result.anchor
   updateSelection(result.selected)
+}
+
+function toggleEntrySelection(entry: FileManagerEntry) {
+  if (props.busy) return
+  const next = new Set(selected.value)
+  if (next.has(entry.id)) next.delete(entry.id)
+  else next.add(entry.id)
+  selectionAnchor.value = entry.id
+  updateSelection(next)
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -531,6 +542,17 @@ onBeforeUnmount(() => {
           @dragstart="startDrag($event, entry)"
         >
           <span class="file-manager-name" role="cell">
+            <input
+              v-if="checkboxes"
+              type="checkbox"
+              class="file-manager-checkbox"
+              :checked="selected.has(entry.id)"
+              :disabled="busy"
+              :aria-label="entry.name"
+              @click.stop
+              @dblclick.stop
+              @change="toggleEntrySelection(entry)"
+            >
             <svg
               v-if="entry.kind === 'directory'"
               class="file-manager-icon"
@@ -751,6 +773,12 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 9px;
   min-width: 0;
+}
+.file-manager-checkbox {
+  flex: none;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--primary);
 }
 .file-manager-icon {
   width: 18px;

@@ -612,16 +612,44 @@ export class ProblemEditorSession {
     revisionId: string,
     expectedRevision: number,
     reason: string,
+    options?: {
+      paths?: string[]
+      source?: 'before' | 'after'
+      replace?: boolean
+    },
   ) {
     this.clearSchedule()
     const uploads = activeWritesFor(`${resourceGeneration.value}:${this.slug}`)
+    const payload = options?.paths?.length
+      ? {
+          expectedRevision,
+          reason,
+          paths: options.paths,
+          source: options.source ?? 'after',
+          replace: Boolean(options.replace),
+        }
+      : { expectedRevision, reason }
     return this.enqueue(async (epoch, slug) => {
       await Promise.all(uploads)
       if (epoch !== this.epoch) throw new Error('Editor session changed')
+      let resolvedExpected = expectedRevision
+      if (section === 'testdata') {
+        const drained = drainFileRevisions(
+          `${resourceGeneration.value}:${slug}`,
+          this.sectionVersions.value.testdata ?? expectedRevision,
+        )
+        this.sectionVersions.value.testdata = drained
+        if (options?.paths?.length && drained > resolvedExpected)
+          resolvedExpected = drained
+      }
+      const resolvedPayload =
+        options?.paths?.length && resolvedExpected !== expectedRevision
+          ? { ...payload, expectedRevision: resolvedExpected }
+          : payload
       const ack = await unwrapResponse<EditorAcknowledgement>(
         http.post(
           `/problems/${encodeURIComponent(slug)}/history/${section}/${encodeURIComponent(revisionId)}/restore`,
-          { expectedRevision, reason },
+          resolvedPayload,
         ),
       )
       if (epoch === this.epoch) {

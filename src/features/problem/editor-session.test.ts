@@ -215,6 +215,30 @@ describe('one whole-problem save queue', () => {
         { expectedRevision: 16, reason: 'restore' },
       ],
     ])
+    requests.post.mockClear()
+    await session.restoreSection(
+      'testdata',
+      'revision-testdata',
+      session.sectionVersions.value.testdata!,
+      'restore deleted',
+      {
+        paths: ['cases/deleted.in'],
+        source: 'before',
+        replace: false,
+      },
+    )
+    expect(requests.post.mock.calls.map(([url, body]) => [url, body])).toEqual([
+      [
+        '/problems/task/history/testdata/revision-testdata/restore',
+        {
+          expectedRevision: 21,
+          reason: 'restore deleted',
+          paths: ['cases/deleted.in'],
+          source: 'before',
+          replace: false,
+        },
+      ],
+    ])
     session.dispose()
   })
   it('continues an accepted file write after the editor detaches', async () => {

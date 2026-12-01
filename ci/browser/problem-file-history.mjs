@@ -72,8 +72,9 @@ const entries = Array.from({ length: 25 }, (_, n) => ({
 }))
 let head = 4
 let serial = 2000
-let currentFiles = []
+let currentFiles = [...allFiles]
 let historyItems = entries
+let collideOnRestore = false
 let holdUpload = false
 let startUploadResolve
 const uploadStarted = new Promise((resolve) => {
@@ -143,6 +144,7 @@ try {
         version: head,
         currentRevisionId: id(3),
         currentRevision: { ...revision, revisionNo: head },
+        sectionVersions: { statement: 1, config: 1, testdata: head, acl: 1 },
         permissions: { edit: true, assignPermissions: true },
         tags: [],
         languages: [],
@@ -234,50 +236,89 @@ try {
       })
     } else if (path === '/problems/history-fixture/files')
       data = { items: currentFiles }
-    else if (path === '/problems/history-fixture/history/testdata') {
+    else if (/^\/problems\/history-fixture\/history\/(statement|config|testdata|acl)$/.test(path)) {
+      const section = path.split('/').at(-1)
       const page = Number(url.searchParams.get('page') || 1)
-      data = {
-        items: historyItems.slice((page - 1) * 20, page * 20),
-        total: historyItems.length,
-        page,
-        pageSize: 20,
-        section: 'testdata',
-      }
-    } else if (/\/history\/testdata\/[^/]+\/files$/.test(path)) {
-      const snapshot =
-        url.searchParams.get('source') === 'before' ? beforeFiles : allFiles
-      data = {
-        items: snapshot,
-        changes: [
-          {
-            kind: 'delete',
-            before: {
-              fileId: deletedFile.id,
-              path: deletedFile.path,
-              size: deletedFile.size,
-            },
+      data =
+        section === 'testdata'
+          ? {
+              items: historyItems.slice((page - 1) * 20, page * 20),
+              total: historyItems.length,
+              page,
+              pageSize: 20,
+              section,
+            }
+          : {
+              items: [{ ...revision, id: id(19), section, version: 1, sourceRevisionId: id(19), reason: 'Initial' }],
+              total: 1,
+              page,
+              pageSize: 20,
+              section,
+            }
+    } else if (/^\/problems\/history-fixture\/history\/(statement|config|testdata|acl)\/[^/]+$/.test(path)) {
+      const [, , , , section, revId] = path.split('/')
+      const entry = historyItems.find((item) => item.id === revId) ?? historyItems[0]
+      if (section === 'testdata') {
+        data = {
+          ...entry,
+          data: {
+            testdataRevisionId: id(3),
+            fileManifestId: id(4),
+            files: allFiles,
+            beforeFiles,
+            changes: [
+              {
+                kind: 'delete',
+                before: {
+                  fileId: deletedFile.id,
+                  path: deletedFile.path,
+                  size: deletedFile.size,
+                },
+              },
+            ],
+            draft: { version: entry.version, typeCode: 'traditional', subtaskMode: false, groups: [] },
           },
-        ],
-        revision: 30,
-        source: url.searchParams.get('source') || 'after',
+        }
+      } else {
+        data = { ...revision, id: revId, section, version: 1, sourceRevisionId: revId, data: { branches: revision.branches } }
       }
     } else if (
       method === 'POST' &&
-      /\/history\/testdata\/[^/]+\/files\/restore$/.test(path)
+      /^\/problems\/history-fixture\/history\/testdata\/[^/]+\/restore$/.test(path)
     ) {
       const body = request.postDataJSON()
-      assert.deepEqual(body.paths, ['cases/deleted.in'])
-      assert.equal(body.source, 'before')
+      assert(Array.isArray(body.paths) && body.paths.length > 0)
+      assert.equal(body.expectedRevision, head)
       assert.match(body.reason, /快照/)
-      assert.equal(request.headers()['if-match'], '"4"')
       writes.push({ path, body })
-      head = 5
-      return route.fulfill({
-        status: 200,
-        headers: { 'X-HsOJ-Revision': '5' },
-        contentType: 'application/json',
-        body: JSON.stringify({ data: { items: beforeFiles } }),
-      })
+      if (collideOnRestore && !body.replace) {
+        return route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { code: 'path_exists', message: 'Destination exists' } }),
+        })
+      }
+      collideOnRestore = false
+      if (body.paths.includes('cases/deleted.in') && !currentFiles.some((f) => f.path === 'cases/deleted.in')) {
+        currentFiles.push(deletedFile)
+      }
+      head++
+      historyItems = [
+        {
+          ...entries[0],
+          id: id(serial++),
+          version: head,
+          revisionNo: head,
+          reason: body.reason,
+        },
+        ...historyItems,
+      ]
+      data = {
+        version: head,
+        sectionVersions: { statement: 1, config: 1, testdata: head, acl: 1 },
+        revisionId: id(3),
+        updatedAt: new Date().toISOString(),
+      }
     } else if (method !== 'GET' && path !== '/auth/refresh') {
       writes.push({ path, body: request.postDataJSON?.() })
       throw new Error(`Unexpected history write: ${method} ${path}`)
@@ -368,9 +409,51 @@ try {
       item.query.startsWith('uploadId='),
   )
   assert(streamIndex >= 0 && streamIndex < importIndex)
+
+  // Verify unified History drawer selective file inspection, logs, and restoration (including deleted files + collision replace).
+  await page.getByRole('button', { name: '历史记录', exact: true }).click()
+  const drawer = page.getByRole('dialog', { name: '历史记录', exact: true })
+  await drawer.waitFor()
+  await drawer.locator('.history-tabs [role="tab"]').nth(2).click()
+  await drawer.locator('.history-files-section').waitFor()
+  await drawer.locator('.history-snapshot-switch').getByRole('button', { name: '操作日志', exact: true }).click()
+  await drawer.locator('.history-file-changes').getByText('cases/deleted.in', { exact: false }).waitFor()
+
+  await drawer.locator('.history-snapshot-switch').getByRole('button', { name: '操作前', exact: true }).click()
+  await drawer.locator('.history-files-section .file-manager-row[data-entry-path="cases"]').dblclick()
+  const deletedRow = drawer.locator('.history-files-section .file-manager-row[data-entry-path="cases/deleted.in"]')
+  await deletedRow.waitFor()
+  await deletedRow.locator('.file-manager-checkbox').check()
+  const restoreSelectedBtn = drawer.locator('.history-files-actions button.primary')
+  assert.match(await restoreSelectedBtn.innerText(), /恢复所选.*1/)
+  await restoreSelectedBtn.click()
+  await drawer.locator('.confirm-popover').getByRole('button', { name: /恢复所选/ }).click()
+  await page.getByText('所选文件已恢复为新的历史操作。', { exact: true }).waitFor()
+  assert.deepEqual(writes.at(-1).body.paths, ['cases/deleted.in'])
+  assert.equal(writes.at(-1).body.source, 'before')
+  assert.equal(writes.at(-1).body.replace, false)
+
+  // Verify conflict (409 path_exists) prompts explicit replacement and retries with replace=true.
+  collideOnRestore = true
+  await drawer.locator('.history-snapshot-switch').getByRole('button', { name: '操作后', exact: true }).click()
+  await drawer.locator('.history-files-section .file-manager-row[data-entry-path="cases"]').dblclick()
+  const firstCaseRow = drawer.locator('.history-files-section .file-manager-row[data-entry-path="cases/1.in"]')
+  await firstCaseRow.waitFor()
+  await firstCaseRow.locator('.file-manager-checkbox').check()
+  await restoreSelectedBtn.click()
+  await drawer.locator('.confirm-popover').getByRole('button', { name: /恢复所选/ }).click()
+  await drawer.locator('.confirm-popover').getByRole('button', { name: '确定', exact: true }).click()
+  await page.getByText('所选文件已恢复为新的历史操作。', { exact: true }).waitFor()
+  assert.deepEqual(writes.at(-1).body.paths, ['cases/1.in'])
+  assert.equal(writes.at(-1).body.replace, true)
+
+  await drawer.getByRole('button', { name: '关闭', exact: true }).click()
+  await filesPanel.locator('.file-manager-row[data-entry-path="cases"]').dblclick()
+  await filesPanel.locator('.file-manager-row[data-entry-path="cases/deleted.in"]').waitFor()
+
   assert.deepEqual(errors, [])
   console.log(
-    'Removed file history dialog, queued upload and SSE progress passed',
+    'Unified history selective file restore, queued upload and SSE progress passed',
   )
 } finally {
   await browser.close()

@@ -1,16 +1,27 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { isAxiosError } from 'axios'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../api'
+import type { ProblemFileEntry } from '../problem-files-api'
+import { problemFileManagerEntries } from '../problem-file-tree'
 import type {
   LocalizedContent,
   ProblemEditorSnapshot,
   ProblemHistorySection,
   SectionRevision,
 } from '../types'
+import type {
+  FileHistoryChange,
+  FileHistorySnapshotSource,
+  FileHistoryTab,
+} from '../../file-manager/file-history'
+import FileManager from '../../file-manager/FileManager.vue'
+import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 import HistoryRestoreAction from './HistoryRestoreAction.vue'
 import IconButton from '../../../shared/components/IconButton.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
+import { notify } from '../../../shared/notifications/notifications'
 import StatementRenderer from './StatementRenderer.vue'
 
 const sections: ProblemHistorySection[] = [
@@ -24,6 +35,15 @@ const props = defineProps<{
   problem: ProblemEditorSnapshot | null
   slug: string
   restoringId?: string
+  restoreFiles?: (
+    revision: SectionRevision,
+    options: {
+      paths: string[]
+      source: FileHistorySnapshotSource
+      replace: boolean
+      reason: string
+    },
+  ) => Promise<void>
 }>()
 const emit = defineEmits<{
   close: []
@@ -75,9 +95,158 @@ const branchContent = computed(
     branches.value[0],
 )
 
+const fileTab = ref<FileHistoryTab>('after')
+const fileDirectory = ref('')
+const selectedFilePaths = ref<string[]>([])
+const fileRestoring = ref(false)
+const fileRestoreConfirm = ref<InstanceType<typeof ConfirmDialog> | null>(null)
+const fileReplaceConfirm = ref<InstanceType<typeof ConfirmDialog> | null>(null)
+const pendingFileRestore = shallowRef<{
+  revision: SectionRevision
+  source: FileHistorySnapshotSource
+  paths: string[]
+  anchor?: HTMLElement
+} | null>(null)
+
+const afterFiles = computed<ProblemFileEntry[]>(() =>
+  Array.isArray(detail.value?.data.files)
+    ? (detail.value.data.files as ProblemFileEntry[])
+    : [],
+)
+const beforeFiles = computed<ProblemFileEntry[]>(() =>
+  Array.isArray(detail.value?.data.beforeFiles)
+    ? (detail.value.data.beforeFiles as ProblemFileEntry[])
+    : [],
+)
+const fileChanges = computed<FileHistoryChange[]>(() =>
+  Array.isArray(detail.value?.data.changes)
+    ? (detail.value.data.changes as FileHistoryChange[])
+    : [],
+)
+const snapshotSource = computed<FileHistorySnapshotSource>(() =>
+  fileTab.value === 'before' ? 'before' : 'after',
+)
+const activeSnapshotFiles = computed(() =>
+  fileTab.value === 'before' ? beforeFiles.value : afterFiles.value,
+)
+const snapshotEntries = computed(() =>
+  problemFileManagerEntries(activeSnapshotFiles.value, fileDirectory.value),
+)
+const currentDirSelectedIds = computed(() => {
+  const chosen = new Set(selectedFilePaths.value)
+  return snapshotEntries.value
+    .filter((entry) => chosen.has(entry.path))
+    .map((entry) => entry.id)
+})
+const normalizedSelectedPaths = computed(() => {
+  const sorted = [...new Set(selectedFilePaths.value)].sort()
+  const roots: string[] = []
+  for (const path of sorted) {
+    if (
+      !roots.some(
+        (parent) => path === parent || path.startsWith(`${parent}/`),
+      )
+    )
+      roots.push(path)
+  }
+  return roots
+})
+const selectedFileCount = computed(() => normalizedSelectedPaths.value.length)
+
+function switchFileTab(next: FileHistoryTab) {
+  if (fileTab.value === next) return
+  const sourceChanged =
+    (fileTab.value === 'before') !== (next === 'before') && next !== 'logs'
+  fileTab.value = next
+  if (next !== 'logs') {
+    fileDirectory.value = ''
+    if (sourceChanged) selectedFilePaths.value = []
+  }
+}
+
+function updateDirSelection(ids: string[]) {
+  const selectedSet = new Set(ids)
+  const currentDirPaths = new Set(
+    snapshotEntries.value.map((entry) => entry.path),
+  )
+  const kept = selectedFilePaths.value.filter(
+    (path) => !currentDirPaths.has(path),
+  )
+  const added = snapshotEntries.value
+    .filter((entry) => selectedSet.has(entry.id))
+    .map((entry) => entry.path)
+  selectedFilePaths.value = [...new Set([...kept, ...added])]
+}
+
+function navigateFileDirectory(nextDir: string) {
+  fileDirectory.value = nextDir
+  selectedFilePaths.value = []
+}
+
+function selectVisibleFiles() {
+  const visibleIds = snapshotEntries.value.map((entry) => entry.id)
+  const allSelected =
+    visibleIds.length > 0 &&
+    visibleIds.every((id) => currentDirSelectedIds.value.includes(id))
+  updateDirSelection(allSelected ? [] : visibleIds)
+}
+
+function requestSelectedFileRestore(event?: MouseEvent) {
+  const revision = detail.value
+  const paths = normalizedSelectedPaths.value
+  if (!revision || !paths.length || !props.restoreFiles) return
+  const anchor =
+    event?.currentTarget instanceof HTMLElement
+      ? event.currentTarget
+      : undefined
+  pendingFileRestore.value = {
+    revision,
+    source: snapshotSource.value,
+    paths,
+    anchor,
+  }
+  fileRestoreConfirm.value?.show(anchor)
+}
+
+async function executeFileRestore(replace = false) {
+  const context = pendingFileRestore.value
+  if (!context || !props.restoreFiles || fileRestoring.value) return
+  fileRestoring.value = true
+  error.value = ''
+  try {
+    await props.restoreFiles(context.revision, {
+      paths: context.paths,
+      source: context.source,
+      replace,
+      reason: t('fileHistory.selectedRestoreReason'),
+    })
+    pendingFileRestore.value = null
+    selectedFilePaths.value = []
+    notify(t('problemFiles.restoreSelectedDone'), 'success')
+    await load()
+  } catch (cause) {
+    if (
+      !replace &&
+      isAxiosError(cause) &&
+      cause.response?.status === 409 &&
+      cause.response?.data?.error?.code === 'path_exists'
+    ) {
+      pendingFileRestore.value = context
+      fileReplaceConfirm.value?.show(context.anchor)
+      return
+    }
+    error.value = getApiErrorMessage(cause)
+  } finally {
+    fileRestoring.value = false
+  }
+}
+
 async function inspect(id: string) {
   const request = ++inspection
   selectedId.value = id
+  fileDirectory.value = ''
+  selectedFilePaths.value = []
+  pendingFileRestore.value = null
   try {
     const value = await problemApi.sectionHistoryDetail(
       props.slug,
@@ -123,6 +292,10 @@ function selectSection(value: ProblemHistorySection) {
   section.value = value
   selectedId.value = ''
   detail.value = undefined
+  fileTab.value = 'after'
+  fileDirectory.value = ''
+  selectedFilePaths.value = []
+  pendingFileRestore.value = null
   void load()
 }
 function turn(delta: number) {
@@ -140,6 +313,10 @@ watch(
     } else {
       generation++
       inspection++
+      fileTab.value = 'after'
+      fileDirectory.value = ''
+      selectedFilePaths.value = []
+      pendingFileRestore.value = null
       dialog.value?.close()
     }
   },
@@ -247,6 +424,124 @@ watch(
             <pre v-else>{{ JSON.stringify(detail.data, null, 2) }}</pre>
           </template>
           <template v-else-if="section === 'testdata'">
+            <div class="history-files-section">
+              <div class="history-files-toolbar">
+                <div
+                  class="history-snapshot-switch"
+                  role="group"
+                  :aria-label="t('fileHistory.snapshotSource')"
+                >
+                  <button
+                    type="button"
+                    :aria-pressed="fileTab === 'after'"
+                    @click="switchFileTab('after')"
+                  >
+                    {{ t('fileHistory.after') }}
+                  </button>
+                  <button
+                    type="button"
+                    :aria-pressed="fileTab === 'before'"
+                    @click="switchFileTab('before')"
+                  >
+                    {{ t('fileHistory.before') }}
+                  </button>
+                  <button
+                    type="button"
+                    :aria-pressed="fileTab === 'logs'"
+                    @click="switchFileTab('logs')"
+                  >
+                    {{ t('fileHistory.logs') }}
+                  </button>
+                </div>
+                <div
+                  v-if="fileTab !== 'logs' && restoreFiles"
+                  class="history-files-actions"
+                >
+                  <span class="muted">{{
+                    t('fileHistory.selectedCount', {
+                      count: selectedFileCount,
+                    })
+                  }}</span>
+                  <button
+                    type="button"
+                    class="primary"
+                    :disabled="
+                      selectedFileCount === 0 ||
+                      loading ||
+                      fileRestoring ||
+                      detail.id !== selectedId ||
+                      Boolean(restoringId)
+                    "
+                    @click="requestSelectedFileRestore"
+                  >
+                    {{
+                      t('problemFiles.restoreSelected', {
+                        count: selectedFileCount,
+                      })
+                    }}
+                  </button>
+                </div>
+              </div>
+              <ul
+                v-if="fileTab === 'logs'"
+                class="history-file-changes"
+                aria-live="polite"
+              >
+                <li v-for="(change, index) in fileChanges" :key="index">
+                  <strong>{{ t(`fileHistory.kinds.${change.kind}`) }}</strong>
+                  <span v-if="change.before?.path">{{
+                    change.before.path
+                  }}</span>
+                  <span
+                    v-if="change.before?.path && change.after?.path"
+                    aria-hidden="true"
+                  >
+                    →
+                  </span>
+                  <span v-if="change.after?.path">{{ change.after.path }}</span>
+                </li>
+                <li
+                  v-if="!loading && fileChanges.length === 0"
+                  class="muted"
+                >
+                  {{ t('fileHistory.emptyLogs') }}
+                </li>
+              </ul>
+              <template v-else>
+                <FileManager
+                  v-if="activeSnapshotFiles.length > 0 || loading"
+                  :entries="snapshotEntries"
+                  :directory="fileDirectory"
+                  :space="`problem-history:${slug}:${detail.id}:${snapshotSource}`"
+                  :selected-ids="currentDirSelectedIds"
+                  :loading="loading"
+                  :busy="loading || fileRestoring || Boolean(restoringId)"
+                  selection-only
+                  checkboxes
+                  density="compact"
+                  @navigate="navigateFileDirectory"
+                  @update:selected-ids="updateDirSelection"
+                >
+                  <template #toolbar>
+                    <button
+                      type="button"
+                      class="secondary"
+                      :disabled="
+                        snapshotEntries.length === 0 ||
+                        loading ||
+                        fileRestoring
+                      "
+                      @click="selectVisibleFiles"
+                    >
+                      {{ t('fileHistory.selectVisible') }}
+                    </button>
+                  </template>
+                </FileManager>
+                <p v-else class="muted history-files-empty">
+                  {{ t('fileHistory.emptySnapshot') }}
+                </p>
+              </template>
+            </div>
             <p>Testdata revision: {{ detail.data.testdataRevisionId }}</p>
             <p>File manifest: {{ detail.data.fileManifestId }}</p>
             <pre>{{
@@ -257,6 +552,35 @@ watch(
         </div>
       </section>
     </div>
+    <ConfirmDialog
+      ref="fileRestoreConfirm"
+      :title="
+        t('problemFiles.restoreSelected', {
+          count: pendingFileRestore?.paths.length ?? 0,
+        })
+      "
+      :message="
+        t('problemFiles.restoreSelectedConfirm', {
+          count: pendingFileRestore?.paths.length ?? 0,
+        })
+      "
+      :confirm-label="
+        t('problemFiles.restoreSelected', {
+          count: pendingFileRestore?.paths.length ?? 0,
+        })
+      "
+      @confirm="executeFileRestore(false)"
+      @cancel="pendingFileRestore = null"
+    />
+    <ConfirmDialog
+      ref="fileReplaceConfirm"
+      :title="t('problemFiles.restoreReplace')"
+      :message="t('problemFiles.restoreReplaceHint')"
+      :confirm-label="t('common.confirm')"
+      danger
+      @confirm="executeFileRestore(true)"
+      @cancel="pendingFileRestore = null"
+    />
   </dialog>
 </template>
 
@@ -399,6 +723,75 @@ watch(
 .history-preview-body {
   flex: 1;
   padding-top: 14px;
+}
+.history-files-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised, var(--surface));
+}
+.history-files-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.history-snapshot-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+}
+.history-snapshot-switch button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.history-snapshot-switch button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px #0002;
+}
+.history-files-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.history-file-changes {
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  font-size: 13px;
+}
+.history-file-changes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.history-files-empty {
+  margin: 4px 0;
+  font-size: 13px;
 }
 pre {
   white-space: pre-wrap;

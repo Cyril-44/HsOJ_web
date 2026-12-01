@@ -199,6 +199,11 @@ export type SectionRevisionPage = {
   pageSize: number
   section: ProblemHistorySection
 }
+export type RestoreSectionOptions = {
+  paths?: string[]
+  source?: 'before' | 'after'
+  replace?: boolean
+}
 
 export type BatchProblemGrants = {
   expectedRevision: number
