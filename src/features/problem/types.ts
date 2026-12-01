@@ -243,6 +243,8 @@ export type ProblemUpdateRequest = {
   timeLimitMs?: number
   memoryLimitKb?: number
   branches?: LocalizedContent[]
+  /** Move this named statement branch to the front of the draft revision. */
+  defaultBranch?: string
   reason?: string
 }
 

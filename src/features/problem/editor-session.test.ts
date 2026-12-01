@@ -37,6 +37,36 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe('one whole-problem save queue', () => {
+  it('saves a requested default branch through the statement revision queue', async () => {
+    const session = new ProblemEditorSession()
+    session.reset('task', 7, { statement: 4, config: 7, testdata: 6, acl: 7 })
+    let pending = true
+    session.register(() =>
+      pending
+        ? {
+            changes: {
+              defaultBranch: 'English',
+              branches: [
+                { branch: 'English', title: 'English' },
+                { branch: 'Default', title: 'Default' },
+              ],
+            },
+            accept: () => {
+              pending = false
+            },
+          }
+        : null,
+    )
+    requests.patch.mockResolvedValue(ack(8))
+    await session.flush('save')
+    expect(requests.patch.mock.calls[0]![1]).toMatchObject({
+      defaultBranch: 'English',
+      branches: [{ branch: 'English' }, { branch: 'Default' }],
+      expectedRevisions: { statement: 4 },
+    })
+    session.dispose()
+  })
+
   it('batches module changes into one-minute autosaves and only acknowledges captured input', async () => {
     const session = new ProblemEditorSession()
     session.reset('task', 1)

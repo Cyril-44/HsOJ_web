@@ -11,6 +11,7 @@ let type = 'traditional', config = {}, sidebarSubmissions = [], heldScores
 let extraBranches = []
 let problemPermissions = { edit: false, assignPermissions: false }
 const discussionQueries = []
+let translationListRequests = 0, translationPosts = [], translationTaskStatus = 'pending', detailRequests = 0
 const browser = await chromium.launch({ headless: true })
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
@@ -25,6 +26,14 @@ try {
     else if (path === '/auth/refresh') data = { user: actor, accessToken: token }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: actor.id, role: 'member', allowPermissions: ['discussion.create'], denyPermissions: [] }
+    else if (path === '/problems/info-fixture/translation-tasks') {
+      translationListRequests++
+      data = { items: translationPosts.length ? [{ id: id(80), problemSlug: 'info-fixture', sourceBranch: 'Custom', targetLocale: 'en-US', actor: actor.id, status: translationTaskStatus, queuePosition: translationTaskStatus === 'pending' ? 2 : 0, createdAt: new Date().toISOString() }] : [] }
+    }
+    else if (path === '/problems/info-fixture/translate' && route.request().method() === 'POST') {
+      translationPosts.push(route.request().postDataJSON())
+      data = { id: id(80), problemSlug: 'info-fixture', sourceBranch: 'Custom', targetLocale: 'en-US', actor: actor.id, status: 'pending', queuePosition: 2, createdAt: new Date().toISOString() }
+    }
     else if (path === '/discussions') {
       discussionQueries.push(url.searchParams.get('q'))
       data = { items: [], total: 0, page: 1, pageSize: 20 }
@@ -35,9 +44,12 @@ try {
       if (heldScores) { const gate=heldScores;heldScores=undefined;gate.started();await gate.wait }
       data={items:sidebarSubmissions}
     }
-    else if (path === '/problems/info-fixture') data = {
+    else if (path === '/problems/info-fixture') {
+      detailRequests++
+      data = {
       id: id(3), slug: 'info-fixture', bankId: bank.id, bank, ownerId: id(4), currentRevisionId: id(5), permissions: problemPermissions, tags: [], grants: [],
-      currentRevision: { id: id(5), revisionNo: 1, typeCode: type, typeConfig: config, state: 'active', visibility: 'public', timeLimitMs: 1000, memoryLimitKb: 262144, branches: [{ branch: 'Default', language: 'zh-CN', title: 'Judge guidance fixture', statementMode: 'markdown', statement: 'Statement body remains readable' }, ...extraBranches] },
+      currentRevision: { id: id(5), revisionNo: 1, typeCode: type, typeConfig: config, state: 'active', visibility: 'public', timeLimitMs: 1000, memoryLimitKb: 262144, branches: [{ branch: 'Default', language: 'zh-CN', title: 'Judge guidance fixture', statementMode: 'markdown', statement: 'Statement body remains readable' }, ...extraBranches, ...(translationTaskStatus === 'done' && translationPosts.length ? [{ branch: 'AI translated', language: 'en-US', title: 'AI translated fixture', statementMode: 'markdown', statement: 'Translated body' }] : [])] },
+      }
     }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
   })
@@ -47,6 +59,7 @@ try {
   page.on('console', message => { if (message.type()==='error') errors.push(message.text()) })
   const openPage = async () => { await page.goto(`${base}/problems/info-fixture`); await page.locator('.problem-title').waitFor() }
   await openPage()
+  assert.equal(await page.locator('.side-action--translate').count(), 0, 'translation is hidden from users without edit permission')
   assert.equal(await page.locator('.judge-info-trigger').count(), 0)
   for (const mode of ['interactive', 'communication']) {
     type = mode
@@ -265,6 +278,35 @@ try {
   assert.equal(await page.locator('.side-action--fork').count(), 0, 'Clone problem moved to edit page only')
   const translateButton = page.locator('.side-action--translate').first()
   await translateButton.waitFor()
+  assert.equal(await page.locator('.side-action--translate').count(), 1, 'one translation action opens the translation modal')
+  const displayedBranchBeforeModal = await page.locator('.branch-select').inputValue()
+  const beforeOpenRequests = translationListRequests
+  await translateButton.click()
+  await page.getByRole('dialog').waitFor()
+  assert.equal(translationListRequests, beforeOpenRequests + 1, 'task list loads when modal opens')
+  await page.locator('.translation-field select').nth(0).selectOption('Custom')
+  await page.locator('.translation-field select').nth(1).selectOption('en-US')
+  await page.getByRole('button', { name: '加入翻译队列' }).click()
+  await page.waitForFunction(() => document.querySelector('.translation-task-list')?.textContent?.includes('排队中'))
+  assert.deepEqual(translationPosts.at(-1), { targetLocale: 'en-US', sourceBranch: 'Custom' })
+  assert.equal(await page.locator('.branch-select').inputValue(), displayedBranchBeforeModal, 'modal source selection does not change the displayed branch')
+  translationTaskStatus = 'running'
+  await page.waitForFunction(() => document.querySelector('.translation-task-list')?.textContent?.includes('执行中'), null, { timeout: 5000 })
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  assert.equal(await translateButton.evaluate((element) => document.activeElement === element), true, 'Escape closes the native dialog and restores focus')
+  const closedCount = translationListRequests
+  await page.waitForTimeout(2200)
+  assert.equal(translationListRequests, closedCount, 'task polling stops when modal closes')
+  const detailsBeforeReopen = detailRequests
+  translationTaskStatus = 'done'
+  await translateButton.click()
+  await page.getByRole('dialog').waitFor()
+  await page.locator('.branch-select option[value="AI translated"]').waitFor()
+  assert(detailRequests > detailsBeforeReopen, 'reopening after completion reloads the draft detail')
+  assert.equal(await page.locator('.branch-select').inputValue(), displayedBranchBeforeModal, 'refresh preserves the selected branch')
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
 
   assert.equal(await page.locator('.side-action--copy-markdown').count(), 0, 'Copy Markdown moved out of sidebar')
   const copyMarkdownButton = page.locator('.statement-copy-markdown')

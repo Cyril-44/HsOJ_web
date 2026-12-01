@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import JudgeConfigInfo from '../features/problem/components/JudgeConfigInfo.vue'
-import { notify, useNotificationMessage } from '../shared/notifications/notifications'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  notify,
+  useNotificationMessage,
+} from '../shared/notifications/notifications'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../features/problem/api'
@@ -181,64 +184,160 @@ async function loadProblem() {
 
 const mySubmissions = ref<SubmissionView[]>([])
 const relatedContests = ref<ContestRules[]>([])
-/**
- * 可翻译目标语言：两个系统语言始终可选——重译已有语言、甚至同语言润色
- * 都允许，全部交给 LLM 处理；源 = 当前打开的分支。
- */
-const translateTargets = computed<('zh-CN' | 'en-US')[]>(() => {
-  const source = content.value
-  if (inContest.value || !canManage.value) return []
-  return source && source.title.trim() ? ['zh-CN', 'en-US'] : []
-})
-const isTranslating = ref(false)
-const translateError = useNotificationMessage('error')
-const translateOk = useNotificationMessage('success')
-/**
- * 发起翻译：源分支 = 当前打开的分支，目标语言任意（含同语言润色）。
- * 任务后台执行：2s 轮询直至 done/failed；done 后刷新详情。
- */
-async function startTranslate(targetLocale: string) {
-  if (isTranslating.value || !problem.value) return
-  isTranslating.value = true
-  translateError.value = ''
+/** 翻译入口：只对当前可编辑题目开放。 */
+const translateAvailable = computed(
+  () =>
+    !inContest.value &&
+    canManage.value &&
+    Boolean(content.value?.title.trim()) &&
+    !isRetracted.value,
+)
+const translationOpen = ref(false)
+const translationDialog = ref<HTMLDialogElement | null>(null)
+let translationOpener: HTMLElement | null = null
+const translationTarget = ref<'zh-CN' | 'en-US'>('en-US')
+const translationSourceBranch = ref('')
+const translationTasks = ref<TranslationTask[]>([])
+const translationLoading = ref(false)
+const translationError = ref('')
+const translationSubmitting = ref(false)
+let translationTimer: ReturnType<typeof setTimeout> | undefined
+let translationRequest = 0
+let translationEpoch = 0
+let translationSlug = ''
+let activeTranslationIds = new Set<string>()
+
+const activeTranslationTasks = computed(() =>
+  translationTasks.value.filter(
+    (task) => task.status === 'pending' || task.status === 'running',
+  ),
+)
+
+function stopTranslationPolling() {
+  clearTimeout(translationTimer)
+  translationTimer = undefined
+  translationRequest++
+}
+
+function finishTranslationClose() {
+  if (!translationOpen.value) return
+  translationOpen.value = false
+  translationEpoch++
+  translationSubmitting.value = false
+  stopTranslationPolling()
+  const opener = translationOpener
+  translationOpener = null
+  if (opener?.isConnected) void nextTick(() => opener.focus())
+}
+
+function closeTranslation() {
+  if (translationDialog.value?.open) translationDialog.value.close()
+  finishTranslationClose()
+}
+
+async function refreshTranslationTasks() {
+  if (!translationOpen.value || !problem.value) return
+  const request = ++translationRequest
+  const requestSlug = slug.value
+  translationSlug = requestSlug
+  translationLoading.value = translationTasks.value.length === 0
   try {
-    const task = await problemApi.translate(slug.value, {
-      targetLocale,
-      sourceBranch: selectedBranch.value,
-    })
-    translateOk.value = t('translation.queued')
-    await pollTask(task.id)
+    const result = await problemApi.translationTasks(requestSlug)
+    if (
+      !translationOpen.value ||
+      request !== translationRequest ||
+      slug.value !== requestSlug
+    )
+      return
+    const completed = result.items.some(
+      (task) => activeTranslationIds.has(task.id) && task.status === 'done',
+    )
+    activeTranslationIds = new Set(
+      result.items
+        .filter(
+          (task) => task.status === 'pending' || task.status === 'running',
+        )
+        .map((task) => task.id),
+    )
+    translationTasks.value = result.items
+    translationError.value = ''
+    if (completed) await loadProblem()
   } catch (error: unknown) {
-    translateError.value = getApiErrorMessage(error)
+    if (
+      translationOpen.value &&
+      request === translationRequest &&
+      slug.value === requestSlug
+    ) {
+      translationError.value = getApiErrorMessage(error)
+      clearTimeout(translationTimer)
+      translationTimer = undefined
+    }
   } finally {
-    isTranslating.value = false
+    if (request === translationRequest) translationLoading.value = false
+  }
+  if (
+    translationOpen.value &&
+    translationSlug === slug.value &&
+    activeTranslationTasks.value.length > 0 &&
+    !translationError.value
+  ) {
+    clearTimeout(translationTimer)
+    translationTimer = setTimeout(() => void refreshTranslationTasks(), 2000)
   }
 }
 
-async function pollTask(taskId: string) {
-  for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, 2000))
-    let task: TranslationTask
-    try {
-      task = await problemApi.translateTask(taskId)
-    } catch (error: unknown) {
-      translateError.value = getApiErrorMessage(error)
+function openTranslation() {
+  if (!translateAvailable.value) return
+  if (translationSlug && translationSlug !== slug.value)
+    activeTranslationIds.clear()
+  translationSlug = slug.value
+  translationTarget.value =
+    content.value?.language === 'zh-CN' ? 'en-US' : 'zh-CN'
+  translationSourceBranch.value = selectedBranch.value
+  translationEpoch++
+  translationOpener =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+  translationOpen.value = true
+  translationTasks.value = []
+  translationError.value = ''
+  void nextTick(() => translationDialog.value?.showModal())
+  void refreshTranslationTasks()
+}
+
+async function startTranslate() {
+  if (translationSubmitting.value || !problem.value || !translationOpen.value)
+    return
+  translationSubmitting.value = true
+  const epoch = translationEpoch
+  const requestSlug = slug.value
+  translationError.value = ''
+  try {
+    const submitted = await problemApi.translate(requestSlug, {
+      targetLocale: translationTarget.value,
+      sourceBranch: translationSourceBranch.value,
+    })
+    if (translationSlug !== requestSlug || slug.value !== requestSlug) return
+    if (submitted.status === 'pending' || submitted.status === 'running')
+      activeTranslationIds.add(submitted.id)
+    if (
+      !translationOpen.value ||
+      translationEpoch !== epoch ||
+      slug.value !== requestSlug
+    )
       return
-    }
-    if (task.status === 'done') {
-      translateOk.value = t('translation.done')
-      await loadProblem()
-      return
-    }
-    if (task.status === 'failed') {
-      translateError.value = t('translation.failed', {
-        error: task.error || t('translation.failedUnknown'),
-      })
-      return
-    }
-    if (task.status === 'pending' && task.queuePosition) {
-      translateOk.value = t('translation.queuedAt', { n: task.queuePosition })
-    }
+    if (submitted.status === 'done') await loadProblem()
+    await refreshTranslationTasks()
+  } catch (error: unknown) {
+    if (
+      translationOpen.value &&
+      translationEpoch === epoch &&
+      slug.value === requestSlug
+    )
+      translationError.value = getApiErrorMessage(error)
+  } finally {
+    if (translationEpoch === epoch) translationSubmitting.value = false
   }
 }
 
@@ -328,9 +427,19 @@ watch(selectedBranch, (branch) => {
   void router.replace({ query })
 })
 watch([selectedBranch, slug], resetCopiedMarkdown)
-watch([() => route.params.slug, contestId, contestLabel], loadProblem)
+watch([() => route.params.slug, contestId, contestLabel], (next, previous) => {
+  if (next.join('|') !== previous.join('|')) {
+    activeTranslationIds.clear()
+    translationSlug = ''
+    closeTranslation()
+  }
+  void loadProblem()
+})
 onMounted(loadProblem)
-onBeforeUnmount(resetCopiedMarkdown)
+onBeforeUnmount(() => {
+  resetCopiedMarkdown()
+  closeTranslation()
+})
 </script>
 
 <template>
@@ -489,23 +598,13 @@ onBeforeUnmount(resetCopiedMarkdown)
             >
               {{ $t('common.edit') }}
             </RouterLink>
-            <!-- 翻译并入操作板块：方向由题目现状决定（补缺语言），双语言齐全时隐藏。 -->
             <button
-              v-for="target in translateTargets"
-              v-show="auth.user && !isRetracted"
-              :key="target"
+              v-if="translateAvailable"
               type="button"
               class="side-action side-action--translate"
-              :disabled="isTranslating"
-              @click="startTranslate(target)"
+              @click="openTranslation"
             >
-              {{
-                isTranslating
-                  ? $t('translation.running')
-                  : $t('translation.toBranch', {
-                      language: languageLabel(target),
-                    })
-              }}
+              {{ $t('translation.open') }}
             </button>
           </nav>
 
@@ -636,6 +735,96 @@ onBeforeUnmount(resetCopiedMarkdown)
       </div>
     </template>
   </section>
+  <dialog
+    v-if="translationOpen"
+    ref="translationDialog"
+    class="card translation-modal"
+    :aria-label="$t('translation.title')"
+    @close="finishTranslationClose"
+    @click.self="closeTranslation"
+  >
+    <header class="translation-modal__header">
+      <h2>{{ $t('translation.title') }}</h2>
+      <button
+        class="icon-button"
+        type="button"
+        :aria-label="$t('common.close')"
+        @click="closeTranslation"
+      >
+        ×
+      </button>
+    </header>
+    <label class="translation-field">
+      <span>{{ $t('translation.sourceBranch') }}</span>
+      <select v-model="translationSourceBranch">
+        <option
+          v-for="branch in availableBranches"
+          :key="branch"
+          :value="branch"
+        >
+          {{ branch }}
+        </option>
+      </select>
+    </label>
+    <label class="translation-field">
+      <span>{{ $t('translation.targetLanguage') }}</span>
+      <select v-model="translationTarget">
+        <option value="zh-CN">{{ languageLabel('zh-CN') }}</option>
+        <option value="en-US">{{ languageLabel('en-US') }}</option>
+      </select>
+    </label>
+    <button
+      class="primary"
+      type="button"
+      :disabled="translationSubmitting"
+      @click="startTranslate"
+    >
+      {{
+        translationSubmitting
+          ? $t('translation.submitting')
+          : $t('translation.submit')
+      }}
+    </button>
+    <p v-if="translationError" class="translation-error" role="alert">
+      {{ translationError }}
+    </p>
+    <p v-else-if="translationLoading" class="muted">
+      {{ $t('common.loading') }}
+    </p>
+    <p v-else-if="!translationTasks.length" class="muted">
+      {{ $t('translation.empty') }}
+    </p>
+    <ul v-else class="translation-task-list" aria-live="polite">
+      <li v-for="task in translationTasks" :key="task.id">
+        <span
+          >{{ languageLabel(task.targetLocale) }} ·
+          {{ task.sourceBranch || '—' }}</span
+        >
+        <span v-if="task.status === 'pending'">{{
+          $t('translation.queuedAt', { n: task.queuePosition || 1 })
+        }}</span>
+        <span v-else-if="task.status === 'running'">{{
+          $t('translation.running')
+        }}</span>
+        <span v-else-if="task.status === 'done'">{{
+          $t('translation.done')
+        }}</span>
+        <span v-else>{{
+          $t('translation.failed', {
+            error: task.error || $t('translation.failedUnknown'),
+          })
+        }}</span>
+      </li>
+    </ul>
+    <button
+      class="secondary"
+      type="button"
+      :disabled="translationLoading"
+      @click="refreshTranslationTasks"
+    >
+      {{ $t('translation.refresh') }}
+    </button>
+  </dialog>
 </template>
 
 <style scoped>
@@ -1005,5 +1194,61 @@ onBeforeUnmount(resetCopiedMarkdown)
     position: static;
     order: -1;
   }
+}
+.translation-modal {
+  width: min(100%, 34rem);
+  max-height: min(85vh, 46rem);
+  overflow: auto;
+  padding: 1.25rem;
+  display: grid;
+  gap: 1rem;
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 18px 44px #0005;
+}
+.translation-modal::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+.translation-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.translation-modal__header h2 {
+  margin: 0;
+}
+.translation-field {
+  display: grid;
+  gap: 0.4rem;
+}
+.translation-field select {
+  min-height: 2.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--text);
+}
+.translation-task-list {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.translation-task-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.7rem;
+  border-radius: 0.5rem;
+  background: var(--surface-muted);
+}
+.translation-error {
+  color: var(--danger, #c33);
 }
 </style>

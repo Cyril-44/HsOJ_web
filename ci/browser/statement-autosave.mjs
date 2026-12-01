@@ -7,7 +7,7 @@ const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const user = { id: id(1), email: 'author@example.test', displayName: 'Author', role: 'admin', isActive: true, preferredLocale: 'zh-CN' }
 const token = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
 const bank = { id: id(2), slug: 'main', displayName: 'Main', kind: 'local', isEnabled: true, isPrimary: true }
-let snapshot = { id: id(3), slug: 'autosave-fixture', ownerId: user.id, bankId: bank.id, bank, version: 1, currentRevisionId: id(4), publishedRevisionId: id(4), permissions: { edit: true, assignPermissions: true }, tags: [], difficulty: 0, languages: ['14', '17', '20'].map(version => ({ language: 'cpp', version })), currentRevision: { id: id(4), revisionNo: 1, typeCode: 'traditional', typeConfig: { checker: { kind: 'default' } }, timeLimitMs: 1000, memoryLimitKb: 262144, state: 'active', publishedAt: new Date().toISOString(), branches: ['Default', 'English'].map(branch => ({ branch, language: 'en-US', title: `${branch} title`, statementMode: 'markdown', statement: `${branch} text` })) } }
+let snapshot = { id: id(3), slug: 'autosave-fixture', ownerId: user.id, bankId: bank.id, bank, version: 1, currentRevisionId: id(4), publishedRevisionId: id(4), permissions: { edit: true, assignPermissions: true }, tags: [], difficulty: 0, languages: ['14', '17', '20'].map(version => ({ language: 'cpp', version })), currentRevision: { id: id(4), revisionNo: 1, typeCode: 'traditional', typeConfig: { checker: { kind: 'default' } }, timeLimitMs: 1000, memoryLimitKb: 262144, state: 'active', publishedAt: new Date().toISOString(), branches: ['Default', 'English', 'French'].map(branch => ({ branch, language: 'en-US', title: `${branch} title`, statementMode: 'markdown', statement: `${branch} text` })) } }
 const writes = [], reads = [], errors = []
 const sectionVersions = { statement: 1, config: 1, testdata: 1, acl: 1 }
 let pending, failure = false
@@ -123,6 +123,28 @@ try {
  const retryPublish = page.waitForResponse(response => response.url().endsWith('/publish'))
  await page.getByRole('button', { name: '发布', exact: true }).click()
  assert.equal((await retryPublish).status(), 200)
+ await tabs.nth(0).click()
+ await page.locator('.branch-tab').filter({ hasText: 'English' }).click()
+ await page.getByRole('button', { name: '设为默认分支' }).click()
+ await page.locator('.branch-tab').filter({ hasText: 'Default' }).click()
+ await page.getByRole('button', { name: '左移（最左分支为默认展示）' }).click()
+ await page.locator('.branch-tab').filter({ hasText: 'French' }).click()
+ await page.getByRole('button', { name: '左移（最左分支为默认展示）' }).click()
+ const reorderedSave = page.waitForResponse(response => response.url().endsWith('/editor') && response.request().method() === 'PATCH')
+ await page.getByRole('button', { name: '保存草稿', exact: true }).click()
+ assert.equal((await reorderedSave).status(), 200)
+ const reorderedWrite = writes.at(-1).body
+ assert.equal(reorderedWrite.defaultBranch, undefined, 'manual reorder cancels a stale explicit default request')
+ assert.deepEqual(reorderedWrite.branches.map(branch => branch.branch), ['Default', 'French', 'English'])
+ await page.locator('.branch-tab').filter({ hasText: 'English' }).click()
+ const defaultSave = page.waitForResponse(response => response.url().endsWith('/editor') && response.request().method() === 'PATCH')
+ await page.getByRole('button', { name: '设为默认分支' }).click()
+ await page.getByRole('button', { name: '保存草稿', exact: true }).click()
+ assert.equal((await defaultSave).status(), 200)
+ const defaultWrite = writes.at(-1).body
+ assert.equal(defaultWrite.defaultBranch, 'English')
+ assert.deepEqual(defaultWrite.branches.map(branch => branch.branch), ['English', 'Default', 'French'])
+ assert.deepEqual(defaultWrite.expectedRevisions, { statement: sectionVersions.statement - 1 })
  assert.deepEqual(errors, [])
  console.log('Untouched editor/tab visits send no writes; unified two-second queue preserves input/selection, retries failures, syncs across tabs/collaborators, and publishes the newest saved revision')
 } finally { await browser.close() }

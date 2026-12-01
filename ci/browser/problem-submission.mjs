@@ -13,6 +13,7 @@ const revision = { id: id(3), revisionNo: 1, typeCode: 'traditional', typeConfig
 const problem = (slug, enabled) => ({ id: id(4), slug, bankId: bank.id, bank, ownerId: user.id, currentRevisionId: revision.id, currentRevision: structuredClone(revision), revisions: [structuredClone(revision)], sectionVersions: { statement: 1, config: 1, testdata: 1, acl: 1 }, grants: [], permissions: { edit: true, assignPermissions: true }, tags: [], difficulty: 0, languages: enabled })
 const problems = new Map([
   ['configured-language', problem('configured-language', languages)],
+  ['slug-fixture', problem('slug-fixture', languages)],
   ['another-cpp', problem('another-cpp', languages)],
   ['cpp-17-only', problem('cpp-17-only', [{ language: 'python', version: '3' }, { language: 'cpp', version: '14' }, { language: 'cpp', version: '17' }])],
   ['python-only', problem('python-only', [{ language: 'python', version: '3' }])],
@@ -59,6 +60,17 @@ try {
     else if (path === '/problems' && method === 'POST') {
       data = { ...problem(body.slug, body.languages), currentRevision: { ...revision, state: 'draft', publishedAt: null, branches: body.branches } }
       problems.set(body.slug, data)
+    }
+    else if (/^\/problems\/[^/]+\/slug$/.test(path) && method === 'PATCH') {
+      const oldSlug = path.split('/')[2]
+      const current = problems.get(oldSlug)
+      assert.equal(body.expectedProblemId, current.id)
+      assert.equal(body.confirmLinkLoss, true)
+      assert(body.reason.trim())
+      assert.equal(problems.has(body.slug), false)
+      problems.delete(oldSlug)
+      data = { id: current.id, previousSlug: oldSlug, slug: body.slug }
+      problems.set(body.slug, { ...current, slug: body.slug })
     }
     else if (/^\/problems\/[^/]+\/editor$/.test(path)) {
       const current = problems.get(path.split('/')[2])
@@ -252,6 +264,30 @@ try {
   await page.setViewportSize({ width: 1440, height: 1100 })
   await setTheme('dark')
   await tabs.nth(0).click()
+
+  console.log('Problem slug change requires link-loss acknowledgement and preserves editor tab/query')
+  await page.goto(`${base}/problems/slug-fixture/edit?tab=config&from=browser-test`)
+  const slugManage = page.getByRole('group', { name: '题目管理', exact: true })
+  await slugManage.getByRole('button', { name: '修改题目标识', exact: true }).click()
+  const slugDialog = page.getByRole('dialog', { name: '修改题目标识', exact: true })
+  await slugDialog.getByLabel('新标识', { exact: true }).fill('renamed-fixture')
+  await slugDialog.getByLabel('修改原因', { exact: true }).fill('Browser regression')
+  const changeButton = slugDialog.getByRole('button', { name: '修改题目标识', exact: true })
+  assert.equal(await changeButton.isDisabled(), true, 'acknowledgement is required')
+  await slugDialog.getByRole('checkbox').check()
+  const slugResponse = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/problems/slug-fixture/slug'))
+  await changeButton.click()
+  await slugResponse
+  await page.waitForURL('**/problems/renamed-fixture/edit?tab=config&from=browser-test')
+  const slugWrite = writes.filter(write => write.path === '/problems/slug-fixture/slug').at(-1)
+  assert.equal(slugWrite.method, 'PATCH')
+  assert.equal(slugWrite.body.slug, 'renamed-fixture')
+  assert.equal(slugWrite.body.expectedProblemId, id(4))
+  assert.equal(slugWrite.body.confirmLinkLoss, true)
+  assert.equal(slugWrite.body.reason, 'Browser regression')
+  assert.equal(await page.locator('.editor-tabs [role="tab"][aria-selected="true"]').count(), 1)
+  await page.goto(`${base}/problems/configured-language/edit`)
+  await page.locator('.editor-save-actions').waitFor()
 
   console.log('Problem deletion uses the recycle bin and ordinary editors do not restore')
   const beforeDelete = writes.filter(write => write.method === 'DELETE').length

@@ -75,6 +75,7 @@ import {
 } from '../features/problem/can-manage'
 import RevisionHistoryDrawer from '../features/problem/components/RevisionHistoryDrawer.vue'
 import ProblemForkDialog from '../features/problem/components/ProblemForkDialog.vue'
+import ProblemSlugDialog from '../features/problem/components/ProblemSlugDialog.vue'
 import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
 
 const route = useRoute()
@@ -239,6 +240,8 @@ function snapshotMetaDrafts(): MetaDrafts {
 }
 
 const branchForms = ref<BranchDraft[]>([])
+/** Stable identity for a queued explicit default change; names may be edited before capture. */
+const requestedDefaultBranchId = ref('')
 /* 页签内联改名：双击进入编辑，Enter/失焦提交，Esc 取消。 */
 const renamingId = ref('')
 const renameDraft = ref('')
@@ -327,6 +330,7 @@ watch([canAssignGrants, problem], ([allowed, loaded]) => {
 const restoringRevisionId = ref('')
 const aclRefreshKey = ref(0)
 const forkDialog = ref<InstanceType<typeof ProblemForkDialog> | null>(null)
+const slugDialog = ref<InstanceType<typeof ProblemSlugDialog> | null>(null)
 const errorMessage = useNotificationMessage('error')
 const successMessage = useNotificationMessage('success')
 
@@ -373,8 +377,17 @@ function removeBranch(draft: BranchDraft) {
   if (branchForms.value.length <= 1) return
   const index = branchForms.value.indexOf(draft)
   branchForms.value.splice(index, 1)
+  if (requestedDefaultBranchId.value === draft.id)
+    requestedDefaultBranchId.value = ''
   if (selectedBranchId.value === draft.id)
     selectedBranchId.value = branchForms.value[Math.max(0, index - 1)].id
+}
+function setDefaultBranch(draft: BranchDraft) {
+  const index = branchForms.value.indexOf(draft)
+  if (index <= 0) return
+  branchForms.value.splice(index, 1)
+  branchForms.value.unshift(draft)
+  requestedDefaultBranchId.value = draft.id
 }
 /** 分支排序：分支页签横向排列，左右移动调整顺序（最左为默认分支）。 */
 function moveBranch(draft: BranchDraft, delta: -1 | 1) {
@@ -385,6 +398,8 @@ function moveBranch(draft: BranchDraft, delta: -1 | 1) {
     branchForms.value[target],
     branchForms.value[index],
   ]
+  if (branchForms.value[0]?.id !== requestedDefaultBranchId.value)
+    requestedDefaultBranchId.value = ''
 }
 function validateLocaleForms(focusInvalid = true) {
   if (!branchForms.value.length) throw new Error(t('statement.branchRequired'))
@@ -435,9 +450,11 @@ const restoredDraftAt = ref<number | null>(null)
 let draftBaseline = ''
 let draftSavedSnapshot = ''
 let draftTimer = 0
-const draftKey = computed(
-  () =>
-    `oj.problem-draft-v2:${auth.user?.id ?? 'anonymous'}:${slug.value || problem.value?.slug || 'new'}`,
+function problemDraftKey(identity: string) {
+  return `oj.problem-draft-v2:${auth.user?.id ?? 'anonymous'}:${identity}`
+}
+const draftKey = computed(() =>
+  problemDraftKey(isNew.value ? 'new' : problem.value?.id ?? 'loading'),
 )
 function serializeDraftState() {
   return {
@@ -499,6 +516,7 @@ function applyRestoredDraft(raw: string) {
       localStorage.removeItem(draftKey.value)
       return
     }
+    requestedDefaultBranchId.value = ''
     localRecoveryConflict.value =
       !isNew.value && parsed.baseRevision !== coordinator.version.value
     if (typeof state.slugValue === 'string') slugValue.value = state.slugValue
@@ -553,6 +571,7 @@ async function discardDraft() {
 }
 
 function applyProblem(detail: ProblemEditorSnapshot, clearStash = true) {
+  requestedDefaultBranchId.value = ''
   acknowledgedJudgeConfig.value = null
   problem.value = detail
   const revision = detail.currentRevision
@@ -633,12 +652,13 @@ async function load() {
   isLoading.value = true
   problem.value = null
   errorMessage.value = ''
-  const rawDraft = localStorage.getItem(draftKey.value)
+  let rawDraft = isNew.value ? localStorage.getItem(draftKey.value) : null
   const references = loadReferenceData(session)
   try {
     if (isNew.value) {
       await references
       if (session !== editorSession) return
+      requestedDefaultBranchId.value = ''
       slugValue.value = ''
       bankId.value = ''
       normalizeNewBankSelection()
@@ -655,7 +675,8 @@ async function load() {
     } else {
       const snapshot = await problemApi.editor(target)
       if (session !== editorSession) return
-      applyProblem(snapshot)
+      applyProblem(snapshot, false)
+      rawDraft = localStorage.getItem(draftKey.value)
     }
     draftBaseline = JSON.stringify(serializeDraftState())
     draftSavedSnapshot = ''
@@ -675,7 +696,7 @@ async function load() {
 
 function buildStatementChanges(
   focusInvalid = true,
-): Pick<EditorChanges, 'branches'> | null {
+): Pick<EditorChanges, 'branches' | 'defaultBranch'> | null {
   const revision = problem.value?.currentRevision
   if (!revision) throw new Error(t('problemEditor.errors.notLoaded'))
   if (!statementDirty.value) return null
@@ -757,9 +778,16 @@ coordinator.register((strict) => {
   if (!canAutoCapture(strict)) return null
   const changes = buildStatementChanges(false)
   if (!changes) return null
+  const requestedDefault = branchForms.value.find(
+    (item) => item.id === requestedDefaultBranchId.value,
+  )
+  if (requestedDefault && branchForms.value[0]?.id === requestedDefault.id) {
+    changes.defaultBranch = requestedDefault.branch
+    changes.branches = normalizedBranches.value
+  } else requestedDefaultBranchId.value = ''
   const captured = JSON.parse(JSON.stringify(changes)) as Pick<
     EditorChanges,
-    'branches'
+    'branches' | 'defaultBranch'
   >
   return {
     changes,
@@ -773,6 +801,12 @@ coordinator.register((strict) => {
       if (!current) return
       if (captured.branches !== undefined)
         current.currentRevision.branches = captured.branches
+      if (
+        requestedDefaultBranchId.value &&
+        branchForms.value.find((item) => item.id === requestedDefaultBranchId.value)
+          ?.branch === captured.defaultBranch
+      )
+        requestedDefaultBranchId.value = ''
       applyAcceptedHeader(current, ack)
     },
   }
@@ -1268,6 +1302,34 @@ const deleteConfirmMessage = computed(() =>
   }),
 )
 
+async function prepareSlugChange() {
+  if (!problem.value || configUploads.value > 0 || isSaving.value) return false
+  if (testdataPanel.value && !(await testdataPanel.value.leave())) return false
+  try {
+    await coordinator.flush(draftReason())
+    return true
+  } catch (error) {
+    errorMessage.value = getApiErrorMessage(error)
+    return false
+  }
+}
+
+async function applySlugChange(result: {
+  id: string
+  previousSlug: string
+  slug: string
+}) {
+  if (slug.value !== result.previousSlug) return
+  const target = {
+    path: workspacePath(`/problems/${result.slug}/edit`),
+    query: { ...route.query },
+    hash: route.hash,
+  }
+  await router.replace(target)
+  if (slug.value !== result.slug) return
+  notify(t('problemEditor.manage.slugChanged'), 'success')
+}
+
 function askDelete(event: MouseEvent) {
   deleteDialog.value?.show(event)
 }
@@ -1411,6 +1473,15 @@ onBeforeUnmount(() => {
               {{ $t('problemEditor.manage.delete') }}
             </button>
           </template>
+          <button
+            v-if="!isRetracted && canAssignGrants"
+            type="button"
+            class="secondary editor-action"
+            :disabled="isLoading || isSaving || configUploads > 0"
+            @click="slugDialog?.open()"
+          >
+            {{ $t('problemEditor.manage.changeSlug') }}
+          </button>
           <button
             v-if="isPlatformAdmin"
             type="button"
@@ -1733,6 +1804,14 @@ onBeforeUnmount(() => {
                     form.language
                   }}</span>
                   <span
+                    v-if="branchForms[0]?.id === form.id"
+                    class="branch-tab-default"
+                    :aria-label="$t('problemEditor.defaultBranch')"
+                    :title="$t('problemEditor.defaultBranch')"
+                  >
+                    {{ $t('problemEditor.defaultBranch') }}
+                  </span>
+                  <span
                     class="branch-tab-close"
                     :title="$t('problemEditor.removeBranch')"
                     @click.stop="removeBranch(form)"
@@ -1804,6 +1883,12 @@ onBeforeUnmount(() => {
                 <template #branch-actions>
                   <span class="branch-tools">
                     <IconButton
+                      v-if="branchForms[0]?.id !== selectedForm.id"
+                      icon="first"
+                      :label="$t('problemEditor.setDefaultBranch')"
+                      @click="setDefaultBranch(selectedForm)"
+                    />
+                    <IconButton
                       icon="previous"
                       :disabled="branchForms.indexOf(selectedForm) === 0"
                       :label="$t('problemEditor.moveBranchLeft')"
@@ -1852,6 +1937,14 @@ onBeforeUnmount(() => {
         (nextSlug: string) =>
           void router.push(workspacePath(`/problems/${nextSlug}/edit`))
       "
+    />
+    <ProblemSlugDialog
+      v-if="!isNew && problem && canAssignGrants && !isRetracted"
+      ref="slugDialog"
+      :slug="problem.slug"
+      :problem-id="problem.id"
+      :before-change="prepareSlugChange"
+      @changed="applySlugChange"
     />
     <ConfirmDialog
       ref="rejudgeDialog"
@@ -2158,6 +2251,16 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   padding: 0 6px;
   line-height: 16px;
+}
+.branch-tab-default {
+  flex: none;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  opacity: 0.85;
 }
 .branch-tab-close {
   display: inline-flex;

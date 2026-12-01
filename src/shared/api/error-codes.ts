@@ -26,6 +26,8 @@ export const API_ERROR_KEYS: Record<string, string> = {
   upload_queue_canceled: 'apiError.upload_queue_canceled',
   reason_required: 'apiError.reason_required',
   slug_exists: 'apiError.slug_exists',
+  problem_identity_changed: 'apiError.problem_identity_changed',
+  active_translations: 'apiError.active_translations',
   email_exists: 'apiError.email_exists',
   already_registered: 'apiError.already_registered',
   invalid_credentials: 'apiError.invalid_credentials',

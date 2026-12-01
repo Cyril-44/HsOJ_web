@@ -151,10 +151,10 @@ export const problemApi = {
     unwrapResponse<TranslationTask>(
       http.post(`/problems/${slug}/translate`, payload),
     ),
-  /** 轮询翻译任务直至 done/failed。 */
-  translateTask: (taskId: string) =>
-    unwrapResponse<TranslationTask>(
-      http.get(`/problems/translation-tasks/${encodeURIComponent(taskId)}`),
+  /** 当前用户最近的题目翻译任务。 */
+  translationTasks: (slug: string) =>
+    unwrapResponse<List<TranslationTask>>(
+      http.get(`/problems/${encodeURIComponent(slug)}/translation-tasks`),
     ),
   /** 在线 IDE：同步编译运行一个样例输入，等待结果且不设固定超时。 */
   ideRun: (
