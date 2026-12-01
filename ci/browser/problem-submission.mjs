@@ -13,9 +13,15 @@ const revision = { id: id(3), revisionNo: 1, typeCode: 'traditional', typeConfig
 const problem = (slug, enabled) => ({ id: id(4), slug, bankId: bank.id, bank, ownerId: user.id, currentRevisionId: revision.id, currentRevision: structuredClone(revision), revisions: [structuredClone(revision)], sectionVersions: { statement: 1, config: 1, testdata: 1, acl: 1 }, grants: [], permissions: { edit: true, assignPermissions: true }, tags: [], difficulty: 0, languages: enabled })
 const problems = new Map([
   ['configured-language', problem('configured-language', languages)],
+  ['another-cpp', problem('another-cpp', languages)],
+  ['cpp-17-only', problem('cpp-17-only', [{ language: 'python', version: '3' }, { language: 'cpp', version: '14' }, { language: 'cpp', version: '17' }])],
+  ['python-only', problem('python-only', [{ language: 'python', version: '3' }])],
   ['empty-language', problem('empty-language', [])],
   ['missing-language', problem('missing-language', undefined)],
 ])
+const submissions = new Map()
+let allowSubmissionSuccess = false
+let nextSubmissionSerial = 200
 let draft = { version: 1, typeCode: 'traditional', subtaskMode: false, groups: [{ name: 'default', ordinal: 1, score: 100, scoringType: 'sum', cases: [{ type: 'traditional', input: { fileId: id(5) }, expectedOutput: { fileId: id(6) } }] }], reason: 'Saved testdata' }
 const scoringHistory = []
 function recordDraft(current = problems.get('configured-language')) {
@@ -122,10 +128,21 @@ try {
     else if (path.endsWith('/editor/testdata')) data = { ...draft, version: problems.get(path.split('/')[2]).currentRevision.revisionNo }
     else if (path.endsWith('/acl')) data = { revision:0, items:[] }
     else if (path === '/admin/problems/configured-language/rejudge') data = { queued: 2 }
-    else if (path === '/submissions' || path === `/contests/${contest.id}/submit`) {
+    else if (path === '/submissions' && method === 'POST') {
+      if (!allowSubmissionSuccess) {
+        await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { code: 'testdata_unpublished', message: 'Testdata is not published' } }) })
+        return
+      }
+      const rev = { id: id(nextSubmissionSerial++), revisionNo: 1, status: 'done', verdict: 'accepted', verdictCode: 'accepted', score: 100, cases: [], createdAt: new Date().toISOString(), finishedAt: new Date().toISOString() }
+      data = { id: id(nextSubmissionSerial++), userId: user.id, problemSlug: body.problemSlug, problemId: id(4), language: body.language, source: body.source, sourceAvailable: true, codePermission: 'owner', currentRevision: rev, revisions: [rev] }
+      submissions.set(data.id, data)
+    }
+    else if (path === `/contests/${contest.id}/submit`) {
       await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { code: 'testdata_unpublished', message: 'Testdata is not published' } }) })
       return
     }
+    else if (/^\/submissions\/[^/]+$/.test(path)) data = submissions.get(path.split('/')[2])
+    else if (path.endsWith('/events')) return route.fulfill({ contentType: 'text/event-stream', body: '' })
     else if (path === `/contests/${contest.id}/problems/A`) data = { problem: problems.get('configured-language') }
     else if (path === `/contests/${contest.id}/problems/B`) data = { problem: problems.get('empty-language') }
     else if (path === `/contests/${contest.id}`) data = contest
@@ -509,6 +526,68 @@ try {
   await page.waitForFunction(() => document.querySelector('.language-picker .language-trigger')?.disabled)
   assert.equal(await picker.locator('select').count(), 0)
   assert.equal(await contestSubmit.getByRole('button', { name: '提交', exact: true }).isDisabled(), true)
+
+  console.log('Remembers last submitted language across problems and falls back gracefully')
+  allowSubmissionSuccess = true
+  await page.goto(`${base}/problems/configured-language/submit`)
+  await picker.waitFor()
+  await languageMenu()
+  await selectVersion('C++ 20')
+  await page.locator('.plain-code-editor').fill('int main() { return 0; } // remember cpp20')
+  await page.getByRole('button', { name: '提交', exact: true }).click()
+  await page.waitForURL('**/submissions/*')
+  assert.equal(writes.at(-1).body.language, 'cpp/20')
+
+  await page.goto(`${base}/problems/another-cpp/submit`)
+  await languageMenu()
+  assert.equal(
+    await picker.locator('.language-options-inline .language-option.is-selected').innerText(),
+    'C++ 20',
+  )
+
+  await page.goto(`${base}/problems/another-cpp/ide`)
+  await picker.locator('.language-trigger').waitFor()
+  assert.equal(await picker.locator('.language-trigger').innerText(), 'C++ 20')
+
+  await page.goto(`${base}/problems/cpp-17-only/submit`)
+  await languageMenu()
+  assert.equal(
+    await picker.locator('.language-options-inline .language-option.is-selected').innerText(),
+    'C++ 17',
+    'closest C++ version is selected when exact version is unavailable',
+  )
+
+  await page.goto(`${base}/problems/python-only/submit`)
+  await languageMenu()
+  assert.equal(
+    await picker.locator('.language-options-inline .language-option.is-selected').innerText(),
+    'Python 3',
+  )
+  await page.locator('.plain-code-editor').fill('print(42)')
+  await page.getByRole('button', { name: '提交', exact: true }).click()
+  await page.waitForURL('**/submissions/*')
+  assert.equal(writes.at(-1).body.language, 'python/3')
+
+  await page.goto(`${base}/problems/cpp-17-only/submit`)
+  await languageMenu()
+  assert.equal(
+    await picker.locator('.language-options-inline .language-option.is-selected').innerText(),
+    'Python 3',
+    'submitting another language updates the global remembered preference',
+  )
+
+  // Existing per-problem draft stays higher priority than global preference.
+  await page.goto(`${base}/problems/configured-language/submit`)
+  await languageMenu()
+  assert.equal(
+    await picker.locator('.language-options-inline .language-option.is-selected').innerText(),
+    'C++ 20',
+  )
+
+  await page.goto(`${base}/problems/empty-language/submit`)
+  await page.waitForFunction(() => document.querySelector('.language-picker .language-trigger')?.disabled)
+  assert.equal(await page.getByRole('button', { name: '提交', exact: true }).isDisabled(), true)
+
   assert.deepEqual(errors, [])
   console.log('Problem language and publication browser regressions passed')
 } finally {

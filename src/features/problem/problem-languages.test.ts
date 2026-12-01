@@ -8,6 +8,7 @@ import {
   languageGroups,
   languageRefOf,
   refForFileName,
+  resolvePreferredLanguageRef,
   templateFor,
 } from './problem-languages'
 
@@ -116,5 +117,54 @@ describe('isRefAllowed / firstLanguageRef', () => {
     expect(isRefAllowed(null, 'java/8')).toBe(false)
     expect(firstLanguageRef(pinnedProblem)).toBe('cpp/11')
     expect(firstLanguageRef(null)).toBeNull()
+  })
+})
+
+describe('resolvePreferredLanguageRef', () => {
+  it('优先精确匹配题目启用的语言与版本', () => {
+    expect(resolvePreferredLanguageRef(pinnedProblem, 'cpp/17')).toBe('cpp/17')
+    expect(resolvePreferredLanguageRef(pinnedProblem, '  go  ')).toBe('go')
+  })
+
+  it('精确版本不可用时回退到同语言家族最近版本，等距优先较高版本', () => {
+    expect(resolvePreferredLanguageRef(pinnedProblem, 'cpp/20')).toBe('cpp/17')
+    expect(resolvePreferredLanguageRef(pinnedProblem, 'cpp/14')).toBe('cpp/17')
+    expect(
+      resolvePreferredLanguageRef(
+        {
+          languages: [
+            { language: 'cpp', version: '14' },
+            { language: 'cpp', version: '20' },
+          ],
+        },
+        'cpp/11',
+      ),
+    ).toBe('cpp/14')
+    expect(
+      resolvePreferredLanguageRef(
+        {
+          languages: [
+            { language: 'java', version: '8' },
+            { language: 'java', version: '17' },
+          ],
+        },
+        'java/21',
+      ),
+    ).toBe('java/17')
+  })
+
+  it('家族未匹配（含 c 与 cpp 区分）、空列表或空偏好返回 null', () => {
+    expect(resolvePreferredLanguageRef(pinnedProblem, 'python/3')).toBeNull()
+    expect(resolvePreferredLanguageRef(pinnedProblem, 'c')).toBeNull()
+    expect(
+      resolvePreferredLanguageRef(
+        { languages: [{ language: 'c', version: '' }] },
+        'cpp/17',
+      ),
+    ).toBeNull()
+    expect(resolvePreferredLanguageRef({ languages: [] }, 'cpp/17')).toBeNull()
+    expect(resolvePreferredLanguageRef(null, 'cpp/17')).toBeNull()
+    expect(resolvePreferredLanguageRef(pinnedProblem, '')).toBeNull()
+    expect(resolvePreferredLanguageRef(pinnedProblem, null)).toBeNull()
   })
 })

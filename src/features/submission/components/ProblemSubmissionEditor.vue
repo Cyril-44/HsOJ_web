@@ -15,6 +15,10 @@ import {
   loadSubmissionDraft,
   saveSubmissionDraft,
 } from '../submission-draft'
+import {
+  loadPreferredSubmissionLanguage,
+  savePreferredSubmissionLanguage,
+} from '../submission-language'
 import { submissionSourceError } from '../source-errors'
 import { answerFiles, answersReady, type AnswerDraft } from '../answer-files'
 import {
@@ -26,6 +30,7 @@ import {
   firstLanguageRef,
   isRefAllowed,
   refForFileName,
+  resolvePreferredLanguageRef,
   templateFor,
 } from '../../problem/problem-languages'
 import { useLanguageTemplate } from '../../problem/use-language-template'
@@ -200,8 +205,14 @@ watch(
         : saved.source
       lastTemplate.value = fallbackTemplate
     } else {
-      languageRef.value = first
-      source.value = isOutput ? '' : (templateFor(value, first) ?? '')
+      const preferred = isOutput
+        ? null
+        : loadPreferredSubmissionLanguage(auth.user?.id)
+      const initial = isOutput
+        ? ''
+        : (resolvePreferredLanguageRef(value, preferred) ?? first ?? '')
+      languageRef.value = initial
+      source.value = isOutput ? '' : (templateFor(value, initial) ?? '')
       partnerSource.value = source.value
       lastTemplate.value = source.value
     }
@@ -375,6 +386,7 @@ async function submit() {
           isPublic: isPublic.value,
           reason: t('submission.reasons.submit'),
         })
+    savePreferredSubmissionLanguage(auth.user?.id, languageRef.value)
     if (mounted) await router.push(`/submissions/${result.id}`)
   } catch (error) {
     if (!mounted) return

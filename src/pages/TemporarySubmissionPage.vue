@@ -5,8 +5,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { fileApi } from '../features/file/api'
 import FileImportDomainLinks from '../features/file/FileImportDomainLinks.vue'
+import { useAuthStore } from '../features/auth/stores/auth'
 import { problemApi } from '../features/problem/api'
+import { resolvePreferredLanguageRef } from '../features/problem/problem-languages'
 import { submissionApi } from '../features/submission/api'
+import {
+  loadPreferredSubmissionLanguage,
+  savePreferredSubmissionLanguage,
+} from '../features/submission/submission-language'
 import {
   pairTemporaryFiles,
   temporaryFilesReady,
@@ -24,6 +30,7 @@ import { useNotificationMessage } from '../shared/notifications/notifications'
 const route = useRoute()
 const router = useRouter(),
   { t } = useI18n()
+const auth = useAuthStore()
 const error = useNotificationMessage('error')
 const languages = ref<LanguageCatalogEntry[]>([]),
   language = ref('')
@@ -122,16 +129,23 @@ async function loadLanguages() {
   loading.value = true
   try {
     languages.value = (await problemApi.languageCatalog()).items
-    if (!language.value)
-      language.value = languages.value.some(
-        (item) => item.language === 'cpp' && item.version === '17',
+    if (!language.value) {
+      const remembered = resolvePreferredLanguageRef(
+        { languages: languages.value },
+        loadPreferredSubmissionLanguage(auth.user?.id),
       )
-        ? 'cpp/17'
-        : languages.value[0]
-          ? [languages.value[0].language, languages.value[0].version]
-              .filter(Boolean)
-              .join('/')
-          : ''
+      language.value =
+        remembered ??
+        (languages.value.some(
+          (item) => item.language === 'cpp' && item.version === '17',
+        )
+          ? 'cpp/17'
+          : languages.value[0]
+            ? [languages.value[0].language, languages.value[0].version]
+                .filter(Boolean)
+                .join('/')
+            : '')
+    }
   } catch (cause) {
     error.value = getApiErrorMessage(cause)
   } finally {
@@ -245,6 +259,7 @@ async function submit() {
       submitKey = createIdempotencyKey()
     }
     const result = await submissionApi.createTemporary(metadata, submitKey)
+    savePreferredSubmissionLanguage(auth.user?.id, language.value)
     await router.push(`/submissions/${result.id}`)
   } catch (cause) {
     error.value = getApiErrorMessage(cause)

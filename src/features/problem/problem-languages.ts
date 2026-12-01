@@ -169,6 +169,61 @@ export function isRefAllowed(
 }
 
 /**
+ * 按用户偏好的语言引用从题目启用列表中选择最佳匹配：
+ * 1) 精确匹配；2) 同语言家族匹配（数字版本按距离最近，同距离取较高版本）；3) 无匹配返回 null。
+ */
+export function resolvePreferredLanguageRef(
+  problem:
+    | { languages?: Array<Pick<ProblemLanguage, 'language' | 'version'>> }
+    | null
+    | undefined,
+  preferredRef: string | null | undefined,
+): string | null {
+  const preferred = preferredRef?.trim()
+  const entries = problem?.languages
+  if (!preferred || !entries?.length) return null
+
+  const exact = entries.find((entry) => languageRefOf(entry) === preferred)
+  if (exact) return preferred
+
+  const slashIndex = preferred.indexOf('/')
+  const preferredLanguage =
+    slashIndex >= 0 ? preferred.slice(0, slashIndex) : preferred
+  const preferredVersion = slashIndex >= 0 ? preferred.slice(slashIndex + 1) : ''
+
+  const familyEntries = entries.filter(
+    (entry) => entry.language === preferredLanguage,
+  )
+  if (!familyEntries.length) return null
+
+  if (/^\d+$/.test(preferredVersion)) {
+    const preferredNum = Number(preferredVersion)
+    let bestEntry: Pick<ProblemLanguage, 'language' | 'version'> | null = null
+    let bestDistance = Infinity
+    let bestNum = -Infinity
+
+    for (const entry of familyEntries) {
+      if (!/^\d+$/.test(entry.version)) continue
+      const candidateNum = Number(entry.version)
+      const distance = Math.abs(candidateNum - preferredNum)
+      if (
+        bestEntry === null ||
+        distance < bestDistance ||
+        (distance === bestDistance && candidateNum > bestNum)
+      ) {
+        bestEntry = entry
+        bestDistance = distance
+        bestNum = candidateNum
+      }
+    }
+
+    if (bestEntry) return languageRefOf(bestEntry)
+  }
+
+  return languageRefOf(familyEntries[0]!)
+}
+
+/**
  * 内置语言目录（与后端 languages.go 的 languageVersions 表同步）。
  * GET /languages 未上线时作为回退；上线后以后端为准。
  */
