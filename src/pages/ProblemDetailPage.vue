@@ -23,9 +23,9 @@ import {
   statementToMarkdown,
 } from '../features/problem/statement'
 import { copyText } from '../shared/clipboard/clipboard'
+import ProblemForkDialog from '../features/problem/components/ProblemForkDialog.vue'
 import UserIdentity from '../shared/components/UserIdentity.vue'
-import { createIdempotencyKey, getApiErrorMessage } from '../shared/api/http'
-import { validateSlug } from '../shared/forms/validation'
+import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
 import { formatScore } from '../shared/format/score'
 import { useWorkspace } from '../shared/domain/useWorkspace'
@@ -86,45 +86,12 @@ const isRetracted = computed(
 )
 
 /** 出题人/管理员/被授权者才显示编辑入口（后端仍是真裁决方）。 */
-const forking = ref(false)
-const forkDialog = ref<HTMLDialogElement | null>(null)
-const forkSlug = ref('')
-const forkError = ref('')
-let forkSource = '',
-  forkKey = ''
+const forkDialog = ref<InstanceType<typeof ProblemForkDialog> | null>(null)
 function openFork() {
-  forkSlug.value = ''
-  forkError.value = ''
-  forkDialog.value?.showModal()
+  forkDialog.value?.open()
 }
-async function forkProblem() {
-  if (!problem.value || forking.value) return
-  const target = forkSlug.value.trim()
-  forkError.value = validateSlug(target) ?? ''
-  if (forkError.value) return
-  const location = route.fullPath
-  const source = `${problem.value.slug}:${problem.value.currentRevision.id}:${target}`
-  if (source !== forkSource) {
-    forkSource = source
-    forkKey = createIdempotencyKey()
-  }
-  forking.value = true
-  try {
-    const copy = await problemApi.fork(
-      problem.value.slug,
-      problem.value.currentRevision.id,
-      target,
-      forkKey,
-    )
-    if (route.fullPath !== location) return
-    forkDialog.value?.close()
-    await router.push(workspacePath(`/problems/${copy.slug}/edit`))
-  } catch (cause) {
-    if (route.fullPath !== location) return
-    forkError.value = getApiErrorMessage(cause)
-  } finally {
-    forking.value = false
-  }
+function onForked(newSlug: string) {
+  void router.push(workspacePath(`/problems/${newSlug}/edit`))
 }
 const canManage = computed(
   () => !inContest.value && canManageProblem(problem.value, auth.user),
@@ -414,20 +381,51 @@ onBeforeUnmount(resetCopiedMarkdown)
               :attachment-scope="attachmentScope"
             >
               <template #header-actions>
-                <select
-                  v-model="selectedBranch"
-                  class="branch-select"
-                  :aria-label="$t('problem.branch')"
-                  :title="selectedBranch"
-                >
-                  <option
-                    v-for="item in availableBranches"
-                    :key="item"
-                    :value="item"
+                <div class="statement-header-actions">
+                  <button
+                    v-if="copyableMarkdown"
+                    type="button"
+                    class="statement-copy-markdown"
+                    :class="{ 'is-copied': copiedMarkdown }"
+                    :disabled="copyingMarkdown"
+                    @click="copyBranchMarkdown"
                   >
-                    {{ item }}
-                  </option>
-                </select>
+                    <svg
+                      v-if="copiedMarkdown"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <svg
+                      v-else
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <rect x="9" y="9" width="13" height="13" rx="2" />
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                    <span>{{
+                      copiedMarkdown
+                        ? $t('sourceCopy.copiedShort')
+                        : $t('statement.copyMarkdown')
+                    }}</span>
+                  </button>
+                  <select
+                    v-model="selectedBranch"
+                    class="branch-select"
+                    :aria-label="$t('problem.branch')"
+                    :title="selectedBranch"
+                  >
+                    <option
+                      v-for="item in availableBranches"
+                      :key="item"
+                      :value="item"
+                    >
+                      {{ item }}
+                    </option>
+                  </select>
+                </div>
               </template>
             </StatementRenderer>
           </article>
@@ -492,20 +490,6 @@ onBeforeUnmount(resetCopiedMarkdown)
             >
               {{ $t('discussion.title') }}
             </RouterLink>
-            <button
-              v-if="copyableMarkdown"
-              type="button"
-              class="side-action side-action--copy-markdown"
-              :class="{ 'is-copied': copiedMarkdown }"
-              :disabled="copyingMarkdown"
-              @click="copyBranchMarkdown"
-            >
-              {{
-                copiedMarkdown
-                  ? $t('sourceCopy.copiedShort')
-                  : $t('statement.copyMarkdown')
-              }}
-            </button>
             <RouterLink
               v-if="canManage"
               class="side-action side-action--edit"
@@ -517,10 +501,10 @@ onBeforeUnmount(resetCopiedMarkdown)
               v-if="canManage && !isRetracted"
               type="button"
               class="side-action side-action--fork"
-              :disabled="forking"
+              :disabled="Boolean(forkDialog?.busy)"
               @click="openFork"
             >
-              {{ forking ? $t('fork.copying') : $t('fork.problem') }}
+              {{ forkDialog?.busy ? $t('fork.cloning') : $t('fork.problem') }}
             </button>
             <!-- 翻译并入操作板块：方向由题目现状决定（补缺语言），双语言齐全时隐藏。 -->
             <button
@@ -668,84 +652,17 @@ onBeforeUnmount(resetCopiedMarkdown)
         </aside>
       </div>
     </template>
-    <dialog
+    <ProblemForkDialog
+      v-if="problem"
       ref="forkDialog"
-      class="problem-fork-dialog"
-      :aria-label="$t('fork.problem')"
-      @cancel="forking && $event.preventDefault()"
-    >
-      <form novalidate @submit.prevent="forkProblem">
-        <h2>{{ $t('fork.problem') }}</h2>
-        <label for="fork-target-slug">{{ $t('fork.slug') }}</label>
-        <input
-          id="fork-target-slug"
-          v-model="forkSlug"
-          autofocus
-          maxlength="128"
-          autocapitalize="off"
-          spellcheck="false"
-          :placeholder="`${slug.slice(0, 110)}_copy`"
-          :disabled="forking"
-          :aria-invalid="Boolean(forkError)"
-          :aria-describedby="forkError ? 'fork-slug-error' : undefined"
-          @input="forkError = ''"
-        />
-        <p
-          v-if="forkError"
-          id="fork-slug-error"
-          class="error-text"
-          role="alert"
-        >
-          {{ forkError }}
-        </p>
-        <div class="fork-dialog-actions">
-          <button
-            type="button"
-            class="secondary"
-            :disabled="forking"
-            @click="forkDialog?.close()"
-          >
-            {{ $t('common.cancel') }}
-          </button>
-          <button type="submit" class="primary" :disabled="forking">
-            {{ forking ? $t('fork.copying') : $t('fork.problem') }}
-          </button>
-        </div>
-      </form>
-    </dialog>
+      :slug="problem.slug"
+      :revision-id="problem.currentRevision.id"
+      @forked="onForked"
+    />
   </section>
 </template>
 
 <style scoped>
-.problem-fork-dialog {
-  width: min(420px, calc(100vw - 32px));
-  padding: 24px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 18px 44px #0005;
-}
-.problem-fork-dialog::backdrop {
-  background: rgb(0 0 0 / 60%);
-}
-.problem-fork-dialog form {
-  display: grid;
-  gap: 12px;
-}
-.problem-fork-dialog h2,
-.problem-fork-dialog p {
-  margin: 0;
-}
-.problem-fork-dialog input[aria-invalid='true'] {
-  border-color: var(--danger, #ef4444);
-}
-.fork-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
-}
 .problem-title {
   display: flex;
   align-items: baseline;
@@ -769,11 +686,67 @@ onBeforeUnmount(resetCopiedMarkdown)
 .problem-detail {
   margin-top: 0;
 }
+.statement-header-actions {
+  display: inline-flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.statement-copy-markdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.statement-copy-markdown:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--surface-muted);
+}
+.statement-copy-markdown:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.statement-copy-markdown:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.statement-copy-markdown svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.statement-copy-markdown.is-copied {
+  border-color: light-dark(#16a34a, #4ade80);
+  color: light-dark(#16a34a, #4ade80);
+}
 .branch-select {
   flex: 0 1 auto;
   width: auto;
   min-width: 0;
-  max-width: min(9rem, 45%);
+  max-width: min(9rem, 100%);
   height: 28px;
   padding: 3px 8px;
   border-radius: 4px;
@@ -873,26 +846,6 @@ onBeforeUnmount(resetCopiedMarkdown)
 .side-action--fork,
 .side-actions :deep(.side-action--fork) {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='18' r='3'/%3E%3Ccircle cx='6' cy='6' r='3'/%3E%3Ccircle cx='18' cy='6' r='3'/%3E%3Cpath d='M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9'/%3E%3Cpath d='M12 12v3'/%3E%3C/svg%3E");
-}
-.side-action--copy-markdown,
-.side-actions :deep(.side-action--copy-markdown) {
-  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='13' height='13' rx='2'/%3E%3Cpath d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/%3E%3C/svg%3E");
-}
-.side-action--copy-markdown.is-copied,
-.side-actions :deep(.side-action--copy-markdown.is-copied) {
-  color: #16a34a;
-  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
-}
-:root[data-theme='dark'] .side-action--copy-markdown.is-copied,
-:root[data-theme='dark'] .side-actions :deep(.side-action--copy-markdown.is-copied) {
-  color: #4ade80;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .side-action--copy-markdown.is-copied,
-  :root:not([data-theme='light'])
-    .side-actions :deep(.side-action--copy-markdown.is-copied) {
-    color: #4ade80;
-  }
 }
 .side-action--testdata,
 .side-actions :deep(.side-action--testdata) {

@@ -147,7 +147,7 @@ function select(ids: string[], checked: boolean) {
                 >{{ t('problemAccess.expired') }}</small
               >
             </td>
-            <td>
+            <td class="grant-action-cell">
               <ReasonAction
                 :action-label="t('problemAccess.revoke')"
                 :auto-reason="
@@ -230,7 +230,11 @@ input {
   width: 32px;
 }
 .grant-action-column {
-  width: 56px;
+  width: 96px;
+  text-align: right;
+}
+.grant-action-cell {
+  text-align: right;
 }
 .grant-subject {
   font-weight: 500;
@@ -268,19 +272,35 @@ small {
   text-align: center;
   color: var(--muted);
 }
-.revoke-button {
-  padding: 3px 0;
-  border: 0;
-  background: transparent;
+:deep(.revoke-button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, #e11d48 28%, var(--border));
+  border-radius: 6px;
+  background: color-mix(in srgb, #e11d48 8%, var(--surface));
   color: light-dark(#be123c, #fda4af);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  font-size: 12px;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
-.revoke-button:hover {
-  text-decoration: underline;
+:deep(.revoke-button:hover:not(:disabled)) {
+  background: color-mix(in srgb, #e11d48 16%, var(--surface));
+  border-color: light-dark(#e11d48, #fb7185);
 }
-.revoke-button:disabled {
+:deep(.revoke-button:focus-visible) {
+  outline: 2px solid light-dark(#e11d48, #fb7185);
+  outline-offset: 2px;
+}
+:deep(.revoke-button:disabled) {
   opacity: 0.5;
   cursor: default;
 }

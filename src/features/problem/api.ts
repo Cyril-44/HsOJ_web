@@ -7,7 +7,6 @@ import type {
   ProblemCreateRequest,
   ProblemDetail,
   ProblemEditorSnapshot,
-  ProblemGrant,
   ProblemSummary,
   ProblemTag,
   ProblemType,
@@ -160,18 +159,6 @@ export const problemApi = {
   ) =>
     unwrapResponse<IdeRunResult>(
       http.post(`/problems/${slug}/ide/run`, payload, { timeout: 0 }),
-    ),
-  aclHistory: (slug: string, page = 1) =>
-    unwrapResponse<Paged<import('./types').ProblemACLRevision>>(
-      http.get(`/problems/${encodeURIComponent(slug)}/acl/history`, {
-        params: { page, pageSize: 20 },
-      }),
-    ),
-  aclHistoryDetail: (slug: string, id: string) =>
-    unwrapResponse<import('./types').ProblemACLRevision>(
-      http.get(
-        `/problems/${encodeURIComponent(slug)}/acl/history/${encodeURIComponent(id)}`,
-      ),
     ),
   grants: (slug: string) =>
     unwrapResponse<ProblemACL>(http.get(`/problems/${slug}/acl`)),

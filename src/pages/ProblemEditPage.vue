@@ -74,6 +74,7 @@ import {
   canAssignProblemPermissions,
 } from '../features/problem/can-manage'
 import RevisionHistoryDrawer from '../features/problem/components/RevisionHistoryDrawer.vue'
+import ProblemForkDialog from '../features/problem/components/ProblemForkDialog.vue'
 import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
 
 const route = useRoute()
@@ -325,6 +326,7 @@ watch([canAssignGrants, problem], ([allowed, loaded]) => {
 })
 const restoringRevisionId = ref('')
 const aclRefreshKey = ref(0)
+const forkDialog = ref<InstanceType<typeof ProblemForkDialog> | null>(null)
 const errorMessage = useNotificationMessage('error')
 const successMessage = useNotificationMessage('success')
 
@@ -1338,6 +1340,15 @@ onBeforeUnmount(() => {
             <button
               v-if="!isRetracted"
               type="button"
+              class="secondary editor-action"
+              :disabled="isLoading || isSaving || !problem?.currentRevision?.id"
+              @click="forkDialog?.open()"
+            >
+              {{ $t('fork.problem') }}
+            </button>
+            <button
+              v-if="!isRetracted"
+              type="button"
               class="danger editor-action editor-action--danger"
               :disabled="isLoading || isSaving"
               @click="askDelete($event)"
@@ -1775,6 +1786,16 @@ onBeforeUnmount(() => {
       />
     </template>
 
+    <ProblemForkDialog
+      v-if="!isNew && problem"
+      ref="forkDialog"
+      :slug="problem.slug"
+      :revision-id="problem.currentRevision.id"
+      @forked="
+        (nextSlug: string) =>
+          void router.push(workspacePath(`/problems/${nextSlug}/edit`))
+      "
+    />
     <ConfirmDialog
       ref="rejudgeDialog"
       :title="$t('problemEditor.rejudgeAll')"

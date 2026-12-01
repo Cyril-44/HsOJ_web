@@ -5,7 +5,6 @@ import {
   unwrapResponse,
 } from '../../shared/api/http'
 import type { ProblemEditorSession } from './editor-session'
-import { problemApi } from './api'
 import {
   subscribeUploadStream,
   type UploadProgressEvent,
@@ -19,11 +18,6 @@ export type ProblemFileEntry = {
   checksum: string
   createdAt: string
 }
-export type ProblemFileChange = {
-  kind: 'add' | 'delete' | 'replace' | 'move'
-  before?: { fileId: string; path: string; size: number }
-  after?: { fileId: string; path: string; size: number }
-}
 export type ProblemFileTreeAction =
   'mkdir' | 'rename' | 'move' | 'copy' | 'delete'
 export type ProblemFileTreeOperation = {
@@ -34,12 +28,6 @@ export type ProblemFileTreeOperation = {
   replace?: boolean
   reason?: string
   operationId?: string
-}
-export type ProblemFileRestoreRequest = {
-  paths: string[]
-  source?: 'before' | 'after'
-  replace?: boolean
-  reason?: string
 }
 export function createProblemFilesApi(session: ProblemEditorSession) {
   async function write<T>(
@@ -117,23 +105,6 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
           closeStream?.()
         }
       }),
-    history: (slug: string, page = 1) =>
-      problemApi.sectionHistory(slug, 'testdata', { page, pageSize: 20 }),
-    historyFiles: (
-      slug: string,
-      revisionId: string,
-      source: 'before' | 'after' = 'after',
-    ) =>
-      unwrapResponse<{
-        items: ProblemFileEntry[]
-        changes: ProblemFileChange[]
-        source: 'before' | 'after'
-      }>(
-        http.get(
-          `${base(slug)}/history/testdata/${encodeURIComponent(revisionId)}/files`,
-          { params: { source } },
-        ),
-      ),
     operate: (slug: string, operation: ProblemFileTreeOperation) =>
       write<{ items: ProblemFileEntry[] }>(
         'post',
@@ -142,16 +113,6 @@ export function createProblemFilesApi(session: ProblemEditorSession) {
           ...operation,
           operationId: operation.operationId ?? createIdempotencyKey(),
         },
-      ),
-    restoreFiles: (
-      slug: string,
-      revisionId: string,
-      request: ProblemFileRestoreRequest,
-    ) =>
-      write<{ items: ProblemFileEntry[] }>(
-        'post',
-        `${base(slug)}/history/testdata/${encodeURIComponent(revisionId)}/files/restore`,
-        request,
       ),
     removeMany: (slug: string, fileIds: string[], reason: string) =>
       write<{ deleted: boolean; fileIds: string[]; count: number }>(

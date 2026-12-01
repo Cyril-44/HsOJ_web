@@ -1846,9 +1846,10 @@ export default {
   },
   fork: {
     slug: 'New problem ID (slug)',
-    problem: 'Fork problem',
+    problem: 'Clone problem',
     temporary: 'Fork temporary submission',
     copying: 'Copying…',
+    cloning: 'Cloning…',
     temporaryHint:
       'Test data and configuration loaded. Upload your own code; edit or replace files before testing.',
     editFile: 'Edit file',
@@ -2320,7 +2321,6 @@ export default {
     title: 'File history',
     fileCount: '{count} files after operation',
     snapshotSource: 'History snapshot source',
-    selectedRestoreReason: 'Restore files from selected snapshot',
   },
   workspaceUpdates: {
     downloadRecorded: 'Download recorded content',

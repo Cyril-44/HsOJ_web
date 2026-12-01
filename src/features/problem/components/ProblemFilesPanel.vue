@@ -36,7 +36,6 @@ import {
 import { useProblemEditorSession } from '../editor-session'
 import { useAuthStore } from '../../auth/stores/auth'
 import { buildImportPlan, type ImportPlan } from '../problem-package'
-import ProblemFileHistoryDialog from './ProblemFileHistoryDialog.vue'
 
 const editorSession = useProblemEditorSession()
 const problemFilesApi = createProblemFilesApi(editorSession)
@@ -59,7 +58,6 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const auth = useAuthStore()
 
-const historyOpen = ref(false)
 const files = ref<ProblemFileEntry[]>([])
 const loading = ref(false)
 const operating = ref(false)
@@ -908,7 +906,6 @@ function reload() {
 watch(
   () => props.slug,
   () => {
-    historyOpen.value = false
     selectedIds.value = []
     currentDir.value = ''
     void load()
@@ -951,9 +948,6 @@ defineExpose({ isDragging, selectedFiles, files, reload })
           multiple
           :button-label="t('problemFiles.upload')"
         />
-        <button class="secondary" type="button" @click="historyOpen = true">
-          {{ t('fileHistory.title') }}
-        </button>
       </div>
     </div>
     <p v-if="errorMessage" class="problem-files-error" role="alert">
@@ -1000,12 +994,6 @@ defineExpose({ isDragging, selectedFiles, files, reload })
     </div>
     <p class="muted problem-files-hint">{{ t('problemFiles.dragHint') }}</p>
 
-    <ProblemFileHistoryDialog
-      :open="historyOpen"
-      :slug="slug"
-      @close="historyOpen = false"
-      @restored="load"
-    />
     <ConfirmDialog
       ref="deleteDialog"
       :title="t('common.delete')"

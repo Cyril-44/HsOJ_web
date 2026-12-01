@@ -1756,9 +1756,10 @@ export default {
   },
   fork: {
     slug: '新题号（slug）',
-    problem: '复制题目',
+    problem: '克隆题目',
     temporary: '复制临时提交',
     copying: '正在复制…',
+    cloning: '正在克隆…',
     temporaryHint:
       '已载入临时提交的数据和配置。请上传自己的代码；可以编辑或替换文件后重新测试。',
     editFile: '编辑文件',
@@ -2213,7 +2214,6 @@ export default {
     title: '文件历史',
     fileCount: '操作后共 {count} 个文件',
     snapshotSource: '历史快照来源',
-    selectedRestoreReason: '从选定快照恢复文件',
   },
   workspaceUpdates: {
     downloadRecorded: '下载已记录内容',

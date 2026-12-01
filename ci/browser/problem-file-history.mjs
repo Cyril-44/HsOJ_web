@@ -291,203 +291,25 @@ try {
   const page = await context.newPage()
   page.setDefaultTimeout(12000)
   page.on('pageerror', (error) => errors.push(error.message))
-  const openHistory = async () => {
-    await page.locator('.editor-tabs button').nth(2).click()
-    await page
-      .locator('.problem-files-panel')
-      .getByRole('button', { name: '文件历史', exact: true })
-      .click()
-    const dialog = page.getByRole('dialog', { name: '文件历史', exact: true })
-    await dialog.locator('.file-manager-row[data-entry-id]').first().waitFor()
-    return dialog
-  }
 
   await page.goto(`${base}/problems/history-fixture/edit`)
-  let dialog = await openHistory()
-  assert(await dialog.evaluate((node) => node.matches(':modal')))
+  await page.locator('.editor-tabs button').nth(2).click()
+  const filesPanel = page.locator('.problem-files-panel')
+  await filesPanel.waitFor()
   assert.equal(
-    await dialog.locator('.history-layout > nav > button').count(),
-    20,
-  )
-  assert.equal(await dialog.locator('.file-changes li').count(), 0)
-  const historyNav = dialog.locator('.history-layout > nav')
-  const fixedHeaderTop = await dialog
-    .locator(':scope > header')
-    .evaluate((node) => node.getBoundingClientRect().top)
-  await historyNav.evaluate((node) => {
-    node.scrollTop = 150
-  })
-  assert((await historyNav.evaluate((node) => node.scrollTop)) > 0)
-  assert.equal(
-    await dialog
-      .locator(':scope > header')
-      .evaluate((node) => node.getBoundingClientRect().top),
-    fixedHeaderTop,
-    'the dialog header stays fixed while the operation list scrolls',
-  )
-  assert.equal(
-    await dialog
-      .locator('.history-layout > section')
-      .evaluate((node) => node.scrollTop),
+    await filesPanel.getByRole('button', { name: '文件历史', exact: true }).count(),
     0,
-    'operation navigation scrolling does not move the snapshot pane',
+    'redundant file history button removed from Test data panel',
   )
-  assert.equal(
-    reads.find(
-      (item) => item.path.endsWith('/files') && item.source === 'after',
-    )?.source,
-    'after',
-  )
-
-  await dialog
-    .locator('.pages')
-    .getByRole('button', { name: '下一页', exact: true })
-    .click()
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll(
-        '.file-history-dialog .history-layout > nav > button',
-      ).length === 5,
-  )
-  assert.equal(
-    await dialog.locator('.history-layout > nav > button').count(),
-    5,
-    'history must request another server page',
-  )
-  await dialog
-    .locator('.pages')
-    .getByRole('button', { name: '上一页', exact: true })
-    .click()
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll(
-        '.file-history-dialog .history-layout > nav > button',
-      ).length === 20,
-  )
-  assert(
-    await dialog
-      .locator('.pages')
-      .getByRole('button', { name: '上一页', exact: true })
-      .isDisabled(),
-  )
-
-  assert.deepEqual(
-    (await dialog.locator('.snapshot-switch button').allTextContents()).map((value) => value.trim()),
-    ['操作前', '操作后', '操作日志'],
-  )
-  await dialog.locator('.snapshot-switch button').nth(2).click()
-  await dialog.locator('.file-changes li').first().waitFor()
-  assert.equal(await dialog.locator('.file-changes li').count(), 1)
-  await dialog.locator('.snapshot-switch button').nth(0).click()
-  await page.waitForFunction(() =>
-    document.querySelector(
-      '.file-history-dialog .file-manager-row[data-entry-path="cases"]',
-    ),
-  )
-  assert(
-    reads.some(
-      (item) => item.path.endsWith('/files') && item.source === 'before',
-    ),
-  )
-  assert.equal(await dialog.locator('.file-changes li').count(), 0)
-  await dialog.locator('.file-manager-row[data-entry-path="cases"]').dblclick()
-  const deletedRow = dialog.locator(
-    '.file-manager-row[data-entry-path="cases/deleted.in"]',
-  )
-  await deletedRow.waitFor()
-  await dialog.locator('.snapshot-switch button').nth(1).click()
-  await page.waitForFunction(() =>
-    document.querySelector('.file-history-dialog .file-manager-row[data-entry-path="cases"]'),
-  )
-  await dialog.locator('.file-manager-row[data-entry-path="cases"]').dblclick()
-  await page.waitForFunction(() =>
-    document.querySelector('.file-history-dialog .file-manager-row[data-entry-path="cases/1.in"]'),
-  )
-  assert.equal(
-    await dialog.locator('.file-manager-row[data-entry-path="cases/deleted.in"]').count(),
-    0,
-    'the after snapshot excludes the deleted file',
-  )
-  await dialog.locator('.snapshot-switch button').nth(0).click()
-  await page.waitForFunction(() =>
-    document.querySelector('.file-history-dialog .file-manager-row[data-entry-path="cases"]'),
-  )
-  await dialog.locator('.file-manager-row[data-entry-path="cases"]').dblclick()
-  await deletedRow.waitFor()
-  await deletedRow.click()
-  const restore = dialog.getByRole('button', {
-    name: '恢复所选（1）',
-    exact: true,
-  })
-  assert.equal(await restore.isDisabled(), false)
-  await restore.click()
-  const confirm = page.getByRole('dialog', {
-    name: '恢复所选（1）',
-    exact: true,
-  })
-  await confirm
-    .getByRole('button', { name: '恢复所选（1）', exact: true })
-    .click()
-  const restoredFolder = dialog.locator(
-    '.file-manager-row[data-entry-path="cases"]',
-  )
-  await restoredFolder.waitFor()
-  await restoredFolder.dblclick()
-  await dialog
-    .locator('.file-manager-row[data-entry-path="cases/deleted.in"]')
-    .waitFor()
-  assert.equal(
-    writes.length,
-    1,
-    'selected restore is one atomic whole-problem operation',
-  )
-
-  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
-  await dialog.waitFor({ state: 'hidden' })
-  dialog = await openHistory()
-  await page.setViewportSize({ width: 375, height: 844 })
-  await dialog.evaluate((node) => new Promise((resolve, reject) => {
-    let previous = ''
-    let stableFrames = 0
-    const started = performance.now()
-    const sample = () => {
-      const rect = node.getBoundingClientRect()
-      const layout = [rect.width, rect.height, node.scrollWidth, node.scrollHeight, node.clientWidth, node.clientHeight].join(':')
-      stableFrames = layout === previous ? stableFrames + 1 : 0
-      previous = layout
-      if (stableFrames >= 3) return resolve()
-      if (performance.now() - started > 2000) return reject(new Error('history dialog resize did not settle'))
-      requestAnimationFrame(sample)
-    }
-    requestAnimationFrame(sample)
-  }))
-  assert(
-    await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
-  )
-  const mobilePaneHeights = await dialog.evaluate((node) => {
-    const nav = node.querySelector('.history-layout > nav')
-    const section = node.querySelector('.history-layout > section')
-    return {
-      nav: nav?.getBoundingClientRect().height ?? 0,
-      section: section?.getBoundingClientRect().height ?? 0,
-      viewport: window.innerHeight,
-    }
-  })
-  assert(mobilePaneHeights.nav <= mobilePaneHeights.viewport * 0.27)
-  assert(mobilePaneHeights.section > mobilePaneHeights.viewport * 0.35)
-  await page.screenshot({ path: '/tmp/hsoj-unified-file-history-mobile.png' })
-  await page.keyboard.press('Escape')
-  await dialog.waitFor({ state: 'hidden' })
   assert(
     !reads.some(
       (item) =>
         item.path.includes('/files/history') ||
+        item.path.includes('/history/testdata/') ||
         /\/files\/[0-9a-f-]+\/history$/.test(item.path),
     ),
   )
 
-  await page.setViewportSize({ width: 1440, height: 1000 })
-  const filesPanel = page.locator('.problem-files-panel')
   const uploadControl = filesPanel.locator('.problem-upload-control')
   await uploadControl
     .getByRole('button', { name: '上传文件', exact: true })
@@ -510,9 +332,6 @@ try {
     .filter({ hasText: 'queued.in' })
     .getByText('进度暂不可用，上传仍在继续', { exact: true })
     .waitFor()
-  const liveHistory = await openHistory()
-  await liveHistory.getByRole('button', { name: '关闭', exact: true }).click()
-  await liveHistory.waitFor({ state: 'hidden' })
   releaseUpload()
   await filesPanel
     .locator('.file-manager-row[data-entry-path="queued.in"]')
@@ -523,14 +342,6 @@ try {
     .last()
     .waitFor()
   assert.equal(writes.at(-1).operationId.length, 36)
-  const completedHistory = await openHistory()
-  await completedHistory
-    .getByRole('button', { name: /Queued testdata upload/ })
-    .waitFor()
-  await completedHistory
-    .getByRole('button', { name: '关闭', exact: true })
-    .click()
-  await completedHistory.waitFor({ state: 'hidden' })
 
   await uploadControl
     .getByRole('button', { name: '上传文件', exact: true })
@@ -559,7 +370,7 @@ try {
   assert(streamIndex >= 0 && streamIndex < importIndex)
   assert.deepEqual(errors, [])
   console.log(
-    'Paged whole-problem history, before/after browsing, selected restore and mobile modal passed',
+    'Removed file history dialog, queued upload and SSE progress passed',
   )
 } finally {
   await browser.close()

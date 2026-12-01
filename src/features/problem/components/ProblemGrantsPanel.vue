@@ -542,6 +542,7 @@ onBeforeUnmount(() => {
         @run="requestRevoke(selectedIds, $event)"
       />
       <button
+        v-if="resource === 'contest'"
         type="button"
         class="secondary history-button"
         :disabled="saving"
@@ -583,26 +584,75 @@ onBeforeUnmount(() => {
           }}
         </div>
         <div class="rule-options">
-          <div class="permission-options">
-            <span>{{ t('grants.permission') }}</span
-            ><label
-              ><input v-model="permissions" type="checkbox" value="view" />{{
-                t('workspaceUpdates.view')
-              }}</label
-            ><label
-              ><input v-model="permissions" type="checkbox" value="edit" />{{
-                t('workspaceUpdates.edit')
-              }}</label
-            >
-          </div>
-          <label
-            >{{ t('grants.effect')
-            }}<select v-model="effect">
-              <option value="allow">{{ t('permissions.allow') }}</option>
-              <option value="deny">{{ t('permissions.deny') }}</option>
-            </select></label
+          <div
+            class="permission-options"
+            role="group"
+            :aria-label="t('grants.permission')"
           >
-          <label
+            <span class="rule-option-label">{{ t('grants.permission') }}</span>
+            <label
+              class="permission-pill"
+              :class="{ 'is-selected': permissions.includes('view') }"
+            >
+              <input
+                v-model="permissions"
+                class="sr-only"
+                type="checkbox"
+                value="view"
+              />
+              <span class="permission-check" aria-hidden="true">{{
+                permissions.includes('view') ? '✓' : ''
+              }}</span>
+              <span>{{ t('workspaceUpdates.view') }}</span>
+            </label>
+            <label
+              class="permission-pill"
+              :class="{ 'is-selected': permissions.includes('edit') }"
+            >
+              <input
+                v-model="permissions"
+                class="sr-only"
+                type="checkbox"
+                value="edit"
+              />
+              <span class="permission-check" aria-hidden="true">{{
+                permissions.includes('edit') ? '✓' : ''
+              }}</span>
+              <span>{{ t('workspaceUpdates.edit') }}</span>
+            </label>
+          </div>
+          <div class="effect-options">
+            <span class="rule-option-label">{{ t('grants.effect') }}</span>
+            <div
+              class="effect-toggle"
+              role="radiogroup"
+              :aria-label="t('grants.effect')"
+            >
+              <button
+                type="button"
+                role="radio"
+                class="effect-button effect-button--allow"
+                :class="{ 'is-active': effect === 'allow' }"
+                :aria-checked="effect === 'allow'"
+                @click="effect = 'allow'"
+              >
+                <span aria-hidden="true">✓</span>
+                <span>{{ t('permissions.allow') }}</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                class="effect-button effect-button--deny"
+                :class="{ 'is-active': effect === 'deny' }"
+                :aria-checked="effect === 'deny'"
+                @click="effect = 'deny'"
+              >
+                <span aria-hidden="true">✕</span>
+                <span>{{ t('permissions.deny') }}</span>
+              </button>
+            </div>
+          </div>
+          <label class="expiry-field"
             >{{ t('grants.expiresAt')
             }}<input v-model="expiresAt" type="datetime-local"
           /></label>
@@ -660,10 +710,11 @@ onBeforeUnmount(() => {
       />
     </div>
     <ACLHistoryDialog
+      v-if="resource === 'contest'"
       :open="historyOpen"
       :slug="slug"
-      :history="resource === 'contest' ? contestApi.aclHistory : undefined"
-      :detail="resource === 'contest' ? contestApi.aclHistoryDetail : undefined"
+      :history="contestApi.aclHistory"
+      :detail="contestApi.aclHistoryDetail"
       @close="historyOpen = false"
     />
     <div
@@ -871,13 +922,30 @@ input[type='checkbox'] {
   font-size: 12px;
   color: var(--muted);
 }
-.revoke-selected {
-  border: 0;
-  background: none;
-  padding: 4px;
+:deep(.revoke-selected) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, #e11d48 30%, var(--border));
+  border-radius: 6px;
+  background: color-mix(in srgb, #e11d48 9%, var(--surface));
   color: light-dark(#be123c, #fda4af);
   cursor: pointer;
   font-size: 12px;
+  font-weight: 500;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+:deep(.revoke-selected:hover:not(:disabled)) {
+  background: color-mix(in srgb, #e11d48 16%, var(--surface));
+  border-color: light-dark(#e11d48, #fb7185);
+}
+:deep(.revoke-selected:disabled) {
+  opacity: 0.5;
+  cursor: default;
 }
 .grants-form {
   padding: 14px;
@@ -928,36 +996,140 @@ fieldset {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 24px;
+  gap: 14px 24px;
 }
-.permission-options {
+.permission-options,
+.effect-options {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
-  font-size: 13px;
+  gap: 10px;
 }
-.permission-options > span {
+.rule-option-label {
   color: var(--muted);
   font-size: 12px;
 }
-.permission-options label {
-  display: inline-flex;
-  gap: 5px;
-  color: var(--text);
-  font-size: 13px;
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
-.rule-options > label {
-  display: flex;
+.permission-pill {
+  position: relative;
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 104px;
+  min-height: 38px;
+  padding: 8px 18px;
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text) !important;
+  font-size: 14px !important;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.permission-pill:hover {
+  border-color: var(--primary);
+}
+.permission-pill:has(input:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.permission-pill.is-selected {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 13%, var(--surface));
+  color: var(--primary) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 25%, transparent);
+}
+.permission-check {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid currentColor;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.7;
+}
+.permission-pill.is-selected .permission-check {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: white;
+  opacity: 1;
+}
+.effect-toggle {
+  display: inline-flex;
+  padding: 3px;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+.effect-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 78px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.effect-button:hover:not(.is-active) {
+  color: var(--text);
+}
+.effect-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.effect-button--allow.is-active {
+  border-color: light-dark(#22c55e, #4ade80);
+  background: light-dark(#dcfce7, rgb(34 197 94 / 22%));
+  color: light-dark(#15803d, #86efac);
+}
+.effect-button--deny.is-active {
+  border-color: light-dark(#f43f5e, #fb7185);
+  background: light-dark(#ffe4e6, rgb(244 63 94 / 22%));
+  color: light-dark(#be123c, #fda4af);
+}
+.expiry-field {
+  display: flex !important;
   flex-direction: row;
+  align-items: center;
   gap: 8px;
   white-space: nowrap;
 }
-.rule-options > label select {
-  width: 90px;
-}
-.rule-options > label input {
-  width: 190px;
+.expiry-field input {
+  width: 196px !important;
 }
 .team-role-field {
   max-width: 520px;
