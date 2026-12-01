@@ -302,7 +302,7 @@ try {
   translationTaskStatus = 'done'
   await translateButton.click()
   await page.getByRole('dialog').waitFor()
-  await page.locator('.branch-select option[value="AI translated"]').waitFor()
+  await page.locator('.branch-select option[value="AI translated"]').waitFor({ state: 'attached' })
   assert(detailRequests > detailsBeforeReopen, 'reopening after completion reloads the draft detail')
   assert.equal(await page.locator('.branch-select').inputValue(), displayedBranchBeforeModal, 'refresh preserves the selected branch')
   await page.keyboard.press('Escape')
