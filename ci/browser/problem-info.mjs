@@ -262,11 +262,9 @@ try {
   sidebarSubmissions = []
   await page.setViewportSize({ width: 1440, height: 1000 })
   await openPage()
-  const forkButton = page.locator('.side-action--fork')
-  await forkButton.waitFor()
-  const forkMask = await forkButton.evaluate((element) => getComputedStyle(element, '::before').maskImage)
-  assert.match(forkMask, /^url\("?data:image\/svg\+xml.*%3Ccircle/)
-  assert.doesNotMatch(forkMask, /%3Crect/, 'fork icon must not use duplicate-square copy SVG')
+  assert.equal(await page.locator('.side-action--fork').count(), 0, 'Clone problem moved to edit page only')
+  const translateButton = page.locator('.side-action--translate').first()
+  await translateButton.waitFor()
 
   assert.equal(await page.locator('.side-action--copy-markdown').count(), 0, 'Copy Markdown moved out of sidebar')
   const copyMarkdownButton = page.locator('.statement-copy-markdown')
@@ -323,7 +321,7 @@ try {
   await page.evaluate(() => Promise.allSettled(document.getAnimations({ subtree: true }).map((animation) => animation.finished)))
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.app-shell')).backgroundColor === 'rgb(249, 250, 251)')
   assert.equal(
-    await forkButton.evaluate((element) => getComputedStyle(element).color),
+    await translateButton.evaluate((element) => getComputedStyle(element).color),
     await discussionAction.evaluate((element) => getComputedStyle(element).color),
     'button and link side actions must share foreground color in light theme',
   )

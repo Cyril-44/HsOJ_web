@@ -23,7 +23,6 @@ import {
   statementToMarkdown,
 } from '../features/problem/statement'
 import { copyText } from '../shared/clipboard/clipboard'
-import ProblemForkDialog from '../features/problem/components/ProblemForkDialog.vue'
 import UserIdentity from '../shared/components/UserIdentity.vue'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useLocale } from '../shared/i18n/useLocale'
@@ -86,13 +85,6 @@ const isRetracted = computed(
 )
 
 /** 出题人/管理员/被授权者才显示编辑入口（后端仍是真裁决方）。 */
-const forkDialog = ref<InstanceType<typeof ProblemForkDialog> | null>(null)
-function openFork() {
-  forkDialog.value?.open()
-}
-function onForked(newSlug: string) {
-  void router.push(workspacePath(`/problems/${newSlug}/edit`))
-}
 const canManage = computed(
   () => !inContest.value && canManageProblem(problem.value, auth.user),
 )
@@ -497,15 +489,6 @@ onBeforeUnmount(resetCopiedMarkdown)
             >
               {{ $t('common.edit') }}
             </RouterLink>
-            <button
-              v-if="canManage && !isRetracted"
-              type="button"
-              class="side-action side-action--fork"
-              :disabled="Boolean(forkDialog?.busy)"
-              @click="openFork"
-            >
-              {{ forkDialog?.busy ? $t('fork.cloning') : $t('fork.problem') }}
-            </button>
             <!-- 翻译并入操作板块：方向由题目现状决定（补缺语言），双语言齐全时隐藏。 -->
             <button
               v-for="target in translateTargets"
@@ -652,13 +635,6 @@ onBeforeUnmount(resetCopiedMarkdown)
         </aside>
       </div>
     </template>
-    <ProblemForkDialog
-      v-if="problem"
-      ref="forkDialog"
-      :slug="problem.slug"
-      :revision-id="problem.currentRevision.id"
-      @forked="onForked"
-    />
   </section>
 </template>
 
@@ -842,10 +818,6 @@ onBeforeUnmount(resetCopiedMarkdown)
 .side-action--edit,
 .side-actions :deep(.side-action--edit) {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z'/%3E%3C/svg%3E");
-}
-.side-action--fork,
-.side-actions :deep(.side-action--fork) {
-  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='18' r='3'/%3E%3Ccircle cx='6' cy='6' r='3'/%3E%3Ccircle cx='18' cy='6' r='3'/%3E%3Cpath d='M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9'/%3E%3Cpath d='M12 12v3'/%3E%3C/svg%3E");
 }
 .side-action--testdata,
 .side-actions :deep(.side-action--testdata) {

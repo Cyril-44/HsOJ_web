@@ -39,7 +39,8 @@ try {
       if (request.postDataJSON().slug === 'occupied') return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:{code:'slug_exists',message:'题号已存在'}})})
       if (failProblem) { failProblem = false; return fail() }
       data = { ...problem, slug: 'fork-copy', currentRevision: { ...revision, revisionNo: 1, state: 'draft' } }
-    } else if (path === '/problems/fork-copy/editor') data = { ...problem, slug: 'fork-copy', version: 1, currentRevision: { ...revision, revisionNo: 1, state: 'draft' } }
+    } else if (path === '/problems/fork-fixture/editor') data = { ...problem, version: 1 }
+    else if (path === '/problems/fork-copy/editor') data = { ...problem, slug: 'fork-copy', version: 1, currentRevision: { ...revision, revisionNo: 1, state: 'draft' } }
     else if (path === `/submissions/${id(11)}` || path === `/submissions/${id(12)}`) data = { ...submission, temporary: path.endsWith(id(11)), id: path.split('/').at(-1) }
     else if (path === `/submissions/${id(11)}/fork`) {
       temporaryForks.push(request.headers()['idempotency-key'])
@@ -60,7 +61,10 @@ try {
   page.setDefaultTimeout(12000)
   page.on('pageerror', e => errors.push(e.message))
   await page.goto(`${base}/problems/fork-fixture`)
-  const fork = page.getByRole('button', { name: '克隆题目', exact: true })
+  await page.locator('.side-actions').waitFor()
+  assert.equal(await page.getByRole('button', { name: '克隆题目', exact: true }).count(), 0)
+  await page.goto(`${base}/problems/fork-fixture/edit`)
+  const fork = page.locator('.editor-manage-actions').getByRole('button', { name: '克隆题目', exact: true })
   await fork.click()
   const dialog = page.getByRole('dialog', { name: '克隆题目', exact: true })
   const target = dialog.getByRole('textbox', { name: '新题号（slug）', exact: true })
@@ -84,8 +88,7 @@ try {
   assert.equal(await target.inputValue(), 'fork-copy')
   await confirm.click()
   await page.waitForURL('**/problems/fork-copy/edit')
-  await page.locator('.editor-manage-actions').getByRole('button', { name: '克隆题目', exact: true }).click()
-  await page.getByRole('dialog', { name: '克隆题目', exact: true }).getByRole('button', { name: '取消', exact: true }).click()
+  await page.locator('.editor-manage-actions').getByRole('button', { name: '克隆题目', exact: true }).waitFor()
   assert.equal(problemForks.length, 3)
   assert.deepEqual(problemForks[1].body, { revisionId: revision.id, slug: 'fork-copy' })
   assert(problemForks[1].key)
