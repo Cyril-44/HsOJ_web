@@ -62,8 +62,18 @@ try {
   assert.equal(await row.locator('.record-cell').count(), 7)
   assert((await row.locator('.record-cell').evaluateAll(links => links.every(link => link.getAttribute('href') === '/submissions/00000000-0000-4000-8000-000000000002'))), 'all detail cells use the submission detail route')
   const rowGroups = await row.evaluate(element => [...element.children].map(child => child.className))
-  assert.deepEqual(rowGroups.slice(0, 4), ['record-person', 'record-cell result-cell', 'record-problem', 'record-metrics'])
-  assert.equal(await page.locator('.data-head').count(), 0)
+  assert.deepEqual(rowGroups, [
+    'record-person',
+    'record-cell result-cell',
+    'record-problem',
+    'record-cell record-time',
+    'record-cell record-longest-time',
+    'record-cell record-memory',
+    'record-cell record-code-length',
+    'record-cell record-language',
+    'record-cell record-submitted',
+  ])
+  assert.equal(await page.locator('.data-head').count(), 1)
   assert.equal(await page.getByText('View', { exact: true }).count(), 0)
   await page.screenshot({ path: '/tmp/hsoj-submissions-desktop.png', fullPage: true })
   await row.locator('.result-cell').click()

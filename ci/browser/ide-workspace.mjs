@@ -62,9 +62,9 @@ try {
   page.setDefaultTimeout(15000)
   page.on('pageerror', error => { errors.push(error.message); console.error('Browser runtime error', error.stack) })
   const chooseLanguage = async (language, version) => {
+    const label = version ? `${language} ${version}` : language
     await page.locator('.language-trigger').click()
-    await page.locator('.n-dropdown-option-body__label').getByText(language, { exact: true }).hover()
-    await page.locator('.n-dropdown-option-body__label').getByText(version, { exact: true }).click()
+    await page.locator('.language-popover .language-option').getByText(label, { exact: true }).click()
   }
   const editor = page.locator('.plain-code-editor')
   const capture = process.env.IDE_SCREENSHOT_DIR || '/tmp/hsoj-ide-captures'
@@ -97,7 +97,7 @@ try {
   assert((await editor.inputValue()).startsWith('// C++ 20'))
   await chooseLanguage('C++', '17')
   await page.locator('.language-trigger').click()
-  await page.locator('.n-dropdown-option-body__label').getByText('Go', { exact: true }).click()
+  await page.locator('.language-popover .language-option').getByText('Go', { exact: true }).click()
   assert.equal(await page.locator('.language-trigger').innerText(), 'Go')
   await chooseLanguage('C++', '17')
   const source = 'int main() { return 0; } // workspace source'

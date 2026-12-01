@@ -139,11 +139,11 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   const picker = page.locator('.language-picker')
   const languageMenu = async () => {
-    await picker.locator('.language-trigger').click()
-    await page.locator('.n-dropdown-option-body__label').getByText('C++', { exact: true }).hover()
-    await page.locator('.n-dropdown-option-body__label').getByText('14', { exact: true }).waitFor()
+    await picker.locator('.language-options-inline .language-option').first().waitFor()
   }
-  const selectVersion = async version => { await languageMenu(); await page.locator('.n-dropdown-option-body__label').getByText(version, { exact: true }).click() }
+  const selectVersion = async version => {
+    await picker.locator('.language-options-inline .language-option').getByText(version, { exact: true }).click()
+  }
 
   console.log('Empty and missing language lists disable submission and IDE')
   for (const slug of ['empty-language', 'missing-language']) {
@@ -164,8 +164,8 @@ try {
   await page.goto(`${base}/problems/configured-language/submit`)
   await picker.waitFor()
   await languageMenu()
-  assert.deepEqual(await page.locator('.n-dropdown-option-body__label').allTextContents(), ['C++', '14', '17', '20'])
-  await page.locator('.n-dropdown-option-body__label').getByText('20', { exact: true }).click()
+  assert.deepEqual(await picker.locator('.language-options-inline .language-option').allTextContents(), ['C++ 14', 'C++ 17', 'C++ 20'])
+  await picker.locator('.language-options-inline .language-option').getByText('C++ 20', { exact: true }).click()
   const source = 'int main() { return 0; } // retained source'
   await page.locator('.plain-code-editor').fill(source)
   const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/submissions')
@@ -497,7 +497,7 @@ try {
   await page.goto(`${base}/contests/${contest.id}/problems/A/submit`)
   const contestSubmit = page.locator('section.page')
   await picker.waitFor()
-  await selectVersion('20')
+  await selectVersion('C++ 20')
   await contestSubmit.locator('.plain-code-editor').fill(source)
   const contestResponse = page.waitForResponse(response => new URL(response.url()).pathname === `/api/contests/${contest.id}/submit`)
   await contestSubmit.getByRole('button', { name: '提交', exact: true }).click()

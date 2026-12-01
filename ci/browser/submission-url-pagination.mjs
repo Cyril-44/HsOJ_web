@@ -181,6 +181,14 @@ try {
     .locator('.n-base-select-option')
     .filter({ hasText: 'WA — 答案错误' })
     .click()
+  const selectedStatusTags = await page
+    .locator('.submission-status-select .n-tag')
+    .allTextContents()
+  assert.deepEqual(
+    selectedStatusTags.map((text) => text.trim()),
+    ['AC', 'WA'],
+    'selected status tags show short abbreviations without full description',
+  )
   await page.locator('.submission-language-select').click()
   await page
     .locator('.n-base-select-option')

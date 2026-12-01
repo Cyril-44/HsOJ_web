@@ -1853,6 +1853,7 @@ export default {
     sourceTab: '源代码',
     revisionsTab: '修订历史',
     submitter: '提交人',
+    problem: '题目',
     userSearch: '提交人搜索',
     userSearchPlaceholder: '姓名片段或用户 UUID',
     statusFilter: '评测结果',

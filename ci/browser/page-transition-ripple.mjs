@@ -747,8 +747,7 @@ try {
 
   // Switch to Python 3 and write custom code in IDE
   await page.locator('.language-trigger').click()
-  await page.locator('.n-dropdown-option-body__label').getByText('Python', { exact: true }).hover()
-  await page.locator('.n-dropdown-option-body__label').getByText('3', { exact: true }).click()
+  await page.locator('.language-popover .language-option').getByText('Python 3', { exact: true }).click()
   await plainEditor.fill('print("from-ide-python")\n')
   await page.waitForTimeout(300)
 
@@ -761,13 +760,19 @@ try {
   // Open Submit page for same problem -> shares exact Python 3 & code!
   await page.goto(`${base}/problems/draft-demo/submit`)
   await plainEditor.waitFor()
-  assert.equal(await page.locator('.language-trigger').innerText(), 'Python 3')
+  assert.equal(
+    await page
+      .locator('.language-options-inline .language-option.is-selected')
+      .innerText(),
+    'Python 3',
+  )
   assert.equal(await plainEditor.inputValue(), 'print("from-ide-python")\n')
 
   // Switch to C++ 20 on Submit page, confirm replacing code, type new code and submit
-  await page.locator('.language-trigger').click()
-  await page.locator('.n-dropdown-option-body__label').getByText('C++', { exact: true }).hover()
-  await page.locator('.n-dropdown-option-body__label').getByText('20', { exact: true }).click()
+  await page
+    .locator('.language-options-inline .language-option')
+    .getByText('C++ 20', { exact: true })
+    .click()
   await page.getByRole('dialog').getByRole('button', { name: '确定', exact: true }).click()
   await plainEditor.fill('// submitted from submit page\nint main() { return 0; }\n')
   await page.getByRole('button', { name: '提交', exact: true }).click()

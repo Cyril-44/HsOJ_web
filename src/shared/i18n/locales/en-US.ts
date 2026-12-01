@@ -1946,6 +1946,7 @@ export default {
     sourceTab: 'Source',
     revisionsTab: 'Revisions',
     submitter: 'Submitter',
+    problem: 'Problem',
     userSearch: 'Submitter search',
     userSearchPlaceholder: 'Name fragment or user UUID',
     statusFilter: 'Verdict',

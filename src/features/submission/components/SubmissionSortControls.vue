@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-export type SortRule = {
-  field: 'totalTimeMs' | 'maxTimeMs' | 'peakMemoryKb'
-  direction: 'asc' | 'desc'
-}
+import {
+  SUBMISSION_SORT_FIELDS,
+  defaultDirectionForField,
+  type SortRule,
+} from '../sort'
+
+export type { SortRule }
+
 const props = defineProps<{ modelValue: SortRule[] }>()
 const emit = defineEmits<{ 'update:modelValue': [value: SortRule[]] }>()
-const fields = [
-  { value: 'maxTimeMs', label: 'submission.maxTime' },
-  { value: 'totalTimeMs', label: 'submission.totalTime' },
-  { value: 'peakMemoryKb', label: 'submission.peakMemory' },
-] as const
+const fields = SUBMISSION_SORT_FIELDS
 const available = computed(() =>
   fields.filter(
     (item) => !props.modelValue.some((rule) => rule.field === item.value),
@@ -29,7 +29,7 @@ function add() {
   if (field)
     emit('update:modelValue', [
       ...props.modelValue,
-      { field, direction: 'asc' },
+      { field, direction: defaultDirectionForField(field) },
     ])
 }
 </script>
@@ -71,7 +71,7 @@ function add() {
             )
           "
         >
-          {{ $t(field.label) }}
+          {{ $t(field.labelKey) }}
         </option>
       </select>
       <select

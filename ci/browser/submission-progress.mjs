@@ -125,13 +125,17 @@ try {
     await page.goto(`${base}${path}`)
     const row = page.locator('.submission-row').first()
     await row.waitFor()
-    assert.equal(await page.locator('.data-head').count(), 0, 'no redundant table heading')
+    assert.equal(await page.locator('.data-head').count(), 1, 'table column header row is visible')
     assert.match(await row.innerText(), /35 ms[\s\S]*23 ms[\s\S]*4\.0 MiB/)
     const time = row.locator('.record-time')
     assert.match(await time.innerText(), /35 ms/)
     assert.match(await row.locator('.record-longest-time').innerText(), /23 ms/)
     assert.match(await row.locator('.record-memory').innerText(), /4\.0 MiB/)
-    assert.equal(await row.locator('.problem-link').getAttribute('href'), '/problems/live-judge')
+    if (path === '/submissions') {
+      assert.equal(await row.locator('.problem-link').getAttribute('href'), '/problems/live-judge')
+    } else {
+      assert.equal(await row.locator('.problem-link').count(), 0, 'single problem submissions omit problem column')
+    }
   }
   assert.deepEqual(errors, [])
   console.log('PASS: live cases, parallel statuses, no polling, reconnect and terminal ordering')

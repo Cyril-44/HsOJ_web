@@ -13,8 +13,13 @@ import SearchPanel from '../shared/components/SearchPanel.vue'
 import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
 import { problemApi } from '../features/problem/api'
 import type { LanguageCatalogEntry } from '../features/problem/types'
-import { languageRefOf } from '../features/problem/problem-languages'
+import { LANGUAGE_CATALOG } from '../features/problem/problem-languages'
 import { localDateRange } from '../shared/utils/date-range'
+import {
+  createStatusTagRenderer,
+  languageFilterOptions,
+  statusFilterOptions,
+} from '../features/submission/filters'
 
 /** 提交目录：服务端执行范围、搜索和分页，临时提交仅本人和管理员可见。 */
 type ScopeTab = 'public' | 'mine'
@@ -28,44 +33,17 @@ const keyword = ref('')
 const userQuery = ref('')
 const statuses = ref<string[]>([])
 const languages = ref<string[]>([])
-const languageCatalog = ref<LanguageCatalogEntry[]>([])
+const languageCatalog = ref<LanguageCatalogEntry[]>(LANGUAGE_CATALOG)
 const languageCatalogError = ref(false)
 const dateFrom = ref('')
 const dateThrough = ref('')
 const invalidDateRange = ref(false)
 
-const STATUS_FILTERS = [
-  'accepted',
-  'wrong_answer',
-  'time_limit_exceeded',
-  'memory_limit_exceeded',
-  'output_limit_exceeded',
-  'runtime_error',
-  'compile_error',
-  'system_error',
-  'uke',
-  'skipped',
-  'pending',
-  'queued',
-  'running',
-  'submitted',
-]
-const statusOptions = computed(() =>
-  STATUS_FILTERS.map((value) => ({
-    value,
-    label: t(`submission.statusOptions.${value}`),
-  })),
+const statusOptions = computed(() => statusFilterOptions(t))
+const renderStatusTag = createStatusTagRenderer(t)
+const languageOptions = computed(() =>
+  languageFilterOptions(languageCatalog.value, t),
 )
-const languageOptions = computed(() => {
-  const options = languageCatalog.value.map((entry) => ({
-    value: languageRefOf(entry),
-    label: entry.displayName,
-  }))
-  if (!options.some((option) => option.value === 'output_only')) {
-    options.push({ value: 'output_only', label: t('outputAnswers.title') })
-  }
-  return options
-})
 
 const SCOPE_TABS: Array<{ value: ScopeTab; labelKey: string }> = [
   { value: 'public', labelKey: 'submission.scope.public' },
@@ -131,7 +109,10 @@ function goToPage(target: number) {
 async function loadLanguageCatalog() {
   languageCatalogError.value = false
   try {
-    languageCatalog.value = (await problemApi.languageCatalog()).items
+    const response = await problemApi.languageCatalog()
+    if (Array.isArray(response?.items) && response.items.length > 0) {
+      languageCatalog.value = response.items
+    }
   } catch {
     languageCatalogError.value = true
   }
@@ -204,6 +185,7 @@ onMounted(async () => {
                 class="submission-status-select"
                 :aria-label="$t('submission.statusFilter')"
                 :options="statusOptions"
+                :render-tag="renderStatusTag"
               />
             </label>
             <label class="submission-multi-filter">

@@ -406,9 +406,23 @@ defineExpose({ submit, canSubmit, isSubmitting, canRun, sampleSource })
         class="submit-options"
         @submit.prevent="submit"
       >
+        <div
+          v-if="!outputOnly && !compact"
+          class="submit-toolbar-languages"
+        >
+          <span class="submit-language-label">{{ $t('problemSubmit.language') }}</span>
+          <LanguagePicker
+            ref="pickerRef"
+            v-model="languageRef"
+            :problem="problem"
+            :disabled="isSubmitting"
+            expanded
+            @change="switchTo"
+          />
+        </div>
         <div class="submit-toolbar-row submit-toolbar-primary">
           <LanguagePicker
-            v-if="!outputOnly"
+            v-if="!outputOnly && compact"
             ref="pickerRef"
             v-model="languageRef"
             :problem="problem"
@@ -416,7 +430,7 @@ defineExpose({ submit, canSubmit, isSubmitting, canRun, sampleSource })
             @change="switchTo"
           />
           <span
-            v-else
+            v-else-if="outputOnly"
             class="answer-kind"
           >{{
             $t('outputAnswers.title')
@@ -629,6 +643,22 @@ defineExpose({ submit, canSubmit, isSubmitting, canRun, sampleSource })
 }
 .submit-toolbar-primary {
   min-height: 44px;
+}
+.submit-toolbar-languages {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.submit-language-label {
+  flex: none;
+  padding-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
 }
 .submit-toolbar-secondary {
   gap: 20px;
