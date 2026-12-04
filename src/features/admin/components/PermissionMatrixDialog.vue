@@ -193,11 +193,8 @@ const showSiteViewPermissions = computed(
     canManageTargets.value &&
     props.permissionTarget.kind === 'site' &&
     props.currentRole === 'super_admin' &&
-    props.targets.every((row) =>
-      row.siteRole
-        ? row.siteRole === 'user' || row.siteRole === 'moderator'
-        : row.role === 'member' || row.role === 'admin',
-    ),
+    props.targets.length > 0 &&
+    props.targets.every((row) => row.siteRole === 'moderator'),
 )
 const sitePermissionCodes = computed(() =>
   showSiteViewPermissions.value ? siteViewCodes : [],

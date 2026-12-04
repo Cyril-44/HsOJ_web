@@ -139,6 +139,7 @@ try {
   await panel.getByRole('button', { name: '批量调整权限', exact: true }).click()
   const preview = page.locator('.permission-dialog')
   await preview.waitFor()
+  assert.equal(await preview.locator('.permission-item-row').filter({ hasText: '全站查看' }).count(), 0, 'ordinary site users cannot receive site-wide view overrides')
   const sliderFor = text => preview.locator('.permission-item-row').filter({ has: page.locator('.permission-item-name', { hasText: text }) }).locator('.permission-tri-toggle')
   assert.equal(await sliderFor('创建').first().getAttribute('data-state'), 'default')
   assert.equal(await sliderFor('创建').first().getAttribute('data-unchanged'), 'true')

@@ -50,11 +50,12 @@ const defaultScope = computed<ProblemScope>(() =>
     : isTeamWorkspace.value
       ? 'all'
       : auth.user?.role === 'admin' ||
+          (auth.user?.role === 'moderator' &&
           hasSitePermission(
             auth.user?.siteAllowPermissions,
             auth.user?.siteDenyPermissions,
             'problem.view_all',
-          )
+          ))
         ? 'all'
         : 'public',
 )
