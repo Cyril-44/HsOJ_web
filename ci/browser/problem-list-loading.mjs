@@ -140,6 +140,21 @@ try {
   const last = requests.filter(r => r.path === '/problems').at(-1)
   assert(!last.headers['x-recaptcha-token'] && !last.headers['x-recaptcha-proof'], 'disabling must also skip cached proofs')
   assert.deepEqual(await page.evaluate(() => window.__captchaCalls), ['search'])
+  const requestCountBeforeGrant = requests.filter(r => r.path === '/problems').length
+  user.role = 'user'
+  user.siteAllowPermissions = ['problem.view_all']
+  user.siteDenyPermissions = []
+  const defaultPage = await context.newPage()
+  defaultPage.setDefaultTimeout(12000)
+  const defaultListResponse = defaultPage.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/problems' && response.status() === 200,
+  )
+  await defaultPage.goto(`${base}/problems`)
+  await defaultListResponse
+  await defaultPage.waitForFunction(() => document.querySelector('.scope-filter select')?.value === 'all')
+  const grantedListRequests = requests.filter(r => r.path === '/problems').slice(requestCountBeforeGrant)
+  assert.equal(grantedListRequests.length, 1, 'permission hydration does not trigger a duplicate list request')
+  assert(grantedListRequests.every(r => !r.query.has('scope')), 'default list requests let the server resolve the site grant without hydration-triggered scoped reloads')
   assert.deepEqual(errors, [])
   console.log('Problem directory: tag picker searches the full dictionary and paginates; disabled reads acquire no tokens/scripts/proofs; stale enabled selections refresh first; server enable verifies once; later disable skips cached proofs')
 } finally {

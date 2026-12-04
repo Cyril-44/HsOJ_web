@@ -1,6 +1,16 @@
 import { ROLE_DEFAULT_PERMISSIONS } from './role-catalog'
 import type { PermissionCode, PermissionVerdict } from './types'
 
+/** Site-only explicit grants used for cross-domain discovery. */
+export function hasSitePermission(
+  allow: readonly PermissionCode[] | null | undefined,
+  deny: readonly PermissionCode[] | null | undefined,
+  code: PermissionCode,
+): boolean {
+  if (deny?.includes(code)) return false
+  return allow?.includes(code) ?? false
+}
+
 export type PermissionOverrides = {
   allow?: readonly PermissionCode[] | null
   deny?: readonly PermissionCode[] | null

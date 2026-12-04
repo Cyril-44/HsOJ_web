@@ -26,7 +26,7 @@ export type RoutePrefetchContext = {
 export type RoutePrefetchPlan = {
   gets: PlannedGetRequest[]
   problemsDefaultBanks?: {
-    scope: ProblemScope
+    scope?: ProblemScope
     teamId?: string
     q?: string
     difficulty?: number
@@ -526,7 +526,7 @@ export function buildRoutePrefetchPlan(
   }
   if (stripped === '/problems') {
     const rawScope = queryString(to.query.scope)
-    const scope: ProblemScope = ['public', 'owned', 'shared', 'all'].includes(
+    const scope: ProblemScope | undefined = ['public', 'owned', 'shared', 'all'].includes(
       rawScope,
     )
       ? (rawScope as ProblemScope)
@@ -534,9 +534,7 @@ export function buildRoutePrefetchPlan(
         ? 'owned'
         : isTeam
           ? 'all'
-          : context.userRole === 'admin'
-            ? 'all'
-            : 'public'
+          : undefined
     const q = queryString(to.query.search).trim() || undefined
     const difficulty = nonNegativeInt(to.query.difficulty) ?? undefined
     const tagsList = stringList(to.query.tags)

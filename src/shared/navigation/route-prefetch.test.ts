@@ -203,7 +203,7 @@ describe('buildRoutePrefetchPlan', () => {
           q: undefined,
           difficulty: undefined,
           tags: undefined,
-          scope: 'public',
+          scope: undefined,
           bankIds: 'bank-1',
           page: 1,
           pageSize: 50,
@@ -216,13 +216,18 @@ describe('buildRoutePrefetchPlan', () => {
       baseContext,
     )
     expect(withoutBanks.problemsDefaultBanks).toEqual({
-      scope: 'public',
       q: undefined,
       difficulty: undefined,
       tags: undefined,
       page: 1,
       pageSize: 50,
     })
+
+    const explicitScope = buildRoutePrefetchPlan(
+      { path: '/problems', params: {}, query: { scope: 'public', banks: 'bank-1' }, meta: {} },
+      baseContext,
+    )
+    expect(explicitScope.gets[0]?.params?.scope).toBe('public')
 
     const idePlan = buildRoutePrefetchPlan(
       { path: '/problems/demo/ide', params: { slug: 'demo' }, query: {}, meta: {} },

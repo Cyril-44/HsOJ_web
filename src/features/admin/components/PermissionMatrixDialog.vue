@@ -88,6 +88,10 @@ const search = ref('')
 const isSubmitting = ref(false)
 const dialogError = useNotificationMessage('error')
 const allCodes = PERMISSION_GROUPS.flatMap((group) => group.codes)
+const siteViewCodes: readonly PermissionCode[] = [
+  'problem.view_all',
+  'contest.view_all',
+]
 
 /** 当前操作者是否可调整所选目标的权限（严格高于目标、非自己、非 owner）。 */
 const canManageTargets = computed(
@@ -113,6 +117,14 @@ const canEditTags = computed(
 
 function initialState(code: PermissionCode): TriToggleValue {
   if (!props.targets.length) return 'default'
+  if (siteViewCodes.includes(code)) {
+    const states = props.targets.map<Exclude<TriToggleValue, 'mixed'>>((row) => {
+      if (row.denyPermissions?.includes(code)) return 'deny'
+      if (row.allowPermissions?.includes(code)) return 'allow'
+      return 'default'
+    })
+    return states.every((s) => s === states[0]) ? states[0] : 'mixed'
+  }
   const states = props.targets.map<Exclude<TriToggleValue, 'mixed'>>((row) => {
     if (row.defaultPermissions) {
       const def = row.defaultPermissions.includes(code)
@@ -137,6 +149,7 @@ function initialAdminState(code: AdminCapability): TriToggleValue {
 }
 
 function defaultEffectiveFor(code: PermissionCode): TriToggleDefaultEffective {
+  if (siteViewCodes.includes(code)) return 'deny'
   if (!props.targets.length || props.targets.some((row) => !row.defaultPermissions)) {
     return 'unknown'
   }
@@ -149,7 +162,15 @@ function defaultEffectiveFor(code: PermissionCode): TriToggleDefaultEffective {
 const visibleGroups = computed(() =>
   PERMISSION_GROUPS.map((group) => ({
     ...group,
-    codes: group.codes.filter((code) =>
+    codes: [
+      ...group.codes,
+      ...(showSiteViewPermissions.value && group.key === 'problem'
+        ? ['problem.view_all' as PermissionCode]
+        : []),
+      ...(showSiteViewPermissions.value && group.key === 'contest'
+        ? ['contest.view_all' as PermissionCode]
+        : []),
+    ].filter((code) =>
       `${code} ${t(permissionCodeLabelKey(code))}`
         .toLowerCase()
         .includes(search.value.toLowerCase()),
@@ -167,13 +188,27 @@ const showAdminPermissions = computed(
       row.siteRole ? row.siteRole === 'moderator' : row.role === 'admin',
     ),
 )
+const showSiteViewPermissions = computed(
+  () =>
+    canManageTargets.value &&
+    props.permissionTarget.kind === 'site' &&
+    props.currentRole === 'super_admin' &&
+    props.targets.every((row) =>
+      row.siteRole
+        ? row.siteRole === 'user' || row.siteRole === 'moderator'
+        : row.role === 'member' || row.role === 'admin',
+    ),
+)
+const sitePermissionCodes = computed(() =>
+  showSiteViewPermissions.value ? siteViewCodes : [],
+)
 
 watch(
   () => props.show,
   (open) => {
     if (!open) return
     const nextPerm: Partial<Record<PermissionCode, TriToggleValue>> = {}
-    for (const code of allCodes) {
+    for (const code of [...allCodes, ...sitePermissionCodes.value]) {
       nextPerm[code] = initialState(code)
     }
     const nextAdmin: Partial<Record<AdminCapability, TriToggleValue>> = {}
@@ -213,7 +248,7 @@ function applyPresetShutdown() {
 function applyPresetReset() {
   forceResetOverrides.value = true
   sliderState.value = Object.fromEntries(
-    allCodes.map((code) => [code, 'default']),
+    [...allCodes, ...sitePermissionCodes.value].map((code) => [code, 'default']),
   ) as Partial<Record<PermissionCode, TriToggleValue>>
   if (showAdminPermissions.value) {
     adminSliderState.value = Object.fromEntries(
@@ -265,7 +300,7 @@ function removeTag(tag: string) {
 
 function draftForRow(row: PermissionTargetRow): PermissionDraft {
   const out: PermissionDraft = {}
-  for (const code of allCodes) {
+  for (const code of [...allCodes, ...sitePermissionCodes.value]) {
     const val = sliderState.value[code]
     const init = initialState(code)
     if (!val || val === 'mixed') continue
@@ -274,7 +309,7 @@ function draftForRow(row: PermissionTargetRow): PermissionDraft {
       out[code] = 'inherit'
       continue
     }
-    if (row.defaultPermissions) {
+    if (row.defaultPermissions && !siteViewCodes.includes(code)) {
       const defAllow = row.defaultPermissions.includes(code)
       if ((val === 'allow' && defAllow) || (val === 'deny' && !defAllow)) {
         out[code] = 'inherit'

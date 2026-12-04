@@ -22,6 +22,7 @@ import PaginationBar from '../shared/components/PaginationBar.vue'
 import TagSelectModal from '../features/problem/components/TagSelectModal.vue'
 import SearchPanel from '../shared/components/SearchPanel.vue'
 import DirectoryPanel from '../shared/components/DirectoryPanel.vue'
+import { hasSitePermission } from '../shared/domain/permission'
 
 const { workspacePath, isTeamWorkspace, teamId, isPersonalWorkspace } = useWorkspace()
 const route = useRoute()
@@ -34,16 +35,28 @@ const keyword = ref(
 )
 const auth = useAuthStore()
 type ProblemScope = 'public' | 'owned' | 'shared' | 'all'
-const scope = ref<ProblemScope>(
+const scope = ref<ProblemScope | ''>(
   ['public', 'owned', 'shared', 'all'].includes(String(route.query.scope))
     ? (route.query.scope as ProblemScope)
     : isPersonalWorkspace.value
       ? 'owned'
       : isTeamWorkspace.value
         ? 'all'
-        : auth.user?.role === 'admin'
-          ? 'all'
-          : 'public',
+        : '',
+)
+const defaultScope = computed<ProblemScope>(() =>
+  isPersonalWorkspace.value
+    ? 'owned'
+    : isTeamWorkspace.value
+      ? 'all'
+      : auth.user?.role === 'admin' ||
+          hasSitePermission(
+            auth.user?.siteAllowPermissions,
+            auth.user?.siteDenyPermissions,
+            'problem.view_all',
+          )
+        ? 'all'
+        : 'public',
 )
 function stringList(value: unknown): string[] {
   return typeof value === 'string' && value
@@ -104,7 +117,7 @@ const {
       tags: selectedTags.value.length
         ? selectedTags.value.join(',')
         : undefined,
-      scope: scope.value,
+      ...(scope.value ? { scope: scope.value } : {}),
       bankIds: selectedBankIds.value.length
         ? selectedBankIds.value.join(',')
         : undefined,
@@ -120,7 +133,7 @@ function syncQueryToUrl() {
   const query: Record<string, string> = {}
   const text = keyword.value.trim()
   if (text) query.search = text
-  query.scope = scope.value
+  if (scope.value) query.scope = scope.value
   // banks 三态：不出现 = 默认仅主库；all = 显式不限；否则为钉死列表。
   if (bankTouched.value)
     query.banks = selectedBankIds.value.length
@@ -223,6 +236,11 @@ function removeTag(tag: string) {
 }
 
 onMounted(async () => {
+  // The list request omits scope until the user chooses one, so it can proceed
+  // while /auth/me refreshes site-only defaults after a same-tab login.
+  if (auth.isAuthenticated && !auth.currentUserLoaded) {
+    void auth.loadCurrentUser()
+  }
   const catalog = loadBanks().catch((error: unknown) => {
     errorMessage.value = getApiErrorMessage(error)
   })
@@ -297,7 +315,10 @@ onMounted(async () => {
       <template #below>
         <label class="scope-filter">
           <span>{{ $t('problemScope.range') }}</span>
-          <select v-model="scope">
+          <select
+            :value="scope || defaultScope"
+            @change="scope = ($event.target as HTMLSelectElement).value as ProblemScope"
+          >
             <option
               v-for="value in ['public', 'owned', 'shared', 'all']"
               :key="value"

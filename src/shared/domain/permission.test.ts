@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildPermissionUpdate,
   effectivePermissions,
+  hasSitePermission,
   isDiscussionShutDown,
   mergePermissionOverrides,
   resolvePermission,
@@ -74,6 +75,14 @@ describe('resolvePermission', () => {
         },
       ).granted,
     ).toBe(true)
+  })
+})
+
+describe('hasSitePermission', () => {
+  it('honors explicit site grants and keeps deny precedence', () => {
+    expect(hasSitePermission(['problem.view_all'], [], 'problem.view_all')).toBe(true)
+    expect(hasSitePermission(['problem.view_all'], ['problem.view_all'], 'problem.view_all')).toBe(false)
+    expect(hasSitePermission([], [], 'problem.view_all')).toBe(false)
   })
 })
 
