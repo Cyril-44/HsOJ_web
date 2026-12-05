@@ -47,11 +47,19 @@ const { locale } = useLocale()
 const auth = useAuthStore()
 const { workspacePath, teamId, isTeamWorkspace } = useWorkspace()
 const contestId = computed(() => String(route.params.contestId ?? ''))
+const virtualId = computed(() => String(route.params.virtualId ?? ''))
 const contestLabel = computed(() => String(route.params.problemLabel ?? ''))
 const inContest = computed(() => Boolean(contestId.value && contestLabel.value))
+const inVirtual = computed(() =>
+  Boolean(contestId.value && virtualId.value && contestLabel.value),
+)
 const attachmentScope = computed(() =>
   inContest.value
-    ? { contestId: contestId.value, problemLabel: contestLabel.value }
+    ? {
+        contestId: contestId.value,
+        problemLabel: contestLabel.value,
+        ...(virtualId.value ? { virtualId: virtualId.value } : {}),
+      }
     : problem.value
       ? { slug: problem.value.slug }
       : undefined,
@@ -155,14 +163,23 @@ async function loadProblem() {
   hasError.value = false
   errorMessage.value = ''
   try {
-    const [detail, contest] = inContest.value
+    const [detail, contest] = inVirtual.value
       ? await Promise.all([
           contestApi
-            .problem(contestId.value, contestLabel.value)
+            .virtualProblem(contestId.value, virtualId.value, contestLabel.value)
             .then((result) => result.problem),
-          contestApi.detail(contestId.value),
+          contestApi
+            .virtualDetail(contestId.value, virtualId.value)
+            .then((result) => result.contest),
         ])
-      : [await problemApi.detail(slug.value), null]
+      : inContest.value
+        ? await Promise.all([
+            contestApi
+              .problem(contestId.value, contestLabel.value)
+              .then((result) => result.problem),
+            contestApi.detail(contestId.value),
+          ])
+        : [await problemApi.detail(slug.value), null]
     if (run !== loadGeneration) return
     problem.value = detail
     currentContest.value = contest
@@ -427,7 +444,9 @@ watch(selectedBranch, (branch) => {
   void router.replace({ query })
 })
 watch([selectedBranch, slug], resetCopiedMarkdown)
-watch([() => route.params.slug, contestId, contestLabel], (next, previous) => {
+watch(
+  [() => route.params.slug, contestId, virtualId, contestLabel],
+  (next, previous) => {
   if (next.join('|') !== previous.join('|')) {
     activeTranslationIds.clear()
     translationSlug = ''
@@ -537,6 +556,7 @@ onBeforeUnmount(() => {
             v-if="inContest && currentContest"
             :contest="currentContest"
             :active-label="contestLabel"
+            :virtual-id="virtualId || undefined"
             :path="workspacePath"
           />
           <section v-if="inContest" class="card side-info">
@@ -563,7 +583,12 @@ onBeforeUnmount(() => {
               :to="
                 workspacePath(
                   inContest
-                    ? contestProblemPath(contestId, contestLabel, true)
+                    ? contestProblemPath(
+                        contestId,
+                        contestLabel,
+                        true,
+                        virtualId,
+                      )
                     : `/problems/${problem.slug}/submit`,
                 )
               "
@@ -583,6 +608,13 @@ onBeforeUnmount(() => {
               :to="workspacePath(`/problems/${problem.slug}/ide`)"
             >
               {{ $t('ide.title') }}
+            </RouterLink>
+            <RouterLink
+              v-if="inVirtual"
+              class="side-action side-action--discussion"
+              :to="`/problems/${encodeURIComponent(problem.slug)}`"
+            >
+              {{ $t('contest.virtual.mainBankLink') }}
             </RouterLink>
             <RouterLink
               v-if="!inContest"

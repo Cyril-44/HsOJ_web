@@ -47,6 +47,7 @@ const props = defineProps<{
   problem: ProblemDetail
   contest?: ContestRules | null
   contestId?: string
+  virtualId?: string
   contestLabel?: string
   compact?: boolean
 }>()
@@ -323,11 +324,18 @@ async function submit() {
     isSubmitting.value = true
     try {
       const result = inContest.value
-        ? await contestApi.submitAnswers(
-            props.contestId!,
-            { problemLabel: props.contestLabel! },
-            answerFiles(answers.value),
-          )
+        ? props.virtualId
+          ? await contestApi.submitVirtualAnswers(
+              props.contestId!,
+              props.virtualId,
+              { problemLabel: props.contestLabel! },
+              answerFiles(answers.value),
+            )
+          : await contestApi.submitAnswers(
+              props.contestId!,
+              { problemLabel: props.contestLabel! },
+              answerFiles(answers.value),
+            )
         : await submissionApi.createAnswers(
             {
               problemSlug: problem.value.slug,
@@ -372,11 +380,17 @@ async function submit() {
   isSubmitting.value = true
   try {
     const result = inContest.value
-      ? await contestApi.submit(props.contestId!, {
-          problemLabel: props.contestLabel!,
-          language: languageRef.value,
-          ...sources,
-        })
+      ? props.virtualId
+        ? await contestApi.submitVirtual(props.contestId!, props.virtualId, {
+            problemLabel: props.contestLabel!,
+            language: languageRef.value,
+            ...sources,
+          })
+        : await contestApi.submit(props.contestId!, {
+            problemLabel: props.contestLabel!,
+            language: languageRef.value,
+            ...sources,
+          })
       : await submissionApi.create({
           problemSlug: problem.value.slug,
           language: languageRef.value,

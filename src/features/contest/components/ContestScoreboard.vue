@@ -35,6 +35,7 @@ import type {
 const props = withDefaults(
   defineProps<{
     contestId: string
+    virtualId?: string
     format: ContestFormat
     timing: ScoreboardTiming
     /** 赛事管理员/域管理员：所有赛制与封榜期均可看实时榜。 */
@@ -45,7 +46,13 @@ const props = withDefaults(
     /** NOI 参赛者视角：自己的成绩行（总榜被隐藏时展示）。 */
     ownEntry?: ScoreboardEntry
   }>(),
-  { isManager: false, myUserId: '', noiUsage: undefined, ownEntry: undefined },
+  {
+    virtualId: '',
+    isManager: false,
+    myUserId: '',
+    noiUsage: undefined,
+    ownEntry: undefined,
+  },
 )
 
 const { locale } = useLocale()
@@ -119,7 +126,9 @@ async function loadBoard() {
   isLoading.value = !board.value
   errorMessage.value = ''
   try {
-    board.value = await contestApi.scoreboard(props.contestId)
+    board.value = props.virtualId
+      ? await contestApi.virtualScoreboard(props.contestId, props.virtualId)
+      : await contestApi.scoreboard(props.contestId)
     hiddenCode.value = ''
   } catch (error: unknown) {
     const code = extractErrorCode(error)
@@ -142,10 +151,24 @@ function extractErrorCode(error: unknown): string {
   return details?.code ?? ''
 }
 
-/** 按策略调度轮询：hidden/own-only/封榜/已结束 → 不轮询。 */
+function formatDurationClock(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds))
+  const h = Math.floor(safe / 3600)
+  const m = Math.floor((safe % 3600) / 60)
+  const s = safe % 60
+  return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':')
+}
+
+/** 按策略调度轮询：虚拟实时赛每 5 秒同步；hidden/own-only/封榜/已结束 → 不轮询。 */
 function schedulePolling() {
   stopPolling()
-  const interval = policy.value.refreshIntervalMs
+  const baseInterval = policy.value.refreshIntervalMs
+  const interval =
+    props.virtualId &&
+    visibility.value === 'live' &&
+    !policy.value.isEnded
+      ? Math.min(baseInterval ?? 5_000, 5_000)
+      : baseInterval
   const frozenPaused =
     isFrozen.value && !freezeBypassed.value && !props.isManager
   if (!interval || frozenPaused) return
@@ -211,10 +234,23 @@ onBeforeUnmount(() => {
       <h2>{{ $t('contest.rank') }}</h2>
       <div class="scoreboard-meta">
         <span class="scoreboard-format">{{ $t(formatLabelKey) }}</span>
+        <span v-if="board?.virtual" class="virtual-replay-chip">
+          {{ $t('contest.virtual.replayLive') }} ·
+          {{ formatDurationClock(board.virtual.elapsedSeconds) }} /
+          {{ formatDurationClock(board.virtual.totalSeconds) }}
+        </span>
         <span v-if="board" class="muted"
           >{{ $t('scoreboard.generatedAt') }}
           {{ formatDateTime(board.generatedAt) }}</span
         >
+        <button
+          v-if="virtualId"
+          type="button"
+          class="secondary refresh-btn"
+          @click="loadBoard"
+        >
+          {{ $t('contest.virtual.refresh') }}
+        </button>
       </div>
     </header>
 
@@ -324,18 +360,26 @@ onBeforeUnmount(() => {
         <tbody>
           <tr
             v-for="entry in board.entries"
-            :key="entry.userId"
-            :class="{ 'row-me': entry.userId === myUserId }"
+            :key="`${entry.userId}-${entry.isVirtual ? 'v' : 'o'}`"
+            :class="{
+              'row-me': entry.userId === myUserId,
+              'row-virtual': entry.isVirtual,
+            }"
           >
             <td class="col-rank">
               {{ entry.rank }}
             </td>
             <td class="col-user">
-              <UserIdentity
-                :user-id="entry.userId"
-                :display-name="entry.displayName"
-                compact
-              />
+              <div class="user-cell">
+                <UserIdentity
+                  :user-id="entry.userId"
+                  :display-name="entry.displayName"
+                  compact
+                />
+                <span v-if="entry.isVirtual" class="virtual-entry-badge">
+                  {{ $t('contest.virtual.badge') }}
+                </span>
+              </div>
             </td>
             <td class="col-total">
               <strong class="total-score">{{
@@ -416,22 +460,25 @@ a.cell-result:hover {
 
 .scoreboard-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   margin-bottom: 12px;
 }
 
 .scoreboard-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   font-size: 13px;
 }
 
 .scoreboard-format {
   padding: 2px 10px;
   border-radius: 999px;
+  white-space: nowrap;
   background: color-mix(in srgb, var(--accent, #4c6ef5) 15%, transparent);
   font-weight: 600;
 }
@@ -470,6 +517,7 @@ a.cell-result:hover {
 
 .scoreboard-table .col-user {
   text-align: left;
+  min-width: 110px;
 }
 
 .scoreboard-table .col-problem {
@@ -510,6 +558,32 @@ a.cell-result:hover {
 
 .row-me {
   background: color-mix(in srgb, #4c6ef5 10%, transparent);
+}
+.row-virtual {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.user-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.virtual-entry-badge,
+.virtual-replay-chip {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.refresh-btn {
+  padding: 3px 10px;
+  font-size: 0.8rem;
+  white-space: nowrap;
 }
 
 .scoreboard-notice {

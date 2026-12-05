@@ -17,8 +17,10 @@ const route = useRoute()
 const { locale } = useLocale()
 const { workspacePath } = useWorkspace()
 const contestId = computed(() => String(route.params.contestId ?? ''))
+const virtualId = computed(() => String(route.params.virtualId ?? ''))
 const contestLabel = computed(() => String(route.params.problemLabel ?? ''))
 const inContest = computed(() => Boolean(contestId.value && contestLabel.value))
+const inVirtual = computed(() => Boolean(contestId.value && virtualId.value && contestLabel.value))
 const problem = ref<ProblemDetail | null>(null)
 const contest = ref<ContestRules | null>(null)
 const loading = ref(true)
@@ -28,7 +30,7 @@ const content = computed(() =>
   selectContent(problem.value?.currentRevision.branches ?? [], locale.value),
 )
 const requestKey = computed(() =>
-  [route.params.slug, contestId.value, contestLabel.value].join('/'),
+  [route.params.slug, contestId.value, virtualId.value, contestLabel.value].join('/'),
 )
 usePageTitle(() => content.value?.title)
 let generation = 0
@@ -39,14 +41,23 @@ async function load() {
   contest.value = null
   error.value = ''
   try {
-    const [detail, rules] = inContest.value
+    const [detail, rules] = inVirtual.value
       ? await Promise.all([
           contestApi
-            .problem(contestId.value, contestLabel.value)
+            .virtualProblem(contestId.value, virtualId.value, contestLabel.value)
             .then((result) => result.problem),
-          contestApi.detail(contestId.value),
+          contestApi
+            .virtualDetail(contestId.value, virtualId.value)
+            .then((result) => result.contest),
         ])
-      : [await problemApi.detail(String(route.params.slug ?? '')), null]
+      : inContest.value
+        ? await Promise.all([
+            contestApi
+              .problem(contestId.value, contestLabel.value)
+              .then((result) => result.problem),
+            contestApi.detail(contestId.value),
+          ])
+        : [await problemApi.detail(String(route.params.slug ?? '')), null]
     if (run !== generation) return
     problem.value = detail
     contest.value = rules
@@ -70,7 +81,7 @@ onBeforeUnmount(() => {
       :to="
         workspacePath(
           inContest
-            ? contestProblemPath(contestId, contestLabel)
+            ? contestProblemPath(contestId, contestLabel, false, virtualId)
             : `/problems/${route.params.slug}`,
         )
       "
@@ -126,6 +137,7 @@ onBeforeUnmount(() => {
         :problem="problem"
         :contest="contest"
         :contest-id="contestId"
+        :virtual-id="virtualId"
         :contest-label="contestLabel"
       />
     </template>

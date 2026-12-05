@@ -2,7 +2,8 @@
 import { useNotificationMessage } from '../shared/notifications/notifications'
 import { computed, onMounted, ref, watch } from 'vue'
 import { contestApi } from '../features/contest/api'
-import type { ContestRules } from '../features/contest/types'
+import { virtualContestPath } from '../features/contest/rules'
+import type { ContestRules, VirtualParticipation } from '../features/contest/types'
 import { getApiErrorMessage } from '../shared/api/http'
 import { useWorkspace } from '../shared/domain/useWorkspace'
 import { canCreateInWorkspace } from '../shared/domain/role-catalog'
@@ -28,6 +29,7 @@ const auth = useAuthStore()
 const keyword = ref('')
 const sort = ref<'createdAt' | 'startsAt'>('startsAt')
 const order = ref<'asc' | 'desc'>('asc')
+const activeVirtuals = ref<VirtualParticipation[]>([])
 
 const canCreateContest = computed(
   () =>
@@ -83,7 +85,19 @@ function formatTime(iso: string): string {
 }
 
 watch([sort, order], () => void load())
-onMounted(load)
+onMounted(() => {
+  void load()
+  if (auth.user?.id) {
+    void contestApi
+      .listVirtuals({ status: 'active' })
+      .then((res) => {
+        activeVirtuals.value = res.items
+      })
+      .catch(() => {
+        activeVirtuals.value = []
+      })
+  }
+})
 </script>
 
 <template>
@@ -102,6 +116,26 @@ onMounted(load)
     </div>
 
     <!-- 创建比赛 -->
+
+    <div v-if="activeVirtuals.length > 0" class="card active-virtuals-banner">
+      <strong>{{ $t('contest.virtual.activeBannerTitle') }}</strong>
+      <div class="active-virtuals-list">
+        <RouterLink
+          v-for="vp in activeVirtuals"
+          :key="vp.id"
+          class="active-virtual-chip"
+          :to="workspacePath(virtualContestPath(vp.contestId, vp.id))"
+        >
+          <span>{{ vp.contestName }}</span>
+          <span class="virtual-chip-badge">{{
+            $t(`contest.virtual.status.${vp.status}`)
+          }}</span>
+          <span class="virtual-chip-enter">{{
+            $t('contest.virtual.enterActive')
+          }} →</span>
+        </RouterLink>
+      </div>
+    </div>
 
     <!-- 筛选 -->
     <DirectoryPanel>
@@ -197,6 +231,42 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+.active-virtuals-banner {
+  padding: 12px 16px;
+  display: grid;
+  gap: 8px;
+}
+.active-virtuals-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.active-virtual-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.88rem;
+}
+.active-virtual-chip:hover {
+  border-color: var(--primary);
+}
+.virtual-chip-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.virtual-chip-enter {
+  color: var(--primary);
+  font-weight: 600;
 }
 
 .contest-create-form {

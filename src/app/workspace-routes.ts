@@ -218,6 +218,46 @@ export function createWorkspaceRoutes(
       },
     },
     {
+      path: 'contests/:contestId/virtual/:virtualId/problems/:problemLabel',
+      component: ProblemDetailPage,
+      meta: {
+        title: 'problem.detail',
+        authRequired: true,
+        workspaceKind,
+        personalWorkspace,
+      },
+    },
+    {
+      path: 'contests/:contestId/virtual/:virtualId/problems/:problemLabel/submit',
+      component: ProblemSubmitPage,
+      meta: {
+        title: 'contest.inContestSubmit',
+        authRequired: true,
+        workspaceKind,
+      },
+    },
+    {
+      path: 'contests/:contestId/virtual/:virtualId/scoreboard',
+      component: ContestDetailPage,
+      meta: {
+        title: 'contest.title',
+        authRequired: true,
+        workspaceKind,
+        personalWorkspace,
+        contestScoreboardOnly: true,
+      },
+    },
+    {
+      path: 'contests/:contestId/virtual/:virtualId',
+      component: ContestDetailPage,
+      meta: {
+        title: 'contest.title',
+        authRequired: true,
+        workspaceKind,
+        personalWorkspace,
+      },
+    },
+    {
       path: 'contests/:contestId/scoreboard',
       component: ContestDetailPage,
       meta: {

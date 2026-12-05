@@ -157,10 +157,41 @@ export type ScoreboardEntry = {
   rank: number
   userId: string
   displayName?: string
+  isVirtual?: boolean
+  virtualParticipationId?: string
   totalScore?: number
   solvedCount?: number
   penaltyMinutes?: number
   problems: ScoreboardProblemEntry[]
+}
+
+export type VirtualParticipationStatus =
+  | 'upcoming'
+  | 'running'
+  | 'ended'
+  | 'canceled'
+
+export type VirtualParticipation = {
+  id: string
+  contestId: string
+  userId: string
+  startsAt: string
+  endsAt: string
+  createdAt: string
+  canceledAt?: string | null
+  status: VirtualParticipationStatus
+  contestName: string
+  contestFormat: ContestFormat
+  contestDurationSeconds: number
+}
+
+export type VirtualScoreboardMeta = {
+  id: string
+  startsAt: string
+  endsAt: string
+  elapsedSeconds: number
+  totalSeconds: number
+  status: VirtualParticipationStatus
 }
 
 export type Scoreboard = {
@@ -168,6 +199,7 @@ export type Scoreboard = {
   format: ContestFormat
   generatedAt: string
   freeze: ScoreboardFreeze
+  virtual?: VirtualScoreboardMeta
   entries: ScoreboardEntry[]
 }
 

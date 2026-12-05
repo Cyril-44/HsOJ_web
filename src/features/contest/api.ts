@@ -21,6 +21,7 @@ import type {
   ContestUpdateRequest,
   ContestStatistics,
   Scoreboard,
+  VirtualParticipation,
 } from './types'
 
 export const contestApi = {
@@ -209,5 +210,94 @@ export const contestApi = {
   submit: (contestId: string, payload: ContestSubmitRequest) =>
     unwrapResponse<{ id: string }>(
       http.post(`/contests/${contestId}/submit`, payload),
+    ),
+
+  listVirtuals: (
+    params: { status?: 'active' | 'all'; contestId?: string } = {},
+  ) =>
+    unwrapResponse<{ items: VirtualParticipation[] }>(
+      http.get('/virtual-participations', { params }),
+    ),
+
+  createVirtual: (contestId: string, payload: { startsAt?: string } = {}) =>
+    unwrapResponse<VirtualParticipation>(
+      http.post(`/contests/${contestId}/virtual`, payload),
+    ),
+
+  virtualDetail: (contestId: string, virtualId: string) =>
+    unwrapResponse<{ virtual: VirtualParticipation; contest: ContestRules }>(
+      http.get(
+        `/contests/${encodeURIComponent(contestId)}/virtual/${encodeURIComponent(virtualId)}`,
+      ),
+    ),
+
+  updateVirtual: (
+    contestId: string,
+    virtualId: string,
+    payload: { startsAt?: string; cancel?: boolean },
+  ) =>
+    unwrapResponse<VirtualParticipation>(
+      http.patch(
+        `/contests/${encodeURIComponent(contestId)}/virtual/${encodeURIComponent(virtualId)}`,
+        payload,
+      ),
+    ),
+
+  virtualProblem: (contestId: string, virtualId: string, label: string) =>
+    unwrapResponse<{ problem: ProblemDetail }>(
+      http.get(
+        `/contests/${encodeURIComponent(contestId)}/virtual/${encodeURIComponent(virtualId)}/problems/${encodeURIComponent(label)}`,
+      ),
+    ),
+
+  submitVirtual: (
+    contestId: string,
+    virtualId: string,
+    payload: ContestSubmitRequest,
+  ) =>
+    unwrapResponse<{ id: string }>(
+      http.post(
+        `/contests/${encodeURIComponent(contestId)}/virtual/${encodeURIComponent(virtualId)}/submit`,
+        payload,
+      ),
+    ),
+
+  submitVirtualAnswers: (
+    contestId: string,
+    virtualId: string,
+    metadata: { problemLabel: string },
+    files: File[],
+  ) =>
+    unwrapResponse<{ id: string }>(
+      http.post(
+        `/contests/${encodeURIComponent(contestId)}/virtual/${encodeURIComponent(virtualId)}/submit`,
+        answerForm(metadata, files),
+        {
+          headers: { 'Content-Type': undefined },
+          timeout: 0,
+        },
+      ),
+    ),
+
+  virtualSubmissions: (
+    contestId: string,
+    virtualId: string,
+    query: Pick<
+      SubmissionListQuery,
+      'page' | 'pageSize' | 'q' | 'user' | 'problemSlug'
+    > = {},
+  ) =>
+    unwrapResponse<SubmissionPage>(
+      http.get(
+        `/contests/${encodeURIComponent(contestId)}/virtual/${encodeURIComponent(virtualId)}/submissions`,
+        { params: query },
+      ),
+    ),
+
+  virtualScoreboard: (contestId: string, virtualId: string) =>
+    unwrapResponse<Scoreboard>(
+      http.get(
+        `/contests/${encodeURIComponent(contestId)}/virtual/${encodeURIComponent(virtualId)}/scoreboard`,
+      ),
     ),
 }

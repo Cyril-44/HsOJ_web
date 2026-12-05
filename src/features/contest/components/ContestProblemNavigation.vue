@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { contestProblemPath } from '../rules'
+import { contestProblemPath, virtualContestPath } from '../rules'
 import type { ContestRules } from '../types'
 defineProps<{
   contest: ContestRules
   activeLabel: string
+  virtualId?: string
   path: (value: string) => string
 }>()
 </script>
@@ -16,7 +17,11 @@ defineProps<{
     <RouterLink
       class="contest-return"
       :to="{
-        path: path(`/contests/${contest.id}`),
+        path: path(
+          virtualId
+            ? virtualContestPath(contest.id, virtualId)
+            : `/contests/${contest.id}`,
+        ),
         query: { tab: 'problems' },
       }"
       >{{ contest.name }}</RouterLink
@@ -25,7 +30,7 @@ defineProps<{
     <RouterLink
       v-for="item in contest.problems"
       :key="item.label"
-      :to="path(contestProblemPath(contest.id, item.label))"
+      :to="path(contestProblemPath(contest.id, item.label, false, virtualId))"
       :class="{ active: item.label === activeLabel }"
       :aria-current="item.label === activeLabel ? 'page' : undefined"
     >

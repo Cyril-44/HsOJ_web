@@ -11,6 +11,7 @@ import SearchPanel from '../../../shared/components/SearchPanel.vue'
 
 const props = defineProps<{
   contestId: string
+  virtualId?: string
   problemLinks?: Record<string, string>
 }>()
 const route = useRoute()
@@ -22,12 +23,19 @@ const { page, items, total, pageCount, isLoading, hasError, load, go } =
     kind: 'submissions',
     urlSync: { route, router },
     fetchPage: (page, pageSize) =>
-      contestApi.submissions(props.contestId, {
-        page,
-        pageSize,
-        q: keyword.value.trim() || undefined,
-        user: user.value.trim() || undefined,
-      }),
+      props.virtualId
+        ? contestApi.virtualSubmissions(props.contestId, props.virtualId, {
+            page,
+            pageSize,
+            q: keyword.value.trim() || undefined,
+            user: user.value.trim() || undefined,
+          })
+        : contestApi.submissions(props.contestId, {
+            page,
+            pageSize,
+            q: keyword.value.trim() || undefined,
+            user: user.value.trim() || undefined,
+          }),
   })
 const pendingSearch = useDebouncedSearch([keyword, user], 300, () => void load(1))
 function search() {
@@ -35,7 +43,7 @@ function search() {
   void load(1)
 }
 watch(
-  () => props.contestId,
+  () => [props.contestId, props.virtualId] as const,
   search,
 )
 onMounted(() => void load())

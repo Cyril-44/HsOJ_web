@@ -16,12 +16,20 @@ export function contestDefaults(format: ContestFormat) {
   }
 }
 
+export function virtualContestPath(contestId: string, virtualId: string) {
+  return `/contests/${encodeURIComponent(contestId)}/virtual/${encodeURIComponent(virtualId)}`
+}
+
 export function contestProblemPath(
   contestId: string,
   label: string,
   submit = false,
+  virtualId = '',
 ) {
-  return `/contests/${encodeURIComponent(contestId)}/problems/${encodeURIComponent(label)}${submit ? '/submit' : ''}`
+  const prefix = virtualId
+    ? virtualContestPath(contestId, virtualId)
+    : `/contests/${encodeURIComponent(contestId)}`
+  return `${prefix}/problems/${encodeURIComponent(label)}${submit ? '/submit' : ''}`
 }
 
 export function localDateTime(iso: string) {
