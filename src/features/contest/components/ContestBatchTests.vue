@@ -5,6 +5,7 @@ import type { ContestBatch, ContestBatchLog } from '../types'
 import { getApiErrorMessage } from '../../../shared/api/http'
 
 const props = defineProps<{ contestId: string; active: boolean }>()
+const emit = defineEmits<{ viewStatistics: [batchId: string] }>()
 const maxArchiveBytes = 32 * 1024 * 1024
 const logLimit = 500
 const batches = ref<ContestBatch[]>([])
@@ -360,6 +361,13 @@ onUnmounted(() => {
           <span class="run-status" :class="`is-${batch.status}`">{{
             $t(`contest.batch.status.${batch.status}`)
           }}</span>
+          <button
+            type="button"
+            class="secondary batch-stats-btn"
+            @click="emit('viewStatistics', batch.id)"
+          >
+            {{ $t('contest.batch.viewStatistics') }}
+          </button>
         </div>
         <div
           class="progress-track"
@@ -532,6 +540,10 @@ onUnmounted(() => {
 }
 .run-status.is-done {
   color: #15803d;
+}
+.batch-stats-btn {
+  padding: 4px 10px;
+  font-size: 0.82rem;
 }
 .progress-track {
   height: 5px;

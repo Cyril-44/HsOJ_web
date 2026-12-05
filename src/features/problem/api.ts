@@ -16,6 +16,7 @@ import type {
   TranslationTask,
   DeletedProblemSummary,
   ProblemACL,
+  ProblemStatistics,
 } from './types'
 
 type List<T> = { items: T[] }
@@ -186,4 +187,8 @@ export const problemApi = {
     unwrapResponse<
       Partial<ProblemACL> & Pick<ProblemACL, 'revision' | 'items'>
     >(http.post(`/problems/${slug}/acl`, payload)),
+  statistics: (slug: string) =>
+    unwrapResponse<ProblemStatistics>(
+      http.get(`/problems/${encodeURIComponent(slug)}/statistics`),
+    ),
 }

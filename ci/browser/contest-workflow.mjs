@@ -212,7 +212,7 @@ try {
   assert(!('hideScoreboard' in writes.at(-1).body))
   assert.equal(writes.at(-1).body.startsAt,new Date('2026-01-01T00:00').toISOString())
   assert.equal(writes.at(-1).body.endsAt,new Date('2030-01-01T00:00').toISOString())
-  assert.equal(await page.getByRole('tab').count(), 4)
+  assert.equal(await page.getByRole('tab').count(), 5)
   assert.equal(reads.filter(path => path.endsWith('/scoreboard')).length, 0, 'board loads only when selected')
 
   console.log('Manager editing persists rules, format-driven scoreboard and explicit zeros')
@@ -228,7 +228,7 @@ try {
   assert.equal(writes.at(-1).method, 'PATCH')
   assert.equal(writes.at(-1).body.penaltyMode, 'submission_lock')
   assert.equal(writes.at(-1).body.penaltyMinutes, 5)
-  assert.equal(await page.getByRole('tab').count(), 4)
+  assert.equal(await page.getByRole('tab').count(), 5)
   await page.getByText('Edited introduction', { exact: true }).waitFor()
   if (process.env.CONTEST_SCREENSHOTS) await page.screenshot({ path: '/tmp/hsoj-contest-desktop.png', fullPage: true })
 

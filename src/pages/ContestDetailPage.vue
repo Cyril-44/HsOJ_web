@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { contestApi } from '../features/contest/api'
@@ -9,6 +9,9 @@ import ContestSchedule from '../features/contest/components/ContestSchedule.vue'
 import ContestSubmissions from '../features/contest/components/ContestSubmissions.vue'
 import ContestScoreboard from '../features/contest/components/ContestScoreboard.vue'
 import ContestBatchTests from '../features/contest/components/ContestBatchTests.vue'
+const ContestStatistics = defineAsyncComponent(
+  () => import('../features/contest/components/ContestStatistics.vue'),
+)
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import { useWorkspace } from '../shared/domain/useWorkspace'
@@ -63,25 +66,60 @@ const tabs = computed(() => [
     ? ['scoreboard']
     : []),
   ...(contest.value?.permissions?.batchTest ? ['batch'] : []),
+  ...(manager.value ||
+  contest.value?.permissions?.scoreboard ||
+  contest.value?.permissions?.batchTest
+    ? ['statistics']
+    : []),
 ])
 const activeTab = computed(() =>
-  route.meta.contestScoreboardOnly && tabs.value.includes('scoreboard')
-    ? 'scoreboard'
-    : tabs.value.includes(String(route.query.tab))
-      ? String(route.query.tab)
-      : 'intro',
+  route.meta.contestStatisticsOnly && tabs.value.includes('statistics')
+    ? 'statistics'
+    : route.meta.contestScoreboardOnly && tabs.value.includes('scoreboard')
+      ? 'scoreboard'
+      : tabs.value.includes(String(route.query.tab))
+        ? String(route.query.tab)
+        : 'intro',
+)
+const statisticsBatchId = computed(() =>
+  typeof route.query.batchId === 'string' ? route.query.batchId : '',
 )
 function selectTab(tab: string) {
+  const restQuery = { ...route.query }
+  delete restQuery.batchId
   if (tab === 'scoreboard') {
     void router.replace(workspacePath(`/contests/${id.value}/scoreboard`))
-  } else if (route.meta.contestScoreboardOnly) {
+  } else if (tab === 'statistics') {
+    void router.replace({
+      path: workspacePath(`/contests/${id.value}/statistics`),
+      query: statisticsBatchId.value
+        ? { batchId: statisticsBatchId.value }
+        : {},
+    })
+  } else if (
+    route.meta.contestScoreboardOnly ||
+    route.meta.contestStatisticsOnly
+  ) {
     void router.replace({
       path: workspacePath(`/contests/${id.value}`),
-      query: { ...route.query, tab },
+      query: { ...restQuery, tab },
     })
   } else {
-    void router.replace({ query: { ...route.query, tab } })
+    void router.replace({ query: { ...restQuery, tab } })
   }
+}
+function openBatchStatistics(batchId: string) {
+  void router.replace({
+    path: workspacePath(`/contests/${id.value}/statistics`),
+    query: batchId ? { batchId } : {},
+  })
+}
+function updateStatisticsBatchId(batchId: string) {
+  if (!route.meta.contestStatisticsOnly) return
+  void router.replace({
+    path: workspacePath(`/contests/${id.value}/statistics`),
+    query: batchId ? { batchId } : {},
+  })
 }
 function onTabKey(event: KeyboardEvent) {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
@@ -332,12 +370,20 @@ watch(id, (resource) => {
             :is-manager="manager"
             :my-user-id="auth.user?.id"
           />
+          <ContestStatistics
+            v-else-if="activeTab === 'statistics'"
+            :contest="contest"
+            :active="activeTab === 'statistics'"
+            :batch-id="statisticsBatchId"
+            @update:batch-id="updateStatisticsBatchId"
+          />
           <ContestBatchTests
             v-if="contest.permissions?.batchTest"
             v-show="activeTab === 'batch'"
             :key="contest.id"
             :active="activeTab === 'batch'"
             :contest-id="contest.id"
+            @view-statistics="openBatchStatistics"
           />
         </div>
       </div>

@@ -241,3 +241,104 @@ export type ContestConfigHistoryPage = {
   page: number
   pageSize: number
 }
+
+export type ScorePrefixSuffixPoint = {
+  score: number
+  count: number
+  percent: number
+  prefixCount: number
+  prefixPercent: number
+  suffixCount: number
+  suffixPercent: number
+}
+
+export type ContestScoreBucket = {
+  key: string
+  label: string
+  minScore: number
+  maxScore: number
+  count: number
+  percent: number
+  prefixCount: number
+  prefixPercent: number
+  suffixCount: number
+  suffixPercent: number
+}
+
+export type ContestSummaryStatistics = {
+  contestantCount: number
+  problemCount: number
+  maxTotalScore: number
+  averageScore: number
+  medianScore: number
+  highestScore: number
+  lowestScore: number
+  stdDev: number
+  fullScoreCount: number
+  nonZeroCount: number
+  p25: number
+  p50: number
+  p75: number
+  p90: number
+}
+
+export type ContestProblemStatistics = {
+  label: string
+  problemSlug?: string
+  maxScore: number
+  submittedCount: number
+  solvedCount: number
+  fullScoreCount: number
+  nonZeroCount: number
+  averageScore: number
+  medianScore: number
+  highestScore: number
+  lowestScore: number
+  solveRate: number
+  nonZeroRate: number
+  prefixSuffix: ScorePrefixSuffixPoint[]
+  buckets: ContestScoreBucket[]
+}
+
+export type ContestStatisticsCell = {
+  label: string
+  score: number
+  maxScore: number
+  status?: string
+  verdict?: string
+  isSolved: boolean
+  attempts?: number
+  runtimeMs?: number
+  penaltyMinutes?: number
+  submissionId?: string
+  frozen?: boolean
+}
+
+export type ContestStatisticsRow = {
+  rank: number
+  contestantKey: string
+  userId?: string
+  displayName: string
+  totalScore: number
+  solvedCount: number
+  penaltyMinutes: number
+  runtimeMs: number
+  problems: ContestStatisticsCell[]
+}
+
+export type ContestStatistics = {
+  contestId: string
+  contestName: string
+  format: ContestFormat
+  source: 'official' | 'batch'
+  batchId?: string
+  batchStatus?: ContestBatchStatus
+  generatedAt: string
+  freeze?: ScoreboardFreeze
+  summary: ContestSummaryStatistics
+  problems: ContestProblemStatistics[]
+  contestants: ContestStatisticsRow[]
+  totalPrefixSuffix: ScorePrefixSuffixPoint[]
+  totalBuckets: ContestScoreBucket[]
+  languages: import('../problem/types').ProblemLanguageStat[]
+}

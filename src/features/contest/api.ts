@@ -19,6 +19,7 @@ import type {
   ContestRules,
   ContestSubmitRequest,
   ContestUpdateRequest,
+  ContestStatistics,
   Scoreboard,
 } from './types'
 
@@ -192,6 +193,13 @@ export const contestApi = {
    */
   scoreboard: (contestId: string) =>
     unwrapResponse<Scoreboard>(http.get(`/contests/${contestId}/scoreboard`)),
+
+  statistics: (contestId: string, params: { batchId?: string } = {}) =>
+    unwrapResponse<ContestStatistics>(
+      http.get(`/contests/${encodeURIComponent(contestId)}/statistics`, {
+        params,
+      }),
+    ),
 
   /**
    * 比赛提交（openapi：`POST /contests/{contestId}/submit`）。

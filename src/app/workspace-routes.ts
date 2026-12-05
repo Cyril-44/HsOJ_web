@@ -15,6 +15,7 @@ import ProblemSetDetailPage from '../pages/ProblemSetDetailPage.vue'
 import ProblemSetsPage from '../pages/ProblemSetsPage.vue'
 import ProblemSubmitPage from '../pages/ProblemSubmitPage.vue'
 import ProblemSubmissionsPage from '../pages/ProblemSubmissionsPage.vue'
+import ProblemStatisticsPage from '../pages/ProblemStatisticsPage.vue'
 import ProblemsPage from '../pages/ProblemsPage.vue'
 import ProblemIdePage from '../pages/ProblemIdePage.vue'
 import type { WorkspaceKind } from '../shared/domain/types'
@@ -126,6 +127,16 @@ export function createWorkspaceRoutes(
       },
     },
     {
+      path: 'problems/:slug/statistics',
+      component: ProblemStatisticsPage,
+      meta: {
+        title: 'problem.statistics.title',
+        authRequired: true,
+        workspaceKind,
+        personalWorkspace,
+      },
+    },
+    {
       path: 'blogs',
       name: `${scope}-blogs`,
       component: BlogsPage,
@@ -215,6 +226,17 @@ export function createWorkspaceRoutes(
         workspaceKind,
         personalWorkspace,
         contestScoreboardOnly: true,
+      },
+    },
+    {
+      path: 'contests/:contestId/statistics',
+      component: ContestDetailPage,
+      meta: {
+        title: 'contest.statistics.title',
+        authRequired: true,
+        workspaceKind,
+        personalWorkspace,
+        contestStatisticsOnly: true,
       },
     },
     {

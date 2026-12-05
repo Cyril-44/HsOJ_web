@@ -662,6 +662,17 @@ onBeforeUnmount(() => {
                 </dd>
               </div>
               <div>
+                <dt>{{ $t('problem.statistics.title') }}</dt>
+                <dd>
+                  <RouterLink
+                    class="side-stats-link"
+                    :to="workspacePath(`/problems/${problem.slug}/statistics`)"
+                  >
+                    {{ $t('problem.statistics.view') }} →
+                  </RouterLink>
+                </dd>
+              </div>
+              <div>
                 <dt>{{ $t('problem.stats.submissions') }}</dt>
                 <dd>{{ problem.stats?.submissionCount ?? '—' }}</dd>
               </div>
@@ -1184,6 +1195,14 @@ onBeforeUnmount(() => {
   text-decoration: none;
 }
 .meta-actor:hover {
+  text-decoration: underline;
+}
+.side-stats-link {
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+.side-stats-link:hover {
   text-decoration: underline;
 }
 @media (max-width: 960px) {

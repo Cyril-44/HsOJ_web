@@ -415,3 +415,64 @@ export type ProblemACLRevision = {
   reason: string
   createdAt: string
 }
+
+export type NumericMetricSummary = {
+  count: number
+  min: number
+  median: number
+  p90: number
+  max: number
+  average: number
+}
+
+export type ProblemScoreBucket = {
+  key: string
+  label: string
+  minPercent: number
+  maxPercent: number
+  submissionCount: number
+  userBestCount: number
+}
+
+export type ProblemExactScore = {
+  score: number
+  submissionCount: number
+  userBestCount: number
+}
+
+export type ProblemVerdictStat = {
+  verdictCode: string
+  count: number
+}
+
+export type ProblemLanguageStat = {
+  language: string
+  submissionCount: number
+  acceptedCount: number
+  averageScore: number
+}
+
+export type ProblemStatisticsSummary = {
+  submissionCount: number
+  acceptedCount: number
+  acceptanceRate: number
+  attemptedUsers: number
+  solvedUsers: number
+  userSolveRate: number
+  averageScore: number
+  medianScore: number
+  maxPossibleScore: number
+}
+
+export type ProblemStatistics = {
+  problemId: string
+  problemSlug: string
+  generatedAt: string
+  summary: ProblemStatisticsSummary
+  scoreBuckets: ProblemScoreBucket[]
+  exactScores: ProblemExactScore[]
+  verdicts: ProblemVerdictStat[]
+  languages: ProblemLanguageStat[]
+  acceptedRuntime: NumericMetricSummary
+  acceptedMemory: NumericMetricSummary
+}
