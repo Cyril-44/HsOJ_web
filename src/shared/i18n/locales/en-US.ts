@@ -870,7 +870,10 @@ export default {
       startedSuccess: 'Virtual contest started',
       endedSuccess: 'Virtual contest session closed',
       cancelSession: 'Cancel schedule',
+      cancelSessionConfirm: 'Cancel this scheduled virtual contest session?',
       finishEarly: 'End early',
+      finishEarlyConfirm:
+        'Ending early stops further submissions for this virtual session. Continue?',
       backToContest: 'Back to contest',
       openBankNotice:
         'Virtual mode provides a contest interface and live replayed scoreboard while keeping the main problem bank and discussions accessible.',

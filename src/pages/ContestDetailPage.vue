@@ -15,6 +15,7 @@ const ContestStatistics = defineAsyncComponent(
 )
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
+import ConfirmDialog from '../shared/components/ConfirmDialog.vue'
 import { useWorkspace } from '../shared/domain/useWorkspace'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
@@ -38,6 +39,7 @@ const virtualSession = ref<VirtualParticipation | null>(null)
 const myVirtuals = ref<VirtualParticipation[]>([])
 const virtualModalOpen = ref(false)
 const rescheduleTarget = ref<VirtualParticipation | null>(null)
+const finishVirtualDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 const loading = ref(true),
   acting = ref(false),
   now = ref(Date.now())
@@ -249,6 +251,10 @@ function handleVirtualStarted(vp: VirtualParticipation) {
   )
   void router.push(workspacePath(virtualContestPath(vp.contestId, vp.id)))
 }
+function askCancelOrFinishVirtual(event: MouseEvent) {
+  if (!virtualSession.value || acting.value) return
+  finishVirtualDialog.value?.show(event)
+}
 async function cancelOrFinishVirtual() {
   if (!virtualSession.value || acting.value) return
   acting.value = true
@@ -365,7 +371,7 @@ watch([id, virtualId], ([resource, vId]) => {
               type="button"
               class="management-button danger-action"
               :disabled="acting"
-              @click="cancelOrFinishVirtual"
+              @click="askCancelOrFinishVirtual($event)"
             >
               {{
                 state === 'upcoming'
@@ -617,6 +623,26 @@ watch([id, virtualId], ([resource, vId]) => {
       :existing-virtual="rescheduleTarget"
       @close="virtualModalOpen = false"
       @started="handleVirtualStarted"
+    />
+    <ConfirmDialog
+      ref="finishVirtualDialog"
+      :title="
+        state === 'upcoming'
+          ? $t('contest.virtual.cancelSession')
+          : $t('contest.virtual.finishEarly')
+      "
+      :message="
+        state === 'upcoming'
+          ? $t('contest.virtual.cancelSessionConfirm')
+          : $t('contest.virtual.finishEarlyConfirm')
+      "
+      :confirm-label="
+        state === 'upcoming'
+          ? $t('contest.virtual.cancelSession')
+          : $t('contest.virtual.finishEarly')
+      "
+      danger
+      @confirm="cancelOrFinishVirtual"
     />
   </section>
 </template>

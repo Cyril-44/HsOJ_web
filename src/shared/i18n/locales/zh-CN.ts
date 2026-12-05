@@ -841,7 +841,9 @@ export default {
       startedSuccess: '虚拟参赛已开始',
       endedSuccess: '已结束本次虚拟参赛',
       cancelSession: '取消预约',
+      cancelSessionConfirm: '确定要取消本次预约的虚拟参赛吗？',
       finishEarly: '提前结束',
+      finishEarlyConfirm: '提前结束后将无法继续提交，确定要结束本次虚拟参赛吗？',
       backToContest: '返回原比赛',
       openBankNotice:
         '当前处于虚拟参赛模式：仅提供比赛题目界面与实时同步榜单以督促完成训练，原主题库看题、提交与讨论区仍保持开放。',

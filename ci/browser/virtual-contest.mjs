@@ -95,6 +95,7 @@ const problemDetail = {
 }
 
 let virtualSession = null
+const virtualCancelRequests = []
 let scoreboardCalls = 0
 let virtualSubmissions = []
 
@@ -182,6 +183,7 @@ try {
       if (req.method() === 'PATCH') {
         const body = req.postDataJSON() || {}
         if (body.cancel && virtualSession) {
+          virtualCancelRequests.push(body)
           virtualSession = {
             ...virtualSession,
             canceledAt: new Date().toISOString(),
@@ -410,6 +412,35 @@ try {
       fullPage: true,
     })
   }
+
+  // 6. End early danger button requires a confirmation dialog before PATCH
+  await page.goto(`${base}/contests/${contestId}/virtual/${virtualId}`)
+  const endEarlyBtn = page.locator('.contest-actions .danger-action')
+  await endEarlyBtn.waitFor()
+  await endEarlyBtn.click()
+  const confirmPopover = page.locator('.confirm-popover')
+  await confirmPopover.waitFor()
+  assert.equal(virtualCancelRequests.length, 0, 'opening confirmation must not send PATCH')
+  await confirmPopover.getByRole('button', { name: '取消', exact: true }).click()
+  await confirmPopover.waitFor({ state: 'hidden' })
+  assert.equal(virtualCancelRequests.length, 0, 'canceling confirmation must not end virtual session')
+  await endEarlyBtn.click()
+  await confirmPopover.waitFor()
+  await page.screenshot({
+    path: '/home/cyril/.gemini/antigravity/brain/ac459888-8542-4278-8e1e-e3eb771cb6f5/captures/virtual-end-early-confirm.png',
+    fullPage: true,
+    animations: 'disabled',
+  })
+  const patchResponse = page.waitForResponse(
+    (res) =>
+      new URL(res.url()).pathname ===
+        `/api/contests/${contestId}/virtual/${virtualId}` &&
+      res.request().method() === 'PATCH',
+  )
+  await confirmPopover.getByRole('button', { name: '提前结束', exact: true }).click()
+  await patchResponse
+  assert.equal(virtualCancelRequests.length, 1)
+  await page.getByText('已结束本次虚拟参赛', { exact: true }).waitFor()
 
   assert.deepEqual(errors, [])
   console.log(
