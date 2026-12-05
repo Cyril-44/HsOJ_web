@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { parseLimitInput } from '../limit-input'
 import { switchSubtaskMode, type TestdataDocument } from '../testdata-workspace'
 import type { DraftGroup, DraftCase } from '../testdata-draft'
 import {
@@ -307,23 +308,17 @@ function asText(value: unknown): string {
 }
 const unifiedTime = ref<Record<string, string>>({}),
   unifiedMemory = ref<Record<string, string>>({})
-function parseLimit(
-  text: string,
-  kind: 'time' | 'memory',
-): number | undefined | null {
-  if (text === '') return undefined
-  const value = Number(text)
-  if (
-    kind === 'time' &&
-    (!Number.isSafeInteger(value) || value < 100 || value > 4_611_686_018_427)
-  )
-    return null
-  if (
-    kind === 'memory' &&
-    (!Number.isInteger(value) || value < 1024 || value > 8388608)
-  )
-    return null
-  return value
+
+function normalizeProblemLimit(kind: 'time' | 'memory') {
+  const target = kind === 'time' ? problemTimeDraft : problemMemoryDraft
+  const parsed = parseLimitInput(asText(target.value), kind)
+  if (typeof parsed === 'number') target.value = String(parsed)
+}
+
+function normalizeUnifiedLimit(groupKey: string, kind: 'time' | 'memory') {
+  const map = kind === 'time' ? unifiedTime.value : unifiedMemory.value
+  const parsed = parseLimitInput(asText(map[groupKey]), kind)
+  if (typeof parsed === 'number') map[groupKey] = String(parsed)
 }
 
 /** 继承基准：题目级时空（缺省回退平台默认 1000ms / 256MB）。 */
@@ -342,8 +337,8 @@ function groupLimit(group: DraftGroup, kind: 'time' | 'memory'): number {
 const problemTimeDraft = ref(''),
   problemMemoryDraft = ref('')
 function commitProblemLimits() {
-  const time = parseLimit(asText(problemTimeDraft.value).trim(), 'time')
-  const memory = parseLimit(asText(problemMemoryDraft.value).trim(), 'memory')
+  const time = parseLimitInput(asText(problemTimeDraft.value), 'time')
+  const memory = parseLimitInput(asText(problemMemoryDraft.value), 'memory')
   if (time === null || memory === null) {
     notify(t('testdataWorkspace.limitRangeError'), 'error')
     return
@@ -359,9 +354,9 @@ function commitProblemLimits() {
 /** 组级统一设置：写入组级时空（留空的字段不改动），组内未显式覆盖的
  * 测试点继承该值；已是题目级的继承链保持不变。 */
 function applyUnified(group: DraftGroup) {
-  const time = parseLimit(asText(unifiedTime.value[group.key]).trim(), 'time')
-  const memory = parseLimit(
-    asText(unifiedMemory.value[group.key]).trim(),
+  const time = parseLimitInput(asText(unifiedTime.value[group.key]), 'time')
+  const memory = parseLimitInput(
+    asText(unifiedMemory.value[group.key]),
     'memory',
   )
   if (time === null || memory === null) {
@@ -694,10 +689,11 @@ watch(
         }}<input
           v-model="problemTimeDraft"
           class="limit-input"
-          type="number"
-          min="100"
-          max="4611686018427"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
           :placeholder="String(problemTime)"
+          @blur="normalizeProblemLimit('time')"
           @keydown.enter.prevent="commitProblemLimits"
       /></label>
       <label
@@ -705,10 +701,11 @@ watch(
         }}<input
           v-model="problemMemoryDraft"
           class="limit-input"
-          type="number"
-          min="1024"
-          max="8388608"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
           :placeholder="String(problemMemory)"
+          @blur="normalizeProblemLimit('memory')"
           @keydown.enter.prevent="commitProblemLimits"
       /></label>
       <button
@@ -937,29 +934,31 @@ watch(
           <input
             v-model="unifiedTime[group.key]"
             class="cell-input"
-            type="number"
-            min="100"
-            max="4611686018427"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
             :placeholder="
               group.timeLimitMs
                 ? String(group.timeLimitMs)
                 : String(problemTime)
             "
             :aria-label="$t('testdataWorkspace.caseTime')"
+            @blur="normalizeUnifiedLimit(group.key, 'time')"
             @keydown.enter.prevent="applyUnified(group)"
           />
           <input
             v-model="unifiedMemory[group.key]"
             class="cell-input"
-            type="number"
-            min="1024"
-            max="8388608"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
             :placeholder="
               group.memoryLimitKb
                 ? String(group.memoryLimitKb)
                 : String(problemMemory)
             "
             :aria-label="$t('testdataWorkspace.caseMemory')"
+            @blur="normalizeUnifiedLimit(group.key, 'memory')"
             @keydown.enter.prevent="applyUnified(group)"
           />
           <button

@@ -267,7 +267,7 @@ export default {
     batchApply: '应用',
     inlineText: '内联文本',
     limitRangeError:
-      '时间需为至少 100ms、内存需为 1024-8388608KB 的整数（留空表示继承）。',
+      '时间需至少 100ms（支持如 1.5s、2min），内存需在 1024–8388608KB 之间（支持如 256M、1G；留空表示继承）。',
     scoreFormatError: '分数格式不正确：支持 10、0.33 或 1/3 这样的分数写法。',
     subtasks: '启用 Subtask 模式',
     deps: '依赖：',

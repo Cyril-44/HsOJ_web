@@ -284,7 +284,7 @@ export default {
     batchApply: 'Apply',
     inlineText: 'inline text',
     limitRangeError:
-      'Time must be at least 100ms and memory 1024-8388608KB integers (blank = inherit).',
+      'Time must be at least 100ms (e.g. 1.5s, 2min) and memory 1024–8388608KB (e.g. 256M, 1G; blank = inherit).',
     scoreFormatError: 'Bad score format: use 10, 0.33, or a fraction like 1/3.',
     subtasks: 'Enable subtasks',
     deps: 'Deps:',
