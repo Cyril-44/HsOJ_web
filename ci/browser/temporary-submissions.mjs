@@ -32,14 +32,27 @@ try {
   else if(path==='/auth/recaptcha-policy') data={deploymentEnabled:false,revision:{revisionNo:1,enabled:{}},catalog:[]}
   else if(path==='/problems/catalog/languages') data={items:[{language:'cpp',version:'17',displayName:'C++17'}]}
   else if(path==='/personal/files/import/domains') data={domains:['configured.example.org','tempfilestorage.link']}
+  else if(path.startsWith('/uploads/') && path.endsWith('/events')) {
+    await route.fulfill({status:200,contentType:'text/event-stream',body:'event: stream.open\ndata: {}\n\n'})
+    return
+  }
   else if(path==='/submissions/temporary/files') {
-    const form=await new Response(request.postDataBuffer(),{headers:{'Content-Type':request.headers()['content-type']}}).formData()
-    const files=form.getAll('files')
-    if(form.has('urls')) {linkStarted();await linkGate}
-    const imported = form.has('urls') ? [{name:'checker.cpp',bytes:Buffer.from('int main(){}')}] : await Promise.all(files.map(async file=>({name:file.name,bytes:Buffer.from(await file.arrayBuffer())})))
-    if(failUpload) {failUpload=false;await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'unavailable',message:'Fixture upload retry'}})});return}
-    uploads.push({files:imported,headers:request.headers(),urls:form.has('urls')?JSON.parse(form.get('urls')):[]})
-    data={items:imported.map((file,index)=>({name:file.name,fileId:id(100+uploads.length*10+index),size:file.bytes.length,preview:file.bytes.subarray(0,1024).toString(),truncated:file.bytes.length>1024}))}
+    const ct = request.headers()['content-type'] ?? ''
+    if (ct.includes('application/json')) {
+      const body = request.postDataJSON()
+      linkStarted(); await linkGate
+      const imported = [{name:'checker.cpp',bytes:Buffer.from('int main(){}')}]
+      uploads.push({files:imported,headers:request.headers(),urls:body.urls ?? []})
+      data={items:imported.map((file,index)=>({name:file.name,fileId:id(100+uploads.length*10+index),size:file.bytes.length,preview:file.bytes.subarray(0,1024).toString(),truncated:file.bytes.length>1024}))}
+    } else {
+      const form=await new Response(request.postDataBuffer(),{headers:{'Content-Type':ct}}).formData()
+      const files=form.getAll('files')
+      if(form.has('urls')) {linkStarted();await linkGate}
+      const imported = form.has('urls') ? [{name:'checker.cpp',bytes:Buffer.from('int main(){}')}] : await Promise.all(files.map(async file=>({name:file.name,bytes:Buffer.from(await file.arrayBuffer())})))
+      if(failUpload) {failUpload=false;await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'unavailable',message:'Fixture upload retry'}})});return}
+      uploads.push({files:imported,headers:request.headers(),urls:form.has('urls')?JSON.parse(form.get('urls')):[]})
+      data={items:imported.map((file,index)=>({name:file.name,fileId:id(100+uploads.length*10+index),size:file.bytes.length,preview:file.bytes.subarray(0,1024).toString(),truncated:file.bytes.length>1024}))}
+    }
   }
   else if(path==='/submissions/temporary') {
     posts.push({metadata:request.postDataJSON(),headers:request.headers()})
@@ -83,34 +96,42 @@ try {
  await Promise.all([page.waitForResponse(response=>new URL(response.url()).searchParams.getAll('language').includes('cpp/17')),page.locator('.n-base-select-option').filter({hasText:'C++17'}).click()])
  await page.keyboard.press('Escape')
  await page.getByRole('link',{name:'新建临时提交',exact:true}).click()
- const upload=page.locator('input[type=file]'),run=page.getByRole('button',{name:'开始测试',exact:true})
- await upload.setInputFiles([{name:'main.cpp',mimeType:'text/plain',buffer:Buffer.from(importedCode)},{name:'1.in',mimeType:'application/octet-stream',buffer:Buffer.alloc(2048,49)}])
+ const run=page.getByRole('button',{name:'开始测试',exact:true})
+ const uploadDirect = async (files) => {
+  await page.getByRole('button',{name:/上传文件 \/ 链接/}).click()
+  const popover = page.locator('.problem-upload-popover')
+  await popover.waitFor()
+  await popover.getByRole('button',{name:/直接上传文件/}).click()
+  await popover.locator('input[type=file]').setInputFiles(files)
+  await popover.getByRole('button',{name:'提交',exact:true}).click()
+ }
+ await uploadDirect([{name:'main.cpp',mimeType:'text/plain',buffer:Buffer.from(importedCode)},{name:'1.in',mimeType:'application/octet-stream',buffer:Buffer.alloc(2048,49)}])
  await page.getByText('待上传文件',{exact:true}).waitFor()
  assert.equal(await page.locator('.pending-files > span').count(),2)
  assert.equal(requests.filter(r=>r.path==='/submissions/temporary/files').length,1,'failed uploads do not retry in a loop')
- await page.locator('.notification-error .notification-close').click()
- await page.getByRole('button',{name:'重试',exact:true}).click()
+ await page.locator('.upload-queue').waitFor()
+ await page.getByRole('button',{name:'重试',exact:true}).first().click()
  await page.locator('.uploaded-file .file-name').filter({hasText:'1.in'}).waitFor()
  assert.equal(await run.isDisabled(),true)
  assert.equal(await page.locator('.temporary-code-editor').inputValue(), importedCode, 'source imports use full bytes, not a 1 KiB preview')
- await upload.setInputFiles([{name:'1.out',mimeType:'application/octet-stream',buffer:Buffer.from('2\n')},{name:'empty.in',mimeType:'application/octet-stream',buffer:Buffer.alloc(0)},{name:'empty.ans',mimeType:'application/octet-stream',buffer:Buffer.alloc(0)}])
+ await uploadDirect([{name:'1.out',mimeType:'application/octet-stream',buffer:Buffer.from('2\n')},{name:'empty.in',mimeType:'application/octet-stream',buffer:Buffer.alloc(0)},{name:'empty.ans',mimeType:'application/octet-stream',buffer:Buffer.alloc(0)}])
  await page.waitForFunction(()=>!document.querySelector('.temporary-workspace button[type=submit]').disabled)
- await page.getByRole('button',{name:'从链接上传',exact:true}).click()
- await page.locator('.file-host-links a').filter({hasText:'configured.example.org'}).waitFor()
- await page.locator('.temporary-link-dialog textarea').fill('https://zip4.tempfilestorage.link/public/fixture/checker.cpp')
- assert.equal(await page.locator('.file-host-links a').count(),2)
- assert.equal(await page.locator('.file-host-links a').filter({hasText:'configured.example.org'}).getAttribute('href'),'https://configured.example.org/')
- assert.equal(await page.locator('.file-host-links a').filter({hasText:'0x0.st'}).count(),0,'obsolete hardcoded provider defaults are absent')
- await page.getByRole('button',{name:'导入文件',exact:true}).click()
+ await page.getByRole('button',{name:/上传文件 \/ 链接/}).click()
+ const popover=page.locator('.problem-upload-popover')
+ await popover.waitFor()
+ await popover.getByRole('button',{name:/从链接上传/}).click()
+ await popover.locator('.problem-upload-guidance a').filter({hasText:'configured.example.org'}).waitFor()
+ await popover.locator('textarea').fill('https://zip4.tempfilestorage.link/public/fixture/checker.cpp')
+ assert.equal(await popover.locator('.problem-upload-guidance a').count(),2)
+ assert.equal(await popover.locator('.problem-upload-guidance a').filter({hasText:'configured.example.org'}).getAttribute('href'),'https://configured.example.org/')
+ assert.equal(await popover.locator('.problem-upload-guidance a').filter({hasText:'0x0.st'}).count(),0,'obsolete hardcoded provider defaults are absent')
+ await popover.getByRole('button',{name:'提交',exact:true}).click()
  await linkReady
- await page.getByRole('progressbar',{name:'文件导入进度',exact:true}).waitFor()
- await page.getByText('正在从链接下载并导入文件，请稍候…',{exact:true}).waitFor()
- assert(await page.locator('.temporary-link-dialog textarea').isDisabled())
- await page.screenshot({path:'/tmp/hsoj-temporary-link-progress.png',fullPage:true,animations:'disabled'})
+ await page.locator('.upload-queue progress').waitFor()
+ await page.screenshot({path:'/home/cyril/.gemini/antigravity/brain/ac459888-8542-4278-8e1e-e3eb771cb6f5/captures/unified-upload-temporary-dark.png',fullPage:true,animations:'disabled'})
  releaseLink()
 
  await page.getByText('checker.cpp',{exact:true}).first().waitFor()
- await page.locator('.temporary-link-dialog').waitFor({state:'hidden'})
  assert.match(await page.locator('.comparison-label').innerText(),/特殊/)
  await page.locator('.file-name').filter({hasText:'1.in'}).click()
  assert.equal((await page.locator('.plain-preview').innerText()).length,1024)
@@ -145,7 +166,7 @@ try {
  // Interactive format infers its interactor and accepts an input without an answer.
  await page.goto(`${base}/submissions/temporary/new`)
  await page.locator('.execution-options select').selectOption('interactive')
- await upload.setInputFiles([{name:'main.cpp',mimeType:'text/plain',buffer:Buffer.from('int main(){}')},{name:'interactor.cpp',mimeType:'text/plain',buffer:Buffer.from('int main(){}')},{name:'1.in',mimeType:'text/plain',buffer:Buffer.alloc(0)}])
+ await uploadDirect([{name:'main.cpp',mimeType:'text/plain',buffer:Buffer.from('int main(){}')},{name:'interactor.cpp',mimeType:'text/plain',buffer:Buffer.from('int main(){}')},{name:'1.in',mimeType:'text/plain',buffer:Buffer.alloc(0)}])
  await page.waitForFunction(()=>!document.querySelector('.temporary-workspace button[type=submit]').disabled)
  assert.match(await page.locator('.comparison-label').innerText(),/交互器判定/)
  await page.setViewportSize({width:390,height:844})
@@ -165,7 +186,7 @@ try {
  await editorToggle.uncheck()
  await page.locator('.temporary-code-editor').waitFor()
  assert.equal(await page.locator('.temporary-code-editor').inputValue(), 'int main() { return 0; }\n// edited in Monaco')
- await upload.setInputFiles([{name:'typed.in',mimeType:'text/plain',buffer:Buffer.from('1')},{name:'typed.out',mimeType:'text/plain',buffer:Buffer.from('2')}])
+ await uploadDirect([{name:'typed.in',mimeType:'text/plain',buffer:Buffer.from('1')},{name:'typed.out',mimeType:'text/plain',buffer:Buffer.from('2')}])
  await page.waitForFunction(()=>!document.querySelector('.temporary-workspace button[type=submit]').disabled)
  await run.click()
  await page.waitForURL(`**/submissions/${temporary.id}`)

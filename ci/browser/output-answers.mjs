@@ -22,6 +22,11 @@ try {
     localStorage.setItem('oj.theme', 'dark')
     localStorage.setItem('oj.submission.disableAdvancedEditor', 'true')
   }, token)
+  const linkedZipBuf = await new JSZip()
+    .file('answer1.out', 'linked first')
+    .file('answer2.out', 'linked second')
+    .generateAsync({ type: 'nodebuffer' })
+
   await context.route(/\/api\//, async route => {
     const request = route.request()
     const pathname = new URL(request.url()).pathname
@@ -36,7 +41,28 @@ try {
     else if (path === `/contests/${contest.id}/problems/A`) data = { problem }
     else if (path === '/domains/0') data = { id: '0', name: 'HsOJ', kind: 'root' }
     else if (path === '/domains/0/me') data = { domainId: '0', userId: user.id, isMember: true, role: 'owner', allowPermissions: [], denyPermissions: [], globalAllowPermissions: [], globalDenyPermissions: [] }
-    else if (path.endsWith('/scoreboard')) data = { entries: [], problems: [], freeze: { isFrozen: false, bypassed: false } }
+    else if (path === '/personal/files/import/domains') data = { domains: ['zip4.tempfilestorage.link'] }
+    else if (path === '/personal/files/import' && request.method() === 'POST') {
+      const body = request.postDataJSON()
+      assert.equal(body.category, 'userdata')
+      data = {
+        id: id(20),
+        category: 'userdata',
+        ownerId: user.id,
+        name: 'linked-answers.zip',
+        objectKey: 'linked-answers',
+        contentType: 'application/zip',
+        checksum: 'abc',
+        size: linkedZipBuf.length,
+        createdAt: new Date().toISOString(),
+      }
+    } else if (path === `/personal/files/${id(20)}/raw`) {
+      await route.fulfill({ status: 200, contentType: 'application/zip', body: linkedZipBuf })
+      return
+    } else if (path.startsWith('/uploads/') && path.endsWith('/events')) {
+      await route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'event: stream.open\ndata: {}\n\n' })
+      return
+    } else if (path.endsWith('/scoreboard')) data = { entries: [], problems: [], freeze: { isFrozen: false, bypassed: false } }
     else if (request.method() === 'POST' && (path === '/submissions' || path.endsWith('/submit'))) {
       const contentType = request.headers()['content-type']
       assert.match(contentType, /^multipart\/form-data; boundary=/)
@@ -69,6 +95,14 @@ try {
     }
   }
   const send = async () => { await submit.click(); await page.waitForURL(`**/submissions/${id(7)}`) }
+  const uploadViaMenu = async (files) => {
+    await page.locator('.submit-upload-actions button.problem-upload-button').click()
+    const popover = page.locator('.problem-upload-popover')
+    await popover.waitFor()
+    await popover.getByRole('button', { name: /直接上传文件/ }).click()
+    await popover.locator('input[type=file]').setInputFiles(files)
+    await popover.getByRole('button', { name: '提交', exact: true }).click()
+  }
 
   console.log('Output-only manual tabs require no programming language')
   await open()
@@ -85,10 +119,11 @@ try {
   console.log('One multipart submission keeps full multi-file uploads and 1 KiB previews')
   await open()
   const full = '中'.repeat(1000) + '\nFULL_END'
-  await editor.locator('input[multiple]').setInputFiles([
+  await uploadViaMenu([
     { name: 'answer1.out', mimeType: 'application/octet-stream', buffer: Buffer.from(full) },
     { name: 'answer2.out', mimeType: 'application/octet-stream', buffer: Buffer.from('') },
   ])
+  await page.locator('.upload-queue').waitFor()
   await page.waitForFunction(() => document.querySelector('.answer-editor textarea')?.readOnly)
   assert(Buffer.byteLength(await editor.locator('textarea').inputValue()) <= 1024)
   assert.equal(await editor.locator('textarea').isEditable(), false)
@@ -101,26 +136,38 @@ try {
   await open()
   await editor.locator('textarea').fill('keep original')
   const partial = new JSZip().file('answer1.out', 'must not replace')
-  await editor.locator('input[accept=".zip"]').setInputFiles({ name: 'partial.zip', mimeType: 'application/zip', buffer: await partial.generateAsync({ type: 'nodebuffer' }) })
+  await uploadViaMenu({ name: 'partial.zip', mimeType: 'application/zip', buffer: await partial.generateAsync({ type: 'nodebuffer' }) })
   await editor.getByRole('alert').waitFor()
   assert.equal(await editor.locator('textarea').inputValue(), 'keep original')
   const zip = new JSZip().file('answer1.out', 'zip first').file('answer2.out', 'zip second')
-  await editor.locator('input[accept=".zip"]').setInputFiles({ name: 'complete.zip', mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer' }) })
+  await uploadViaMenu({ name: 'complete.zip', mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer' }) })
   await page.waitForFunction(() => document.querySelector('.answer-editor textarea')?.value === 'zip first')
   await send()
   assert.deepEqual(writes[2].files.map(file => file.text), ['zip first', 'zip second'])
 
+  console.log('Link import loads output-only answer ZIP through unified userdata import')
+  await open()
+  await page.locator('.submit-upload-actions button.problem-upload-button').click()
+  const linkPopover = page.locator('.problem-upload-popover')
+  await linkPopover.waitFor()
+  await linkPopover.getByRole('button', { name: /从链接上传/ }).click()
+  await linkPopover.locator('textarea').fill('https://zip4.tempfilestorage.link/public/fixture/answers.zip')
+  await linkPopover.getByRole('button', { name: '提交', exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('.answer-editor textarea')?.value === 'linked first')
+  await send()
+  assert.deepEqual(writes[3].files.map(file => file.text), ['linked first', 'linked second'])
+
   console.log('Contest submissions share the same answer editor and multipart transport')
   await page.goto(`${base}/contests/${contest.id}/problems/A/submit`)
   await editor.waitFor()
-  await editor.locator('input[multiple]').setInputFiles([
+  await uploadViaMenu([
     { name: 'answer1.out', mimeType: 'text/plain', buffer: Buffer.from('contest first') },
     { name: 'answer2.out', mimeType: 'text/plain', buffer: Buffer.from('contest second') },
   ])
   await send()
-  assert.equal(writes[3].path, `/contests/${contest.id}/submit`)
-  assert.equal(writes[3].metadata.problemLabel, 'A')
-  assert.equal(writes.length, 4)
+  assert.equal(writes[4].path, `/contests/${contest.id}/submit`)
+  assert.equal(writes[4].metadata.problemLabel, 'A')
+  assert.equal(writes.length, 5)
   assert.deepEqual(errors, [])
   console.log('Output answer browser checks passed')
 } finally { await browser.close() }

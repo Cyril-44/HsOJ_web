@@ -151,8 +151,7 @@ export default {
   },
   outputAnswers: {
     title: 'Answer files',
-    importFiles: 'Import files (multiple allowed)',
-    importZip: 'Import ZIP',
+    uploadFiles: 'Upload files / ZIP',
     hint: 'Use the required filenames. Imports replace matching tabs; ZIP entries belong at the root. Maximum 64 MiB per file and 128 MiB total.',
     noFiles: 'No submission filenames have been published.',
     replace: 'Replace with typed answer',
@@ -806,9 +805,8 @@ export default {
       title: 'Batch tests',
       permission: 'Batch testing',
       sitewideRules: 'Sitewide rules',
-      chooseZip: 'Choose ZIP file',
-      start: 'Start batch test',
-      uploading: 'Uploading…',
+      uploadZip: 'Upload test ZIP',
+      queued: 'Batch test queued.',
       runs: 'Runs',
       contestantsRemaining: 'contestants remaining',
       problemsRemaining: 'problems remaining',
@@ -1718,6 +1716,7 @@ export default {
       failed: 'Failed; retry available',
     },
     placeholder: 'https://files.example.org/…',
+    multiLinkPlaceholder: 'https://files.example.org/a\nhttps://files.example.org/b',
     invalidUrl:
       'Enter a valid HTTPS link with no credentials and the default port.',
     imported: 'Imported: {id}',
@@ -1727,6 +1726,8 @@ export default {
     submitHost: 'Upload & import',
     tooLarge:
       'The file exceeds the 200 MB import limit; compress it or pick another.',
+    tooLargeLimit:
+      'The file exceeds the {size} MB limit; compress it or pick another.',
     providerDirect: 'Direct upload to server',
   },
   apiError: {
@@ -1927,8 +1928,6 @@ export default {
     openSource: 'Open-source this submission',
     disableAdvancedEditor: 'Do not load the advanced editor',
     uploadSource: 'Upload source file',
-    uploadSourceHint:
-      'Maximum 1 MiB; C++, Python and Go are detected by extension. Other files use the selected language.',
     codeRequired: 'Code is required',
     sourceTooLarge:
       'The source file must be no larger than 1 MiB (current size: {size} KB)',
@@ -2017,8 +2016,6 @@ export default {
     textOnly: 'Only UTF-8 text files can be edited online.',
   },
   temporarySubmission: {
-    linkGuide:
-      'Upload to one of these file hosts first, then paste sharing or download links below, one per line. ZIP archives are supported.',
     importingLinks: 'Downloading and importing linked files…',
     uploadingFiles: 'Uploading files…',
     processingFiles: 'Upload complete. Processing files…',
@@ -2036,9 +2033,6 @@ export default {
     personal: 'Personal',
     private: 'Private to you and administrators',
     loadEditor: 'Load editor',
-    fromLink: 'Upload from links',
-    linkHint: 'One direct file or ZIP URL per line (supported temporary hosts)',
-    importFiles: 'Import files',
     pendingFiles: 'Pending files',
     sourceFile: 'Source file',
     preview: 'File preview (read only)',
@@ -2049,7 +2043,7 @@ export default {
     oneSource: 'Import one contestant source file at a time.',
     run: 'Run tests',
     testFiles: 'Test cases',
-    chooseFiles: 'Upload files',
+    uploadFiles: 'Upload files / links',
     fileHint:
       'Type code or import a source file. Upload .in / matching .out or .ans, with optional checker.cpp and headers. ZIP supported. Source <=1 MiB, data <=64 MiB each, 128 MiB total and 500 tests.',
     missingInput: 'Missing input',

@@ -1,4 +1,8 @@
-import { apiBaseUrl, getValidAccessToken } from '../../shared/api/http'
+import {
+  apiBaseUrl,
+  createIdempotencyKey,
+  getValidAccessToken,
+} from '../../shared/api/http'
 import { resolveRecaptchaHeaders } from '../../shared/api/recaptcha'
 export type UploadProgressEvent = {
   phase:
@@ -136,5 +140,45 @@ export async function openUploadStream(
     if (reader) void reader.cancel().catch(() => undefined)
     signal?.removeEventListener('abort', abort)
     throw error
+  }
+}
+
+export function createUploadId() {
+  return createIdempotencyKey()
+}
+
+export function toUploadJobProgress(
+  event: UploadProgressEvent | UploadClientProgressEvent,
+) {
+  return {
+    phase: event.phase,
+    ...(event.bytes !== undefined && event.totalBytes
+      ? {
+          percent: Math.floor((event.bytes / event.totalBytes) * 100),
+        }
+      : {}),
+    ...(event.bytes !== undefined ? { bytes: event.bytes } : {}),
+    ...(event.totalBytes !== undefined ? { totalBytes: event.totalBytes } : {}),
+    ...(event.fileIndex !== undefined ? { fileIndex: event.fileIndex } : {}),
+    ...(event.fileCount !== undefined ? { fileCount: event.fileCount } : {}),
+  }
+}
+
+export async function withUploadProgressStream<T>(
+  uploadId: string | undefined,
+  onProgress:
+    | ((event: UploadProgressEvent | UploadClientProgressEvent) => void)
+    | undefined,
+  signal: AbortSignal | undefined,
+  run: () => Promise<T>,
+): Promise<T> {
+  const stopStream =
+    uploadId && onProgress
+      ? await subscribeUploadStream(uploadId, onProgress, signal)
+      : undefined
+  try {
+    return await run()
+  } finally {
+    stopStream?.()
   }
 }

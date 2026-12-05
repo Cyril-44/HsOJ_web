@@ -92,7 +92,18 @@ try {
           batchTest: true,
         },
       }
-    else if (path === `/contests/${disabledId}`)
+    else if (path === '/personal/files/import/domains') {
+      data = { domains: ['tmpfile.link'] }
+    } else if (path.startsWith('/uploads/') && path.endsWith('/events')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: 'event: stream.open\ndata: {}\n\n',
+      })
+      return
+    } else if (
+      path === `/contests/${disabledId}`
+    )
       data = {
         id: disabledId,
         name: 'No batch permission',
@@ -124,11 +135,21 @@ try {
       request.method() === 'POST'
     ) {
       postCount++
-      assert.match(
-        request.headers()['content-type'] ?? '',
-        /multipart\/form-data/,
-        'ZIP must be uploaded as multipart form data',
-      )
+      const ct = request.headers()['content-type'] ?? ''
+      if (postCount === 1) {
+        assert.match(
+          ct,
+          /multipart\/form-data/,
+          'first ZIP must be uploaded as multipart form data',
+        )
+      } else {
+        assert.match(
+          ct,
+          /application\/json/,
+          'second import must submit JSON link payload',
+        )
+        assert.equal(request.postDataJSON().url, 'https://tmpfile.link/batch.zip')
+      }
       data = batch
     } else if (path === `/contests/${enabledId}/batches/${batchId}`) {
       detailReads++
@@ -166,20 +187,43 @@ try {
   await page.goto(`${base}/contests/${enabledId}?tab=batch`)
   await page.getByRole('tab', { name: 'Batch tests' }).waitFor()
   await page.getByText('No batch tests yet').waitFor()
-  await page.locator('input[type=file]').setInputFiles({
+  await page.getByRole('button', { name: /Upload test ZIP/ }).click()
+  const popover = page.locator('.problem-upload-popover')
+  await popover.waitFor()
+  await popover.getByRole('button', { name: /Upload files directly/ }).click()
+  await popover.locator('input[type=file]').setInputFiles({
     name: 'solutions.zip',
     mimeType: 'application/zip',
     buffer: Buffer.from('zip fixture'),
   })
-  await page.getByRole('button', { name: 'Start batch test' }).click()
+  await popover.getByRole('button', { name: 'Submit', exact: true }).click()
+  await page.locator('.upload-queue').waitFor()
   await page.getByText('Alice').waitFor({ timeout: 5000 })
   assert.equal(postCount, 1, 'one selected archive starts one batch request')
+
+  await page.getByRole('button', { name: /Upload test ZIP/ }).click()
+  await popover.waitFor()
+  await popover.getByRole('button', { name: /Upload from links/ }).click()
+  await popover.locator('textarea').fill('https://tmpfile.link/batch.zip')
+  await page.screenshot({
+    path: '/home/cyril/.gemini/antigravity/brain/ac459888-8542-4278-8e1e-e3eb771cb6f5/captures/unified-upload-batch-light.png',
+    fullPage: true,
+    animations: 'disabled',
+  })
+  await popover.getByRole('button', { name: 'Submit', exact: true }).click()
+  await page.waitForFunction(() => document.querySelectorAll('.upload-queue li').length >= 2)
+  assert.equal(postCount, 2, 'link import also creates a batch request')
   assert.match(
     await page.locator('.batch-counts').innerText(),
     /1[\s\S]*contestants remaining \/ 2[\s\S]*3[\s\S]*programs remaining \/ 4/,
   )
   assert.equal(await page.locator('.batch-log-row').count(), 1)
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({
+    path: '/home/cyril/.gemini/antigravity/brain/ac459888-8542-4278-8e1e-e3eb771cb6f5/captures/unified-upload-batch-mobile.png',
+    fullPage: true,
+    animations: 'disabled',
+  })
   const logWidth = await page
     .locator('.batch-log')
     .evaluate((element) => [element.clientWidth, element.scrollWidth])

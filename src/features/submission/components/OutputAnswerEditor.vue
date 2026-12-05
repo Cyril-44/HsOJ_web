@@ -2,6 +2,18 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { importAnswerFiles, type AnswerDraft } from '../answer-files'
+import { fileApi } from '../../file/api'
+import FileUploadField, {
+  type UnifiedUploadRequest,
+} from '../../file/FileUploadField.vue'
+import { uploadAccountKey, uploadQueue } from '../../file/upload-jobs'
+import {
+  createUploadId,
+  toUploadJobProgress,
+} from '../../file/upload-stream'
+import { useAuthStore } from '../../auth/stores/auth'
+import { getApiErrorMessage } from '../../../shared/api/http'
+import { notify } from '../../../shared/notifications/notifications'
 import CodeEditor from '../../../shared/components/CodeEditor.vue'
 
 const model = defineModel<AnswerDraft[]>({ required: true })
@@ -13,6 +25,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const { t } = useI18n()
+const auth = useAuthStore()
 let generation = 0
 onBeforeUnmount(() => {
   generation++
@@ -21,8 +34,6 @@ onBeforeUnmount(() => {
 const active = ref('')
 const uploading = ref(false)
 const error = ref('')
-const input = ref<HTMLInputElement>()
-const zipInput = ref<HTMLInputElement>()
 const selected = computed(() =>
   model.value.find((file) => file.name === active.value),
 )
@@ -39,29 +50,89 @@ watch(
   { immediate: true },
 )
 
-async function importFiles(event: Event) {
-  const target = event.target as HTMLInputElement
-  const files = Array.from(target.files ?? [])
-  target.value = ''
-  if (!files.length || uploading.value) return
-  uploading.value = true
-  emit('busy', true)
-  error.value = ''
-  const current = generation
+function fallbackNameFromUrl(url: string) {
   try {
-    const next = await importAnswerFiles(files, model.value)
-    if (current === generation) model.value = next
-  } catch (cause) {
-    if (current === generation)
-      error.value = t(
-        cause instanceof Error ? cause.message : 'outputAnswers.invalidZip',
-      )
-  } finally {
-    if (current === generation) {
-      uploading.value = false
-      emit('busy', false)
-    }
+    const base = new URL(url).pathname.split('/').filter(Boolean).pop()
+    if (base) return base
+  } catch {
+    /* ignore */
   }
+  return 'answers.zip'
+}
+
+function enqueueUpload(request: UnifiedUploadRequest): boolean {
+  if (props.disabled || uploading.value) return false
+  if (!uploadQueue.canEnqueue()) {
+    notify(t('uploadQueue.capacity'), 'error')
+    return false
+  }
+  const uploadId = createUploadId()
+  const current = generation
+  const label =
+    request.kind === 'link'
+      ? `${t('outputAnswers.title')} · ${request.urls[0]}`
+      : `${t('outputAnswers.title')} · ${request.files
+          .slice(0, 3)
+          .map((file) => file.name)
+          .join(', ')}${request.files.length > 3 ? ` +${request.files.length - 3}` : ''}`
+  return uploadQueue.enqueue({
+    id: uploadId,
+    label,
+    ...(request.kind === 'files'
+      ? { fileNames: request.files.map((file) => file.name) }
+      : {}),
+    account: uploadAccountKey(auth.user?.id),
+    run: async (progress, signal) => {
+      uploading.value = true
+      emit('busy', true)
+      error.value = ''
+      try {
+        let candidateFiles: File[]
+        if (request.kind === 'files') {
+          candidateFiles = request.files
+          progress({
+            phase: 'saving',
+            fileIndex: 1,
+            fileCount: candidateFiles.length,
+          })
+        } else {
+          candidateFiles = []
+          for (const url of request.urls) {
+            const stored = await fileApi.importUserFileQueued(
+              { url },
+              (event) => progress(toUploadJobProgress(event)),
+              signal,
+            )
+            const blob = await fileApi.blob(stored.id, 'userdata', { signal })
+            candidateFiles.push(
+              new File([blob], stored.name || fallbackNameFromUrl(url), {
+                type: stored.contentType || blob.type,
+              }),
+            )
+          }
+        }
+        const next = await importAnswerFiles(candidateFiles, model.value)
+        if (current === generation) model.value = next
+        progress({
+          phase: 'committing',
+          fileIndex: 1,
+          fileCount: candidateFiles.length,
+        })
+      } catch (cause) {
+        const message =
+          cause instanceof Error && cause.message.startsWith('outputAnswers.')
+            ? t(cause.message)
+            : getApiErrorMessage(cause)
+        if (current === generation) error.value = message
+        throw new Error(message)
+      } finally {
+        if (current === generation) {
+          uploading.value = false
+          emit('busy', false)
+        }
+      }
+    },
+  })
 }
 function replace() {
   if (!selected.value) return
@@ -81,14 +152,7 @@ function writeAnswer(value: string) {
   selected.value.text = value
   selected.value.present = true
 }
-defineExpose({
-  chooseFiles: () => {
-    if (!props.disabled && !uploading.value) input.value?.click()
-  },
-  chooseZip: () => {
-    if (!props.disabled && !uploading.value) zipInput.value?.click()
-  },
-})
+defineExpose({ enqueueUpload })
 </script>
 
 <template>
@@ -101,38 +165,14 @@ defineExpose({
       class="answer-toolbar"
     >
       <h2>{{ t('outputAnswers.title') }}</h2>
-      <button
-        type="button"
-        class="secondary"
-        :disabled="disabled || uploading"
-        @click="input?.click()"
-      >
-        {{ t('outputAnswers.importFiles') }}
-      </button>
-      <button
-        type="button"
-        class="secondary"
-        :disabled="disabled || uploading"
-        @click="zipInput?.click()"
-      >
-        {{ t('outputAnswers.importZip') }}
-      </button>
-      <input
-        ref="input"
-        type="file"
+      <FileUploadField
+        upload-menu
+        target="local"
         multiple
-        hidden
         :disabled="disabled || uploading"
-        @change="importFiles"
-      >
-      <input
-        ref="zipInput"
-        type="file"
-        accept=".zip"
-        hidden
-        :disabled="disabled || uploading"
-        @change="importFiles"
-      >
+        :button-label="t('outputAnswers.uploadFiles')"
+        :enqueue-upload="enqueueUpload"
+      />
     </div>
     <p class="muted">
       {{ t('outputAnswers.hint') }}

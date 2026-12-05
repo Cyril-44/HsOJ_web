@@ -10,6 +10,17 @@ import type { TeamProfile } from '../../team/types'
 import { contestApi } from '../../contest/api'
 import { teamApi } from '../../team/api'
 import { submissionApi } from '../api'
+import { fileApi } from '../../file/api'
+import FileUploadField, {
+  type UnifiedUploadRequest,
+} from '../../file/FileUploadField.vue'
+import { uploadAccountKey, uploadQueue } from '../../file/upload-jobs'
+import {
+  createUploadId,
+  toUploadJobProgress,
+  type UploadClientProgressEvent,
+  type UploadProgressEvent,
+} from '../../file/upload-stream'
 import { useAuthStore } from '../../auth/stores/auth'
 import {
   loadSubmissionDraft,
@@ -34,7 +45,10 @@ import {
   templateFor,
 } from '../../problem/problem-languages'
 import { useLanguageTemplate } from '../../problem/use-language-template'
-import { useNotificationMessage } from '../../../shared/notifications/notifications'
+import {
+  notify,
+  useNotificationMessage,
+} from '../../../shared/notifications/notifications'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { useDebouncedSearch } from '../../../shared/composables/useDebouncedSearch'
 import CodeEditor from '../../../shared/components/CodeEditor.vue'
@@ -81,8 +95,6 @@ const fileReads = ref(0)
 const advancedEditor = ref(
   localStorage.getItem('oj.submission.disableAdvancedEditor') !== 'true',
 )
-const sourceFileInput = ref<HTMLInputElement | null>(null)
-const partnerFileInput = ref<HTMLInputElement | null>(null)
 const answerEditor = ref<InstanceType<typeof OutputAnswerEditor> | null>(null)
 const pickerRef = ref<InstanceType<typeof LanguagePicker> | null>(null)
 const confirmDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
@@ -282,40 +294,106 @@ onBeforeUnmount(() => {
   teamGeneration++
   fileGeneration = fileGeneration.map((value) => value + 1)
 })
-async function uploadSourceFile(event: Event, partner = false) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
+function applySourceText(name: string, text: string, bytes: number, partner: boolean) {
+  const next = refForFileName(problem.value, name)
+  if (next) languageRef.value = next
+  if (partner) partnerSource.value = text
+  else source.value = text
+  persistDraftNow()
+  fileMessage.value = t('problemSubmit.sourceRead', {
+    name,
+    size: bytes,
+  })
+}
+function enqueueSourceUpload(
+  request: UnifiedUploadRequest,
+  partner = false,
+): boolean {
+  if (isSubmitting.value) return false
+  if (!uploadQueue.canEnqueue()) {
+    notify(t('uploadQueue.capacity'), 'error')
+    return false
+  }
   const index = partner ? 1 : 0
-  const run = ++fileGeneration[index]
+  const runId = ++fileGeneration[index]
+  const uploadId = createUploadId()
   errorMessage.value = ''
   fileMessage.value = ''
-  if (file.size > SOURCE_LIMIT) {
-    errorMessage.value = t('problemSubmit.sourceTooLarge', {
-      size: Math.ceil(file.size / 1024),
+  const targetLabel = dualSource.value
+    ? `${t('problemSubmit.uploadSource')} ${partner ? 'B' : 'A'}`
+    : t('problemSubmit.uploadSource')
+
+  if (request.kind === 'files') {
+    const file = request.files[0]
+    if (!file) return false
+    if (file.size > SOURCE_LIMIT) {
+      errorMessage.value = t('problemSubmit.sourceTooLarge', {
+        size: Math.ceil(file.size / 1024),
+      })
+      return false
+    }
+    return uploadQueue.enqueue({
+      id: uploadId,
+      label: `${targetLabel} · ${file.name}`,
+      fileNames: [file.name],
+      account: uploadAccountKey(auth.user?.id),
+      run: async (progress) => {
+        fileReads.value++
+        try {
+          progress({ phase: 'saving', fileIndex: 1, fileCount: 1 })
+          const text = await file.text()
+          if (!mounted || runId !== fileGeneration[index]) return
+          applySourceText(file.name, text, file.size, partner)
+          progress({ phase: 'committing', fileIndex: 1, fileCount: 1 })
+        } catch (cause) {
+          if (mounted && runId === fileGeneration[index])
+            errorMessage.value = t('problemSubmit.sourceReadFailed')
+          throw cause
+        } finally {
+          if (mounted) fileReads.value--
+        }
+      },
     })
-    return
   }
-  fileReads.value++
-  try {
-    const text = await file.text()
-    if (!mounted || run !== fileGeneration[index]) return
-    const next = refForFileName(problem.value, file.name)
-    if (next) languageRef.value = next
-    if (partner) partnerSource.value = text
-    else source.value = text
-    persistDraftNow()
-    fileMessage.value = t('problemSubmit.sourceRead', {
-      name: file.name,
-      size: file.size,
-    })
-  } catch {
-    if (mounted && run === fileGeneration[index])
-      errorMessage.value = t('problemSubmit.sourceReadFailed')
-  } finally {
-    if (mounted) fileReads.value--
-  }
+
+  const url = request.urls[0]
+  if (!url) return false
+  return uploadQueue.enqueue({
+    id: uploadId,
+    label: `${targetLabel} · ${url}`,
+    account: uploadAccountKey(auth.user?.id),
+    run: async (progress, signal) => {
+      fileReads.value++
+      try {
+        const stored = await fileApi.importUserFileQueued(
+          { url },
+          (event) => progress(toUploadJobProgress(event)),
+          signal,
+        )
+        if (stored.size > SOURCE_LIMIT) {
+          const message = t('problemSubmit.sourceTooLarge', {
+            size: Math.ceil(stored.size / 1024),
+          })
+          if (mounted && runId === fileGeneration[index])
+            errorMessage.value = message
+          throw new Error(message)
+        }
+        const text = await fileApi.readUserFileText(stored.id, signal)
+        if (!mounted || runId !== fileGeneration[index]) return
+        const name = stored.name || url.split('/').pop() || 'source.txt'
+        applySourceText(name, text, stored.size, partner)
+      } catch (cause) {
+        if (mounted && runId === fileGeneration[index] && !errorMessage.value)
+          errorMessage.value =
+            cause instanceof TypeError
+              ? t('problemSubmit.sourceReadFailed')
+              : getApiErrorMessage(cause)
+        throw cause
+      } finally {
+        if (mounted) fileReads.value--
+      }
+    },
+  })
 }
 async function submit() {
   if (!canSubmit.value) return
@@ -323,30 +401,76 @@ async function submit() {
   if (outputOnly.value) {
     isSubmitting.value = true
     try {
-      const result = inContest.value
-        ? props.virtualId
-          ? await contestApi.submitVirtualAnswers(
-              props.contestId!,
-              props.virtualId,
-              { problemLabel: props.contestLabel! },
-              answerFiles(answers.value),
+      const files = answerFiles(answers.value)
+      const uploadId = createUploadId()
+      const submitTask = (
+        onProgress: (
+          event: UploadProgressEvent | UploadClientProgressEvent,
+        ) => void,
+        signal: AbortSignal,
+      ) =>
+        inContest.value
+          ? props.virtualId
+            ? contestApi.submitVirtualAnswers(
+                props.contestId!,
+                props.virtualId,
+                { problemLabel: props.contestLabel! },
+                files,
+                { uploadId, signal, onProgress },
+              )
+            : contestApi.submitAnswers(
+                props.contestId!,
+                { problemLabel: props.contestLabel! },
+                files,
+                { uploadId, signal, onProgress },
+              )
+          : submissionApi.createAnswers(
+              {
+                problemSlug: problem.value.slug,
+                ...(teamId.value ? { teamId: teamId.value } : {}),
+                openSource: isPublic.value && openSource.value,
+                isPublic: isPublic.value,
+                reason: t('submission.reasons.submit'),
+              },
+              files,
+              { uploadId, signal, onProgress },
             )
-          : await contestApi.submitAnswers(
-              props.contestId!,
-              { problemLabel: props.contestLabel! },
-              answerFiles(answers.value),
-            )
-        : await submissionApi.createAnswers(
-            {
-              problemSlug: problem.value.slug,
-              ...(teamId.value ? { teamId: teamId.value } : {}),
-              openSource: isPublic.value && openSource.value,
-              isPublic: isPublic.value,
-              reason: t('submission.reasons.submit'),
+      let submittedId = ''
+      if (uploadQueue.canEnqueue()) {
+        await new Promise<void>((resolve, reject) => {
+          const queued = uploadQueue.enqueue({
+            id: uploadId,
+            label: `${t('outputAnswers.title')} · ${problem.value.slug}`,
+            fileNames: files.map((file) => file.name),
+            account: uploadAccountKey(auth.user?.id),
+            run: async (progress, signal) => {
+              try {
+                const res = await submitTask(
+                  (event) => progress(toUploadJobProgress(event)),
+                  signal,
+                )
+                submittedId = res.id
+                resolve()
+              } catch (err) {
+                reject(err)
+                throw err
+              }
             },
-            answerFiles(answers.value),
-          )
-      if (mounted) await router.push(`/submissions/${result.id}`)
+          })
+          if (!queued) {
+            void submitTask(() => undefined, new AbortController().signal)
+              .then((res) => {
+                submittedId = res.id
+                resolve()
+              })
+              .catch(reject)
+          }
+        })
+      } else {
+        const res = await submitTask(() => undefined, new AbortController().signal)
+        submittedId = res.id
+      }
+      if (mounted && submittedId) await router.push(`/submissions/${submittedId}`)
     } catch (error) {
       if (mounted)
         errorMessage.value =
@@ -479,57 +603,37 @@ defineExpose({ submit, canSubmit, isSubmitting, canRun, sampleSource })
           /></label>
           <div class="submit-upload-actions">
             <template v-if="outputOnly">
-              <button
-                type="button"
-                class="toolbar-upload"
+              <FileUploadField
+                upload-menu
+                target="local"
+                multiple
                 :disabled="isSubmitting || answersBusy"
-                @click="answerEditor?.chooseFiles()"
-              >
-                {{ $t('outputAnswers.importFiles') }}
-              </button><button
-                type="button"
-                class="toolbar-upload"
-                :disabled="isSubmitting || answersBusy"
-                @click="answerEditor?.chooseZip()"
-              >
-                {{ $t('outputAnswers.importZip') }}
-              </button>
+                :button-label="$t('outputAnswers.uploadFiles')"
+                :enqueue-upload="(req) => answerEditor?.enqueueUpload(req) ?? false"
+              />
             </template>
             <template v-else>
-              <button
-                type="button"
-                class="toolbar-upload"
-                :disabled="isSubmitting"
-                :title="$t('problemSubmit.uploadSourceHint')"
-                @click="sourceFileInput?.click()"
-              >
-                {{ $t('problemSubmit.uploadSource')
-                }}<template v-if="dualSource">
-                  A
-                </template>
-              </button><button
+              <FileUploadField
+                upload-menu
+                target="local"
+                :multiple="false"
+                :max-bytes="SOURCE_LIMIT"
+                :disabled="isSubmitting || Boolean(fileReads)"
+                :button-label="
+                  $t('problemSubmit.uploadSource') + (dualSource ? ' A' : '')
+                "
+                :enqueue-upload="(req) => enqueueSourceUpload(req, false)"
+              />
+              <FileUploadField
                 v-if="dualSource"
-                type="button"
-                class="toolbar-upload"
-                :disabled="isSubmitting"
-                :title="$t('judgeConfig.partnerProgram')"
-                @click="partnerFileInput?.click()"
-              >
-                {{ $t('problemSubmit.uploadSource') }} B
-              </button><input
-                ref="sourceFileInput"
-                type="file"
-                hidden
-                :aria-label="$t('judgeConfig.mainProgram')"
-                @change="uploadSourceFile($event)"
-              ><input
-                v-if="dualSource"
-                ref="partnerFileInput"
-                type="file"
-                hidden
-                :aria-label="$t('judgeConfig.partnerProgram')"
-                @change="uploadSourceFile($event, true)"
-              >
+                upload-menu
+                target="local"
+                :multiple="false"
+                :max-bytes="SOURCE_LIMIT"
+                :disabled="isSubmitting || Boolean(fileReads)"
+                :button-label="$t('problemSubmit.uploadSource') + ' B'"
+                :enqueue-upload="(req) => enqueueSourceUpload(req, true)"
+              />
             </template>
           </div>
         </div>
@@ -728,26 +832,14 @@ defineExpose({ submit, canSubmit, isSubmitting, canRun, sampleSource })
 .submit-upload-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   margin-left: auto;
 }
-.toolbar-upload {
+.submit-upload-actions :deep(.problem-upload-button) {
   height: 30px;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--primary);
+  padding: 4px 10px;
   font-size: 12px;
   white-space: nowrap;
-  cursor: pointer;
-}
-.toolbar-upload:hover {
-  background: var(--primary-soft);
-}
-.toolbar-upload:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .answer-kind {
   font-size: 13px;

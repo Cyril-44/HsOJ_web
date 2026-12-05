@@ -2,6 +2,18 @@ import type { SubmissionListQuery, SubmissionPage } from '../submission/api'
 import type { ProblemDetail } from '../problem/types'
 import { answerForm } from '../submission/answer-files'
 import { http, unwrapResponse } from '../../shared/api/http'
+import {
+  createUploadId,
+  withUploadProgressStream,
+  type UploadClientProgressEvent,
+  type UploadProgressEvent,
+} from '../file/upload-stream'
+
+export type UploadTrackingOptions = {
+  uploadId?: string
+  signal?: AbortSignal
+  onProgress?: (event: UploadProgressEvent | UploadClientProgressEvent) => void
+}
 import type {
   ContestACLChange,
   ContestACLRevision,
@@ -41,13 +53,37 @@ export const contestApi = {
     contestId: string,
     metadata: { problemLabel: string },
     files: File[],
-  ) =>
-    unwrapResponse<{ id: string }>(
-      http.post(`/contests/${contestId}/submit`, answerForm(metadata, files), {
-        headers: { 'Content-Type': undefined },
-        timeout: 0,
-      }),
-    ),
+    options?: UploadTrackingOptions,
+  ) => {
+    const uploadId =
+      options?.uploadId ?? (options?.onProgress ? createUploadId() : undefined)
+    return withUploadProgressStream(
+      uploadId,
+      options?.onProgress,
+      options?.signal,
+      () =>
+        unwrapResponse<{ id: string }>(
+          http.post(
+            `/contests/${contestId}/submit`,
+            answerForm(metadata, files),
+            {
+              headers: { 'Content-Type': undefined },
+              params: uploadId ? { uploadId } : undefined,
+              signal: options?.signal,
+              timeout: 0,
+              onUploadProgress: (event) =>
+                options?.onProgress?.({
+                  phase: 'uploading',
+                  bytes: event.loaded,
+                  totalBytes: event.total,
+                  fileIndex: 1,
+                  fileCount: 1,
+                }),
+            },
+          ),
+        ),
+    )
+  },
   problem: (contestId: string, label: string) =>
     unwrapResponse<{ problem: ProblemDetail }>(
       http.get(`/contests/${contestId}/problems/${encodeURIComponent(label)}`),
@@ -94,6 +130,57 @@ export const contestApi = {
         onUploadProgress: (event) =>
           onUploadProgress?.(event.loaded, event.total),
       }),
+    )
+  },
+
+  createBatchTestQueued: (
+    contestId: string,
+    input:
+      | { kind: 'file'; file: File }
+      | { kind: 'link'; url: string; name?: string }
+      | { kind: 'fileId'; fileId: string },
+    options?: UploadTrackingOptions,
+  ) => {
+    const uploadId = options?.uploadId ?? createUploadId()
+    return withUploadProgressStream(
+      uploadId,
+      options?.onProgress,
+      options?.signal,
+      () => {
+        if (input.kind === 'file') {
+          const form = new FormData()
+          form.append('file', input.file)
+          return unwrapResponse<ContestBatch>(
+            http.post(`/contests/${contestId}/batches`, form, {
+              headers: { 'Content-Type': undefined },
+              params: { uploadId },
+              signal: options?.signal,
+              timeout: 0,
+              onUploadProgress: (event) =>
+                options?.onProgress?.({
+                  phase: 'uploading',
+                  bytes: event.loaded,
+                  totalBytes: event.total,
+                  fileIndex: 1,
+                  fileCount: 1,
+                }),
+            }),
+          )
+        }
+        return unwrapResponse<ContestBatch>(
+          http.post(
+            `/contests/${contestId}/batches`,
+            input.kind === 'fileId'
+              ? { fileId: input.fileId }
+              : { url: input.url, ...(input.name ? { name: input.name } : {}) },
+            {
+              params: { uploadId },
+              signal: options?.signal,
+              timeout: 0,
+            },
+          ),
+        )
+      },
     )
   },
 
@@ -267,17 +354,37 @@ export const contestApi = {
     virtualId: string,
     metadata: { problemLabel: string },
     files: File[],
-  ) =>
-    unwrapResponse<{ id: string }>(
-      http.post(
-        `/contests/${encodeURIComponent(contestId)}/virtual/${encodeURIComponent(virtualId)}/submit`,
-        answerForm(metadata, files),
-        {
-          headers: { 'Content-Type': undefined },
-          timeout: 0,
-        },
-      ),
-    ),
+    options?: UploadTrackingOptions,
+  ) => {
+    const uploadId =
+      options?.uploadId ?? (options?.onProgress ? createUploadId() : undefined)
+    return withUploadProgressStream(
+      uploadId,
+      options?.onProgress,
+      options?.signal,
+      () =>
+        unwrapResponse<{ id: string }>(
+          http.post(
+            `/contests/${encodeURIComponent(contestId)}/virtual/${encodeURIComponent(virtualId)}/submit`,
+            answerForm(metadata, files),
+            {
+              headers: { 'Content-Type': undefined },
+              params: uploadId ? { uploadId } : undefined,
+              signal: options?.signal,
+              timeout: 0,
+              onUploadProgress: (event) =>
+                options?.onProgress?.({
+                  phase: 'uploading',
+                  bytes: event.loaded,
+                  totalBytes: event.total,
+                  fileIndex: 1,
+                  fileCount: 1,
+                }),
+            },
+          ),
+        ),
+    )
+  },
 
   virtualSubmissions: (
     contestId: string,

@@ -3,6 +3,12 @@ import { answerForm } from './answer-files'
 import type { TemporaryUploadedFile } from './temporary-files'
 import { fileRequest, UPLOAD_TIMEOUT_MS } from '../file/api'
 import type { DownloadProgressCallback } from '../file/download-stream'
+import {
+  createUploadId,
+  withUploadProgressStream,
+  type UploadClientProgressEvent,
+  type UploadProgressEvent,
+} from '../file/upload-stream'
 import { resolveRecaptchaHeaders } from '../../shared/api/recaptcha'
 import {
   apiBaseUrl,
@@ -126,13 +132,39 @@ export const submissionApi = {
       reason?: string
     },
     files: File[],
-  ) =>
-    unwrapResponse<SubmissionView>(
-      http.post('/submissions', answerForm(metadata, files), {
-        headers: { 'Content-Type': undefined },
-        timeout: UPLOAD_TIMEOUT_MS,
-      }),
-    ),
+    options?: {
+      uploadId?: string
+      signal?: AbortSignal
+      onProgress?: (
+        event: UploadProgressEvent | UploadClientProgressEvent,
+      ) => void
+    },
+  ) => {
+    const uploadId =
+      options?.uploadId ?? (options?.onProgress ? createUploadId() : undefined)
+    return withUploadProgressStream(
+      uploadId,
+      options?.onProgress,
+      options?.signal,
+      () =>
+        unwrapResponse<SubmissionView>(
+          http.post('/submissions', answerForm(metadata, files), {
+            headers: { 'Content-Type': undefined },
+            params: uploadId ? { uploadId } : undefined,
+            signal: options?.signal,
+            timeout: UPLOAD_TIMEOUT_MS,
+            onUploadProgress: (event) =>
+              options?.onProgress?.({
+                phase: 'uploading',
+                bytes: event.loaded,
+                totalBytes: event.total,
+                fileIndex: 1,
+                fileCount: 1,
+              }),
+          }),
+        ),
+    )
+  },
   list: (query: SubmissionListQuery = {}) =>
     unwrapResponse<{ items: SubmissionView[]; nextCursor?: string | null }>(
       http.get('/submissions', { params: query }),
@@ -148,20 +180,64 @@ export const submissionApi = {
   uploadTemporaryFiles: (
     files: File[],
     urls: { url: string; name?: string }[] = [],
-    onProgress?: (percent: number | null) => void,
+    progressOrOptions?:
+      | ((percent: number | null) => void)
+      | {
+          uploadId?: string
+          signal?: AbortSignal
+          onProgress?: (
+            event: UploadProgressEvent | UploadClientProgressEvent,
+          ) => void
+        },
   ) => {
-    const form = new FormData()
-    for (const file of files) form.append('files', file, file.name)
-    if (urls.length) form.append('urls', JSON.stringify(urls))
-    return unwrapResponse<{ items: TemporaryUploadedFile[] }>(
-      http.post('/submissions/temporary/files', form, {
-        headers: { 'Content-Type': undefined },
-        timeout: UPLOAD_TIMEOUT_MS,
-        onUploadProgress: ({ loaded, total }) =>
-          onProgress?.(
-            total ? Math.min(100, Math.round((loaded * 100) / total)) : null,
-          ),
-      }),
+    const options =
+      typeof progressOrOptions === 'function' ? undefined : progressOrOptions
+    const percentCallback =
+      typeof progressOrOptions === 'function' ? progressOrOptions : undefined
+    const uploadId =
+      options?.uploadId ?? (options?.onProgress ? createUploadId() : undefined)
+    return withUploadProgressStream(
+      uploadId,
+      options?.onProgress,
+      options?.signal,
+      () => {
+        if (files.length === 0 && urls.length > 0) {
+          return unwrapResponse<{ items: TemporaryUploadedFile[] }>(
+            http.post(
+              '/submissions/temporary/files',
+              { urls },
+              {
+                params: uploadId ? { uploadId } : undefined,
+                signal: options?.signal,
+                timeout: UPLOAD_TIMEOUT_MS,
+              },
+            ),
+          )
+        }
+        const form = new FormData()
+        for (const file of files) form.append('files', file, file.name)
+        if (urls.length) form.append('urls', JSON.stringify(urls))
+        return unwrapResponse<{ items: TemporaryUploadedFile[] }>(
+          http.post('/submissions/temporary/files', form, {
+            headers: { 'Content-Type': undefined },
+            params: uploadId ? { uploadId } : undefined,
+            signal: options?.signal,
+            timeout: UPLOAD_TIMEOUT_MS,
+            onUploadProgress: ({ loaded, total }) => {
+              percentCallback?.(
+                total ? Math.min(100, Math.round((loaded * 100) / total)) : null,
+              )
+              options?.onProgress?.({
+                phase: 'uploading',
+                bytes: loaded,
+                totalBytes: total,
+                fileIndex: 1,
+                fileCount: Math.max(1, files.length),
+              })
+            },
+          }),
+        )
+      },
     )
   },
   createTemporary: (

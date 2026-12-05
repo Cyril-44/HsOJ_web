@@ -48,6 +48,12 @@ import {
   type DownloadProgressCallback,
 } from './download-stream'
 import { downloadQueue, isDownloadCancelled } from './download-jobs'
+import {
+  createUploadId,
+  withUploadProgressStream,
+  type UploadClientProgressEvent,
+  type UploadProgressEvent,
+} from './upload-stream'
 
 function sessionToken() {
   const token = localStorage.getItem('oj.accessToken')
@@ -419,7 +425,7 @@ export const fileApi = {
       contentType?: string
     } & (
       | { category: 'testdata'; problemSlug: string }
-      | { category: 'assets'; problemSlug?: never }
+      | { category: 'assets' | 'userdata'; problemSlug?: never }
     ),
     onProgress: (percent: number) => void = () => undefined,
   ): Promise<StoredFile> {
@@ -461,6 +467,39 @@ export const fileApi = {
       timeoutMs: UPLOAD_TIMEOUT_MS,
       signal,
     })
+  },
+  /** Import one external URL into private userdata with live SSE progress tracking. */
+  async importUserFileQueued(
+    payload: { url: string; name?: string; contentType?: string },
+    onProgress: (
+      event: UploadProgressEvent | UploadClientProgressEvent,
+    ) => void = () => undefined,
+    signal?: AbortSignal,
+  ): Promise<StoredFile> {
+    if (!isValidImportUrl(payload.url))
+      throw new FileRequestError(
+        400,
+        'import_invalid_url',
+        i18n.global.t('fileImport.invalidUrl'),
+      )
+    const uploadId = createUploadId()
+    return withUploadProgressStream(uploadId, onProgress, signal, () =>
+      fileJson<StoredFile>(
+        `/personal/files/import?uploadId=${encodeURIComponent(uploadId)}`,
+        {
+          method: 'POST',
+          payload: { category: 'userdata', ...payload },
+          timeoutMs: UPLOAD_TIMEOUT_MS,
+          signal,
+        },
+      ),
+    )
+  },
+  async readUserFileText(id: string, signal?: AbortSignal): Promise<string> {
+    const blob = await fileApi.blob(id, 'userdata', { signal })
+    return new TextDecoder('utf-8', { fatal: true }).decode(
+      await blob.arrayBuffer(),
+    )
   },
   pointer: (id: string) =>
     fileJson<FileDownload>(`${idPath(id)}/download-url`),

@@ -4,7 +4,16 @@ import { NModal, NSpin } from 'naive-ui'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { fileApi } from '../features/file/api'
-import FileImportDomainLinks from '../features/file/FileImportDomainLinks.vue'
+import FileUploadField, {
+  type UnifiedUploadRequest,
+} from '../features/file/FileUploadField.vue'
+import { uploadAccountKey, uploadQueue } from '../features/file/upload-jobs'
+import {
+  createUploadId,
+  toUploadJobProgress,
+  type UploadClientProgressEvent,
+  type UploadProgressEvent,
+} from '../features/file/upload-stream'
 import { useAuthStore } from '../features/auth/stores/auth'
 import { problemApi } from '../features/problem/api'
 import { resolvePreferredLanguageRef } from '../features/problem/problem-languages'
@@ -26,7 +35,10 @@ import type { LanguageCatalogEntry } from '../features/problem/types'
 import LanguagePicker from '../features/problem/components/LanguagePicker.vue'
 import CodeEditor from '../shared/components/CodeEditor.vue'
 import { createIdempotencyKey, getApiErrorMessage } from '../shared/api/http'
-import { useNotificationMessage } from '../shared/notifications/notifications'
+import {
+  notify,
+  useNotificationMessage,
+} from '../shared/notifications/notifications'
 const route = useRoute()
 const router = useRouter(),
   { t } = useI18n()
@@ -59,9 +71,6 @@ const busy = ref(false),
   loading = ref(true)
 const timeLimitMs = ref(1000),
   memoryMiB = ref(256)
-const linkOpen = ref(false),
-  links = ref(''),
-  fileInput = ref<HTMLInputElement | null>(null)
 const uploadPercent = ref<number | null>(null)
 const importingLinks = ref(false)
 const uploadStatus = computed(() =>
@@ -152,7 +161,13 @@ async function loadLanguages() {
     loading.value = false
   }
 }
-async function upload(localFiles: File[] = [], urls: { url: string }[] = []) {
+async function upload(
+  localFiles: File[] = [],
+  urls: { url: string }[] = [],
+  onProgress?: (event: UploadProgressEvent | UploadClientProgressEvent) => void,
+  signal?: AbortSignal,
+  uploadId?: string,
+) {
   if (uploading.value || busy.value || initializing.value) return false
   const generation = forkGeneration,
     version = sourceVersion
@@ -177,8 +192,22 @@ async function upload(localFiles: File[] = [], urls: { url: string }[] = []) {
     const staged = localFiles.filter((item) => !codeFiles.includes(item))
     const result =
       staged.length || urls.length
-        ? await submissionApi.uploadTemporaryFiles(staged, urls, (percent) => {
-            if (generation === forkGeneration) uploadPercent.value = percent
+        ? await submissionApi.uploadTemporaryFiles(staged, urls, {
+            uploadId,
+            signal,
+            onProgress: (event) => {
+              if (
+                generation === forkGeneration &&
+                event.bytes !== undefined &&
+                event.totalBytes
+              ) {
+                uploadPercent.value = Math.min(
+                  100,
+                  Math.round((event.bytes * 100) / event.totalBytes),
+                )
+              }
+              onProgress?.(event)
+            },
           })
         : { items: [] as TemporaryUploadedFile[] }
     if (generation !== forkGeneration) return false
@@ -211,8 +240,9 @@ async function upload(localFiles: File[] = [], urls: { url: string }[] = []) {
       selectedId.value = ''
     } else if (dataFiles.length) selectedId.value = dataFiles[0]!.fileId
     if (localFiles.length) pendingFiles.value = []
-    linkOpen.value = false
-    links.value = ''
+    if (!staged.length && !urls.length && imported) {
+      onProgress?.({ phase: 'saving', fileIndex: 1, fileCount: 1 })
+    }
     return true
   } catch (cause) {
     if (generation !== forkGeneration) return false
@@ -228,14 +258,44 @@ async function upload(localFiles: File[] = [], urls: { url: string }[] = []) {
     if (generation === forkGeneration) uploading.value = false
   }
 }
-async function chooseFiles(event: Event) {
-  const input = event.target as HTMLInputElement
-  const pending = Array.from(input.files ?? [])
-  input.value = ''
-  if (pending.length) {
-    pendingFiles.value = pending
-    await upload(pending)
+function enqueueTemporaryUpload(request: UnifiedUploadRequest): boolean {
+  if (uploading.value || busy.value || initializing.value) return false
+  if (!uploadQueue.canEnqueue()) {
+    notify(t('uploadQueue.capacity'), 'error')
+    return false
   }
+  const uploadId = createUploadId()
+  const localFiles = request.kind === 'files' ? request.files : []
+  const urls =
+    request.kind === 'link' ? request.urls.map((url) => ({ url })) : []
+  const label =
+    request.kind === 'link'
+      ? `${t('temporarySubmission.title')} · ${request.urls[0]}${request.urls.length > 1 ? ` (+${request.urls.length - 1})` : ''}`
+      : `${t('temporarySubmission.title')} · ${localFiles
+          .slice(0, 3)
+          .map((f) => f.name)
+          .join(
+            ', ',
+          )}${localFiles.length > 3 ? ` +${localFiles.length - 3}` : ''}`
+  if (localFiles.length) pendingFiles.value = localFiles
+  return uploadQueue.enqueue({
+    id: uploadId,
+    label,
+    ...(localFiles.length
+      ? { fileNames: localFiles.map((file) => file.name) }
+      : {}),
+    account: uploadAccountKey(auth.user?.id),
+    run: async (progress, signal) => {
+      const ok = await upload(
+        localFiles,
+        urls,
+        (event) => progress(toUploadJobProgress(event)),
+        signal,
+        uploadId,
+      )
+      if (!ok) throw new Error(error.value || t('temporarySubmission.uploadFiles'))
+    },
+  })
 }
 function removeFile(id: string) {
   files.value = files.value.filter((item) => item.fileId !== id)
@@ -450,31 +510,15 @@ onMounted(() => {
             <span class="submission-domain">{{ $t('problemSubmit.submissionDomain') }}：{{
               $t('temporarySubmission.personal')
             }}</span>
-            <button
-              type="button"
-              class="secondary"
-              :disabled="busy || uploading || initializing"
-              :aria-busy="uploading || undefined"
-              @click="fileInput?.click()"
-            >
-              {{ $t('temporarySubmission.chooseFiles') }}
-            </button>
-            <button
-              type="button"
-              class="secondary"
-              :disabled="busy || uploading || initializing"
-              @click="linkOpen = true"
-            >
-              {{ $t('temporarySubmission.fromLink') }}
-            </button>
-            <input
-              ref="fileInput"
-              type="file"
+            <FileUploadField
+              upload-menu
+              target="local"
               multiple
-              hidden
+              allow-multiple-links
               :disabled="busy || uploading || initializing"
-              @change="chooseFiles"
-            >
+              :button-label="$t('temporarySubmission.uploadFiles')"
+              :enqueue-upload="enqueueTemporaryUpload"
+            />
           </div>
           <div class="toolbar-row">
             <span class="private-label">{{
@@ -498,19 +542,6 @@ onMounted(() => {
         </div>
         <div class="file-workspace">
           <aside class="uploaded-files">
-            <div
-              v-if="uploading && !linkOpen && !editOpen"
-              class="import-progress"
-              role="status"
-              aria-live="polite"
-            >
-              <span>{{ uploadStatus }}</span>
-              <progress
-                :aria-label="$t('temporarySubmission.uploadProgress')"
-                max="100"
-                :value="uploadPercent !== null && uploadPercent < 100 ? uploadPercent : undefined"
-              />
-            </div>
             <h2>
               {{ $t('temporarySubmission.testFiles') }}
               <span>{{ cases.length }}</span>
@@ -750,62 +781,6 @@ onMounted(() => {
             {{ $t('fork.saveFile') }}
           </button>
         </div>
-      </NModal>
-      <NModal
-        v-model:show="linkOpen"
-        preset="card"
-        :title="$t('temporarySubmission.fromLink')"
-        class="temporary-link-dialog"
-        :style="{ width: 'min(560px, calc(100vw - 32px))' }"
-        :mask-closable="!uploading"
-        :close-on-esc="!uploading"
-        :closable="!uploading"
-      >
-        <form
-          @submit.prevent="
-            upload(
-              [],
-              links
-                .split(/\r?\n/)
-                .map((url) => url.trim())
-                .filter(Boolean)
-                .map((url) => ({ url })),
-            )
-          "
-        >
-          <p class="link-guide">
-            {{ $t('temporarySubmission.linkGuide') }}
-          </p>
-          <FileImportDomainLinks class="file-host-links" />
-          <label>{{ $t('temporarySubmission.linkHint')
-          }}<textarea
-            v-model="links"
-            rows="5"
-            required
-            :disabled="uploading"
-          />
-          </label>
-          <div
-            v-if="uploading"
-            class="import-progress"
-            role="status"
-            aria-live="polite"
-          >
-            <span>{{ uploadStatus }}</span>
-            <progress
-              :aria-label="$t('temporarySubmission.uploadProgress')"
-              max="100"
-            />
-          </div>
-          <button
-            type="submit"
-            class="primary"
-            :disabled="uploading || !links.trim()"
-            :aria-busy="uploading || undefined"
-          >
-            {{ $t('temporarySubmission.importFiles') }}
-          </button>
-        </form>
       </NModal>
     </div>
   </section>

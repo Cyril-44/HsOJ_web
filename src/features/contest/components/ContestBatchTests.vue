@@ -1,24 +1,34 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { contestApi } from '../api'
 import type { ContestBatch, ContestBatchLog } from '../types'
+import { useAuthStore } from '../../auth/stores/auth'
+import FileUploadField, {
+  type UnifiedUploadRequest,
+} from '../../file/FileUploadField.vue'
+import { uploadAccountKey, uploadQueue } from '../../file/upload-jobs'
+import {
+  createUploadId,
+  toUploadJobProgress,
+} from '../../file/upload-stream'
 import { getApiErrorMessage } from '../../../shared/api/http'
+import { notify } from '../../../shared/notifications/notifications'
 
 const props = defineProps<{ contestId: string; active: boolean }>()
 const emit = defineEmits<{ viewStatistics: [batchId: string] }>()
+const { t } = useI18n()
+const auth = useAuthStore()
 const maxArchiveBytes = 32 * 1024 * 1024
 const logLimit = 500
 const batches = ref<ContestBatch[]>([])
 const selectedId = ref('')
 const batch = ref<ContestBatch | null>(null)
-const fileInput = ref<HTMLInputElement | null>(null)
 const logPanel = ref<HTMLElement | null>(null)
-const selectedFile = ref<File | null>(null)
 const loadingList = ref(true)
 const hasLoadedList = ref(false)
 const loadingBatch = ref(false)
 const uploading = ref(false)
-const uploadProgress = ref(0)
 const error = ref('')
 let listEpoch = 0
 let selectionEpoch = 0
@@ -164,57 +174,91 @@ function onVisibilityChange() {
   if (!document.hidden) void poll()
 }
 
-function pickFile(event: Event) {
+function enqueueBatchUpload(request: UnifiedUploadRequest): boolean {
+  if (uploading.value) return false
+  if (!uploadQueue.canEnqueue()) {
+    notify(t('uploadQueue.capacity'), 'error')
+    return false
+  }
   error.value = ''
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0] ?? null
-  selectedFile.value = null
-  if (!file) return
-  if (!file.name.toLowerCase().endsWith('.zip')) {
-    error.value = 'contest.batch.zipOnly'
-    input.value = ''
-    return
-  }
-  if (file.size <= 0 || file.size > maxArchiveBytes) {
-    error.value =
-      file.size > maxArchiveBytes
-        ? 'contest.batch.tooLarge'
-        : 'contest.batch.emptyFile'
-    input.value = ''
-    return
-  }
-  selectedFile.value = file
-}
-
-async function upload() {
-  const file = selectedFile.value
-  if (!file || uploading.value) return
   const contestId = props.contestId
-  uploading.value = true
-  uploadProgress.value = 0
-  error.value = ''
-  try {
-    const created = await contestApi.createBatchTest(
-      contestId,
-      file,
-      (loaded, total) => {
-        if (total)
-          uploadProgress.value = Math.min(
-            100,
-            Math.round((loaded / total) * 100),
+  const uploadId = createUploadId()
+  if (request.kind === 'files') {
+    const file = request.files[0]
+    if (!file) return false
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      error.value = 'contest.batch.zipOnly'
+      notify(t('contest.batch.zipOnly'), 'error')
+      return false
+    }
+    if (file.size <= 0 || file.size > maxArchiveBytes) {
+      error.value =
+        file.size > maxArchiveBytes
+          ? 'contest.batch.tooLarge'
+          : 'contest.batch.emptyFile'
+      notify(t(error.value), 'error')
+      return false
+    }
+    return uploadQueue.enqueue({
+      id: uploadId,
+      label: `${t('contest.batch.title')} · ${file.name}`,
+      fileNames: [file.name],
+      account: uploadAccountKey(auth.user?.id),
+      run: async (progress, signal) => {
+        uploading.value = true
+        try {
+          const created = await contestApi.createBatchTestQueued(
+            contestId,
+            { kind: 'file', file },
+            {
+              uploadId,
+              signal,
+              onProgress: (event) => progress(toUploadJobProgress(event)),
+            },
           )
+          if (disposed || contestId !== props.contestId) return
+          await loadList(created.id)
+          notify(t('contest.batch.queued'), 'success')
+        } catch (cause) {
+          if (!disposed && contestId === props.contestId)
+            error.value = getApiErrorMessage(cause)
+          throw cause
+        } finally {
+          if (!disposed && contestId === props.contestId) uploading.value = false
+        }
       },
-    )
-    if (disposed || contestId !== props.contestId) return
-    selectedFile.value = null
-    if (fileInput.value) fileInput.value.value = ''
-    await loadList(created.id)
-  } catch (cause) {
-    if (!disposed && contestId === props.contestId)
-      error.value = getApiErrorMessage(cause)
-  } finally {
-    if (!disposed && contestId === props.contestId) uploading.value = false
+    })
   }
+  const url = request.urls[0]
+  if (!url) return false
+  return uploadQueue.enqueue({
+    id: uploadId,
+    label: `${t('contest.batch.title')} · ${url}`,
+    account: uploadAccountKey(auth.user?.id),
+    run: async (progress, signal) => {
+      uploading.value = true
+      try {
+        const created = await contestApi.createBatchTestQueued(
+          contestId,
+          { kind: 'link', url },
+          {
+            uploadId,
+            signal,
+            onProgress: (event) => progress(toUploadJobProgress(event)),
+          },
+        )
+        if (disposed || contestId !== props.contestId) return
+        await loadList(created.id)
+        notify(t('contest.batch.queued'), 'success')
+      } catch (cause) {
+        if (!disposed && contestId === props.contestId)
+          error.value = getApiErrorMessage(cause)
+        throw cause
+      } finally {
+        if (!disposed && contestId === props.contestId) uploading.value = false
+      }
+    },
+  })
 }
 
 watch(selectedId, (value, previous) => {
@@ -268,45 +312,16 @@ onUnmounted(() => {
   <section class="batch-tests" :aria-label="$t('contest.batch.title')">
     <header class="batch-toolbar">
       <div class="batch-upload">
-        <input
-          ref="fileInput"
-          class="visually-hidden"
-          type="file"
+        <FileUploadField
+          upload-menu
+          target="local"
           accept=".zip,application/zip"
-          :aria-label="$t('contest.batch.chooseZip')"
-          @change="pickFile"
-        />
-        <button
-          class="secondary"
-          type="button"
+          :multiple="false"
+          :max-bytes="maxArchiveBytes"
           :disabled="uploading"
-          @click="fileInput?.click()"
-        >
-          {{ $t('contest.batch.chooseZip') }}
-        </button>
-        <span v-if="selectedFile" class="selected-file">{{
-          selectedFile.name
-        }}</span>
-        <button
-          class="primary"
-          type="button"
-          :disabled="!selectedFile || uploading"
-          @click="upload"
-        >
-          {{
-            uploading
-              ? $t('contest.batch.uploading')
-              : $t('contest.batch.start')
-          }}
-        </button>
-        <progress
-          v-if="uploading"
-          class="upload-progress"
-          :value="uploadProgress"
-          max="100"
-        >
-          {{ uploadProgress }}%
-        </progress>
+          :button-label="$t('contest.batch.uploadZip')"
+          :enqueue-upload="enqueueBatchUpload"
+        />
       </div>
       <label class="batch-picker">
         <span>{{ $t('contest.batch.runs') }}</span>

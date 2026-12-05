@@ -13,13 +13,14 @@ export type FileImport = {
   contentType?: string
 } & (
     | { category: 'testdata'; problemSlug: string }
-    | { category: 'assets'; problemSlug?: never }
+    | { category: 'assets' | 'userdata'; problemSlug?: never }
   )
 export type StoredFile = {
   id: string
   category: FileCategory
   ownerId: string
   problemSlug?: string
+  name?: string
   objectKey: string
   contentType: string
   checksum: string

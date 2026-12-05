@@ -61,6 +61,18 @@ export type ProblemFilesUploadRequest =
       operationId: string
     }
 
+export type UnifiedUploadRequest =
+  | {
+      kind: 'files'
+      files: File[]
+      operationId: string
+    }
+  | {
+      kind: 'link'
+      urls: string[]
+      operationId: string
+    }
+
 const editingSession = inject(editorSessionKey, null)
 const problemFilesApi = editingSession
   ? createProblemFilesApi(editingSession)
@@ -86,8 +98,20 @@ const props = withDefaults(
     directory?: boolean
     /** Problem file manager handles accepted testdata writes in its background queue. */
     enqueueProblemFiles?: (request: ProblemFilesUploadRequest) => boolean
+    /** Unified queued handler used across submissions and contest batch tests. */
+    enqueueUpload?: (request: UnifiedUploadRequest) => boolean
     /** Use the compact Drive-style upload menu in the problem file manager. */
     problemUploadMenu?: boolean
+    /** Use the unified floating upload popover menu outside problem files. */
+    uploadMenu?: boolean
+    /** Allow newline-separated import URLs in the popover link box. */
+    allowMultipleLinks?: boolean
+    /** Show directory picker inside the upload popover direct mode. */
+    showFolderPicker?: boolean
+    /** Disable opening the upload control. */
+    disabled?: boolean
+    /** Optional per-file byte limit enforced before enqueueing. */
+    maxBytes?: number
   }>(),
   {
     target: 'assets',
@@ -101,7 +125,13 @@ const props = withDefaults(
     multiple: false,
     directory: false,
     enqueueProblemFiles: undefined,
+    enqueueUpload: undefined,
     problemUploadMenu: false,
+    uploadMenu: false,
+    allowMultipleLinks: false,
+    showFolderPicker: undefined,
+    disabled: false,
+    maxBytes: undefined,
   },
 )
 const emit = defineEmits<{
@@ -132,6 +162,18 @@ const busy = computed(() => phase.value !== 'idle')
 
 /** 新建态只读取本地文件；已保存的目标支持链接导入。 */
 const linkAvailable = computed(() => props.target !== 'local')
+const useUploadMenu = computed(
+  () => props.problemUploadMenu || props.uploadMenu,
+)
+const folderPickerVisible = computed(
+  () => props.showFolderPicker ?? props.problemUploadMenu,
+)
+const parsedLinks = computed(() =>
+  url.value
+    .split(/\r?\n/)
+    .map((item) => item.trim())
+    .filter(Boolean),
+)
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const folderInput = ref<HTMLInputElement | null>(null)
@@ -192,7 +234,8 @@ function hideProblemPopover() {
   popoverStyle.value = {}
 }
 function openPicker() {
-  if (props.problemUploadMenu) {
+  if (props.disabled) return
+  if (useUploadMenu.value) {
     menuOpen.value = true
     menuMode.value = 'direct'
     method.value = 'direct'
@@ -214,6 +257,7 @@ function closeProblemMenu(event?: Event) {
   hideProblemPopover()
 }
 function toggleProblemMenu() {
+  if (props.disabled) return
   if (menuOpen.value) {
     menuOpen.value = false
     menuMode.value = null
@@ -242,8 +286,11 @@ defineExpose({ openPicker })
 
 function pick(event: Event) {
   uploadOperationId.value = createIdempotencyKey()
+  uploadError.value = ''
   const input = event.target as HTMLInputElement
-  queue.value = [...(input.files ?? [])].map((file) => ({
+  const files = [...(input.files ?? [])]
+  const selected = props.multiple ? files : files.slice(0, 1)
+  queue.value = selected.map((file) => ({
     file,
     state: 'pending',
   }))
@@ -375,14 +422,35 @@ async function transferLink(link: string): Promise<boolean> {
 }
 
 async function submit() {
-  if (busy.value) return
+  if (busy.value || props.disabled) return
   if (method.value === 'link') {
-    const link = url.value.trim()
-    if (!isValidImportUrl(link)) {
+    const links = props.allowMultipleLinks
+      ? parsedLinks.value
+      : url.value.trim()
+        ? [url.value.trim()]
+        : []
+    if (
+      !links.length ||
+      links.some((item) => !isValidImportUrl(item)) ||
+      (props.allowMultipleLinks && links.length > 32)
+    ) {
       uploadError.value = t('fileImport.invalidUrl')
       notify(t('fileImport.invalidUrl'), 'error')
       return
     }
+    if (props.enqueueUpload) {
+      const accepted = props.enqueueUpload({
+        kind: 'link',
+        urls: links,
+        operationId: uploadOperationId.value,
+      })
+      if (!accepted) return
+      url.value = ''
+      uploadOperationId.value = createIdempotencyKey()
+      if (useUploadMenu.value) closeProblemMenu()
+      return
+    }
+    const link = links[0]!
     if (props.target === 'problem-files' && props.enqueueProblemFiles) {
       const accepted = props.enqueueProblemFiles({
         kind: 'link',
@@ -394,7 +462,7 @@ async function submit() {
       if (!accepted) return
       url.value = ''
       uploadOperationId.value = createIdempotencyKey()
-      if (props.problemUploadMenu) closeProblemMenu()
+      if (useUploadMenu.value) closeProblemMenu()
       return
     }
     await transferLink(link)
@@ -403,11 +471,29 @@ async function submit() {
   const pending = queue.value.filter((item) => item.state !== 'uploaded')
   const selection = props.multiple ? pending : pending.slice(0, 1)
   if (selection.length === 0) return
-  if (
-    props.target !== 'local' &&
-    selection.some((item) => item.file.size > IMPORT_MAX_BYTES)
-  ) {
-    notify(t('fileImport.tooLarge'), 'error')
+  const sizeLimit =
+    props.maxBytes ?? (props.target !== 'local' ? IMPORT_MAX_BYTES : 0)
+  if (sizeLimit > 0 && selection.some((item) => item.file.size > sizeLimit)) {
+    const message =
+      props.maxBytes !== undefined
+        ? t('fileImport.tooLargeLimit', {
+            size: Math.max(1, Math.round(sizeLimit / 1048576)),
+          })
+        : t('fileImport.tooLarge')
+    uploadError.value = message
+    notify(message, 'error')
+    return
+  }
+  if (props.enqueueUpload) {
+    const accepted = props.enqueueUpload({
+      kind: 'files',
+      files: selection.map((item) => item.file),
+      operationId: uploadOperationId.value,
+    })
+    if (!accepted) return
+    queue.value = []
+    uploadOperationId.value = createIdempotencyKey()
+    if (useUploadMenu.value) closeProblemMenu()
     return
   }
   if (props.target === 'problem-files' && props.enqueueProblemFiles) {
@@ -422,7 +508,7 @@ async function submit() {
     if (!accepted) return
     queue.value = []
     uploadOperationId.value = createIdempotencyKey()
-    if (props.problemUploadMenu) closeProblemMenu()
+    if (useUploadMenu.value) closeProblemMenu()
     return
   }
   phase.value = 'uploading'
@@ -496,7 +582,7 @@ async function submit() {
 
 <template>
   <div
-    v-if="problemUploadMenu"
+    v-if="useUploadMenu"
     ref="problemUploadRoot"
     class="problem-upload-control"
   >
@@ -504,6 +590,7 @@ async function submit() {
       type="button"
       ref="problemUploadButton"
       class="secondary problem-upload-button"
+      :disabled="disabled || undefined"
       :aria-expanded="menuOpen"
       @click="toggleProblemMenu"
     >
@@ -548,27 +635,29 @@ async function submit() {
             @change="pick"
           />
           <input
+            v-if="folderPickerVisible"
             ref="folderInput"
             type="file"
             class="sr-only"
             multiple
             webkitdirectory
             directory
-            :disabled="busy"
+            :disabled="busy || disabled"
             @change="pick"
           />
           <div class="problem-upload-pickers">
             <button
               type="button"
               class="secondary"
-              :disabled="busy"
+              :disabled="busy || disabled"
               @click="fileInput?.click()"
             >
               {{ t('drive.uploadModes.chooseFiles') }}</button
             ><button
+              v-if="folderPickerVisible"
               type="button"
               class="secondary"
-              :disabled="busy"
+              :disabled="busy || disabled"
               @click="folderInput?.click()"
             >
               {{ t('drive.uploadModes.chooseFolder') }}
@@ -598,9 +687,13 @@ async function submit() {
             >{{ t('drive.uploadModes.linkLabel')
             }}<textarea
               v-model="url"
-              rows="2"
-              :placeholder="t('drive.uploadModes.linkPlaceholder')"
-              :disabled="busy"
+              :rows="allowMultipleLinks ? 4 : 2"
+              :placeholder="
+                allowMultipleLinks
+                  ? t('fileImport.multiLinkPlaceholder')
+                  : t('drive.uploadModes.linkPlaceholder')
+              "
+              :disabled="busy || disabled"
               @input="uploadError = ''"
             />
           </label>
