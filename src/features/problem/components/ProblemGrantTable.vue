@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { ProblemGrant } from '../types'
+import type { ProblemGrant, ProblemGrantPermission } from '../types'
+type ResourceGrant = Omit<ProblemGrant, 'problemId' | 'permission'> & {
+  permission: ProblemGrantPermission | 'batch_test'
+}
 import ReasonAction from '../../../shared/components/ReasonAction.vue'
 
 const props = defineProps<{
   title: string
-  grants: Omit<ProblemGrant, 'problemId'>[]
+  grants: ResourceGrant[]
   selected: string[]
   labels: Map<string, string>
   disabled: boolean
   now: number
+  resource?: 'problem' | 'contest'
 }>()
 const emit = defineEmits<{
   'update:selected': [ids: string[]]
@@ -92,7 +96,11 @@ function select(ids: string[], checked: boolean) {
                 :aria-label="
                   grant.subjectId
                     ? labels.get(grant.subjectId) || grant.subjectId
-                    : t('problemScope.public')
+                    : t(
+                        resource === 'contest'
+                          ? 'contest.batch.sitewideRules'
+                          : 'problemScope.public',
+                      )
                 "
                 :disabled="disabled"
                 @change="
@@ -106,10 +114,21 @@ function select(ids: string[], checked: boolean) {
             <td>
               <span
                 class="grant-subject"
-                :title="grant.subjectId || t('problemScope.public')"
+                :title="
+                  grant.subjectId ||
+                  t(
+                    resource === 'contest'
+                      ? 'contest.batch.sitewideRules'
+                      : 'problemScope.public',
+                  )
+                "
                 >{{
                   grant.subjectKind === 'sitewide'
-                    ? t('problemScope.public')
+                    ? t(
+                        resource === 'contest'
+                          ? 'contest.batch.sitewideRules'
+                          : 'problemScope.public',
+                      )
                     : labels.get(grant.subjectId ?? '') ||
                       (grant.subjectId ?? '').slice(0, 8)
                 }}</span
@@ -122,9 +141,11 @@ function select(ids: string[], checked: boolean) {
             <td>
               {{
                 t(
-                  grant.permission === 'edit'
-                    ? 'workspaceUpdates.edit'
-                    : 'workspaceUpdates.view',
+                  grant.permission === 'batch_test'
+                    ? 'contest.batch.permission'
+                    : grant.permission === 'edit'
+                      ? 'workspaceUpdates.edit'
+                      : 'workspaceUpdates.view',
                 )
               }}
             </td>

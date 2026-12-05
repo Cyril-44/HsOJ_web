@@ -8,6 +8,7 @@ import type { ContestRules } from '../features/contest/types'
 import ContestSchedule from '../features/contest/components/ContestSchedule.vue'
 import ContestSubmissions from '../features/contest/components/ContestSubmissions.vue'
 import ContestScoreboard from '../features/contest/components/ContestScoreboard.vue'
+import ContestBatchTests from '../features/contest/components/ContestBatchTests.vue'
 import MarkdownRenderer from '../shared/components/MarkdownRenderer.vue'
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import { useWorkspace } from '../shared/domain/useWorkspace'
@@ -61,6 +62,7 @@ const tabs = computed(() => [
   ...(manager.value || contest.value?.permissions?.scoreboard
     ? ['scoreboard']
     : []),
+  ...(contest.value?.permissions?.batchTest ? ['batch'] : []),
 ])
 const activeTab = computed(() =>
   route.meta.contestScoreboardOnly && tabs.value.includes('scoreboard')
@@ -305,8 +307,9 @@ watch(id, (resource) => {
                 class="contest-problem-row"
                 :to="problemLink(item)"
               >
-                <strong class="mono">{{ item.label }}</strong
-                ><span>{{ item.problemSlug }}</span
+                <strong class="mono">{{ item.label }}</strong><span>{{
+                  item.problemSlug
+                }}</span
                 ><small>{{ item.points ?? 100 }} pts</small>
               </RouterLink>
             </div>
@@ -328,6 +331,13 @@ watch(id, (resource) => {
             }"
             :is-manager="manager"
             :my-user-id="auth.user?.id"
+          />
+          <ContestBatchTests
+            v-if="contest.permissions?.batchTest"
+            v-show="activeTab === 'batch'"
+            :key="contest.id"
+            :active="activeTab === 'batch'"
+            :contest-id="contest.id"
           />
         </div>
       </div>

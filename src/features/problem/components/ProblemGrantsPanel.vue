@@ -3,9 +3,19 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NSelect } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { problemApi } from '../api'
-import type { BatchProblemGrants, ProblemGrant } from '../types'
+import type {
+  BatchProblemGrants,
+  ProblemGrant,
+  ProblemGrantPermission,
+} from '../types'
 import { contestApi } from '../../contest/api'
-type ResourceGrant = Omit<ProblemGrant, 'problemId'>
+import type { ContestACLChange } from '../../contest/types'
+type ResourceGrant = Omit<ProblemGrant, 'problemId' | 'permission'> & {
+  permission: ProblemGrantPermission | 'batch_test'
+}
+type ResourceGrantChange = Omit<BatchProblemGrants, 'permissions'> & {
+  permissions?: Array<'view' | 'edit' | 'batch_test'>
+}
 import { teamApi } from '../../team/api'
 import { useAuthStore } from '../../auth/stores/auth'
 import { getApiErrorMessage } from '../../../shared/api/http'
@@ -26,7 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{ updated: [] }>()
 const client = computed(() =>
   props.resource === 'contest'
-    ? { grants: contestApi.acl, batchGrants: contestApi.batchACL }
+    ? { grants: contestApi.acl }
     : problemApi,
 )
 const { t } = useI18n()
@@ -41,13 +51,13 @@ const saving = ref(false)
 const error = ref('')
 const historyOpen = ref(false)
 const adding = ref(false)
-const targetKind = ref<'user' | 'team'>('user')
+const targetKind = ref<'user' | 'team' | 'sitewide'>('user')
 const people = ref<GrantSubjectOption[]>([])
 const teams = ref<GrantSubjectOption[]>([])
 const teamNames = ref(new Map<string, string>())
 const pickedNames = ref(new Map<string, string>())
 const resolvingTeams = new Set<string>()
-const permissions = ref<('view' | 'edit')[]>(['view'])
+const permissions = ref<Array<'view' | 'edit' | 'batch_test'>>(['view'])
 const effect = ref<'allow' | 'deny'>('allow')
 const teamRoles = ref<string[]>([])
 const expiresAt = ref('')
@@ -65,6 +75,11 @@ const teamRules = computed(() =>
 const globalRules = computed(() =>
   grants.value.filter((item) => item.subjectKind === 'sitewide'),
 )
+const globalAccessRules = computed(() =>
+  globalRules.value.filter(
+    (item) => item.permission === 'view' || item.permission === 'edit',
+  ),
+)
 const active = (item: ResourceGrant) =>
   !item.expiresAt || Date.parse(item.expiresAt) > now.value
 const globalViewDenied = computed(() =>
@@ -76,7 +91,9 @@ const globalViewDenied = computed(() =>
 const sitewide = computed(
   () =>
     !globalViewDenied.value &&
-    globalRules.value.some((item) => active(item) && item.effect === 'allow'),
+    globalAccessRules.value.some(
+      (item) => active(item) && item.effect === 'allow',
+    ),
 )
 const personalCount = computed(
   () =>
@@ -128,15 +145,23 @@ const userNames = computed(
     ),
 )
 const picked = computed({
-  get: () => (targetKind.value === 'user' ? people.value : teams.value),
+  get: () =>
+    targetKind.value === 'user'
+      ? people.value
+      : targetKind.value === 'team'
+        ? teams.value
+        : [],
   set: (items: GrantSubjectOption[]) => {
     if (targetKind.value === 'user') people.value = items
-    else teams.value = items
+    else if (targetKind.value === 'team') teams.value = items
   },
 })
 const subjects = computed(() => [
-  ...people.value.map((item) => ({ kind: 'user' as const, id: item.id })),
-  ...teams.value.map((item) => ({ kind: 'team' as const, id: item.id })),
+  ...(targetKind.value === 'user'
+    ? people.value.map((item) => ({ kind: 'user' as const, id: item.id }))
+    : targetKind.value === 'team'
+      ? teams.value.map((item) => ({ kind: 'team' as const, id: item.id }))
+      : [{ kind: 'sitewide' as const }]),
 ])
 const validExpiry = computed(
   () =>
@@ -144,6 +169,11 @@ const validExpiry = computed(
     (Number.isFinite(Date.parse(expiresAt.value)) &&
       Date.parse(expiresAt.value) > now.value),
 )
+watch(targetKind, () => {
+  people.value = []
+  teams.value = []
+  teamRoles.value = []
+})
 const ready = computed(
   () =>
     loaded.value &&
@@ -221,13 +251,18 @@ async function load() {
     if (run === loadGeneration && mounted) loading.value = false
   }
 }
+function updateGrants(slug: string, payload: ResourceGrantChange) {
+  return props.resource === 'contest'
+    ? contestApi.batchACL(slug, payload as ContestACLChange)
+    : problemApi.batchGrants(slug, payload as BatchProblemGrants)
+}
 async function save(reason: string) {
   if (!ready.value) return
   saving.value = true
   error.value = ''
   const slug = props.slug
   try {
-    const result = await client.value.batchGrants(slug, {
+    const result = await updateGrants(slug, {
       expectedRevision: revision.value,
       subjects: subjects.value,
       permissions: [...permissions.value],
@@ -353,7 +388,7 @@ async function confirmAction() {
       payload.effect = 'allow'
       payload.expiresAt = null
     } else {
-      payload.revokeIds = globalRules.value
+      payload.revokeIds = globalAccessRules.value
         .filter((item) => active(item) && item.effect === 'allow')
         .map((item) => item.id)
       if (!payload.revokeIds.length) {
@@ -362,7 +397,7 @@ async function confirmAction() {
         return
       }
     }
-    const result = await client.value.batchGrants(slug, payload)
+    const result = await updateGrants(slug, payload)
     if (!mounted || slug !== props.slug) return
     apply(result)
     emit('updated')
@@ -460,7 +495,7 @@ onBeforeUnmount(() => {
             sitewide ? 'sitewide-button sitewide-enabled' : 'sitewide-button'
           "
           :aria-pressed="sitewide"
-          :disabled="canStartAction"
+          :disabled="canStartAction || (globalViewDenied && !sitewide)"
           @run="requestScope"
         />
         <ReasonAction
@@ -564,9 +599,12 @@ onBeforeUnmount(() => {
             }}<select v-model="targetKind">
               <option value="user">{{ t('workspaceUpdates.people') }}</option>
               <option value="team">{{ t('workspaceUpdates.teams') }}</option>
+              <option v-if="resource === 'contest'" value="sitewide">{{
+                t('problemScope.public')
+              }}</option>
             </select></label
           >
-          <div class="target-picker">
+          <div v-if="targetKind !== 'sitewide'" class="target-picker">
             <GrantSubjectPicker
               :key="targetKind"
               v-model="picked"
@@ -575,7 +613,10 @@ onBeforeUnmount(() => {
             />
           </div>
         </div>
-        <div v-if="subjects.length" class="target-summary">
+        <div
+          v-if="subjects.length && targetKind !== 'sitewide'"
+          class="target-summary"
+        >
           {{
             t('problemAccess.selectedTargets', {
               people: people.length,
@@ -619,6 +660,22 @@ onBeforeUnmount(() => {
                 permissions.includes('edit') ? '✓' : ''
               }}</span>
               <span>{{ t('workspaceUpdates.edit') }}</span>
+            </label>
+            <label
+              v-if="resource === 'contest'"
+              class="permission-pill"
+              :class="{ 'is-selected': permissions.includes('batch_test') }"
+            >
+              <input
+                v-model="permissions"
+                class="sr-only"
+                type="checkbox"
+                value="batch_test"
+              />
+              <span class="permission-check" aria-hidden="true">{{
+                permissions.includes('batch_test') ? '✓' : ''
+              }}</span>
+              <span>{{ t('contest.batch.permission') }}</span>
             </label>
           </div>
           <div class="effect-options">
@@ -697,6 +754,7 @@ onBeforeUnmount(() => {
         :labels="userNames"
         :disabled="canStartAction"
         :now="now"
+        :resource="resource"
         @revoke="requestRevoke"
       />
       <ProblemGrantTable
@@ -706,6 +764,18 @@ onBeforeUnmount(() => {
         :labels="teamNames"
         :disabled="canStartAction"
         :now="now"
+        :resource="resource"
+        @revoke="requestRevoke"
+      />
+      <ProblemGrantTable
+        v-if="resource === 'contest'"
+        v-model:selected="selectedIds"
+        :title="t('problemScope.public')"
+        :grants="globalRules"
+        :labels="userNames"
+        :disabled="canStartAction"
+        :now="now"
+        :resource="resource"
         @revoke="requestRevoke"
       />
     </div>
@@ -713,6 +783,7 @@ onBeforeUnmount(() => {
       v-if="resource === 'contest'"
       :open="historyOpen"
       :slug="slug"
+      resource="contest"
       :history="contestApi.aclHistory"
       :detail="contestApi.aclHistoryDetail"
       @close="historyOpen = false"

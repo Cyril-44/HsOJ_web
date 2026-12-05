@@ -51,10 +51,10 @@ const defaultScope = computed<ProblemScope>(() =>
       ? 'all'
       : auth.user?.role === 'admin' ||
           (auth.user?.role === 'moderator' &&
-          hasSitePermission(
-            auth.user?.siteAllowPermissions,
-            auth.user?.siteDenyPermissions,
-            'problem.view_all',
+            hasSitePermission(
+              auth.user?.siteAllowPermissions,
+              auth.user?.siteDenyPermissions,
+              'problem.manage_all',
           ))
         ? 'all'
         : 'public',

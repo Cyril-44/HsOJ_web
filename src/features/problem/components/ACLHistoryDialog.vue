@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { ProblemACLRevision, ProblemGrant } from '../types'
+import type { ProblemACLRevision, ProblemGrant, ProblemGrantPermission } from '../types'
 type ACLRevision = Omit<ProblemACLRevision, 'items'> & {
-  items?: Omit<ProblemGrant, 'problemId'>[]
+  items?: Array<Omit<ProblemGrant, 'problemId' | 'permission'> & {
+    permission: ProblemGrantPermission | 'batch_test'
+  }>
 }
 import IconButton from '../../../shared/components/IconButton.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
 const props = defineProps<{
   open: boolean
   slug: string
+  resource?: 'problem' | 'contest'
   history: (
     id: string,
     page: number,
@@ -137,7 +140,11 @@ watch(
             ·
             {{
               grant.subjectKind === 'sitewide'
-                ? t('problemScope.public')
+                ? t(
+                    resource === 'contest'
+                      ? 'contest.batch.sitewideRules'
+                      : 'problemScope.public',
+                  )
                 : grant.subjectId
             }}
             <span v-if="grant.teamRoles?.length"
@@ -148,9 +155,11 @@ watch(
             ·
             {{
               t(
-                grant.permission === 'edit'
-                  ? 'workspaceUpdates.edit'
-                  : 'workspaceUpdates.view',
+                grant.permission === 'batch_test'
+                  ? 'contest.batch.permission'
+                  : grant.permission === 'edit'
+                    ? 'workspaceUpdates.edit'
+                    : 'workspaceUpdates.view',
               )
             }}
             ·

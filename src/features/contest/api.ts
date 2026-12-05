@@ -7,6 +7,8 @@ import type {
   ContestACLRevision,
   ContestConfigHistoryPage,
   ContestConfigRevision,
+  ContestBatch,
+  ContestBatchPage,
   ContestInvitation,
   ContestInvitationRevision,
   ContestInvitationChange,
@@ -54,6 +56,44 @@ export const contestApi = {
 
   detail: (contestId: string) =>
     unwrapResponse<ContestRules>(http.get(`/contests/${contestId}`)),
+
+  batchTests: (contestId: string, signal?: AbortSignal) =>
+    unwrapResponse<ContestBatchPage>(
+      http.get(`/contests/${contestId}/batches`, { signal }),
+    ),
+
+  batchTest: (
+    contestId: string,
+    batchId: string,
+    after = 0,
+    signal?: AbortSignal,
+  ) =>
+    unwrapResponse<ContestBatch>(
+      http.get(
+        `/contests/${contestId}/batches/${encodeURIComponent(batchId)}`,
+        {
+          params: { after },
+          signal,
+        },
+      ),
+    ),
+
+  createBatchTest: (
+    contestId: string,
+    file: File,
+    onUploadProgress?: (loaded: number, total?: number) => void,
+  ) => {
+    const form = new FormData()
+    form.append('file', file)
+    return unwrapResponse<ContestBatch>(
+      http.post(`/contests/${contestId}/batches`, form, {
+        headers: { 'Content-Type': undefined },
+        timeout: 0,
+        onUploadProgress: (event) =>
+          onUploadProgress?.(event.loaded, event.total),
+      }),
+    )
+  },
 
   create: (payload: ContestCreateRequest) =>
     unwrapResponse<ContestRules>(http.post('/contests', payload)),

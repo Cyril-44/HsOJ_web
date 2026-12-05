@@ -23,6 +23,7 @@ export type ContestRules = {
     submit: boolean
     scoreboard: boolean
     registered: boolean
+    batchTest?: boolean
   }
   description?: string
   penaltyMode?: 'score' | 'submission_lock'
@@ -48,6 +49,36 @@ export type ContestRules = {
   createdAt: string
   deletedAt?: string | null
 }
+
+export type ContestBatchStatus = 'queued' | 'running' | 'done'
+
+export type ContestBatchLog = {
+  cursor: number
+  contestant: string
+  label: string
+  verdict: string
+  score: number
+  maxScore: number
+  finishedAt: string
+}
+
+export type ContestBatch = {
+  id: string
+  contestId: string
+  createdAt: string
+  totalContestants: number
+  remainingContestants: number
+  totalSolutions: number
+  remainingSolutions: number
+  totalProblems: number
+  remainingProblems: number
+  status: ContestBatchStatus
+  logs: ContestBatchLog[]
+  nextCursor: number
+  hasMore: boolean
+}
+
+export type ContestBatchPage = { items: ContestBatch[] }
 
 export type ContestListQuery = {
   problemSlug?: string
@@ -142,13 +173,16 @@ export type Scoreboard = {
 
 export type ContestGrant = Omit<
   import('../problem/types').ProblemGrant,
-  'problemId'
-> & { contestId: string }
+  'problemId' | 'permission'
+> & { contestId: string; permission: 'view' | 'edit' | 'batch_test' }
 export type ContestACLRevision = Omit<
   import('../problem/types').ProblemACLRevision,
   'items'
 > & { items: ContestGrant[] }
-export type ContestACLChange = import('../problem/types').BatchProblemGrants
+export type ContestACLChange = Omit<
+  import('../problem/types').BatchProblemGrants,
+  'permissions'
+> & { permissions?: ('view' | 'edit' | 'batch_test')[] }
 export type ContestInvitation = {
   id: string
   contestId: string

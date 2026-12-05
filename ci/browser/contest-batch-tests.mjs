@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+
+const base = process.env.SMOKE_URL
+assert(base)
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const user = {
+  id: id(1),
+  email: 'contestant@example.com',
+  displayName: 'Contestant',
+  role: 'user',
+  isActive: true,
+  preferredLocale: 'en-US',
+}
+const token = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
+const enabledId = id(2),
+  disabledId = id(3),
+  batchId = id(4)
+const now = new Date().toISOString()
+const batch = {
+  id: batchId,
+  contestId: enabledId,
+  createdAt: now,
+  totalContestants: 2,
+  remainingContestants: 1,
+  totalSolutions: 4,
+  remainingSolutions: 3,
+  totalProblems: 2,
+  remainingProblems: 1,
+  status: 'running',
+  logs: [],
+  nextCursor: 0,
+  hasMore: false,
+}
+let postCount = 0,
+  detailReads = 0
+const errors = []
+const browser = await chromium.launch({ headless: true })
+try {
+  const context = await browser.newContext({
+    viewport: { width: 1365, height: 900 },
+  })
+  await context.addInitScript((value) => {
+    localStorage.setItem('oj.accessToken', value)
+    localStorage.setItem('oj.locale', 'en-US')
+    localStorage.setItem('oj.theme', 'dark')
+  }, token)
+  await context.route(/\/api\//, async (route) => {
+    const request = route.request(),
+      url = new URL(request.url()),
+      path = url.pathname.replace(/^\/api/, '')
+    if (!url.pathname.startsWith('/api/')) return route.continue()
+    let data = { items: [] }
+    if (path === '/auth/me') data = user
+    else if (path === '/auth/recaptcha-policy')
+      data = {
+        deploymentEnabled: false,
+        groups: [],
+        revision: { revisionNo: 1, enabled: {} },
+        catalog: [],
+      }
+    else if (path === '/domains/0')
+      data = { id: '0', kind: 'root', name: 'HsOJ' }
+    else if (path === '/domains/0/me')
+      data = {
+        domainId: '0',
+        userId: user.id,
+        isMember: true,
+        role: 'member',
+        allowPermissions: [],
+        denyPermissions: [],
+      }
+    else if (path === `/contests/${enabledId}`)
+      data = {
+        id: enabledId,
+        name: 'Batch test fixture',
+        startsAt: now,
+        endsAt: now,
+        format: 'fully_open',
+        scoreBasis: 'best',
+        scoreboardVisibility: 'live',
+        ownScoreVisible: true,
+        problems: [],
+        createdBy: user.id,
+        createdAt: now,
+        permissions: {
+          manage: false,
+          readProblems: true,
+          submit: true,
+          scoreboard: true,
+          registered: true,
+          batchTest: true,
+        },
+      }
+    else if (path === `/contests/${disabledId}`)
+      data = {
+        id: disabledId,
+        name: 'No batch permission',
+        startsAt: now,
+        endsAt: now,
+        format: 'fully_open',
+        scoreBasis: 'best',
+        scoreboardVisibility: 'live',
+        ownScoreVisible: true,
+        problems: [],
+        createdBy: user.id,
+        createdAt: now,
+        permissions: {
+          manage: false,
+          readProblems: true,
+          submit: true,
+          scoreboard: true,
+          registered: true,
+          batchTest: false,
+        },
+      }
+    else if (
+      path === `/contests/${enabledId}/batches` &&
+      request.method() === 'GET'
+    )
+      data = { items: postCount ? [{ ...batch, status: 'running' }] : [] }
+    else if (
+      path === `/contests/${enabledId}/batches` &&
+      request.method() === 'POST'
+    ) {
+      postCount++
+      assert.match(
+        request.headers()['content-type'] ?? '',
+        /multipart\/form-data/,
+        'ZIP must be uploaded as multipart form data',
+      )
+      data = batch
+    } else if (path === `/contests/${enabledId}/batches/${batchId}`) {
+      detailReads++
+      const logs =
+        detailReads === 1
+          ? []
+          : [
+              {
+                cursor: 1,
+                contestant: 'Alice',
+                label: 'A',
+                verdict: 'AC',
+                score: 100,
+                maxScore: 100,
+                finishedAt: now,
+              },
+            ]
+      data = {
+        ...batch,
+        remainingSolutions: logs.length ? 3 : 4,
+        status: 'running',
+        logs,
+        nextCursor: logs.length ? 1 : 0,
+      }
+    }
+    await route.fulfill({
+      status:
+        path.endsWith('/batches') && request.method() === 'POST' ? 202 : 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data }),
+    })
+  })
+  const page = await context.newPage()
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto(`${base}/contests/${enabledId}?tab=batch`)
+  await page.getByRole('tab', { name: 'Batch tests' }).waitFor()
+  await page.getByText('No batch tests yet').waitFor()
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'solutions.zip',
+    mimeType: 'application/zip',
+    buffer: Buffer.from('zip fixture'),
+  })
+  await page.getByRole('button', { name: 'Start batch test' }).click()
+  await page.getByText('Alice').waitFor({ timeout: 5000 })
+  assert.equal(postCount, 1, 'one selected archive starts one batch request')
+  assert.match(
+    await page.locator('.batch-counts').innerText(),
+    /1[\s\S]*contestants remaining \/ 2[\s\S]*3[\s\S]*programs remaining \/ 4/,
+  )
+  assert.equal(await page.locator('.batch-log-row').count(), 1)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const logWidth = await page
+    .locator('.batch-log')
+    .evaluate((element) => [element.clientWidth, element.scrollWidth])
+  assert(
+    logWidth[1] <= logWidth[0] + 1,
+    'mobile completion log has no horizontal scrolling',
+  )
+  await page.goto(`${base}/contests/${disabledId}?tab=batch`)
+  await page.getByRole('heading', { name: 'No batch permission' }).waitFor()
+  assert.equal(
+    await page.getByRole('tab', { name: 'Batch tests' }).count(),
+    0,
+    'unauthorized users do not see the batch-test tab',
+  )
+  assert.deepEqual(errors, [], 'batch-test UI has no uncaught browser errors')
+  console.log(
+    'PASS contest batch ZIP upload, progress and completion log; hidden without permission',
+  )
+} finally {
+  await browser.close()
+}

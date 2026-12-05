@@ -61,6 +61,7 @@ import {
 import ReasonAction from '../shared/components/ReasonAction.vue'
 import IconButton from '../shared/components/IconButton.vue'
 import { useAuthStore } from '../features/auth/stores/auth'
+import { hasSitePermission } from '../shared/domain/permission'
 import { useLocale } from '../shared/i18n/useLocale'
 import { useWorkspace } from '../shared/domain/useWorkspace'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
@@ -1270,6 +1271,16 @@ async function restoreTestdataFiles(
 /* ---------------- 题目管理（原详情页侧栏动作收拢至此） ---------------- */
 
 const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
+const canManageAllProblems = computed(
+  () =>
+    isPlatformAdmin.value ||
+    (auth.user?.role === 'moderator' &&
+      hasSitePermission(
+        auth.user.siteAllowPermissions,
+        auth.user.siteDenyPermissions,
+        'problem.manage_all',
+      )),
+)
 const isRetracted = computed(
   () =>
     problem.value?.currentRevision.state === 'retracted' ||
@@ -1278,7 +1289,7 @@ const isRetracted = computed(
 const isRejudging = ref(false)
 const rejudgeDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 async function rejudgeAll() {
-  if (isRejudging.value || !isPlatformAdmin.value) return
+  if (isRejudging.value || !canManageAllProblems.value) return
   isRejudging.value = true
   try {
     const result = await submissionApi.rejudgeProblem(
@@ -1483,7 +1494,7 @@ onBeforeUnmount(() => {
             {{ $t('problemEditor.manage.changeSlug') }}
           </button>
           <button
-            v-if="isPlatformAdmin"
+            v-if="canManageAllProblems"
             type="button"
             class="secondary editor-action"
             :disabled="isLoading || isRejudging || isSaving"

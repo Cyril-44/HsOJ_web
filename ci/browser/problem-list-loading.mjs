@@ -142,7 +142,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.__captchaCalls), ['search'])
   const requestCountBeforeGrant = requests.filter(r => r.path === '/problems').length
   user.role = 'moderator'
-  user.siteAllowPermissions = ['problem.view_all']
+  user.siteAllowPermissions = ['problem.manage_all']
   user.siteDenyPermissions = []
   const defaultPage = await context.newPage()
   defaultPage.setDefaultTimeout(12000)

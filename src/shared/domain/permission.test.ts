@@ -80,9 +80,9 @@ describe('resolvePermission', () => {
 
 describe('hasSitePermission', () => {
   it('honors explicit site grants and keeps deny precedence', () => {
-    expect(hasSitePermission(['problem.view_all'], [], 'problem.view_all')).toBe(true)
-    expect(hasSitePermission(['problem.view_all'], ['problem.view_all'], 'problem.view_all')).toBe(false)
-    expect(hasSitePermission([], [], 'problem.view_all')).toBe(false)
+    expect(hasSitePermission(['problem.manage_all'], [], 'problem.manage_all')).toBe(true)
+    expect(hasSitePermission(['problem.manage_all'], ['problem.manage_all'], 'problem.manage_all')).toBe(false)
+    expect(hasSitePermission([], [], 'problem.manage_all')).toBe(false)
   })
 })
 

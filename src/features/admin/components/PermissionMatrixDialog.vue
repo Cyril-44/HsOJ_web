@@ -88,9 +88,9 @@ const search = ref('')
 const isSubmitting = ref(false)
 const dialogError = useNotificationMessage('error')
 const allCodes = PERMISSION_GROUPS.flatMap((group) => group.codes)
-const siteViewCodes: readonly PermissionCode[] = [
-  'problem.view_all',
-  'contest.view_all',
+const siteManagementCodes: readonly PermissionCode[] = [
+  'problem.manage_all',
+  'contest.manage_all',
 ]
 
 /** 当前操作者是否可调整所选目标的权限（严格高于目标、非自己、非 owner）。 */
@@ -117,7 +117,7 @@ const canEditTags = computed(
 
 function initialState(code: PermissionCode): TriToggleValue {
   if (!props.targets.length) return 'default'
-  if (siteViewCodes.includes(code)) {
+  if (siteManagementCodes.includes(code)) {
     const states = props.targets.map<Exclude<TriToggleValue, 'mixed'>>((row) => {
       if (row.denyPermissions?.includes(code)) return 'deny'
       if (row.allowPermissions?.includes(code)) return 'allow'
@@ -149,7 +149,7 @@ function initialAdminState(code: AdminCapability): TriToggleValue {
 }
 
 function defaultEffectiveFor(code: PermissionCode): TriToggleDefaultEffective {
-  if (siteViewCodes.includes(code)) return 'deny'
+  if (siteManagementCodes.includes(code)) return 'deny'
   if (!props.targets.length || props.targets.some((row) => !row.defaultPermissions)) {
     return 'unknown'
   }
@@ -164,11 +164,11 @@ const visibleGroups = computed(() =>
     ...group,
     codes: [
       ...group.codes,
-      ...(showSiteViewPermissions.value && group.key === 'problem'
-        ? ['problem.view_all' as PermissionCode]
+      ...(showSiteManagementPermissions.value && group.key === 'problem'
+        ? ['problem.manage_all' as PermissionCode]
         : []),
-      ...(showSiteViewPermissions.value && group.key === 'contest'
-        ? ['contest.view_all' as PermissionCode]
+      ...(showSiteManagementPermissions.value && group.key === 'contest'
+        ? ['contest.manage_all' as PermissionCode]
         : []),
     ].filter((code) =>
       `${code} ${t(permissionCodeLabelKey(code))}`
@@ -188,7 +188,7 @@ const showAdminPermissions = computed(
       row.siteRole ? row.siteRole === 'moderator' : row.role === 'admin',
     ),
 )
-const showSiteViewPermissions = computed(
+const showSiteManagementPermissions = computed(
   () =>
     canManageTargets.value &&
     props.permissionTarget.kind === 'site' &&
@@ -197,7 +197,7 @@ const showSiteViewPermissions = computed(
     props.targets.every((row) => row.siteRole === 'moderator'),
 )
 const sitePermissionCodes = computed(() =>
-  showSiteViewPermissions.value ? siteViewCodes : [],
+  showSiteManagementPermissions.value ? siteManagementCodes : [],
 )
 
 watch(
@@ -306,7 +306,7 @@ function draftForRow(row: PermissionTargetRow): PermissionDraft {
       out[code] = 'inherit'
       continue
     }
-    if (row.defaultPermissions && !siteViewCodes.includes(code)) {
+    if (row.defaultPermissions && !siteManagementCodes.includes(code)) {
       const defAllow = row.defaultPermissions.includes(code)
       if ((val === 'allow' && defAllow) || (val === 'deny' && !defAllow)) {
         out[code] = 'inherit'

@@ -7,8 +7,8 @@ export type WorkspaceKind = 'site' | 'team'
  * 位图在后端 internal/domain 中分配，前端只维护字符串码。
  */
 export type PermissionCode =
-  | 'problem.view_all'
-  | 'contest.view_all'
+  | 'problem.manage_all'
+  | 'contest.manage_all'
   | 'problem.create'
   | 'contest.create'
   | 'discussion.view'
@@ -24,6 +24,8 @@ export type PermissionCode =
   | 'team.manage'
 
 export const PERMISSION_CODES: readonly PermissionCode[] = [
+  'problem.manage_all',
+  'contest.manage_all',
   'problem.create',
   'contest.create',
   'discussion.view',
