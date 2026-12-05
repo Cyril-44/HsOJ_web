@@ -157,11 +157,12 @@ const picked = computed({
   },
 })
 const subjects = computed(() => [
-  ...(targetKind.value === 'user'
-    ? people.value.map((item) => ({ kind: 'user' as const, id: item.id }))
-    : targetKind.value === 'team'
-      ? teams.value.map((item) => ({ kind: 'team' as const, id: item.id }))
-      : [{ kind: 'sitewide' as const }]),
+  ...(targetKind.value === 'sitewide'
+    ? [{ kind: 'sitewide' as const }]
+    : [
+        ...people.value.map((item) => ({ kind: 'user' as const, id: item.id })),
+        ...teams.value.map((item) => ({ kind: 'team' as const, id: item.id })),
+      ]),
 ])
 const validExpiry = computed(
   () =>
@@ -169,11 +170,6 @@ const validExpiry = computed(
     (Number.isFinite(Date.parse(expiresAt.value)) &&
       Date.parse(expiresAt.value) > now.value),
 )
-watch(targetKind, () => {
-  people.value = []
-  teams.value = []
-  teamRoles.value = []
-})
 const ready = computed(
   () =>
     loaded.value &&
@@ -266,7 +262,10 @@ async function save(reason: string) {
       expectedRevision: revision.value,
       subjects: subjects.value,
       permissions: [...permissions.value],
-      teamRoles: teams.value.length ? [...teamRoles.value] : [],
+      teamRoles:
+        targetKind.value !== 'sitewide' && teams.value.length
+          ? [...teamRoles.value]
+          : [],
       effect: effect.value,
       expiresAt: expiresAt.value
         ? new Date(expiresAt.value).toISOString()
@@ -714,7 +713,9 @@ onBeforeUnmount(() => {
             }}<input v-model="expiresAt" type="datetime-local"
           /></label>
         </div>
-        <label v-if="teams.length" class="team-role-field"
+        <label
+          v-if="teams.length && targetKind !== 'sitewide'"
+          class="team-role-field"
           >{{ t('problemScope.domainRoles')
           }}<NSelect
             v-model:value="teamRoles"
