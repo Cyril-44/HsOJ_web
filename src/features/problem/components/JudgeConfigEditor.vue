@@ -46,13 +46,6 @@ const scoreMaxDraft = computed({
     else delete model.value.scoreMax
   },
 })
-const fileIOEnabled = computed({
-  get: () => Boolean(model.value.fileIO),
-  set: (enabled: boolean) => {
-    if (enabled) model.value.fileIO = { input: '', output: '' }
-    else delete model.value.fileIO
-  },
-})
 
 /* ── 双栏代码区：左栏目（交互库/前置/后置/SPJ + 头文件），右代码板块 ── */
 
@@ -391,33 +384,6 @@ onBeforeUnmount(() =>
         {{ $t('judgeConfig.judgeInInteractorHint') }}
       </p>
     </template>
-    <!-- 传统题：文件 IO 重定向 -->
-    <template v-if="type === 'traditional'">
-      <label class="checkbox-label"
-        ><input v-model="fileIOEnabled" type="checkbox" />{{
-          $t('judgeConfig.fileIO')
-        }}</label
-      >
-      <div v-if="model.fileIO" class="fileio-fields">
-        <label
-          >{{ $t('judgeConfig.fileIOInput')
-          }}<input
-            v-model="model.fileIO.input"
-            placeholder="xxx.in"
-            maxlength="128"
-        /></label>
-        <label
-          >{{ $t('judgeConfig.fileIOOutput')
-          }}<input
-            v-model="model.fileIO.output"
-            placeholder="xxx.out"
-            maxlength="128"
-        /></label>
-        <p class="muted">
-          {{ $t('judgeConfig.fileIOHint') }}
-        </p>
-      </div>
-    </template>
 
     <!-- 双栏代码区：左栏目 / 右代码板块 -->
     <div v-if="wrapSections.length || headersAllowed" class="code-panes">
@@ -565,25 +531,6 @@ onBeforeUnmount(() =>
   border-radius: 4px;
   font-size: 0.875rem;
   line-height: 18px;
-}
-.fileio-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-}
-.fileio-fields label {
-  flex: 1 1 180px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.fileio-fields .muted {
-  flex-basis: 100%;
-  margin: 0;
 }
 
 /* 双栏代码区 */

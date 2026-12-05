@@ -332,6 +332,30 @@ const restoringRevisionId = ref('')
 const aclRefreshKey = ref(0)
 const forkDialog = ref<InstanceType<typeof ProblemForkDialog> | null>(null)
 const slugDialog = ref<InstanceType<typeof ProblemSlugDialog> | null>(null)
+const fileIOEnabled = computed({
+  get: () => Boolean(typeConfig.value.fileIO),
+  set: (enabled: boolean) => {
+    if (enabled) {
+      if (!typeConfig.value.fileIO) {
+        typeConfig.value.fileIO = { input: '', output: '' }
+      }
+    } else {
+      delete typeConfig.value.fileIO
+    }
+  },
+})
+const fileIOInput = computed({
+  get: () => typeConfig.value.fileIO?.input ?? '',
+  set: (value: string) => {
+    if (typeConfig.value.fileIO) typeConfig.value.fileIO.input = value
+  },
+})
+const fileIOOutput = computed({
+  get: () => typeConfig.value.fileIO?.output ?? '',
+  set: (value: string) => {
+    if (typeConfig.value.fileIO) typeConfig.value.fileIO.output = value
+  },
+})
 const errorMessage = useNotificationMessage('error')
 const successMessage = useNotificationMessage('success')
 
@@ -1485,15 +1509,6 @@ onBeforeUnmount(() => {
             </button>
           </template>
           <button
-            v-if="!isRetracted && canAssignGrants"
-            type="button"
-            class="secondary editor-action"
-            :disabled="isLoading || isSaving || configUploads > 0"
-            @click="slugDialog?.open()"
-          >
-            {{ $t('problemEditor.manage.changeSlug') }}
-          </button>
-          <button
             v-if="canManageAllProblems"
             type="button"
             class="secondary editor-action"
@@ -1643,17 +1658,31 @@ onBeforeUnmount(() => {
           >
             <div class="span-2 problem-config-grid">
               <div class="form-grid problem-config-fields">
-                <label>
-                  {{ $t('problemEditor.fields.slug') }}
-                  <input
-                    v-model="slugValue"
-                    :disabled="!isNew"
-                    required
-                    pattern="[a-z0-9][a-z0-9_\-]+"
-                    minlength="2"
-                    maxlength="128"
-                  />
-                </label>
+                <div class="slug-field">
+                  <label for="problem-config-slug">
+                    {{ $t('problemEditor.fields.slug') }}
+                  </label>
+                  <div class="slug-input-row">
+                    <input
+                      id="problem-config-slug"
+                      v-model="slugValue"
+                      :disabled="!isNew"
+                      required
+                      pattern="[a-z0-9][a-z0-9_\-]+"
+                      minlength="2"
+                      maxlength="128"
+                    />
+                    <button
+                      v-if="!isNew && !isRetracted && canAssignGrants"
+                      type="button"
+                      class="secondary slug-change-button"
+                      :disabled="isLoading || isSaving || configUploads > 0"
+                      @click="slugDialog?.open()"
+                    >
+                      {{ $t('problemEditor.manage.changeSlug') }}
+                    </button>
+                  </div>
+                </div>
                 <label>
                   {{ $t('problemEditor.fields.bank') }}
                   <select v-model="bankId" :disabled="!isNew">
@@ -1687,6 +1716,33 @@ onBeforeUnmount(() => {
                     step="1"
                   />
                 </label>
+              </div>
+              <div
+                v-if="typeCode === 'traditional'"
+                class="fileio-inline-row"
+              >
+                <label class="checkbox-label fileio-toggle">
+                  <input v-model="fileIOEnabled" type="checkbox" />
+                  <span>{{ $t('judgeConfig.fileIO') }}</span>
+                </label>
+                <input
+                  v-model="fileIOInput"
+                  type="text"
+                  class="fileio-input"
+                  :disabled="!fileIOEnabled"
+                  :placeholder="$t('judgeConfig.fileIOInputPlaceholder')"
+                  :aria-label="$t('judgeConfig.fileIOInput')"
+                  maxlength="128"
+                />
+                <input
+                  v-model="fileIOOutput"
+                  type="text"
+                  class="fileio-input"
+                  :disabled="!fileIOEnabled"
+                  :placeholder="$t('judgeConfig.fileIOOutputPlaceholder')"
+                  :aria-label="$t('judgeConfig.fileIOOutput')"
+                  maxlength="128"
+                />
               </div>
             </div>
             <div class="editor-field span-2">
@@ -2132,11 +2188,75 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 .problem-config-fields {
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  grid-template-columns:
+    minmax(min(260px, 100%), 1.6fr) repeat(3, minmax(min(140px, 100%), 1fr));
 }
 .problem-config-grid {
   grid-template-columns: minmax(0, 1fr);
-  gap: 0;
+  gap: 12px;
+}
+.slug-field {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  min-width: 0;
+  font-size: 0.875rem;
+}
+.slug-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.slug-input-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.slug-change-button {
+  flex: none;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.fileio-inline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  min-width: 0;
+}
+.problem-config-form .fileio-toggle {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.problem-config-form .fileio-toggle input[type='checkbox'] {
+  margin: 0;
+  accent-color: var(--editor-accent);
+}
+.problem-config-form .fileio-input {
+  flex: 0 1 180px;
+  min-width: 130px;
+  width: 180px;
+  height: 30px;
+  padding: 4px 6px;
+  border: 0;
+  border-bottom: 1.5px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+.problem-config-form .fileio-input:focus {
+  outline: none;
+  border-bottom-color: var(--editor-accent);
+}
+.problem-config-form .fileio-input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .problem-config-form label {
   gap: 4px;
@@ -2169,12 +2289,19 @@ onBeforeUnmount(() => {
   gap: 16px;
 }
 @media (max-width: 800px) {
+  .problem-config-fields {
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  }
   .editor-save-actions {
     justify-content: flex-start;
     margin-left: 0;
   }
 }
 @media (max-width: 480px) {
+  .problem-config-form .fileio-input {
+    flex: 1 1 120px;
+    width: auto;
+  }
   .editor-manage-actions {
     padding-right: 0;
     border-right: 0;

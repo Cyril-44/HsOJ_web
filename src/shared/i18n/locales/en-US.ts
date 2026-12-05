@@ -192,14 +192,14 @@ export default {
     headerName: 'File name (no paths or ..)',
     addHeader: 'Add header',
     file: 'File reference',
-    fileIO: 'File IO (redirect stdin/stdout)',
+    fileIO: 'File IO',
     fileIOInfoTitle: 'File input/output required',
     fileIOReadWriteHint:
       'Read input from the specified file and write your answer to the specified output file.',
     fileIOInput: 'Input file name',
     fileIOOutput: 'Output file name',
-    fileIOHint:
-      'When enabled, the program reads input from and writes output to these files instead of stdin/stdout. Plain file names only (letters, digits, ._-).',
+    fileIOInputPlaceholder: 'input (xxx.in)',
+    fileIOOutputPlaceholder: 'output (xxx.out)',
     fileIOName:
       'File IO names must be plain file names (letters, digits, ._-; no ..)',
     judgeInInteractor: 'Judge inside Interactor.cpp',
