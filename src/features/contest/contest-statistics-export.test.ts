@@ -1,10 +1,13 @@
+import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { buildXlsxBytes } from '../../shared/export/xlsx'
+import { buildProblemStatisticsSheets } from '../problem/problem-statistics-export'
+import type { ProblemStatistics } from '../problem/types'
 import { buildContestStatisticsSheets } from './contest-statistics-export'
 import type { ContestStatistics } from './types'
 
 describe('contest statistics excel builder', () => {
-  it('builds complete contest statistics workbook sheets', async () => {
+  it('builds complete contest statistics workbook sheets with 0..1 Excel ratios', async () => {
     const stats: ContestStatistics = {
       contestId: 'c1',
       contestName: 'CSP 模拟赛',
@@ -42,17 +45,17 @@ describe('contest statistics excel builder', () => {
           medianScore: 100,
           highestScore: 100,
           lowestScore: 100,
-          solveRate: 1,
-          nonZeroRate: 1,
+          solveRate: 100,
+          nonZeroRate: 100,
           prefixSuffix: [
             {
               score: 100,
               count: 2,
-              percent: 1,
+              percent: 100,
               prefixCount: 2,
-              prefixPercent: 1,
+              prefixPercent: 100,
               suffixCount: 2,
-              suffixPercent: 1,
+              suffixPercent: 100,
             },
           ],
           buckets: [
@@ -62,11 +65,11 @@ describe('contest statistics excel builder', () => {
               minScore: 100,
               maxScore: 100,
               count: 2,
-              percent: 1,
+              percent: 100,
               prefixCount: 2,
-              prefixPercent: 1,
+              prefixPercent: 100,
               suffixCount: 2,
-              suffixPercent: 1,
+              suffixPercent: 100,
             },
           ],
         },
@@ -82,29 +85,42 @@ describe('contest statistics excel builder', () => {
           medianScore: 50,
           highestScore: 100,
           lowestScore: 0,
-          solveRate: 0.5,
-          nonZeroRate: 0.5,
+          solveRate: 50,
+          nonZeroRate: 50,
           prefixSuffix: [
             {
               score: 0,
               count: 1,
-              percent: 0.5,
+              percent: 50,
               prefixCount: 1,
-              prefixPercent: 0.5,
+              prefixPercent: 50,
               suffixCount: 2,
-              suffixPercent: 1,
+              suffixPercent: 100,
             },
             {
               score: 100,
               count: 1,
-              percent: 0.5,
+              percent: 50,
               prefixCount: 2,
-              prefixPercent: 1,
+              prefixPercent: 100,
               suffixCount: 1,
-              suffixPercent: 0.5,
+              suffixPercent: 50,
             },
           ],
-          buckets: [],
+          buckets: [
+            {
+              key: '0',
+              label: '0',
+              minScore: 0,
+              maxScore: 0,
+              count: 1,
+              percent: 50,
+              prefixCount: 1,
+              prefixPercent: 50,
+              suffixCount: 2,
+              suffixPercent: 100,
+            },
+          ],
         },
       ],
       contestants: [
@@ -139,23 +155,36 @@ describe('contest statistics excel builder', () => {
         {
           score: 100,
           count: 1,
-          percent: 0.5,
+          percent: 50,
           prefixCount: 1,
-          prefixPercent: 0.5,
+          prefixPercent: 50,
           suffixCount: 2,
-          suffixPercent: 1,
+          suffixPercent: 100,
         },
         {
           score: 200,
           count: 1,
-          percent: 0.5,
+          percent: 50,
           prefixCount: 2,
-          prefixPercent: 1,
+          prefixPercent: 100,
           suffixCount: 1,
-          suffixPercent: 0.5,
+          suffixPercent: 50,
         },
       ],
-      totalBuckets: [],
+      totalBuckets: [
+        {
+          key: '100',
+          label: '100',
+          minScore: 100,
+          maxScore: 100,
+          count: 1,
+          percent: 50,
+          prefixCount: 1,
+          prefixPercent: 50,
+          suffixCount: 2,
+          suffixPercent: 100,
+        },
+      ],
       languages: [
         {
           language: 'cpp17',
@@ -185,8 +214,103 @@ describe('contest statistics excel builder', () => {
       'A 得分',
       'B 得分',
     ])
+    expect(sheets[2]?.rows[1]?.[10]).toEqual({ value: 0.5, format: 'percent' })
+    expect(sheets[2]?.rows[1]?.[11]).toEqual({ value: 0.5, format: 'percent' })
     expect(sheets[3]?.rows).toHaveLength(5)
+    expect(sheets[3]?.rows[0]?.[3]).toEqual({ value: 0.5, format: 'percent' })
+    expect(sheets[3]?.rows[0]?.[5]).toEqual({ value: 0.5, format: 'percent' })
+    expect(sheets[3]?.rows[0]?.[7]).toEqual({ value: 1, format: 'percent' })
+    expect(sheets[4]?.rows[0]?.[5]).toEqual({ value: 0.5, format: 'percent' })
+    expect(sheets[5]?.rows[0]?.[4]).toEqual({ value: 0.75, format: 'percent' })
+
     const bytes = await buildXlsxBytes(sheets)
     expect(bytes.byteLength).toBeGreaterThan(1000)
+
+    const zip = await JSZip.loadAsync(bytes)
+    const sheet4Xml = await zip.file('xl/worksheets/sheet4.xml')!.async('text')
+    expect(sheet4Xml).toContain('<v>0.5</v>')
+    expect(sheet4Xml).not.toContain('<v>50</v>')
+  })
+
+  it('normalizes problem statistics 0..100 rates for Excel percent cells', () => {
+    const stats: ProblemStatistics = {
+      problemId: 'p1',
+      problemSlug: 'demo',
+      generatedAt: '2026-12-06T00:00:00Z',
+      summary: {
+        submissionCount: 10,
+        acceptedCount: 6,
+        acceptanceRate: 60,
+        attemptedUsers: 4,
+        solvedUsers: 3,
+        userSolveRate: 75,
+        averageScore: 70,
+        medianScore: 80,
+        maxPossibleScore: 100,
+      },
+      acceptedRuntime: {
+        count: 6,
+        min: 10,
+        median: 20,
+        p90: 30,
+        max: 40,
+        average: 22,
+      },
+      acceptedMemory: {
+        count: 6,
+        min: 1024,
+        median: 2048,
+        p90: 4096,
+        max: 8192,
+        average: 2560,
+      },
+      scoreBuckets: [
+        {
+          key: '0',
+          label: '0%',
+          minPercent: 0,
+          maxPercent: 0,
+          submissionCount: 4,
+          userBestCount: 1,
+        },
+        {
+          key: '100',
+          label: '100%',
+          minPercent: 100,
+          maxPercent: 100,
+          submissionCount: 6,
+          userBestCount: 3,
+        },
+      ],
+      exactScores: [
+        { score: 0, submissionCount: 4, userBestCount: 1 },
+        { score: 100, submissionCount: 6, userBestCount: 3 },
+      ],
+      languages: [
+        {
+          language: 'cpp17',
+          submissionCount: 10,
+          acceptedCount: 6,
+          averageScore: 70,
+        },
+      ],
+      verdicts: [
+        { verdictCode: 'AC', count: 6 },
+        { verdictCode: 'WA', count: 4 },
+      ],
+    }
+
+    const sheets = buildProblemStatisticsSheets(stats, 'Demo Problem')
+    expect(sheets[0]?.rows[5]).toEqual([
+      '提交通过率',
+      { value: 0.6, format: 'percent' },
+    ])
+    expect(sheets[0]?.rows[8]).toEqual([
+      '人数通过率',
+      { value: 0.75, format: 'percent' },
+    ])
+    expect(sheets[1]?.rows[1]?.[2]).toEqual({ value: 0.6, format: 'percent' })
+    expect(sheets[3]?.rows[0]?.[4]).toEqual({ value: 0.6, format: 'percent' })
+    expect(sheets[4]?.rows[0]?.[2]).toEqual({ value: 0.6, format: 'percent' })
   })
 })

@@ -69,10 +69,10 @@ const problemStatistics = {
   summary: {
     submissionCount: 25,
     acceptedCount: 15,
-    acceptanceRate: 0.6,
+    acceptanceRate: 60,
     attemptedUsers: 12,
     solvedUsers: 9,
-    userSolveRate: 0.75,
+    userSolveRate: 75,
     averageScore: 76.4,
     medianScore: 100,
     maxPossibleScore: 100,
@@ -203,15 +203,15 @@ function buildContestStats(source) {
         medianScore: 100,
         highestScore: 100,
         lowestScore: 40,
-        solveRate: 0.75,
-        nonZeroRate: 1,
+        solveRate: 75,
+        nonZeroRate: 100,
         prefixSuffix: [
-          { score: 40, count: 1, percent: 0.25, prefixCount: 1, prefixPercent: 0.25, suffixCount: 4, suffixPercent: 1 },
-          { score: 100, count: 3, percent: 0.75, prefixCount: 4, prefixPercent: 1, suffixCount: 3, suffixPercent: 0.75 },
+          { score: 40, count: 1, percent: 25, prefixCount: 1, prefixPercent: 25, suffixCount: 4, suffixPercent: 100 },
+          { score: 100, count: 3, percent: 75, prefixCount: 4, prefixPercent: 100, suffixCount: 3, suffixPercent: 75 },
         ],
         buckets: [
-          { key: '40-59', label: '40-59', minScore: 40, maxScore: 59, count: 1, percent: 0.25, prefixCount: 1, prefixPercent: 0.25, suffixCount: 4, suffixPercent: 1 },
-          { key: '100', label: '100', minScore: 100, maxScore: 100, count: 3, percent: 0.75, prefixCount: 4, prefixPercent: 1, suffixCount: 3, suffixPercent: 0.75 },
+          { key: '40-59', label: '40-59', minScore: 40, maxScore: 59, count: 1, percent: 25, prefixCount: 1, prefixPercent: 25, suffixCount: 4, suffixPercent: 100 },
+          { key: '100', label: '100', minScore: 100, maxScore: 100, count: 3, percent: 75, prefixCount: 4, prefixPercent: 100, suffixCount: 3, suffixPercent: 75 },
         ],
       },
       {
@@ -226,17 +226,17 @@ function buildContestStats(source) {
         medianScore: 60,
         highestScore: 100,
         lowestScore: 0,
-        solveRate: 0.25,
-        nonZeroRate: 0.75,
+        solveRate: 25,
+        nonZeroRate: 75,
         prefixSuffix: [
-          { score: 0, count: 1, percent: 0.25, prefixCount: 1, prefixPercent: 0.25, suffixCount: 4, suffixPercent: 1 },
-          { score: 50, count: 2, percent: 0.5, prefixCount: 3, prefixPercent: 0.75, suffixCount: 3, suffixPercent: 0.75 },
-          { score: 100, count: 1, percent: 0.25, prefixCount: 4, prefixPercent: 1, suffixCount: 1, suffixPercent: 0.25 },
+          { score: 0, count: 1, percent: 25, prefixCount: 1, prefixPercent: 25, suffixCount: 4, suffixPercent: 100 },
+          { score: 50, count: 2, percent: 50, prefixCount: 3, prefixPercent: 75, suffixCount: 3, suffixPercent: 75 },
+          { score: 100, count: 1, percent: 25, prefixCount: 4, prefixPercent: 100, suffixCount: 1, suffixPercent: 25 },
         ],
         buckets: [
-          { key: '0', label: '0', minScore: 0, maxScore: 0, count: 1, percent: 0.25, prefixCount: 1, prefixPercent: 0.25, suffixCount: 4, suffixPercent: 1 },
-          { key: '40-59', label: '40-59', minScore: 40, maxScore: 59, count: 2, percent: 0.5, prefixCount: 3, prefixPercent: 0.75, suffixCount: 3, suffixPercent: 0.75 },
-          { key: '100', label: '100', minScore: 100, maxScore: 100, count: 1, percent: 0.25, prefixCount: 4, prefixPercent: 1, suffixCount: 1, suffixPercent: 0.25 },
+          { key: '0', label: '0', minScore: 0, maxScore: 0, count: 1, percent: 25, prefixCount: 1, prefixPercent: 25, suffixCount: 4, suffixPercent: 100 },
+          { key: '40-59', label: '40-59', minScore: 40, maxScore: 59, count: 2, percent: 50, prefixCount: 3, prefixPercent: 75, suffixCount: 3, suffixPercent: 75 },
+          { key: '100', label: '100', minScore: 100, maxScore: 100, count: 1, percent: 25, prefixCount: 4, prefixPercent: 100, suffixCount: 1, suffixPercent: 25 },
         ],
       },
     ],
@@ -295,14 +295,14 @@ function buildContestStats(source) {
       },
     ],
     totalPrefixSuffix: [
-      { score: 40, count: 1, percent: 0.25, prefixCount: 1, prefixPercent: 0.25, suffixCount: 4, suffixPercent: 1 },
-      { score: isBatch ? 140 : 150, count: isBatch ? 1 : 2, percent: isBatch ? 0.25 : 0.5, prefixCount: isBatch ? 2 : 3, prefixPercent: isBatch ? 0.5 : 0.75, suffixCount: 3, suffixPercent: 0.75 },
-      { score: 200, count: 1, percent: 0.25, prefixCount: 4, prefixPercent: 1, suffixCount: 1, suffixPercent: 0.25 },
+      { score: 40, count: 1, percent: 25, prefixCount: 1, prefixPercent: 25, suffixCount: 4, suffixPercent: 100 },
+      { score: isBatch ? 140 : 150, count: isBatch ? 1 : 2, percent: isBatch ? 25 : 50, prefixCount: isBatch ? 2 : 3, prefixPercent: isBatch ? 50 : 75, suffixCount: 3, suffixPercent: 75 },
+      { score: 200, count: 1, percent: 25, prefixCount: 4, prefixPercent: 100, suffixCount: 1, suffixPercent: 25 },
     ],
     totalBuckets: [
-      { key: '1-59', label: '1-59', minScore: 1, maxScore: 59, count: 1, percent: 0.25, prefixCount: 1, prefixPercent: 0.25, suffixCount: 4, suffixPercent: 1 },
-      { key: '140-179', label: '140-179', minScore: 140, maxScore: 179, count: 2, percent: 0.5, prefixCount: 3, prefixPercent: 0.75, suffixCount: 3, suffixPercent: 0.75 },
-      { key: '200', label: '200', minScore: 200, maxScore: 200, count: 1, percent: 0.25, prefixCount: 4, prefixPercent: 1, suffixCount: 1, suffixPercent: 0.25 },
+      { key: '1-59', label: '1-59', minScore: 1, maxScore: 59, count: 1, percent: 25, prefixCount: 1, prefixPercent: 25, suffixCount: 4, suffixPercent: 100 },
+      { key: '140-179', label: '140-179', minScore: 140, maxScore: 179, count: 2, percent: 50, prefixCount: 3, prefixPercent: 75, suffixCount: 3, suffixPercent: 75 },
+      { key: '200', label: '200', minScore: 200, maxScore: 200, count: 1, percent: 25, prefixCount: 4, prefixPercent: 100, suffixCount: 1, suffixPercent: 25 },
     ],
     languages: isBatch
       ? []
@@ -382,6 +382,10 @@ try {
   await page.locator('.side-stats-link').click()
   await page.waitForURL(new RegExp(`/problems/${problemSlug}/statistics$`))
   await page.locator('.stats-kpi-grid').waitFor()
+  const problemKpiText = await page.locator('.stats-kpi-grid').innerText()
+  assert(problemKpiText.includes('60.0%'), `expected 60.0% in problem KPIs: ${problemKpiText}`)
+  assert(problemKpiText.includes('75.0%'), `expected 75.0% in problem KPIs: ${problemKpiText}`)
+  assert(!problemKpiText.includes('6000.0%') && !problemKpiText.includes('7500.0%'), `unexpected 100x scaled problem KPI: ${problemKpiText}`)
   assert.equal(await page.locator('.echart-box canvas').count(), 3)
 
   if (captureDir) {
@@ -412,6 +416,10 @@ try {
   await page.getByRole('tab', { name: '统计', exact: true }).click()
   await page.waitForURL(new RegExp(`/contests/${contestId}/statistics$`))
   await page.locator('.contest-stats .stats-kpi-grid').waitFor()
+  const contestStatsText = await page.locator('.contest-stats').innerText()
+  assert(contestStatsText.includes('75.0%'), `expected 75.0% in contest statistics tables: ${contestStatsText}`)
+  assert(contestStatsText.includes('50.0%'), `expected 50.0% in contest statistics tables: ${contestStatsText}`)
+  assert(!contestStatsText.includes('7500.0%') && !contestStatsText.includes('5000.0%'), `unexpected 100x scaled contest percentages: ${contestStatsText}`)
   assert.equal(await page.locator('.contest-stats .echart-box canvas').count(), 3)
 
   await page.locator('.prefix-controls select').selectOption('A')

@@ -1,6 +1,10 @@
 import type { XlsxCellValue, XlsxSheet } from '../../shared/export/xlsx'
 import type { ContestStatistics } from './types'
 
+function percentToRatio(value: number): number {
+  return Number.isFinite(value) ? value / 100 : 0
+}
+
 export function buildContestStatisticsSheets(
   stats: ContestStatistics,
 ): XlsxSheet[] {
@@ -89,8 +93,8 @@ export function buildContestStatisticsSheets(
       p.medianScore,
       p.highestScore,
       p.lowestScore,
-      { value: p.solveRate, format: 'percent' as const },
-      { value: p.nonZeroRate, format: 'percent' as const },
+      { value: percentToRatio(p.solveRate), format: 'percent' as const },
+      { value: percentToRatio(p.nonZeroRate), format: 'percent' as const },
     ]),
   }
 
@@ -100,11 +104,11 @@ export function buildContestStatisticsSheets(
       '总分',
       pt.score,
       pt.count,
-      { value: pt.percent, format: 'percent' as const },
+      { value: percentToRatio(pt.percent), format: 'percent' as const },
       pt.prefixCount,
-      { value: pt.prefixPercent, format: 'percent' as const },
+      { value: percentToRatio(pt.prefixPercent), format: 'percent' as const },
       pt.suffixCount,
-      { value: pt.suffixPercent, format: 'percent' as const },
+      { value: percentToRatio(pt.suffixPercent), format: 'percent' as const },
     ])
   }
   for (const problem of stats.problems) {
@@ -113,11 +117,11 @@ export function buildContestStatisticsSheets(
         problem.label,
         pt.score,
         pt.count,
-        { value: pt.percent, format: 'percent' as const },
+        { value: percentToRatio(pt.percent), format: 'percent' as const },
         pt.prefixCount,
-        { value: pt.prefixPercent, format: 'percent' as const },
+        { value: percentToRatio(pt.prefixPercent), format: 'percent' as const },
         pt.suffixCount,
-        { value: pt.suffixPercent, format: 'percent' as const },
+        { value: percentToRatio(pt.suffixPercent), format: 'percent' as const },
       ])
     }
   }
@@ -145,11 +149,11 @@ export function buildContestStatisticsSheets(
       b.minScore,
       b.maxScore,
       b.count,
-      { value: b.percent, format: 'percent' as const },
+      { value: percentToRatio(b.percent), format: 'percent' as const },
       b.prefixCount,
-      { value: b.prefixPercent, format: 'percent' as const },
+      { value: percentToRatio(b.prefixPercent), format: 'percent' as const },
       b.suffixCount,
-      { value: b.suffixPercent, format: 'percent' as const },
+      { value: percentToRatio(b.suffixPercent), format: 'percent' as const },
     ])
   }
   for (const problem of stats.problems) {
@@ -160,11 +164,11 @@ export function buildContestStatisticsSheets(
         b.minScore,
         b.maxScore,
         b.count,
-        { value: b.percent, format: 'percent' as const },
+        { value: percentToRatio(b.percent), format: 'percent' as const },
         b.prefixCount,
-        { value: b.prefixPercent, format: 'percent' as const },
+        { value: percentToRatio(b.prefixPercent), format: 'percent' as const },
         b.suffixCount,
-        { value: b.suffixPercent, format: 'percent' as const },
+        { value: percentToRatio(b.suffixPercent), format: 'percent' as const },
       ])
     }
   }

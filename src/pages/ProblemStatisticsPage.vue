@@ -61,6 +61,11 @@ function verdictDisplayLabel(code: string): string {
   return translated === key ? code : translated
 }
 
+function formatPercent(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0.0%'
+  return `${value.toFixed(1)}%`
+}
+
 function formatPct(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '0.0%'
   return `${(value * 100).toFixed(1)}%`
@@ -338,11 +343,11 @@ onMounted(() => {
             {{ $t('problem.stats.acceptanceRate') }}
           </div>
           <div class="stats-kpi-value">
-            {{ formatPct(stats.summary.acceptanceRate) }}
+            {{ formatPercent(stats.summary.acceptanceRate) }}
           </div>
           <div class="stats-kpi-sub">
             {{ $t('problem.statistics.userSolveRate') }}
-            {{ formatPct(stats.summary.userSolveRate) }}
+            {{ formatPercent(stats.summary.userSolveRate) }}
           </div>
         </div>
         <div class="card stats-kpi-card">

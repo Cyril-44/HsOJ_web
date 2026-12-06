@@ -66,7 +66,12 @@ const contestantSearch = ref('')
 const sortKey = ref<string>('rank')
 const sortDir = ref<'asc' | 'desc'>('asc')
 
-function formatPct(value: number): string {
+function formatPercent(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0.0%'
+  return `${value.toFixed(1)}%`
+}
+
+function formatRatio(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '0.0%'
   return `${(value * 100).toFixed(1)}%`
 }
@@ -303,7 +308,7 @@ const problemChartOption = computed<Record<string, unknown>>(() => {
         name: t('contest.statistics.solveRate'),
         type: 'line',
         yAxisIndex: 1,
-        data: problems.map((p) => Number((p.solveRate * 100).toFixed(1))),
+        data: problems.map((p) => Number(p.solveRate.toFixed(1))),
         itemStyle: { color: '#16a34a' },
       },
     ],
@@ -357,14 +362,14 @@ const prefixSuffixChartOption = computed<Record<string, unknown>>(() => {
         name: t('contest.statistics.prefixLabel'),
         type: 'line',
         yAxisIndex: 1,
-        data: rows.map((r) => Number((r.prefixPercent * 100).toFixed(1))),
+        data: rows.map((r) => Number(r.prefixPercent.toFixed(1))),
         itemStyle: { color: '#f59e0b' },
       },
       {
         name: t('contest.statistics.suffixLabel'),
         type: 'line',
         yAxisIndex: 1,
-        data: rows.map((r) => Number((r.suffixPercent * 100).toFixed(1))),
+        data: rows.map((r) => Number(r.suffixPercent.toFixed(1))),
         itemStyle: { color: '#10b981' },
       },
     ],
@@ -632,7 +637,7 @@ onMounted(() => {
                 <td class="num">{{ formatScore(p.maxScore) }}</td>
                 <td class="num">{{ p.submittedCount }}</td>
                 <td class="num">{{ p.solvedCount }}</td>
-                <td class="num">{{ formatPct(p.solveRate) }}</td>
+                <td class="num">{{ formatPercent(p.solveRate) }}</td>
                 <td class="num">{{ p.averageScore.toFixed(1) }}</td>
                 <td class="num">{{ formatScore(p.medianScore) }}</td>
                 <td class="num">{{ formatScore(p.highestScore) }}</td>
@@ -705,12 +710,12 @@ onMounted(() => {
               <tr v-for="row in selectedPrefixRows" :key="row.key">
                 <td>{{ row.label }}</td>
                 <td class="num">{{ row.count }}</td>
-                <td class="num">{{ formatPct(row.percent) }}</td>
+                <td class="num">{{ formatPercent(row.percent) }}</td>
                 <td class="num">
-                  {{ row.prefixCount }} ({{ formatPct(row.prefixPercent) }})
+                  {{ row.prefixCount }} ({{ formatPercent(row.prefixPercent) }})
                 </td>
                 <td class="num">
-                  {{ row.suffixCount }} ({{ formatPct(row.suffixPercent) }})
+                  {{ row.suffixCount }} ({{ formatPercent(row.suffixPercent) }})
                 </td>
               </tr>
             </tbody>
@@ -851,7 +856,7 @@ onMounted(() => {
                 <td class="num">{{ lang.acceptedCount }}</td>
                 <td class="num">
                   {{
-                    formatPct(
+                    formatRatio(
                       lang.submissionCount > 0
                         ? lang.acceptedCount / lang.submissionCount
                         : 0,

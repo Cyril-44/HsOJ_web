@@ -1,6 +1,10 @@
 import type { XlsxSheet } from '../../shared/export/xlsx'
 import type { ProblemStatistics } from './types'
 
+function percentToRatio(value: number): number {
+  return Number.isFinite(value) ? value / 100 : 0
+}
+
 export function buildProblemStatisticsSheets(
   stats: ProblemStatistics,
   problemTitle?: string,
@@ -18,10 +22,16 @@ export function buildProblemStatisticsSheets(
       ['统计生成时间', stats.generatedAt],
       ['总提交数', s.submissionCount],
       ['通过提交数', s.acceptedCount],
-      ['提交通过率', { value: s.acceptanceRate, format: 'percent' as const }],
+      [
+        '提交通过率',
+        { value: percentToRatio(s.acceptanceRate), format: 'percent' as const },
+      ],
       ['尝试人数', s.attemptedUsers],
       ['通过人数', s.solvedUsers],
-      ['人数通过率', { value: s.userSolveRate, format: 'percent' as const }],
+      [
+        '人数通过率',
+        { value: percentToRatio(s.userSolveRate), format: 'percent' as const },
+      ],
       ['平均分', s.averageScore],
       ['中位数分', s.medianScore],
       ['满分', s.maxPossibleScore],
