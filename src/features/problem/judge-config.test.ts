@@ -25,6 +25,11 @@ describe('typed judge config', () => {
         checker: { kind: 'testlib', source },
       }),
     ).toEqual({ checker: { kind: 'testlib', source } })
+    expect(
+      serializeJudgeConfig('traditional', {
+        checker: { kind: 'testlib', source: { text: '' } },
+      }),
+    ).toEqual({ checker: { kind: 'testlib', source: { text: '' } } })
     expect(() =>
       serializeJudgeConfig('traditional', {
         checker: { kind: 'testlib' },
@@ -38,6 +43,9 @@ describe('typed judge config', () => {
     expect(serializeJudgeConfig('interactive', { interactor: id })).toEqual({
       interactor: id,
     })
+    expect(
+      serializeJudgeConfig('interactive', { interactor: { text: '' } }),
+    ).toEqual({ interactor: { text: '' } })
     expect(() =>
       serializeJudgeConfig('interactive', {
         interactor: { ...id, ...source },

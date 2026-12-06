@@ -211,7 +211,7 @@ export default {
     upload: '上传 {name}',
     createFileHint:
       '新题目尚未创建，选取的文件会读为内联源码；创建后可上传为受限文件引用。',
-    assetInvalid: '代码不能为空',
+    assetInvalid: '代码文件缺失或超过 1 MiB UTF-8 上限',
     modeRequired: '请选择通信题的单源码或双源码模式。',
     headerInvalid:
       '头文件名只能包含字母、数字、下划线、点和横线，不能包含 ..、路径或重复名称，最多 128 字符。',
@@ -1715,8 +1715,7 @@ export default {
       archive_too_many_entries: '压缩包内文件或源码数量超出上限',
       archive_unsupported_entry: '包含不支持的条目（如符号链接）',
       archive_unsafe_path: '包含不安全或无法解码的文件路径',
-      archive_empty_source: '源码文件为空或超过 1 MiB',
-      archive_no_sources: '未找到任何 .cpp 源码文件',
+      archive_no_sources: '未找到可用于评测的 .cpp 源码文件',
       archive_invalid_layout:
         '路径须为 选手/题目.cpp 或 选手/题目/题目.cpp',
       archive_invalid_contestant: '选手目录名无效',

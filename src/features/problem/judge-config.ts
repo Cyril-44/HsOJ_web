@@ -121,10 +121,7 @@ function asset(value: JudgeAsset | undefined): JudgeAsset {
       throw new Error('judgeConfig.assetInvalid')
     return { fileId: value.fileId }
   }
-  if (
-    !value.text.trim() ||
-    new TextEncoder().encode(value.text).length > SOURCE_LIMIT
-  )
+  if (new TextEncoder().encode(value.text).length > SOURCE_LIMIT)
     throw new Error('judgeConfig.assetInvalid')
   return { text: value.text }
 }
@@ -137,16 +134,14 @@ export function serializeJudgeConfig(
   if (type === 'traditional' || type === 'output_only') {
     if (config.checker?.kind === 'testlib') {
       const source = asset(config.checker.source)
-      if (source && (source.fileId || source.text?.trim()))
-        result.checker = { kind: 'testlib', source }
+      result.checker = { kind: 'testlib', source }
     }
   } else if (type === 'interactive' || type === 'communication')
     result.interactor = asset(config.interactor)
   if (type === 'communication') {
     if (!config.communication) throw new Error('judgeConfig.modeRequired')
     const communication = config.communication
-    const hasValue = (value?: JudgeAsset) =>
-      Boolean(value?.fileId || value?.text?.trim())
+    const hasValue = (value?: JudgeAsset) => value !== undefined
     const interactors: Partial<Record<CommunicationMode, JudgeAsset>> = {}
     for (const mode of communication.interactors ? COMMUNICATION_MODES : []) {
       const value =

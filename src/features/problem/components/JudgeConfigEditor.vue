@@ -335,7 +335,7 @@ onBeforeUnmount(() =>
       class="comparison-status"
     >
       {{ $t('judgeConfig.checker') }}：{{
-        model.checker?.source?.fileId || model.checker?.source?.text?.trim()
+        model.checker?.source
           ? $t('judgeConfig.special')
           : $t('judgeConfig.default')
       }}

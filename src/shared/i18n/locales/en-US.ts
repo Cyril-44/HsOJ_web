@@ -223,7 +223,7 @@ export default {
     upload: 'Upload {name}',
     createFileHint:
       'Before the problem is created, selected files are read as inline source. After creation they can be uploaded as restricted file references.',
-    assetInvalid: 'Code cannot be empty',
+    assetInvalid: 'Code asset is missing or exceeds the 1 MiB UTF-8 limit.',
     modeRequired: 'Select the single-source or dual-source communication mode.',
     headerInvalid:
       'Use a unique plain file name of at most 128 letters, digits, underscores, dots or hyphens; no paths or .. sequences.',
@@ -1797,8 +1797,7 @@ export default {
       archive_unsupported_entry:
         'contains unsupported entry such as a symlink',
       archive_unsafe_path: 'contains an unsafe or unreadable file path',
-      archive_empty_source: 'source file is empty or exceeds 1 MiB',
-      archive_no_sources: 'no .cpp source files found',
+      archive_no_sources: 'no eligible .cpp source files found',
       archive_invalid_layout:
         'paths must be contestant/problem.cpp or contestant/problem/problem.cpp',
       archive_invalid_contestant: 'invalid contestant folder name',

@@ -95,7 +95,6 @@ export const API_ERROR_REASON_KEYS: Record<string, string> = {
   archive_too_many_entries: 'apiError.reason.archive_too_many_entries',
   archive_unsupported_entry: 'apiError.reason.archive_unsupported_entry',
   archive_unsafe_path: 'apiError.reason.archive_unsafe_path',
-  archive_empty_source: 'apiError.reason.archive_empty_source',
   archive_no_sources: 'apiError.reason.archive_no_sources',
   archive_invalid_layout: 'apiError.reason.archive_invalid_layout',
   archive_invalid_contestant: 'apiError.reason.archive_invalid_contestant',

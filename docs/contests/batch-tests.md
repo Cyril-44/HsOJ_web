@@ -10,7 +10,9 @@ Accepted layouts are `contestant/problem.cpp` and
 `contestant/problem/problem.cpp`, where `problem` matches the contest label
 (`A`, `B`, and so on), the linked problem slug, or an unambiguous File IO base
 name. A contestant directory can contain one source for each contest problem.
-The archive limit is 32 MiB.
+The ZIP archive limit is 32 MiB. Empty source files are accepted. Source files
+larger than 1 MiB are skipped; that contestant is treated as not submitted for
+the corresponding problem.
 
 Batch testing is controlled by the contest's separate `Batch testing` grant.
 It is available to users with full access in a Fully Open contest by default;
