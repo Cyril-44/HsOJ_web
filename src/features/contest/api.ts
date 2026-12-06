@@ -138,7 +138,19 @@ export const contestApi = {
     input:
       | { kind: 'file'; file: File }
       | { kind: 'link'; url: string; name?: string }
-      | { kind: 'fileId'; fileId: string },
+      | { kind: 'fileId'; fileId: string }
+      | {
+          kind: 'stitched'
+          manifest: {
+            groups: Array<
+              | { kind: 'zip' }
+              | { kind: 'loose'; paths: string[] }
+              | { kind: 'link'; url: string; name?: string }
+            >
+          }
+          archives: File[]
+          looseFiles: File[]
+        },
     options?: UploadTrackingOptions,
   ) => {
     const uploadId = options?.uploadId ?? createUploadId()
@@ -163,6 +175,32 @@ export const contestApi = {
                   totalBytes: event.total,
                   fileIndex: 1,
                   fileCount: 1,
+                }),
+            }),
+          )
+        }
+        if (input.kind === 'stitched') {
+          const form = new FormData()
+          form.append('manifest', JSON.stringify(input.manifest))
+          for (const archive of input.archives) form.append('archive', archive)
+          for (const loose of input.looseFiles) form.append('loose', loose)
+          const fileCount = Math.max(
+            1,
+            input.archives.length + input.looseFiles.length,
+          )
+          return unwrapResponse<ContestBatch>(
+            http.post(`/contests/${contestId}/batches`, form, {
+              headers: { 'Content-Type': undefined },
+              params: { uploadId },
+              signal: options?.signal,
+              timeout: 0,
+              onUploadProgress: (event) =>
+                options?.onProgress?.({
+                  phase: 'uploading',
+                  bytes: event.loaded,
+                  totalBytes: event.total,
+                  fileIndex: fileCount,
+                  fileCount,
                 }),
             }),
           )

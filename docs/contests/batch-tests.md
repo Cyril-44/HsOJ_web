@@ -1,6 +1,8 @@
 # Contest batch tests
 
-Upload one ZIP archive containing contestants' source files. The archive may
+Upload one or more ZIP archives, contestant folders, loose `.cpp` source files,
+or remote archive links; multiple uploads can be staged and stitched together
+into a single batch run before starting. Each archive or folder may
 have one or more nested common top-level wrapper directories; their contents are
 used as the archive root. UTF-8 and Windows GBK/GB18030 ZIP entry names are
 decoded automatically, and common metadata files such as `__MACOSX`,
@@ -19,7 +21,9 @@ It is available to users with full access in a Fully Open contest by default;
 contest managers and platform administrators can use it in any contest. The
 batch run is isolated from ordinary contest submissions and result lists.
 
-The batch tab shows remaining contestants, problems, and source files. While
+The batch tab shows remaining contestants, problems, and source files, per-problem
+real-time judging progress bars in the contest's configured problem order and
+casing, and a live scoreboard alongside the Judging Log. While
 the batch is running, the Judging Log also shows each active contestant program,
 its compile or judging phase, and its completed test cases. The log is scoped to
 the selected batch and loads more entries automatically as you scroll. Judged

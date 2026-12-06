@@ -81,6 +81,23 @@ export type ContestBatchLog =
       finishedAt: string
     }
 
+export type ContestBatchProblemProgress = {
+  label: string
+  completed: number
+  running: number
+  total: number
+}
+
+export type ContestBatchEntryResult = {
+  contestant: string
+  label: string
+  status: string
+  verdict: string
+  score: number
+  maxScore: number
+  finishedAt?: string | null
+}
+
 export type ContestBatch = {
   id: string
   contestId: string
@@ -92,6 +109,8 @@ export type ContestBatch = {
   totalProblems: number
   remainingProblems: number
   status: ContestBatchStatus
+  problemLabels?: string[]
+  problemProgress?: ContestBatchProblemProgress[]
   activePrograms: Array<{
     contestant: string
     label: string
@@ -99,6 +118,7 @@ export type ContestBatch = {
     completed: number
     total: number
   }>
+  entries?: ContestBatchEntryResult[]
   skippedCount: number
   logs: ContestBatchLog[]
   nextCursor: number

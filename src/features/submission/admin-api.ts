@@ -64,11 +64,9 @@ export const adminSubmissionApi = {
         paramsSerializer: { indexes: null },
       }),
     ),
-  batch: (batchId: string, page = 1, pageSize = 50) =>
+  batch: (batchId: string) =>
     unwrapResponse<AdminBatchDetail>(
-      http.get(`/admin/submissions/batches/${encodeURIComponent(batchId)}`, {
-        params: { page, pageSize },
-      }),
+      http.get(`/admin/submissions/batches/${encodeURIComponent(batchId)}`),
     ),
   batchLog: (batchId: string, after = 0) =>
     unwrapResponse<

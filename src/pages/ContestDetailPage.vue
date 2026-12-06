@@ -608,6 +608,7 @@ watch([id, virtualId], ([resource, vId]) => {
             :key="contest.id"
             :active="activeTab === 'batch'"
             :contest-id="contest.id"
+            :problems="contest.problems"
             @view-statistics="openBatchStatistics"
           />
         </div>

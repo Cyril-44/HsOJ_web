@@ -79,9 +79,9 @@ try {
           skippedCount: 0,
         },
         problemLabels: [
-          'A',
-          'B',
-          'C',
+          'tree',
+          'Apple',
+          'bag',
           ...Array.from(
             { length: 8 },
             (_, index) => `Very long problem label ${index + 1}`,
@@ -92,7 +92,7 @@ try {
             name: 'Ada',
             programs: [
               {
-                label: 'A',
+                label: 'tree',
                 submissionId: 'child-1',
                 status: 'done',
                 verdict: 'accepted',
@@ -100,14 +100,14 @@ try {
                 maxScore: 10,
               },
               {
-                label: 'B',
+                label: 'Apple',
                 status: 'done',
                 verdict: 'wrong_answer',
                 score: 0,
                 maxScore: 10,
               },
               {
-                label: 'C',
+                label: 'bag',
                 submissionId: 'child-3',
                 status: 'failed',
                 verdict: 'system_error',
@@ -119,12 +119,30 @@ try {
         ],
         total: 1,
         page: 1,
-        pageSize: 50,
+        pageSize: 1,
       })
     if (path === `/admin/submissions/batches/${batchId}/log`)
       return send({
-        logs: [],
-        nextCursor: 0,
+        logs: [
+          {
+            cursor: 1,
+            kind: 'skipped',
+            path: '__MACOSX/Ada/tree.cpp',
+            reason: 'unsupported_file',
+            finishedAt: '2026-11-01T00:00:01Z',
+          },
+          {
+            cursor: 2,
+            kind: 'result',
+            contestant: 'Ada',
+            label: 'tree',
+            verdict: 'accepted',
+            score: 10,
+            maxScore: 10,
+            finishedAt: '2026-11-01T00:00:02Z',
+          },
+        ],
+        nextCursor: 2,
         hasMore: false,
         activePrograms: [],
       })
@@ -137,19 +155,47 @@ try {
   await page.goto(`${base}/admin/submissions?kind=batch`)
   await page.getByRole('link', { name: 'Fixture contest' }).waitFor()
   await page.getByRole('link', { name: 'Fixture contest' }).click()
-  await page.getByRole('heading', { name: 'Batch log' }).waitFor()
+  await page.getByRole('tab', { name: /Contestants/ }).waitFor()
+  assert.equal(
+    await page.locator('#admin-batch-panel-contestants .pagination').count(),
+    0,
+    'participant pagination is removed from Admin Batch detail',
+  )
+  const problemHeaders = (
+    await page.locator('#admin-batch-panel-contestants thead th').allInnerTexts()
+  ).slice(1, 4)
+  assert.deepEqual(
+    problemHeaders,
+    ['tree', 'Apple', 'bag'],
+    'configured problem order and casing are preserved',
+  )
   await page.getByRole('link', { name: /accepted.*10 \/ 10/i }).waitFor()
   assert.equal(await page.locator('.program-link.legacy').isDisabled(), true)
   assert.ok((await page.getByRole('button', { name: 'Missing' }).count()) > 0)
-  assert.equal(await page.locator('.program-score--full').count(), 1)
-  assert.equal(await page.locator('.program-score--zero').count(), 1)
-  assert.equal(await page.locator('.program-score--partial').count(), 1)
+  assert.equal(await page.locator('#admin-batch-panel-contestants .program-score--full').count(), 1)
+  assert.equal(await page.locator('#admin-batch-panel-contestants .program-score--zero').count(), 1)
+  assert.equal(await page.locator('#admin-batch-panel-contestants .program-score--partial').count(), 1)
   assert.equal(await page.locator('.program-pending').count(), 0)
   await page.getByRole('link', { name: /system error.*3 \/ 10/i }).waitFor()
+
+  // Switch to Logs tab and verify the 4-column Batch log header, rows, and clickable non-skipped link.
+  await page.getByRole('tab', { name: /Batch log/ }).click()
+  assert.deepEqual(
+    await page.locator('.batch-log-table thead th').allInnerTexts(),
+    ['Time', 'Contestant', 'Problem', 'Status'],
+  )
+  await page.locator('.batch-log-table').getByText('__MACOSX/Ada/tree.cpp').waitFor()
+  await page.locator('.batch-log-table').getByText('Ada', { exact: true }).waitFor()
+  const logResultLink = page.locator('.batch-log-table a.log-status-link')
+  assert.equal(await logResultLink.count(), 1, 'non-skipped log row links to testcase detail')
+  assert.equal(await logResultLink.first().getAttribute('href'), '/submissions/child-1')
   assert.equal(
     await page.locator('.batch-log .pagination, .batch-log button').count(),
     0,
   )
+
+  // Switch back to Contestants tab for mobile scroll & child navigation checks.
+  await page.getByRole('tab', { name: /Contestants/ }).click()
   await page.setViewportSize({ width: 390, height: 844 })
   assert.equal(
     await page
