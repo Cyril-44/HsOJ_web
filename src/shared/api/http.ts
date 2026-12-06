@@ -334,23 +334,40 @@ export async function unwrapResponse<T>(
   return unwrapEnvelope<T>(response.data)
 }
 
-/** details 定位信息 → 追加在文案后的括注（字段名/多字段/原因细分）。 */
+/** details 定位信息 → 追加在文案后的括注（字段名/多字段/原因细分/文件路径/可选题目标识）。 */
 function detailsSuffix(details: unknown): string {
   if (typeof details !== 'object' || details === null) return ''
   const shape = details as {
     field?: unknown
     fields?: unknown
     reason?: unknown
+    path?: unknown
+    expected?: unknown
   }
   const parts: string[] = []
   if (typeof shape.field === 'string' && shape.field) parts.push(shape.field)
-  if (Array.isArray(shape.fields))
-    parts.push(
-      shape.fields.filter((f): f is string => typeof f === 'string').join(', '),
-    )
+  if (Array.isArray(shape.fields)) {
+    const fields = shape.fields
+      .filter((f): f is string => typeof f === 'string' && f.length > 0)
+      .join(', ')
+    if (fields) parts.push(fields)
+  }
   if (typeof shape.reason === 'string' && shape.reason) {
     const key = API_ERROR_REASON_KEYS[shape.reason]
     if (key) parts.push(i18n.global.t(key) as string)
+  }
+  if (typeof shape.path === 'string' && shape.path) parts.push(shape.path)
+  if (Array.isArray(shape.expected)) {
+    const expected = shape.expected.filter(
+      (item): item is string => typeof item === 'string' && item.length > 0,
+    )
+    if (expected.length > 0) {
+      parts.push(
+        i18n.global.t('apiError.expectedProblems', {
+          labels: expected.join(', '),
+        }) as string,
+      )
+    }
   }
   return parts.length ? `（${parts.join(' · ')}）` : ''
 }

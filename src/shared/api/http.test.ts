@@ -350,6 +350,22 @@ describe('getApiErrorMessage 错误码目录', () => {
     )
     expect(multi).toContain('email')
     expect(multi).toContain('password')
+    const archive = getApiErrorMessage(
+      axiosErrorWith(400, {
+        error: {
+          code: 'invalid_contest_archive',
+          message: 'bad archive',
+          details: {
+            reason: 'archive_invalid_layout',
+            path: 'Alice/foo.cpp',
+            expected: ['A', 'B'],
+          },
+        },
+      }),
+    )
+    expect(archive).toContain('Alice/foo.cpp')
+    expect(archive).toContain('A, B')
+    expect(archive).not.toContain('bad archive')
   })
 
   it('鉴权端点上的 401 按语境显示凭据错误，而非会话过期', async () => {

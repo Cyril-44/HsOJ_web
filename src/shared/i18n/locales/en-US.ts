@@ -1745,6 +1745,10 @@ export default {
       'The file list changed or a target path is occupied. Refresh file history and check the paths before retrying.',
     history_conflict:
       'Later changes prevent this rollback. Restore a revision from the corresponding content.',
+    invalid_contest_archive: 'Invalid contest ZIP archive',
+    unsupported_contest_batch:
+      'Contest batch testing does not support one or more linked problems',
+    expectedProblems: 'expected problems: {labels}',
     invalid_input: 'Invalid request input',
     unauthorized: 'Your session has expired; please sign in again',
     forbidden: 'You do not have permission to perform this action',
@@ -1787,6 +1791,21 @@ export default {
       length: 'invalid length',
       range: 'out of range',
       format: 'invalid format',
+      archive_too_large: 'archive exceeds the 32 MiB limit',
+      archive_unreadable: 'not a valid ZIP archive',
+      archive_too_many_entries: 'too many files or sources in archive',
+      archive_unsupported_entry:
+        'contains unsupported entry such as a symlink',
+      archive_unsafe_path: 'contains an unsafe or unreadable file path',
+      archive_empty_source: 'source file is empty or exceeds 1 MiB',
+      archive_no_sources: 'no .cpp source files found',
+      archive_invalid_layout:
+        'paths must be contestant/problem.cpp or contestant/problem/problem.cpp',
+      archive_invalid_contestant: 'invalid contestant folder name',
+      archive_ambiguous_contestant:
+        'contestant folders differ only by letter case',
+      archive_duplicate_source:
+        'duplicate source for the same contestant and problem',
     },
     revision_conflict:
       'The problem revision changed. Your local edits are preserved; copy them before reloading.',

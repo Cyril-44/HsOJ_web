@@ -30,6 +30,7 @@ const hasLoadedList = ref(false)
 const loadingBatch = ref(false)
 const uploading = ref(false)
 const error = ref('')
+const errorKind = ref<'load' | 'upload'>('load')
 let listEpoch = 0
 let selectionEpoch = 0
 let request: AbortController | null = null
@@ -97,7 +98,10 @@ async function loadList(preferredId?: string) {
     else if (target) await loadBatch(target)
     else batch.value = null
   } catch (cause) {
-    if (epoch === listEpoch) error.value = getApiErrorMessage(cause)
+    if (epoch === listEpoch) {
+      errorKind.value = 'load'
+      error.value = getApiErrorMessage(cause)
+    }
   } finally {
     if (epoch === listEpoch) loadingList.value = false
   }
@@ -120,8 +124,10 @@ async function loadBatch(batchId: string) {
     )
     syncFrom(value, epoch)
   } catch (cause) {
-    if (!request?.signal.aborted && epoch === selectionEpoch)
+    if (!request?.signal.aborted && epoch === selectionEpoch) {
+      errorKind.value = 'load'
       error.value = getApiErrorMessage(cause)
+    }
   } finally {
     if (epoch === selectionEpoch) loadingBatch.value = false
   }
@@ -163,8 +169,10 @@ async function poll() {
         ? ((cause as { response?: { status?: number } }).response?.status ?? 0)
         : 0
     if ([401, 403, 404].includes(status)) pollingBlocked = true
-    if (!controller.signal.aborted && epoch === selectionEpoch)
+    if (!controller.signal.aborted && epoch === selectionEpoch) {
+      errorKind.value = 'load'
       error.value = getApiErrorMessage(cause)
+    }
   } finally {
     polling = false
   }
@@ -187,11 +195,13 @@ function enqueueBatchUpload(request: UnifiedUploadRequest): boolean {
     const file = request.files[0]
     if (!file) return false
     if (!file.name.toLowerCase().endsWith('.zip')) {
+      errorKind.value = 'upload'
       error.value = 'contest.batch.zipOnly'
       notify(t('contest.batch.zipOnly'), 'error')
       return false
     }
     if (file.size <= 0 || file.size > maxArchiveBytes) {
+      errorKind.value = 'upload'
       error.value =
         file.size > maxArchiveBytes
           ? 'contest.batch.tooLarge'
@@ -220,8 +230,10 @@ function enqueueBatchUpload(request: UnifiedUploadRequest): boolean {
           await loadList(created.id)
           notify(t('contest.batch.queued'), 'success')
         } catch (cause) {
-          if (!disposed && contestId === props.contestId)
+          if (!disposed && contestId === props.contestId) {
+            errorKind.value = 'upload'
             error.value = getApiErrorMessage(cause)
+          }
           throw cause
         } finally {
           if (!disposed && contestId === props.contestId) uploading.value = false
@@ -251,8 +263,10 @@ function enqueueBatchUpload(request: UnifiedUploadRequest): boolean {
         await loadList(created.id)
         notify(t('contest.batch.queued'), 'success')
       } catch (cause) {
-        if (!disposed && contestId === props.contestId)
+        if (!disposed && contestId === props.contestId) {
+          errorKind.value = 'upload'
           error.value = getApiErrorMessage(cause)
+        }
         throw cause
       } finally {
         if (!disposed && contestId === props.contestId) uploading.value = false
@@ -344,11 +358,20 @@ onUnmounted(() => {
     <p v-if="error" class="batch-error" role="alert">
       {{ error.startsWith('contest.batch.') ? $t(error) : error }}
       <button
+        v-if="errorKind === 'load'"
         type="button"
         class="text-button"
         @click="selectedId ? loadBatch(selectedId) : loadList()"
       >
         {{ $t('common.retry') }}
+      </button>
+      <button
+        v-else
+        type="button"
+        class="text-button"
+        @click="error = ''"
+      >
+        {{ $t('common.close') }}
       </button>
     </p>
 

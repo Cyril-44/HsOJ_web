@@ -1,11 +1,16 @@
 # Contest batch tests
 
 Upload one ZIP archive containing contestants' source files. The archive may
-have one common top-level directory; its contents are used as the archive root.
+have one or more nested common top-level wrapper directories; their contents are
+used as the archive root. UTF-8 and Windows GBK/GB18030 ZIP entry names are
+decoded automatically, and common metadata files such as `__MACOSX`,
+`.DS_Store`, `._*`, and `Thumbs.db` are ignored.
+
 Accepted layouts are `contestant/problem.cpp` and
-`contestant/problem/problem.cpp`, where `problem` is the contest label (`A`,
-`B`, and so on). A contestant directory can contain one source for each
-contest problem. The archive limit is 32 MiB.
+`contestant/problem/problem.cpp`, where `problem` matches the contest label
+(`A`, `B`, and so on), the linked problem slug, or an unambiguous File IO base
+name. A contestant directory can contain one source for each contest problem.
+The archive limit is 32 MiB.
 
 Batch testing is controlled by the contest's separate `Batch testing` grant.
 It is available to users with full access in a Fully Open contest by default;
