@@ -21,6 +21,7 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const maxArchiveBytes = 32 * 1024 * 1024
 const logLimit = 500
+const logPageSize = 100
 const batches = ref<ContestBatch[]>([])
 const selectedId = ref('')
 const batch = ref<ContestBatch | null>(null)
@@ -28,9 +29,11 @@ const logPanel = ref<HTMLElement | null>(null)
 const loadingList = ref(true)
 const hasLoadedList = ref(false)
 const loadingBatch = ref(false)
+const loadingMoreLogs = ref(false)
 const uploading = ref(false)
 const error = ref('')
 const errorKind = ref<'load' | 'upload'>('load')
+const logPage = ref(0)
 let listEpoch = 0
 let selectionEpoch = 0
 let request: AbortController | null = null
@@ -56,11 +59,73 @@ function normalizeLogs(
   existing: ContestBatchLog[],
   incoming: ContestBatchLog[],
 ) {
+  const orderedIncoming = [...incoming].sort((a, b) => a.cursor - b.cursor)
+  const lastCursor = existing.at(-1)?.cursor ?? -1
+  if (orderedIncoming.length && orderedIncoming[0]!.cursor > lastCursor) {
+    const combined = [...existing, ...orderedIncoming]
+    const resultCursors = new Set(
+      combined
+        .filter((item) => item.kind !== 'skipped')
+        .slice(-logLimit)
+        .map((item) => item.cursor),
+    )
+    return combined.filter(
+      (item) => item.kind === 'skipped' || resultCursors.has(item.cursor),
+    )
+  }
   const byCursor = new Map(existing.map((item) => [item.cursor, item]))
-  for (const item of incoming) byCursor.set(item.cursor, item)
-  return [...byCursor.values()]
-    .sort((a, b) => a.cursor - b.cursor)
+  for (const item of orderedIncoming) byCursor.set(item.cursor, item)
+  const sorted = [...byCursor.values()].sort((a, b) => a.cursor - b.cursor)
+  const skipped = sorted.filter((item) => item.kind === 'skipped')
+  const results = sorted
+    .filter((item) => item.kind !== 'skipped')
     .slice(-logLimit)
+  return [...results, ...skipped].sort((a, b) => a.cursor - b.cursor)
+}
+
+const visibleLogs = computed(() => {
+  const logs = batch.value?.logs ?? []
+  const page = Math.min(
+    logPage.value,
+    Math.max(0, Math.ceil(logs.length / logPageSize) - 1),
+  )
+  return logs.slice(page * logPageSize, (page + 1) * logPageSize)
+})
+const logPageCount = computed(() =>
+  Math.max(1, Math.ceil((batch.value?.logs.length ?? 0) / logPageSize)),
+)
+
+async function loadNextLogPage() {
+  const current = batch.value
+  if (!current || !current.hasMore || loadingMoreLogs.value || !props.active)
+    return
+  const epoch = selectionEpoch
+  const after = current.nextCursor
+  loadingMoreLogs.value = true
+  request?.abort()
+  const controller = new AbortController()
+  request = controller
+  try {
+    const value = await contestApi.batchTest(
+      props.contestId,
+      current.id,
+      after,
+      controller.signal,
+    )
+    if (value.nextCursor <= after && value.hasMore) {
+      errorKind.value = 'load'
+      error.value = t('contest.batch.invalidLogCursor')
+      return
+    }
+    syncFrom(value, epoch)
+  } catch (cause) {
+    if (!controller.signal.aborted && epoch === selectionEpoch) {
+      errorKind.value = 'load'
+      error.value = getApiErrorMessage(cause)
+    }
+  } finally {
+    if (epoch === selectionEpoch) loadingMoreLogs.value = false
+  }
 }
 
 function syncFrom(value: ContestBatch, epoch: number) {
@@ -68,12 +133,29 @@ function syncFrom(value: ContestBatch, epoch: number) {
   const panel = logPanel.value
   stickToBottom =
     !panel || panel.scrollHeight - panel.scrollTop - panel.clientHeight < 72
-  const previousLogs = batch.value?.id === value.id ? batch.value.logs : []
+  const previous = batch.value?.id === value.id ? batch.value : null
+  const previousLogs = previous?.logs ?? []
+  const wasLastPage =
+    logPage.value ===
+    Math.max(0, Math.ceil(previousLogs.length / logPageSize) - 1)
+  const shouldFollow = stickToBottom && wasLastPage
+  const nextCursor = Math.max(previous?.nextCursor ?? 0, value.nextCursor)
   batch.value = {
     ...value,
+    nextCursor,
+    hasMore:
+      previous && previous.nextCursor > value.nextCursor
+        ? previous.hasMore
+        : value.hasMore,
     logs: normalizeLogs(previousLogs, value.logs ?? []),
   }
   void nextTick(() => {
+    const current = batch.value
+    if (shouldFollow && current && current.logs.length !== previousLogs.length)
+      logPage.value = Math.max(
+        0,
+        Math.ceil(current.logs.length / logPageSize) - 1,
+      )
     if (stickToBottom && logPanel.value)
       logPanel.value.scrollTop = logPanel.value.scrollHeight
   })
@@ -109,6 +191,8 @@ async function loadList(preferredId?: string) {
 
 async function loadBatch(batchId: string) {
   const epoch = ++selectionEpoch
+  logPage.value = 0
+  loadingMoreLogs.value = false
   if (batch.value?.id !== batchId) batch.value = null
   pollingBlocked = false
   request?.abort()
@@ -140,12 +224,13 @@ async function poll() {
     !props.active ||
     document.hidden ||
     loadingBatch.value ||
+    loadingMoreLogs.value ||
     loadingList.value ||
     polling ||
     pollingBlocked
   )
     return
-  if (current.status === 'done' && !current.hasMore) return
+  if (current.status === 'done') return
   polling = true
   const epoch = selectionEpoch
   request?.abort()
@@ -288,6 +373,7 @@ watch(
       request?.abort()
       selectionEpoch++
       loadingBatch.value = false
+      loadingMoreLogs.value = false
       return
     }
     if (selectedId.value) void loadBatch(selectedId.value)
@@ -400,6 +486,7 @@ onUnmounted(() => {
             $t(`contest.batch.status.${batch.status}`)
           }}</span>
           <button
+            v-if="batch.totalSolutions > 0"
             type="button"
             class="secondary batch-stats-btn"
             @click="emit('viewStatistics', batch.id)"
@@ -422,6 +509,39 @@ onUnmounted(() => {
       <div class="batch-log-heading">
         <h2>{{ $t('contest.batch.completed') }}</h2>
         <span>{{ batch.logs.length }}</span>
+        <span v-if="batch.skippedCount">{{
+          $t('contest.batch.skippedCount', { count: batch.skippedCount })
+        }}</span>
+        <button
+          v-if="batch.hasMore"
+          type="button"
+          class="batch-load-more"
+          :disabled="loadingMoreLogs"
+          @click="loadNextLogPage"
+        >
+          {{
+            loadingMoreLogs
+              ? $t('contest.batch.loading')
+              : $t('contest.batch.loadMoreLogs')
+          }}
+        </button>
+        <nav
+          v-if="logPageCount > 1"
+          class="batch-log-pages"
+          :aria-label="$t('contest.batch.logPages')"
+        >
+          <button type="button" :disabled="logPage === 0" @click="logPage--">
+            {{ $t('contest.batch.previousLogPage') }}
+          </button>
+          <span>{{ logPage + 1 }} / {{ logPageCount }}</span>
+          <button
+            type="button"
+            :disabled="logPage + 1 >= logPageCount"
+            @click="logPage++"
+          >
+            {{ $t('contest.batch.nextLogPage') }}
+          </button>
+        </nav>
       </div>
       <div
         ref="logPanel"
@@ -447,21 +567,35 @@ onUnmounted(() => {
           }}
         </p>
         <div
-          v-for="item in batch.logs"
+          v-for="item in visibleLogs"
           :key="item.cursor"
           class="batch-log-row"
+          :class="{ 'is-skipped': item.kind === 'skipped' }"
         >
           <time>{{ new Date(item.finishedAt).toLocaleTimeString() }}</time>
-          <strong class="contestant-name">{{ item.contestant }}</strong>
-          <span class="batch-label">{{ item.label }}</span>
-          <span
-            class="batch-verdict"
-            :class="`verdict-${item.verdict.toLowerCase().replace(/[^a-z0-9_-]/g, '-')}`"
-            >{{ item.verdict }}</span
-          >
-          <span class="batch-score"
-            >{{ item.score }} / {{ item.maxScore }}</span
-          >
+          <template v-if="item.kind === 'skipped'">
+            <strong class="batch-skip-label">{{
+              $t('contest.batch.skipped')
+            }}</strong>
+            <span class="batch-skip-reason">{{
+              $t(`contest.batch.skipReason.${item.reason ?? 'invalid_layout'}`)
+            }}</span>
+            <span class="batch-skip-path" :title="item.path">{{
+              item.path
+            }}</span>
+          </template>
+          <template v-else>
+            <strong class="contestant-name">{{ item.contestant }}</strong>
+            <span class="batch-label">{{ item.label }}</span>
+            <span
+              class="batch-verdict"
+              :class="`verdict-${item.verdict.toLowerCase().replace(/[^a-z0-9_-]/g, '-')}`"
+              >{{ item.verdict }}</span
+            >
+            <span class="batch-score"
+              >{{ item.score }} / {{ item.maxScore }}</span
+            >
+          </template>
         </div>
       </div>
     </div>
@@ -609,6 +743,38 @@ onUnmounted(() => {
   color: var(--muted);
   font-size: 0.8rem;
 }
+.batch-log-pages {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.batch-load-more {
+  margin-left: auto;
+  border: 0;
+  padding: 4px 8px;
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+}
+.batch-load-more:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.batch-log-pages button {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 8px;
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+}
+.batch-log-pages button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .batch-log {
   max-height: min(52vh, 520px);
   min-height: 180px;
@@ -630,6 +796,22 @@ onUnmounted(() => {
 }
 .batch-log-row:last-child {
   border-bottom: 0;
+}
+.batch-log-row.is-skipped {
+  grid-template-columns: 78px 90px minmax(110px, 0.8fr) minmax(160px, 2fr);
+  background: color-mix(in srgb, var(--muted) 5%, var(--surface));
+}
+.batch-skip-label {
+  color: var(--muted);
+}
+.batch-skip-reason {
+  color: var(--muted);
+}
+.batch-skip-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.78rem;
 }
 .batch-log-row time,
 .batch-score {
@@ -686,6 +868,15 @@ onUnmounted(() => {
     gap: 5px;
     padding-inline: 7px;
     font-size: 0.72rem;
+  }
+  .batch-log-row.is-skipped {
+    grid-template-columns: 46px minmax(48px, 0.65fr) minmax(68px, 0.9fr) minmax(
+        90px,
+        1.5fr
+      );
+    gap: 5px;
+    padding-inline: 7px;
+    font-size: 0.68rem;
   }
   .batch-log-row time {
     overflow: hidden;

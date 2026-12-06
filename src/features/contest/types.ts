@@ -51,8 +51,17 @@ export type ContestRules = {
 }
 
 export type ContestBatchStatus = 'queued' | 'running' | 'done'
+export type ContestBatchLogKind = 'result' | 'skipped'
+export type ContestBatchSkipReason =
+  | 'unsupported_file'
+  | 'source_too_large'
+  | 'unmatched_problem'
+  | 'invalid_layout'
+  | 'invalid_contestant'
+  | 'duplicate_source'
+  | 'ambiguous_contestant'
 
-export type ContestBatchLog = {
+type ContestBatchLogBase = {
   cursor: number
   contestant: string
   label: string
@@ -61,6 +70,16 @@ export type ContestBatchLog = {
   maxScore: number
   finishedAt: string
 }
+
+export type ContestBatchLog =
+  | (ContestBatchLogBase & { kind: 'result' })
+  | {
+      cursor: number
+      kind: 'skipped'
+      path: string
+      reason: ContestBatchSkipReason
+      finishedAt: string
+    }
 
 export type ContestBatch = {
   id: string
@@ -73,6 +92,7 @@ export type ContestBatch = {
   totalProblems: number
   remainingProblems: number
   status: ContestBatchStatus
+  skippedCount: number
   logs: ContestBatchLog[]
   nextCursor: number
   hasMore: boolean
@@ -166,10 +186,7 @@ export type ScoreboardEntry = {
 }
 
 export type VirtualParticipationStatus =
-  | 'upcoming'
-  | 'running'
-  | 'ended'
-  | 'canceled'
+  'upcoming' | 'running' | 'ended' | 'canceled'
 
 export type VirtualParticipation = {
   id: string

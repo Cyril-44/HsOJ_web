@@ -101,9 +101,7 @@ try {
         body: 'event: stream.open\ndata: {}\n\n',
       })
       return
-    } else if (
-      path === `/contests/${disabledId}`
-    )
+    } else if (path === `/contests/${disabledId}`)
       data = {
         id: disabledId,
         name: 'No batch permission',
@@ -148,17 +146,21 @@ try {
           /application\/json/,
           'second import must submit JSON link payload',
         )
-        assert.equal(request.postDataJSON().url, 'https://tmpfile.link/batch.zip')
+        assert.equal(
+          request.postDataJSON().url,
+          'https://tmpfile.link/batch.zip',
+        )
       }
       data = batch
     } else if (path === `/contests/${enabledId}/batches/${batchId}`) {
       detailReads++
+      const after = Number(url.searchParams.get('after') ?? 0)
       const logs =
-        detailReads === 1
-          ? []
-          : [
+        after === 0
+          ? [
               {
                 cursor: 1,
+                kind: 'result',
                 contestant: 'Alice',
                 label: 'A',
                 verdict: 'AC',
@@ -166,13 +168,32 @@ try {
                 maxScore: 100,
                 finishedAt: now,
               },
+              ...Array.from({ length: 99 }, (_, index) => ({
+                cursor: index + 2,
+                kind: 'skipped',
+                path:
+                  index === 0
+                    ? '__MACOSX/A/problem.cpp'
+                    : `extra/skip-${index + 1}.txt`,
+                reason: 'unsupported_file',
+                finishedAt: now,
+              })),
             ]
+          : Array.from({ length: Math.min(100, 600 - after) }, (_, index) => ({
+              cursor: after + index + 1,
+              kind: 'skipped',
+              path: `extra/skip-${after + index + 201}.txt`,
+              reason: 'unsupported_file',
+              finishedAt: now,
+            }))
       data = {
         ...batch,
+        skippedCount: 599,
         remainingSolutions: logs.length ? 3 : 4,
-        status: 'running',
+        status: 'done',
         logs,
-        nextCursor: logs.length ? 1 : 0,
+        nextCursor: after + logs.length,
+        hasMore: after + logs.length < 600,
       }
     }
     await route.fulfill({
@@ -205,25 +226,39 @@ try {
   await popover.waitFor()
   await popover.getByRole('button', { name: /Upload from links/ }).click()
   await popover.locator('textarea').fill('https://tmpfile.link/batch.zip')
-  await page.screenshot({
-    path: '/home/cyril/.gemini/antigravity/brain/ac459888-8542-4278-8e1e-e3eb771cb6f5/captures/unified-upload-batch-light.png',
-    fullPage: true,
-    animations: 'disabled',
-  })
   await popover.getByRole('button', { name: 'Submit', exact: true }).click()
-  await page.waitForFunction(() => document.querySelectorAll('.upload-queue li').length >= 2)
+  await page.waitForFunction(
+    () => document.querySelectorAll('.upload-queue li').length >= 2,
+  )
   assert.equal(postCount, 2, 'link import also creates a batch request')
   assert.match(
     await page.locator('.batch-counts').innerText(),
     /1[\s\S]*contestants remaining \/ 2[\s\S]*3[\s\S]*programs remaining \/ 4/,
   )
-  assert.equal(await page.locator('.batch-log-row').count(), 1)
+  assert.equal(await page.locator('.batch-log-row').count(), 100)
+  await page.getByText('__MACOSX/A/problem.cpp').waitFor()
+  await page.getByText('Unsupported file').first().waitFor()
+  for (const expectedCount of [200, 300, 400, 500, 600]) {
+    await page.getByRole('button', { name: 'Load more log entries' }).click()
+    await page.waitForFunction(
+      (count) =>
+        document.querySelector('.batch-log-heading > span')?.textContent ===
+        String(count),
+      expectedCount,
+    )
+  }
+  assert.equal(
+    await page.locator('.batch-log-heading > span').nth(1).innerText(),
+    '599 skipped',
+  )
+  assert.equal(await page.locator('.batch-log-pages span').innerText(), '6 / 6')
+  await page.getByText('extra/skip-800.txt').waitFor()
+  assert.equal(await page.locator('.batch-log-row').count(), 100)
+  for (let index = 0; index < 5; index++)
+    await page.getByRole('button', { name: 'Previous log page' }).click()
+  assert.equal(await page.locator('.batch-log-pages span').innerText(), '1 / 6')
+  await page.getByText('__MACOSX/A/problem.cpp').waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.screenshot({
-    path: '/home/cyril/.gemini/antigravity/brain/ac459888-8542-4278-8e1e-e3eb771cb6f5/captures/unified-upload-batch-mobile.png',
-    fullPage: true,
-    animations: 'disabled',
-  })
   const logWidth = await page
     .locator('.batch-log')
     .evaluate((element) => [element.clientWidth, element.scrollWidth])

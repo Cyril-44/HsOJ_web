@@ -19,5 +19,9 @@ It is available to users with full access in a Fully Open contest by default;
 contest managers and platform administrators can use it in any contest. The
 batch run is isolated from ordinary contest submissions and result lists.
 
-The batch tab shows remaining contestants, problems, and source files. Its
-completion log is scoped to the selected batch and is fetched incrementally.
+The batch tab shows remaining contestants, problems, and source files. Its log
+is scoped to the selected batch and is fetched incrementally. Judged results
+show their verdict and score; skipped archive entries show the full archive
+path and a localized reason. Completed batches expose cursor pages on demand;
+the log keeps every fetched skipped entry and shows 100 rows per page so large
+archives remain navigable without rendering every row at once.
