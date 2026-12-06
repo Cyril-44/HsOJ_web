@@ -40,14 +40,14 @@ try {
     }
     else if (path === '/submissions') {
       assert.equal(url.searchParams.get('problemSlug'),'info-fixture')
-      assert.equal(url.searchParams.get('scope'),'mine')
-      if (heldScores) { const gate=heldScores;heldScores=undefined;gate.started();await gate.wait }
-      data={items:sidebarSubmissions}
+      assert(['mine', 'public'].includes(url.searchParams.get('scope')))
+      if (url.searchParams.get('scope') === 'mine' && heldScores) { const gate=heldScores;heldScores=undefined;gate.started();await gate.wait }
+      data={items:sidebarSubmissions,total:sidebarSubmissions.length,page:1,pageSize:20}
     }
     else if (path === '/problems/info-fixture') {
       detailRequests++
       data = {
-      id: id(3), slug: 'info-fixture', bankId: bank.id, bank, ownerId: id(4), currentRevisionId: id(5), permissions: problemPermissions, tags: [], grants: [],
+      id: id(3), slug: 'info-fixture', bankId: bank.id, bank, ownerId: id(4), difficulty: 3, stats: { submissionCount: 12, acceptedCount: 9 }, currentRevisionId: id(5), permissions: problemPermissions, tags: [], grants: [],
       currentRevision: { id: id(5), revisionNo: 1, typeCode: type, typeConfig: config, state: 'active', visibility: 'public', timeLimitMs: 1000, memoryLimitKb: 262144, branches: [{ branch: 'Default', language: 'zh-CN', title: 'Judge guidance fixture', statementMode: 'markdown', statement: 'Statement body remains readable' }, ...extraBranches, ...(translationTaskStatus === 'done' && translationPosts.length ? [{ branch: 'AI translated', language: 'en-US', title: 'AI translated fixture', statementMode: 'markdown', statement: 'Translated body' }] : [])] },
       }
     }
@@ -59,6 +59,9 @@ try {
   page.on('console', message => { if (message.type()==='error') errors.push(message.text()) })
   const openPage = async () => { await page.goto(`${base}/problems/info-fixture`); await page.locator('.problem-title').waitFor() }
   await openPage()
+  assert.equal(await page.locator('.side-action--submissions').count(), 0, 'top Submissions action button is removed')
+  assert.deepEqual(await page.locator('.problem-header-metrics dt').allInnerTexts(), ['时间限制', '内存限制', '难度', '通过率'])
+  assert.deepEqual(await page.locator('.problem-header-metrics dd').allInnerTexts(), ['1.00s', '256.00MB', '3', '75%'])
   assert.equal(await page.locator('.side-action--translate').count(), 0, 'translation is hidden from users without edit permission')
   assert.equal(await page.locator('.judge-info-trigger').count(), 0)
   for (const mode of ['interactive', 'communication']) {
@@ -158,18 +161,20 @@ try {
   const scoresReady=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/submissions')
   releaseScores();await (await scoresReady).finished()
   const field=label=>page.locator('.side-info-list > div').filter({has:page.getByText(label,{exact:true})}).locator('dd')
-  const best=field('我的最高分'),latest=field('最近得分')
+  const best=field('我的最高分'),submissionsField=field('提交次数')
+  assert.deepEqual(await page.locator('.side-info-list dt').allInnerTexts(), ['最后修改', '提交次数', '我的最高分'])
+  assert.equal(await field('最近得分').count(), 0, 'myLatest is removed from Problem info')
   await page.waitForFunction(()=>[...document.querySelectorAll('.side-info-list > div')].find(row=>row.querySelector('dt')?.textContent==='我的最高分')?.querySelector('dd')?.textContent.includes('100'))
   assert.match(await best.innerText(),/^100\s*\/ 100$/)
-  assert.equal(await latest.innerText(),'—')
+  assert.equal((await submissionsField.innerText()).trim(), '12')
   assert(await statement.isVisible(),'sealed sidebar responses must not remove the page')
   const cases=[
-    {items:[sealed],best:'—',latest:'—'},
-    {items:[item(3,full(999),{resultVisibility:'compile_only'}),item(4,full(33.335))],best:'33.34 / 100',latest:'—'},
-    {items:[item(5,{...full(999),resultVisibility:'compile_only'}),item(6,full(0,0))],best:'0 / 0',latest:'—'},
-    {items:[item(7,{status:'running'}),item(8,full(20))],best:'20 / 100',latest:'—'},
-    {items:[item(9,{...full(0),verdictCode:'compile_error'}),item(10,full(80))],best:'80 / 100',latest:'0 / 100'},
-    {items:[item(11,full(33.5))],best:'33.5 / 100',latest:'33.5 / 100'},
+    {items:[sealed],best:'—'},
+    {items:[item(3,full(999),{resultVisibility:'compile_only'}),item(4,full(33.335))],best:'33.34 / 100'},
+    {items:[item(5,{...full(999),resultVisibility:'compile_only'}),item(6,full(0,0))],best:'0 / 0'},
+    {items:[item(7,{status:'running'}),item(8,full(20))],best:'20 / 100'},
+    {items:[item(9,{...full(0),verdictCode:'compile_error'}),item(10,full(80))],best:'80 / 100'},
+    {items:[item(11,full(33.5))],best:'33.5 / 100'},
   ]
   const scoreText=async node=>(await node.innerText()).replace(/\s+/g,' ').trim()
   for (const test of cases) {
@@ -179,11 +184,15 @@ try {
     await statement.waitFor({ state: 'visible' })
     await page.waitForFunction(expected=>{
       const value=label=>[...document.querySelectorAll('.side-info-list > div')].find(row=>row.querySelector('dt')?.textContent===label)?.querySelector('dd')?.textContent.replace(/\s+/g,' ').trim()
-      return value('我的最高分')===expected.best && value('最近得分')===expected.latest
-    },{best:test.best,latest:test.latest})
+      return value('我的最高分')===expected.best
+    },{best:test.best})
     assert.equal(await scoreText(best),test.best)
-    assert.equal(await scoreText(latest),test.latest)
   }
+  await submissionsField.getByRole('link').click()
+  await page.waitForURL(url => url.pathname.endsWith('/problems/info-fixture/submissions') && !url.searchParams.has('scope'))
+  await openPage()
+  await best.getByRole('link').click()
+  await page.waitForURL(url => url.pathname.endsWith('/problems/info-fixture/submissions') && url.searchParams.get('scope') === 'mine')
   const codeSamples = ['#include <iostream>\nint main() { std::cout << "<tag>&中文"; }\n', '<script>window.codeExecuted = true</script>\n' + 'long-code-'.repeat(300) + '\n', 'indented code\n  keeps spaces\n']
   extraBranches = [{ branch: 'Copy', language: 'en-US', title: 'Copy fixture', statementMode: 'markdown', statement: ['Inline `code` has no button.', '```cpp\n' + codeSamples[0] + '```', '```unknown-language\n' + codeSamples[1] + '```', '    indented code\n      keeps spaces'].join('\n\n') }]
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])

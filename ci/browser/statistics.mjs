@@ -372,12 +372,14 @@ try {
     if (msg.type() === 'error') errors.push(msg.text())
   })
 
-  // 1. Problem detail sidebar link directly below acceptanceRate -> statistics page
+  // 1. Problem detail header metrics + sidebar Full statistics link at bottom -> statistics page
   await page.goto(`${base}/problems/${problemSlug}`)
   await page.locator('.side-stats-link').waitFor()
-  const sideTerms = await page.locator('.side-info-list dt').allInnerTexts()
-  const accIdx = sideTerms.indexOf('通过率')
-  assert(accIdx >= 0 && sideTerms[accIdx + 1] === '统计信息', `unexpected sidebar terms order: ${sideTerms.join(', ')}`)
+  const headerTerms = await page.locator('.problem-header-metrics dt').allInnerTexts()
+  assert.deepEqual(headerTerms, ['时间限制', '内存限制', '难度', '通过率'])
+  const sideListBox = await page.locator('.side-info-list').first().boundingBox()
+  const statsLinkBox = await page.locator('.side-stats-link').boundingBox()
+  assert(sideListBox && statsLinkBox && statsLinkBox.y >= sideListBox.y + sideListBox.height, 'Full statistics link must sit at the bottom of Problem info')
 
   await page.locator('.side-stats-link').click()
   await page.waitForURL(new RegExp(`/problems/${problemSlug}/statistics$`))

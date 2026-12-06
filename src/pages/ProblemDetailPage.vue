@@ -14,10 +14,7 @@ import {
   difficultyBadge,
   isUnratedDifficulty,
 } from '../features/problem/problem-meta'
-import {
-  isValidTimestamp,
-  resolveProblemLastModified,
-} from '../features/problem/last-modified'
+import { resolveProblemLastModified } from '../features/problem/last-modified'
 import { useAuthStore } from '../features/auth/stores/auth'
 import StatementRenderer from '../features/problem/components/StatementRenderer.vue'
 import {
@@ -28,7 +25,6 @@ import {
 import { copyText } from '../shared/clipboard/clipboard'
 import UserIdentity from '../shared/components/UserIdentity.vue'
 import { getApiErrorMessage } from '../shared/api/http'
-import { useLocale } from '../shared/i18n/useLocale'
 import { formatScore } from '../shared/format/score'
 import { useWorkspace } from '../shared/domain/useWorkspace'
 import { usePageTitle } from '../shared/navigation/usePageTitle'
@@ -43,7 +39,6 @@ import ContestProblemNavigation from '../features/contest/components/ContestProb
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const { locale } = useLocale()
 const auth = useAuthStore()
 const { workspacePath, teamId, isTeamWorkspace } = useWorkspace()
 const contestId = computed(() => String(route.params.contestId ?? ''))
@@ -386,7 +381,6 @@ const myBest = computed(() => {
   }
   return best
 })
-const myLatest = computed(() => visibleScore(mySubmissions.value[0]))
 
 async function loadSidebarData() {
   if (inContest.value) {
@@ -426,13 +420,15 @@ function formatContestTime(iso: string): string {
   return new Date(iso).toLocaleDateString()
 }
 
-function formatDateTime(value: string | null) {
-  return isValidTimestamp(value)
-    ? new Intl.DateTimeFormat(locale.value, {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-      }).format(new Date(value))
-    : '—'
+function formatTimeLimit(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '—'
+  if (ms < 10) return `${ms}ms`
+  return `${(ms / 1000).toFixed(2)}s`
+}
+
+function formatMemoryLimit(kb: number): string {
+  if (!Number.isFinite(kb) || kb <= 0) return '—'
+  return `${(kb / 1024).toFixed(2)}MB`
 }
 
 watch(availableBranches, syncSelectedBranch, { flush: 'sync' })
@@ -471,8 +467,8 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else-if="problem">
-      <div class="page-heading">
-        <div>
+      <div class="page-heading problem-page-heading">
+        <div class="problem-heading-main">
           <h1 class="problem-title">
             <JudgeConfigInfo
               variant="fileIO"
@@ -488,6 +484,35 @@ onBeforeUnmount(() => {
             </span>
           </h1>
         </div>
+        <dl class="problem-header-metrics">
+          <div class="header-metric">
+            <dt>{{ $t('problem.timeLimit') }}</dt>
+            <dd>{{ formatTimeLimit(problem.currentRevision.timeLimitMs) }}</dd>
+          </div>
+          <div class="header-metric">
+            <dt>{{ $t('problem.memoryLimit') }}</dt>
+            <dd>
+              {{ formatMemoryLimit(problem.currentRevision.memoryLimitKb) }}
+            </dd>
+          </div>
+          <div v-if="!inContest" class="header-metric">
+            <dt>{{ $t('problem.difficulty') }}</dt>
+            <dd>
+              <span
+                v-if="!isUnratedDifficulty(problem.difficulty)"
+                class="difficulty-badge"
+                >{{ difficultyBadge(problem.difficulty) }}</span
+              >
+              <span v-else class="muted">{{
+                $t('problem.difficultyUnrated')
+              }}</span>
+            </dd>
+          </div>
+          <div v-if="!inContest" class="header-metric">
+            <dt>{{ $t('problem.stats.acceptanceRate') }}</dt>
+            <dd>{{ acceptancePercent(problem.stats) }}</dd>
+          </div>
+        </dl>
       </div>
 
       <!-- 左侧题面与右侧操作、信息栏 -->
@@ -561,20 +586,9 @@ onBeforeUnmount(() => {
           />
           <section v-if="inContest" class="card side-info">
             <h2>{{ contestLabel }} · {{ $t('contest.inContestSubmit') }}</h2>
-            <dl class="side-info-list">
-              <div>
-                <dt>{{ $t('problem.timeLimit') }}</dt>
-                <dd>{{ problem.currentRevision.timeLimitMs }} ms</dd>
-              </div>
-              <div>
-                <dt>{{ $t('problem.memoryLimit') }}</dt>
-                <dd>
-                  {{ Math.round(problem.currentRevision.memoryLimitKb / 1024) }}
-                  MiB
-                </dd>
-              </div>
-            </dl>
-            <p class="muted">{{ $t('contest.caseFilesHidden') }}</p>
+            <p class="muted side-contest-note">
+              {{ $t('contest.caseFilesHidden') }}
+            </p>
           </section>
           <!-- 上：操作按钮（LOJ 风格：整块连续、行间细分隔线、图标+文字左对齐） -->
           <nav class="card side-actions" :aria-label="$t('common.actions')">
@@ -594,13 +608,6 @@ onBeforeUnmount(() => {
               "
             >
               {{ $t('problem.solve') }}
-            </RouterLink>
-            <RouterLink
-              v-if="!inContest"
-              class="side-action side-action--submissions"
-              :to="workspacePath(`/problems/${problem.slug}/submissions`)"
-            >
-              {{ $t('problem.submissions') }}
             </RouterLink>
             <RouterLink
               v-if="!inContest"
@@ -644,103 +651,6 @@ onBeforeUnmount(() => {
           <section v-if="!inContest" class="card side-info">
             <h2>{{ $t('problem.info.title') }}</h2>
             <dl class="side-info-list">
-              <div>
-                <dt>{{ $t('problem.state') }}</dt>
-                <dd>
-                  <span
-                    v-if="problem.myStatus"
-                    class="side-status"
-                    :class="`side-status--${problem.myStatus}`"
-                    >{{ $t(`problem.myStatus.${problem.myStatus}`) }}</span
-                  >
-                  <span v-else class="muted">{{
-                    $t('problem.info.notSubmitted')
-                  }}</span>
-                </dd>
-              </div>
-              <div>
-                <dt>{{ $t('problem.difficulty') }}</dt>
-                <dd>
-                  <span
-                    v-if="!isUnratedDifficulty(problem.difficulty)"
-                    class="difficulty-badge"
-                    >{{ difficultyBadge(problem.difficulty) }}</span
-                  >
-                  <span v-else class="muted">{{
-                    $t('problem.difficultyUnrated')
-                  }}</span>
-                </dd>
-              </div>
-              <div>
-                <dt>{{ $t('problem.timeLimit') }}</dt>
-                <dd>{{ problem.currentRevision.timeLimitMs }} ms</dd>
-              </div>
-              <div>
-                <dt>{{ $t('problem.memoryLimit') }}</dt>
-                <dd>
-                  {{ Math.round(problem.currentRevision.memoryLimitKb / 1024) }}
-                  MiB
-                </dd>
-              </div>
-              <div>
-                <dt>{{ $t('problem.stats.acceptanceRate') }}</dt>
-                <dd>
-                  {{ acceptancePercent(problem.stats) }}
-                  <span v-if="problem.stats" class="muted side-info-note">
-                    {{ problem.stats.acceptedCount }}/{{
-                      problem.stats.submissionCount
-                    }}
-                  </span>
-                </dd>
-              </div>
-              <div>
-                <dt>{{ $t('problem.statistics.title') }}</dt>
-                <dd>
-                  <RouterLink
-                    class="side-stats-link"
-                    :to="workspacePath(`/problems/${problem.slug}/statistics`)"
-                  >
-                    {{ $t('problem.statistics.view') }} →
-                  </RouterLink>
-                </dd>
-              </div>
-              <div>
-                <dt>{{ $t('problem.stats.submissions') }}</dt>
-                <dd>{{ problem.stats?.submissionCount ?? '—' }}</dd>
-              </div>
-              <div>
-                <dt>{{ $t('problem.info.myBest') }}</dt>
-                <dd>
-                  <template v-if="myBest">
-                    {{ formatScore(myBest.score) }}
-                    <span
-                      v-if="myBest.maxScore !== undefined"
-                      class="muted side-info-note"
-                      >/ {{ formatScore(myBest.maxScore) }}</span
-                    >
-                  </template>
-                  <span v-else class="muted">—</span>
-                </dd>
-              </div>
-              <div>
-                <dt>{{ $t('problem.info.myLatest') }}</dt>
-                <dd>
-                  <template v-if="myLatest">
-                    {{ formatScore(myLatest.score) }}
-                    <span
-                      v-if="myLatest.maxScore !== undefined"
-                      class="muted side-info-note"
-                      >/ {{ formatScore(myLatest.maxScore) }}</span
-                    >
-                  </template>
-                  <span v-else class="muted">—</span>
-                </dd>
-              </div>
-              <div></div>
-              <div>
-                <dt>{{ $t('problem.updatedAt') }}</dt>
-                <dd>{{ formatDateTime(problem.updatedAt) }}</dd>
-              </div>
               <div v-if="lastModified">
                 <dt>{{ $t('translation.metaUpdatedBy') }}</dt>
                 <dd>
@@ -749,12 +659,53 @@ onBeforeUnmount(() => {
                     :user-id="lastModified.userId"
                     compact
                   />
-                  <span v-if="lastModified.at" class="muted side-info-note">
-                    {{ formatDateTime(lastModified.at) }}
-                  </span>
+                </dd>
+              </div>
+              <div>
+                <dt>{{ $t('problem.stats.submissions') }}</dt>
+                <dd>
+                  <RouterLink
+                    class="side-info-link"
+                    :to="workspacePath(`/problems/${problem.slug}/submissions`)"
+                  >
+                    {{ problem.stats?.submissionCount ?? 0 }}
+                  </RouterLink>
+                </dd>
+              </div>
+              <div>
+                <dt>{{ $t('problem.info.myBest') }}</dt>
+                <dd>
+                  <RouterLink
+                    class="side-info-link"
+                    :to="{
+                      path: workspacePath(
+                        `/problems/${problem.slug}/submissions`,
+                      ),
+                      query: { scope: 'mine' },
+                    }"
+                  >
+                    <template v-if="myBest">
+                      {{ formatScore(myBest.score) }}
+                      <span
+                        v-if="myBest.maxScore !== undefined"
+                        class="side-info-note"
+                        >/ {{ formatScore(myBest.maxScore) }}</span
+                      >
+                    </template>
+                    <span v-else>—</span>
+                  </RouterLink>
                 </dd>
               </div>
             </dl>
+            <div class="side-info-footer">
+              <RouterLink
+                class="side-stats-link"
+                :to="workspacePath(`/problems/${problem.slug}/statistics`)"
+              >
+                <span>{{ $t('problem.statistics.view') }}</span>
+                <span aria-hidden="true">→</span>
+              </RouterLink>
+            </div>
           </section>
 
           <!-- 相关比赛：包含本题的比赛（本域第一页内匹配） -->
@@ -871,7 +822,17 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.problem-page-heading {
+  gap: 12px 24px;
+  padding: 6px 0 18px;
+  flex-wrap: wrap;
+}
+.problem-heading-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
 .problem-title {
+  margin: 0;
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -879,6 +840,41 @@ onBeforeUnmount(() => {
 .problem-title-text {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.problem-header-metrics {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 24px;
+  flex: 0 0 auto;
+}
+.header-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-align: center;
+}
+.header-metric dt {
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.header-metric dd {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.header-metric dd .muted {
+  font-weight: 600;
 }
 .problem-detail-layout {
   display: grid;
@@ -1030,10 +1026,6 @@ onBeforeUnmount(() => {
 .side-actions :deep(.side-action--submit) {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='22' y1='2' x2='11' y2='13'/%3E%3Cpolygon points='22 2 15 22 11 13 2 9 22 2'/%3E%3C/svg%3E");
 }
-.side-action--submissions,
-.side-actions :deep(.side-action--submissions) {
-  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='8' y1='6' x2='21' y2='6'/%3E%3Cline x1='8' y1='12' x2='21' y2='12'/%3E%3Cline x1='8' y1='18' x2='21' y2='18'/%3E%3Cline x1='3' y1='6' x2='3.01' y2='6'/%3E%3Cline x1='3' y1='12' x2='3.01' y2='12'/%3E%3Cline x1='3' y1='18' x2='3.01' y2='18'/%3E%3C/svg%3E");
-}
 .side-action--discussion,
 .side-actions :deep(.side-action--discussion) {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z'/%3E%3C/svg%3E");
@@ -1176,19 +1168,24 @@ onBeforeUnmount(() => {
 .side-info-note {
   font-weight: 500;
   font-size: 0.8rem;
+  opacity: 0.85;
 }
-.side-status {
-  padding: 1px 10px;
-  border-radius: 999px;
-  font-size: 0.8rem;
+.side-info-link {
+  color: var(--primary);
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
 }
-.side-status--solved {
-  color: #2f9e6e;
-  background: color-mix(in srgb, #2f9e6e 12%, transparent);
+.side-info-link:hover {
+  text-decoration: underline;
 }
-.side-status--attempted {
-  color: #e5484d;
-  background: color-mix(in srgb, #e5484d 10%, transparent);
+.side-info-footer {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.side-contest-note {
+  margin: 0;
+  font-size: 0.86rem;
 }
 .side-contest-list {
   margin: 0;
@@ -1230,12 +1227,24 @@ onBeforeUnmount(() => {
   text-decoration: underline;
 }
 .side-stats-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
   color: var(--primary);
+  font-size: 0.88rem;
   font-weight: 600;
   text-decoration: none;
 }
 .side-stats-link:hover {
   text-decoration: underline;
+}
+@media (max-width: 800px) {
+  .problem-header-metrics {
+    justify-content: flex-start;
+    gap: 8px 18px;
+  }
 }
 @media (max-width: 960px) {
   .problem-detail-layout {
