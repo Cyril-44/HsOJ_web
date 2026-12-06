@@ -28,6 +28,10 @@ const batch = {
   totalProblems: 2,
   remainingProblems: 1,
   status: 'running',
+  activePrograms: [
+    { contestant: 'Alice', label: 'A', phase: 'compiling', completed: 0, total: 12 },
+    { contestant: 'Bob', label: 'B', phase: 'judging', completed: 7, total: 20 },
+  ],
   logs: [],
   nextCursor: 0,
   hasMore: false,
@@ -181,16 +185,20 @@ try {
             ]
           : Array.from({ length: Math.min(100, 600 - after) }, (_, index) => ({
               cursor: after + index + 1,
-              kind: 'skipped',
-              path: `extra/skip-${after + index + 201}.txt`,
-              reason: 'unsupported_file',
+              kind: 'result',
+              contestant: after >= 500 && index === 99 ? 'Late' : `Contestant ${after + index + 1}`,
+              label: 'A',
+              verdict: 'AC',
+              score: 100,
+              maxScore: 100,
               finishedAt: now,
             }))
       data = {
         ...batch,
-        skippedCount: 599,
+        skippedCount: 99,
         remainingSolutions: logs.length ? 3 : 4,
-        status: 'done',
+        status: after + logs.length >= 600 ? 'done' : 'running',
+        activePrograms: after + logs.length >= 600 ? [] : batch.activePrograms,
         logs,
         nextCursor: after + logs.length,
         hasMore: after + logs.length < 600,
@@ -219,7 +227,7 @@ try {
   })
   await popover.getByRole('button', { name: 'Submit', exact: true }).click()
   await page.locator('.upload-queue').waitFor()
-  await page.getByText('Alice').waitFor({ timeout: 5000 })
+  await page.locator('.batch-log-row').first().waitFor({ timeout: 5000 })
   assert.equal(postCount, 1, 'one selected archive starts one batch request')
 
   await page.getByRole('button', { name: /Upload test ZIP/ }).click()
@@ -235,28 +243,38 @@ try {
     await page.locator('.batch-counts').innerText(),
     /1[\s\S]*contestants remaining \/ 2[\s\S]*3[\s\S]*programs remaining \/ 4/,
   )
-  assert.equal(await page.locator('.batch-log-row').count(), 100)
+  assert(await page.locator('.batch-log-row').count() <= 60, 'initial log window is virtualized')
+  await page.getByText('Programs in progress').waitFor()
+  assert.equal(await page.locator('.active-program').count(), 2)
+  assert.equal(await page.locator('.active-program progress').first().getAttribute('aria-label'), 'Alice, A: 0 of 12 test cases')
+  assert.equal(await page.locator('.program-phase').first().innerText(), 'Compiling')
+  assert.equal(await page.locator('.program-phase').nth(1).innerText(), 'Judging')
   await page.getByText('__MACOSX/A/problem.cpp').waitFor()
   await page.getByText('Unsupported file').first().waitFor()
+  assert.equal(await page.locator('.batch-load-more, .batch-log-pages').count(), 0)
   for (const expectedCount of [200, 300, 400, 500, 600]) {
-    await page.getByRole('button', { name: 'Load more log entries' }).click()
+    await page.locator('.batch-log').evaluate((element) => {
+      element.scrollTop = element.scrollHeight
+      element.dispatchEvent(new Event('scroll'))
+    })
     await page.waitForFunction(
       (count) =>
-        document.querySelector('.batch-log-heading > span')?.textContent ===
-        String(count),
+        Number(document.querySelector('.batch-log-heading > span')?.textContent) >= count,
       expectedCount,
     )
   }
   assert.equal(
     await page.locator('.batch-log-heading > span').nth(1).innerText(),
-    '599 skipped',
+    '99 skipped',
   )
-  assert.equal(await page.locator('.batch-log-pages span').innerText(), '6 / 6')
-  await page.getByText('extra/skip-800.txt').waitFor()
-  assert.equal(await page.locator('.batch-log-row').count(), 100)
-  for (let index = 0; index < 5; index++)
-    await page.getByRole('button', { name: 'Previous log page' }).click()
-  assert.equal(await page.locator('.batch-log-pages span').innerText(), '1 / 6')
+  await page.locator('.batch-log').evaluate((element) => {
+    element.scrollTop = element.scrollHeight
+    element.dispatchEvent(new Event('scroll'))
+  })
+  await page.getByRole('log', { name: 'Judging log' }).getByText('Late').waitFor()
+  assert(await page.locator('.batch-log-row').count() <= 60, 'log virtualizes hundreds of loaded rows')
+  await page.locator('.batch-log').evaluate((element) => { element.scrollTop = 0; element.dispatchEvent(new Event('scroll')) })
+  await page.getByText('__MACOSX/A/problem.cpp').waitFor()
   await page.getByText('__MACOSX/A/problem.cpp').waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
   const logWidth = await page

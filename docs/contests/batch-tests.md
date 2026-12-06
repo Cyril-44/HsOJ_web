@@ -19,9 +19,12 @@ It is available to users with full access in a Fully Open contest by default;
 contest managers and platform administrators can use it in any contest. The
 batch run is isolated from ordinary contest submissions and result lists.
 
-The batch tab shows remaining contestants, problems, and source files. Its log
-is scoped to the selected batch and is fetched incrementally. Judged results
-show their verdict and score; skipped archive entries show the full archive
-path and a localized reason. Completed batches expose cursor pages on demand;
-the log keeps every fetched skipped entry and shows 100 rows per page so large
-archives remain navigable without rendering every row at once.
+The batch tab shows remaining contestants, problems, and source files. While
+the batch is running, the Judging Log also shows each active contestant program,
+its compile or judging phase, and its completed test cases. The log is scoped to
+the selected batch and loads more entries automatically as you scroll. Judged
+results show their verdict and score; skipped archive entries show the full
+archive path and a localized reason. The log virtualizes rows so large archives
+remain navigable without rendering every fetched row at once. Scrolling near the
+newest entry keeps the view following live results; scrolling older entries
+keeps your reading position as new results arrive.

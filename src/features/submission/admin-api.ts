@@ -1,5 +1,42 @@
 import { http, unwrapResponse } from '../../shared/api/http'
 import type { SubmissionPage, SubmissionListQuery } from './api'
+import type { ContestBatch } from '../contest/types'
+
+export type AdminBatch = {
+  id: string
+  contestId: string
+  contestTitle: string
+  ownerId: string
+  ownerName: string
+  createdAt: string
+  status: string
+  totalContestants: number
+  totalSolutions: number
+  totalProblems: number
+  skippedCount: number
+}
+export type AdminBatchPage = {
+  items: AdminBatch[]
+  total: number
+  page: number
+  pageSize: number
+}
+export type AdminBatchProgram = {
+  label: string
+  submissionId?: string
+  status: string
+  verdict: string
+  score: number
+  maxScore: number
+}
+export type AdminBatchDetail = {
+  batch: AdminBatch
+  problemLabels: string[]
+  contestants: Array<{ name: string; programs: AdminBatchProgram[] }>
+  total: number
+  page: number
+  pageSize: number
+}
 
 /** Platform-wide submission listing; the API enforces active-admin access. */
 export const adminSubmissionApi = {
@@ -9,5 +46,37 @@ export const adminSubmissionApi = {
         params: query,
         paramsSerializer: { indexes: null },
       }),
+    ),
+  listBatches: (
+    query: {
+      q?: string
+      user?: string
+      status?: 'queued' | 'running' | 'done'
+      createdFrom?: string
+      createdBefore?: string
+      page?: number
+      pageSize?: number
+    } = {},
+  ) =>
+    unwrapResponse<AdminBatchPage>(
+      http.get('/admin/submissions/batches', {
+        params: query,
+        paramsSerializer: { indexes: null },
+      }),
+    ),
+  batch: (batchId: string, page = 1, pageSize = 50) =>
+    unwrapResponse<AdminBatchDetail>(
+      http.get(`/admin/submissions/batches/${encodeURIComponent(batchId)}`, {
+        params: { page, pageSize },
+      }),
+    ),
+  batchLog: (batchId: string, after = 0) =>
+    unwrapResponse<
+      Pick<ContestBatch, 'logs' | 'nextCursor' | 'hasMore' | 'activePrograms'>
+    >(
+      http.get(
+        `/admin/submissions/batches/${encodeURIComponent(batchId)}/log`,
+        { params: { after } },
+      ),
     ),
 }

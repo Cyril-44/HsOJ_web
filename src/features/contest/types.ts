@@ -92,6 +92,13 @@ export type ContestBatch = {
   totalProblems: number
   remainingProblems: number
   status: ContestBatchStatus
+  activePrograms: Array<{
+    contestant: string
+    label: string
+    phase: string
+    completed: number
+    total: number
+  }>
   skippedCount: number
   logs: ContestBatchLog[]
   nextCursor: number

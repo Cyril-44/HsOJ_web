@@ -12,6 +12,7 @@ import ProblemSetsPage from '../pages/ProblemSetsPage.vue'
 import ProblemSetDetailPage from '../pages/ProblemSetDetailPage.vue'
 import AdminFileImportDomainsPage from '../pages/AdminFileImportDomainsPage.vue'
 import AdminProblemBanksPage from '../pages/AdminProblemBanksPage.vue'
+import AdminSubmissionBatchPage from '../pages/AdminSubmissionBatchPage.vue'
 import type { RouteRecordRaw } from 'vue-router'
 import {
   createRouter,
@@ -310,6 +311,11 @@ const routes: RouteRecordRaw[] = [
             meta: { title: 'nav.submissions', authRequired: true, adminContext: true },
           },
           {
+            path: 'submissions/batches/:batchId',
+            component: AdminSubmissionBatchPage,
+            meta: { title: 'adminBatch.title', authRequired: true, actualAdmin: true },
+          },
+          {
             path: 'translate',
             component: AdminTranslatePage,
             meta: { title: 'adminTranslate.title', authRequired: true },
@@ -507,6 +513,7 @@ router.beforeEach(async (to, from) => {
       const destination = firstAdminRoute(auth.user)
       return destination ? { path: destination, replace: true } : { path: '/home', replace: true }
     }
+    if ((to.meta as { actualAdmin?: boolean }).actualAdmin && auth.user?.role !== 'admin') return { path: '/admin/submissions', replace: true }
     const required = ADMIN_CAPABILITY_ROUTES[to.path]
     if (required && auth.user?.role === 'moderator' && !hasAdminCapability(auth.user, required)) return true
   }
