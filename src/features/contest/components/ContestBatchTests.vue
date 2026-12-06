@@ -1721,11 +1721,12 @@ onUnmounted(() => {
   font-size: 0.78rem;
 }
 .batch-result-status {
-  display: inline-grid;
-  grid-template-columns: minmax(64px, auto) auto;
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  justify-self: start;
   min-width: 0;
+  white-space: nowrap;
 }
 .batch-log-row time,
 .batch-score {
@@ -1792,7 +1793,6 @@ onUnmounted(() => {
     font-size: 0.72rem;
   }
   .batch-result-status {
-    grid-template-columns: minmax(30px, auto) auto;
     gap: 6px;
   }
   .active-program {
