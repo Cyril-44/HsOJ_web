@@ -150,4 +150,34 @@ describe('chat connection status', () => {
     stream.close()
     await done
   })
+
+  it('refreshes stale reCAPTCHA proof silently on 403 before reporting an outage', async () => {
+    const stream = openStream(),
+      controller = new AbortController(),
+      connection = vi.fn()
+    captcha.resolveHeaders
+      .mockResolvedValueOnce({
+        action: 'read',
+        headers: { 'X-Recaptcha-Proof': 'stale-proof' },
+      })
+      .mockResolvedValueOnce({
+        action: 'read',
+        headers: { 'X-Recaptcha-Proof': 'fresh-proof' },
+      })
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('', { status: 403 }))
+      .mockResolvedValueOnce(stream.response)
+    vi.stubGlobal('fetch', request)
+    const done = listenChat(controller.signal, vi.fn(), connection)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(captcha.resolveHeaders.mock.calls).toEqual([
+      ['/chat/events', 'GET'],
+      ['/chat/events', 'GET', true],
+    ])
+    expect(connection.mock.calls).toEqual([[true]])
+    controller.abort()
+    stream.close()
+    await done
+  })
 })

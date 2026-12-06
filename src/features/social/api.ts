@@ -181,14 +181,14 @@ export async function listenChat(
 ) {
   let delay = 500
   let refreshed = false
+  let captchaRetried = false
   while (!signal.aborted) {
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
     try {
       const token = await getValidAccessToken()
-      const { headers: captcha } = await resolveRecaptchaHeaders(
-        '/chat/events',
-        'GET',
-      )
+      const { headers: captcha } = captchaRetried
+        ? await resolveRecaptchaHeaders('/chat/events', 'GET', true)
+        : await resolveRecaptchaHeaders('/chat/events', 'GET')
       const response = await fetch(`${apiBaseUrl}/chat/events`, {
         signal,
         credentials: 'include',
@@ -204,6 +204,11 @@ export async function listenChat(
         refreshed = true
         continue
       }
+      if (response.status === 403 && !captchaRetried) {
+        await response.body?.cancel()
+        captchaRetried = true
+        continue
+      }
       if (
         !response.ok ||
         !response.body ||
@@ -214,6 +219,7 @@ export async function listenChat(
       }
       connection(true)
       refreshed = false
+      captchaRetried = false
       delay = 500
       reader = response.body.getReader()
       const decoder = new SubmissionEventDecoder()
