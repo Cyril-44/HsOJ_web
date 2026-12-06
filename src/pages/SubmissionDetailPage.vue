@@ -57,6 +57,7 @@ let loadGeneration = 0
 let disposed = false
 
 const revision = computed(() => submission.value?.currentRevision)
+const isBatchChild = computed(() => Boolean(submission.value?.batchId))
 const resultsHidden = computed(
   () => submission.value?.resultVisibility === 'compile_only',
 )
@@ -158,6 +159,12 @@ async function loadSubmission() {
     if (disposed || generation !== loadGeneration) return
     submission.value = mergeSubmission(submission.value, result)
     const current = submission.value
+    if (current.batchId) {
+      if (view.value === 'revisions' || viewingRevision.value) {
+        viewingRevision.value = null
+        view.value = 'cases'
+      }
+    }
     if (
       current.contestId &&
       current.contestId !== '00000000-0000-0000-0000-000000000000'
@@ -391,6 +398,7 @@ async function downloadCompileOutput() {
             {{ $t('submission.sourceTab') }}
           </button>
           <button
+            v-if="!isBatchChild"
             :class="{ active: view === 'revisions' }"
             type="button"
             @click="view = 'revisions'"
@@ -579,7 +587,7 @@ async function downloadCompileOutput() {
 
           <!-- 修订历史（持久化，含重测） -->
           <div
-            v-else-if="view === 'revisions'"
+            v-else-if="!isBatchChild && view === 'revisions'"
             class="card data-table"
           >
             <div class="data-row data-head submission-revision-grid">

@@ -9,6 +9,8 @@ import {
 } from '../features/submission/admin-api'
 import PaginationBar from '../shared/components/PaginationBar.vue'
 import type { ContestBatchLog } from '../features/contest/types'
+import VerdictBadge from '../shared/components/VerdictBadge.vue'
+import { formatScore } from '../shared/format/score'
 
 const route = useRoute()
 const { t } = useI18n()
@@ -74,6 +76,13 @@ const batchStatusKey = (status: string) =>
     : status === 'running'
       ? 'contest.batch.status.running'
       : 'contest.batch.status.done'
+function scoreTone(score: number, maxScore: number) {
+  if (!Number.isFinite(score) || !Number.isFinite(maxScore) || maxScore <= 0)
+    return 'neutral'
+  if (score >= maxScore) return 'full'
+  if (score > 0) return 'partial'
+  return 'zero'
+}
 async function load(target = page.value, quiet = false) {
   if (detailBusy.value) return
   detailBusy.value = true
@@ -162,7 +171,7 @@ onUnmounted(() => {
       <button class="primary" @click="load()">{{ t('common.retry') }}</button>
     </div>
     <div v-else-if="detail" class="card data-table">
-      <div class="batch-table-scroll">
+      <div class="batch-table-scroll" tabindex="0">
         <table>
           <thead>
             <tr>
@@ -186,12 +195,21 @@ onUnmounted(() => {
                     v-if="program.submissionId"
                     class="program-link"
                     :to="`/submissions/${encodeURIComponent(program.submissionId)}`"
-                    :title="`${program.verdict} · ${program.score}/${program.maxScore}`"
-                    >{{ program.verdict || program.status }}
-                    <small
-                      >{{ program.score }}/{{ program.maxScore }}</small
-                    ></RouterLink
                   >
+                    <VerdictBadge
+                      size="sm"
+                      :status="program.status"
+                      :verdict="program.verdict"
+                    />
+                    <strong
+                      class="program-score"
+                      :class="`program-score--${scoreTone(program.score, program.maxScore)}`"
+                      >{{ formatScore(program.score)
+                      }}<small>
+                        / {{ formatScore(program.maxScore) }}</small
+                      ></strong
+                    >
+                  </RouterLink>
                   <button
                     v-else
                     class="program-link legacy"
@@ -199,8 +217,19 @@ onUnmounted(() => {
                     disabled
                     :title="t('adminBatch.noSubmissionId')"
                   >
-                    {{ program.verdict || program.status }}
-                    <small>{{ program.score }}/{{ program.maxScore }}</small>
+                    <VerdictBadge
+                      size="sm"
+                      :status="program.status"
+                      :verdict="program.verdict"
+                    />
+                    <strong
+                      class="program-score"
+                      :class="`program-score--${scoreTone(program.score, program.maxScore)}`"
+                      >{{ formatScore(program.score)
+                      }}<small>
+                        / {{ formatScore(program.maxScore) }}</small
+                      ></strong
+                    >
                   </button>
                 </template>
                 <button
@@ -301,9 +330,11 @@ onUnmounted(() => {
 }
 .batch-table-scroll {
   overflow-x: auto;
+  overscroll-behavior-inline: contain;
 }
 table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
   font-size: 0.875rem;
 }
@@ -316,7 +347,8 @@ td {
 }
 .program-link {
   display: inline-flex;
-  gap: 5px;
+  align-items: center;
+  gap: 7px;
   margin: 2px;
   padding: 4px 7px;
   border: 1px solid var(--border);
@@ -326,13 +358,32 @@ td {
   text-decoration: none;
   font: inherit;
   font-size: 0.78rem;
+  min-height: 34px;
 }
-.program-link small {
+.program-score {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.program-score small {
   color: var(--text-muted);
+  font-weight: 500;
+}
+.program-score--full {
+  color: #2f9e6e;
+}
+.program-score--partial {
+  color: #b8860b;
+}
+.program-score--zero {
+  color: var(--danger);
 }
 .program-link.missing,
 .program-link.legacy {
   opacity: 0.6;
+}
+.program-link.missing {
+  color: var(--text-muted);
+  cursor: default;
 }
 .batch-log ol {
   height: 320px;

@@ -81,6 +81,7 @@ try {
         problemLabels: [
           'A',
           'B',
+          'C',
           ...Array.from(
             { length: 8 },
             (_, index) => `Very long problem label ${index + 1}`,
@@ -103,6 +104,14 @@ try {
                 status: 'done',
                 verdict: 'wrong_answer',
                 score: 0,
+                maxScore: 10,
+              },
+              {
+                label: 'C',
+                submissionId: 'child-3',
+                status: 'failed',
+                verdict: 'system_error',
+                score: 3,
                 maxScore: 10,
               },
             ],
@@ -129,12 +138,14 @@ try {
   await page.getByRole('link', { name: 'Fixture contest' }).waitFor()
   await page.getByRole('link', { name: 'Fixture contest' }).click()
   await page.getByRole('heading', { name: 'Batch log' }).waitFor()
-  await page.getByRole('link', { name: /accepted/ }).waitFor()
-  assert.equal(
-    await page.getByRole('button', { name: /wrong_answer/ }).isDisabled(),
-    true,
-  )
+  await page.getByRole('link', { name: /accepted.*10 \/ 10/i }).waitFor()
+  assert.equal(await page.locator('.program-link.legacy').isDisabled(), true)
   assert.ok((await page.getByRole('button', { name: 'Missing' }).count()) > 0)
+  assert.equal(await page.locator('.program-score--full').count(), 1)
+  assert.equal(await page.locator('.program-score--zero').count(), 1)
+  assert.equal(await page.locator('.program-score--partial').count(), 1)
+  assert.equal(await page.locator('.program-pending').count(), 0)
+  await page.getByRole('link', { name: /system error.*3 \/ 10/i }).waitFor()
   assert.equal(
     await page.locator('.batch-log .pagination, .batch-log button').count(),
     0,
@@ -146,7 +157,14 @@ try {
       .evaluate((node) => node.scrollWidth > node.clientWidth),
     true,
   )
-  await page.getByRole('link', { name: /accepted/ }).click()
+  await page.locator('.batch-table-scroll').focus()
+  assert.equal(
+    await page
+      .locator('.batch-table-scroll')
+      .evaluate((node) => node === document.activeElement),
+    true,
+  )
+  await page.getByRole('link', { name: /accepted/i }).click()
   await page.waitForURL(/\/submissions\/child-1$/)
   await context.close()
   const denied = await browser.newPage()
