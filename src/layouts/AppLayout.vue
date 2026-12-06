@@ -688,10 +688,10 @@ async function logout() {
               </svg>
             </span>
 
-            <!-- 文本名称：展开模式（情况 3）或完全隐藏抽屉拉出（情况 1）时在右侧显示 -->
+            <!-- 文本名称：始终挂载，折叠态下通过容器裁切与淡出收起，避免图标重排抖动 -->
             <span
-              v-if="sideSubMode === 'expanded' || sideSubMode === 'hidden'"
               class="nav-text"
+              :aria-hidden="sideSubMode === 'icon' || undefined"
             >
               {{ $t(item.label) }}
             </span>
@@ -972,11 +972,14 @@ async function logout() {
 
 /* 5. 侧栏 Sidebar 样式 */
 .side-navigation {
+  box-sizing: border-box;
   position: fixed;
   top: 0;
   left: 0;
   bottom: 0;
   width: var(--sidebar-width);
+  padding: 0;
+  overflow: hidden;
   background-color: var(--color-bg-sidebar);
   border-right: 1px solid var(--color-border);
   color: var(--color-text-primary);
@@ -990,7 +993,7 @@ async function logout() {
   flex-direction: column;
 }
 
-/* 情况 2（只显示图标）：取消溢出裁剪 */
+/* 情况 2（只显示图标）：取消溢出裁剪以便悬浮提示框弹出 */
 .side-submode-icon .side-navigation,
 .side-submode-icon .side-nav-list {
   overflow: visible;
@@ -1007,64 +1010,68 @@ async function logout() {
 }
 
 .sidebar-header {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   height: var(--topbar-height);
-  padding: 0 0.5rem;
+  min-height: var(--topbar-height);
+  padding: 0 8px;
+  gap: 0;
+  overflow: hidden;
   border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.sidebar-header > .icon-button {
+  box-sizing: border-box;
+  width: 43px;
+  height: 36px;
+  flex: 0 0 43px;
+  padding: 0;
 }
 
 .header-right-actions {
   display: flex;
   align-items: center;
   gap: 0.25rem;
-}
-
-.side-submode-icon .sidebar-header {
-  justify-content: center;
-  padding: 0;
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 /* 侧栏导航菜单 */
 .side-nav-list {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.5rem;
-  align-items: center;
-}
-
-.side-submode-expanded .side-nav-list,
-.side-submode-hidden .side-nav-list {
   align-items: stretch;
+  gap: 4px;
+  padding: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .side-nav-item {
+  box-sizing: border-box;
   position: relative;
   display: flex;
   align-items: center;
-  height: 40px;
-  padding: 0 0.75rem;
-  border-radius: 6px;
+  justify-content: flex-start;
+  width: 100%;
+  height: 42px;
+  min-height: 42px;
+  padding: 0;
+  gap: 0;
+  border-radius: 8px;
   color: var(--color-text-secondary);
   text-decoration: none;
   font-size: 0.875rem;
   white-space: nowrap;
   transition:
     color 0.15s,
-    background-color 0.15s,
-    border-radius 0.15s,
-    width 0.15s;
-}
-
-/* 情况 2（只显示图标）下的更宽、更方正矩形阴影托衬 */
-.side-submode-icon .side-nav-item {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  justify-content: center;
-  border-radius: 8px; /* 方正圆角 */
+    background-color 0.15s;
 }
 
 .side-nav-item:hover {
@@ -1078,18 +1085,37 @@ async function logout() {
   font-weight: 600;
 }
 
-/* 图标居中与尺寸控制 */
+/* 图标居中与尺寸控制：所有子模式下左起 8px + 43px 槽位固定不变 */
 .nav-icon-wrapper {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  flex-shrink: 0;
+  width: 43px;
+  height: 42px;
+  flex: 0 0 43px;
 }
 
 .nav-text {
-  margin-left: 0.75rem;
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 0;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 1;
+  transition: opacity 0.15s ease;
+}
+
+.side-submode-expanded .nav-text,
+.side-submode-hidden .nav-text {
+  padding-right: 12px;
+}
+
+.side-submode-icon .nav-text {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* 情况 2 下向右平滑弹出的提示框（Tooltip） */
