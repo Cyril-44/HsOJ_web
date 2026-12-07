@@ -42,6 +42,7 @@ import AdminUsersPage from '../pages/AdminUsersPage.vue'
 import AdminLogsPage from '../pages/AdminLogsPage.vue'
 import AdminTranslatePage from '../pages/AdminTranslatePage.vue'
 import AdminTrashPage from '../pages/AdminTrashPage.vue'
+import AdminJudgePage from '../pages/AdminJudgePage.vue'
 import DrivePage from '../pages/DrivePage.vue'
 import HomePage from '../pages/HomePage.vue'
 import LoginPage from '../pages/LoginPage.vue'
@@ -319,6 +320,11 @@ const routes: RouteRecordRaw[] = [
               adminContext: true,
               adminCapability: ADMIN_CAPABILITIES.submissions,
             },
+          },
+          {
+            path: 'judge',
+            component: AdminJudgePage,
+            meta: { title: 'adminJudge.title', authRequired: true },
           },
           {
             path: 'translate',

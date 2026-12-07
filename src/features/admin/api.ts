@@ -10,6 +10,10 @@ import type {
   LoginSettingsRevision,
   FileImportDomainsRevision,
   AdminLogSettings,
+  AdminJudgeWorkersResponse,
+  AdminJudgeQueueStatus,
+  AdminJudgeQueuePage,
+  AdminJudgeTermination,
 } from './types'
 
 export const adminLogApi = {
@@ -141,4 +145,42 @@ export const fileImportDomainsAdminApi = {
     unwrapResponse<FileImportDomainsRevision>(http.get('/admin/file-import-domains')),
   update: (domains: string[], baseRevisionNo: number, reason: string) =>
     unwrapResponse<FileImportDomainsRevision>(http.put('/admin/file-import-domains', { domains, baseRevisionNo, reason })),
+}
+
+/** 管理员判题运行状态与队列控制（仅 active 平台管理员，openapi /admin/judge/*）。 */
+export const judgeAdminApi = {
+  workers: (signal?: AbortSignal) =>
+    unwrapResponse<AdminJudgeWorkersResponse>(
+      http.get('/admin/judge/workers', { signal }),
+    ),
+  queue: (
+    params: {
+      page?: number
+      pageSize?: number
+      status?: AdminJudgeQueueStatus | ''
+    } = {},
+    signal?: AbortSignal,
+  ) =>
+    unwrapResponse<AdminJudgeQueuePage>(
+      http.get('/admin/judge/queue', {
+        params: {
+          ...(params.page ? { page: params.page } : {}),
+          ...(params.pageSize ? { pageSize: params.pageSize } : {}),
+          ...(params.status ? { status: params.status } : {}),
+        },
+        signal,
+      }),
+    ),
+  terminate: (jobId: string, reason: string, idempotencyKey: string) =>
+    unwrapResponse<AdminJudgeTermination>(
+      http.post(
+        `/admin/judge/queue/${encodeURIComponent(jobId)}/terminate`,
+        { reason },
+        {
+          headers: {
+            'Idempotency-Key': idempotencyKey,
+          },
+        },
+      ),
+    ),
 }

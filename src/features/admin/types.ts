@@ -141,3 +141,65 @@ export type AdminLogSettings = {
   enabled: Record<string, boolean>
   revisionNo: number
 }
+
+export type AdminJudgeWorker = {
+  id: string
+  hostname: string
+  consumer: string
+  cpus: number[]
+  concurrency: number
+  logicalCpuCount: number
+  cpuModel?: string
+  hostMemoryBytes?: number
+  jobMemoryLimitBytes: number
+  workerMemoryLimitBytes?: number
+  sandbox: string
+  startedAt: string
+  lastSeenAt: string
+}
+
+export type AdminJudgeWorkersResponse = {
+  items: AdminJudgeWorker[]
+  asOf: string
+}
+
+export type AdminJudgeQueueStatus = 'queued' | 'running'
+
+export type AdminJudgeQueueItem = {
+  jobId: string
+  submissionId: string
+  revisionId: string
+  status: AdminJudgeQueueStatus
+  problemSlug: string
+  problemTitle: string
+  language: string
+  createdAt: string
+  publishedAt?: string | null
+  contestId?: string | null
+  batchId?: string | null
+  progress?: {
+    phase?: 'compiling' | 'judging' | 'finished' | string
+    completed?: number
+    total?: number
+    version?: string
+  } | null
+}
+
+export type AdminJudgeQueuePage = {
+  items: AdminJudgeQueueItem[]
+  total: number
+  page: number
+  pageSize: number
+  queued: number
+  running: number
+}
+
+export type AdminJudgeTermination = {
+  jobId: string
+  submissionId: string
+  revisionId: string
+  status: 'failed'
+  verdictCode: 'system_error'
+  message: 'terminated by admin' | string
+  finishedAt: string
+}

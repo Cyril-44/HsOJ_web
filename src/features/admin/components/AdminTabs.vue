@@ -20,6 +20,9 @@
     <RouterLink v-if="isAdmin || has('submissions')" to="/admin/submissions">
       {{ $t('adminTabs.submissions') }}
     </RouterLink>
+    <RouterLink v-if="isAdmin" to="/admin/judge">
+      {{ $t('adminTabs.judge') }}
+    </RouterLink>
     <RouterLink v-if="isAdmin || has('logs')" to="/admin/logs">
       {{ $t('adminTabs.logs') }}
     </RouterLink>

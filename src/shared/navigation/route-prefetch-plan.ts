@@ -200,6 +200,17 @@ export function buildRoutePrefetchPlan(
         },
         paramsSerializer: { indexes: null },
       })
+    } else if (to.path === '/admin/judge') {
+      plan.gets.push(
+        { url: '/admin/judge/workers' },
+        {
+          url: '/admin/judge/queue',
+          params: {
+            page: parsePageQuery(to.query.page),
+            pageSize: 50,
+          },
+        },
+      )
     } else if (to.path === '/admin/translate') {
       plan.gets.push(
         { url: '/admin/translate/concurrency' },

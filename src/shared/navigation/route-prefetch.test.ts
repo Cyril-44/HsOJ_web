@@ -101,6 +101,12 @@ describe('buildRoutePrefetchPlan', () => {
     expect(buildRoutePrefetchPlan(route, { ...baseContext, userRole: 'moderator' }).gets).toEqual([])
     expect(buildRoutePrefetchPlan(route, { ...baseContext, userRole: 'moderator', adminPermissions: ['admin.logs.view'] }).gets[0]?.url).toBe('/admin/logs')
     expect(buildRoutePrefetchPlan({ ...route, path: '/admin/file-import-domains' }, { ...baseContext, userRole: 'moderator', adminPermissions: ['admin.logs.view'] }).gets).toEqual([])
+    expect(buildRoutePrefetchPlan({ ...route, path: '/admin/judge' }, { ...baseContext, userRole: 'moderator', adminPermissions: ['admin.submissions.view'] }).gets).toEqual([])
+    expect(buildRoutePrefetchPlan({ ...route, path: '/admin/judge' }, { ...baseContext, userRole: 'admin', userIsActive: false }).gets).toEqual([])
+    expect(buildRoutePrefetchPlan({ ...route, path: '/admin/judge' }, { ...baseContext, userRole: 'admin', userIsActive: true }).gets).toEqual([
+      { url: '/admin/judge/workers' },
+      { url: '/admin/judge/queue', params: { page: 1, pageSize: 50 } },
+    ])
   })
 
   it('prefetches problem submissions using the URL scope and gates All to active admins', () => {
