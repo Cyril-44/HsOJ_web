@@ -817,6 +817,7 @@ export default {
       status: { queued: '排队中', running: '测评中', done: '已完成' },
       viewStatistics: '查看统计 / 导出',
       selectRun: '选择批量测评记录',
+      loadMoreRuns: '加载更多批次',
     },
     statistics: {
       title: '比赛统计',

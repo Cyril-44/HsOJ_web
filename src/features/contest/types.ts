@@ -102,6 +102,7 @@ export type ContestBatchEntryResult = {
 export type ContestBatch = {
   id: string
   contestId: string
+  ownerName?: string
   createdAt: string
   totalContestants: number
   remainingContestants: number
@@ -126,7 +127,12 @@ export type ContestBatch = {
   hasMore: boolean
 }
 
-export type ContestBatchPage = { items: ContestBatch[] }
+export type ContestBatchPage = {
+  items: ContestBatch[]
+  total: number
+  page: number
+  pageSize: number
+}
 
 export type ContestListQuery = {
   problemSlug?: string

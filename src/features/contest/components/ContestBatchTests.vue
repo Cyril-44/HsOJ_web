@@ -42,6 +42,7 @@ const props = withDefaults(
   defineProps<{
     contestId: string
     active: boolean
+    canCreate: boolean
     problems?: ContestProblem[]
   }>(),
   {
@@ -67,7 +68,7 @@ const loadingBatch = ref(false)
 const loadingMoreLogs = ref(false)
 const uploading = ref(false)
 const error = ref('')
-const errorKind = ref<'load' | 'upload'>('load')
+const errorKind = ref<'load' | 'list' | 'upload'>('load')
 const logScrollTop = ref(0)
 const logViewportHeight = ref(400)
 let listEpoch = 0
@@ -91,6 +92,13 @@ const progress = computed(() => {
       : 0
 })
 const orderedBatches = computed(() => batches.value)
+const batchPage = ref(1)
+const batchTotal = ref(0)
+const loadingMoreBatches = ref(false)
+const batchPageSize = 20
+const hasMoreBatches = computed(
+  () => batchPage.value * batchPageSize < batchTotal.value,
+)
 
 /** Preserve configured problem order and original user casing. */
 const orderedLabels = computed<string[]>(() => {
@@ -308,7 +316,7 @@ function nextDefaultContestant(): string {
 }
 
 function stageBatchUpload(req: UnifiedUploadRequest): boolean {
-  if (uploading.value) return false
+  if (!props.canCreate || uploading.value) return false
   error.value = ''
   if (req.kind === 'link') {
     const urls = req.urls.map((u) => u.trim()).filter(Boolean)
@@ -396,7 +404,7 @@ function clearStagedGroups() {
 }
 
 function startStagedBatch() {
-  if (uploading.value || stagedGroups.value.length === 0) return
+  if (!props.canCreate || uploading.value || stagedGroups.value.length === 0) return
   if (!uploadQueue.canEnqueue()) {
     notify(t('uploadQueue.capacity'), 'error')
     return
@@ -655,13 +663,20 @@ function syncFrom(value: ContestBatch, epoch: number) {
 
 async function loadList(preferredId?: string) {
   const epoch = ++listEpoch
+  batchPage.value = 1
   loadingList.value = true
   error.value = ''
   try {
-    const result = await contestApi.batchTests(props.contestId)
+    const result = await contestApi.batchTests(
+      props.contestId,
+      { page: 1, pageSize: batchPageSize },
+    )
     if (epoch !== listEpoch) return
     batches.value = result.items
+    batchTotal.value = result.total
+    batchPage.value = result.page
     hasLoadedList.value = true
+    error.value = ''
     const target =
       preferredId && result.items.some((item) => item.id === preferredId)
         ? preferredId
@@ -673,11 +688,37 @@ async function loadList(preferredId?: string) {
     else batch.value = null
   } catch (cause) {
     if (epoch === listEpoch) {
-      errorKind.value = 'load'
+      errorKind.value = 'list'
       error.value = getApiErrorMessage(cause)
     }
   } finally {
     if (epoch === listEpoch) loadingList.value = false
+  }
+}
+
+async function loadMoreBatches() {
+  if (loadingMoreBatches.value || !hasMoreBatches.value) return
+  const epoch = listEpoch
+  const contestId = props.contestId
+  loadingMoreBatches.value = true
+  try {
+    const result = await contestApi.batchTests(contestId, {
+      page: batchPage.value + 1,
+      pageSize: batchPageSize,
+    })
+    if (epoch !== listEpoch || contestId !== props.contestId) return
+    const known = new Set(batches.value.map((item) => item.id))
+    batches.value.push(...result.items.filter((item) => !known.has(item.id)))
+    batchPage.value = result.page
+    batchTotal.value = result.total
+    error.value = ''
+  } catch (cause) {
+    if (epoch === listEpoch) {
+      errorKind.value = 'list'
+      error.value = getApiErrorMessage(cause)
+    }
+  } finally {
+    loadingMoreBatches.value = false
   }
 }
 
@@ -805,6 +846,10 @@ watch(
     selectedId.value = ''
     batch.value = null
     batches.value = []
+    batchTotal.value = 0
+    batchPage.value = 1
+    hasLoadedList.value = false
+    loadingMoreBatches.value = false
     stagedGroups.value = []
     void loadList()
   },
@@ -828,7 +873,7 @@ onUnmounted(() => {
 <template>
   <section class="batch-tests" :aria-label="$t('contest.batch.title')">
     <header class="batch-toolbar">
-      <div class="batch-upload">
+      <div v-if="canCreate" class="batch-upload">
         <FileUploadField
           upload-menu
           target="local"
@@ -857,15 +902,24 @@ onUnmounted(() => {
             :key="item.id"
             :value="item.id"
           >
-            {{ new Date(item.createdAt).toLocaleString() }} ·
+            {{ item.ownerName ? `${item.ownerName} · ` : '' }}{{ new Date(item.createdAt).toLocaleString() }} ·
             {{ $t(`contest.batch.status.${item.status}`) }}
           </option>
         </select>
+        <button
+          v-if="hasMoreBatches"
+          type="button"
+          class="text-button"
+          :disabled="loadingMoreBatches"
+          @click="loadMoreBatches"
+        >
+          {{ loadingMoreBatches ? $t('contest.batch.loading') : $t('contest.batch.loadMoreRuns') }}
+        </button>
       </label>
     </header>
 
     <section
-      v-if="stagedGroups.length"
+      v-if="canCreate && stagedGroups.length"
       class="batch-staged-card"
       :aria-label="$t('contest.batch.stagedTitle')"
     >
@@ -970,10 +1024,10 @@ onUnmounted(() => {
     <p v-if="error" class="batch-error" role="alert">
       {{ error.startsWith('contest.batch.') ? $t(error) : error }}
       <button
-        v-if="errorKind === 'load'"
+        v-if="errorKind === 'load' || errorKind === 'list'"
         type="button"
         class="text-button"
-        @click="selectedId ? loadBatch(selectedId) : loadList()"
+        @click="errorKind === 'list' ? (hasLoadedList ? loadMoreBatches() : loadList()) : selectedId ? loadBatch(selectedId) : loadList()"
       >
         {{ $t('common.retry') }}
       </button>

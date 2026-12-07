@@ -846,6 +846,7 @@ export default {
       status: { queued: 'Queued', running: 'Running', done: 'Completed' },
       viewStatistics: 'Statistics / Export',
       selectRun: 'Select batch run',
+      loadMoreRuns: 'Load more runs',
     },
     statistics: {
       title: 'Contest statistics',

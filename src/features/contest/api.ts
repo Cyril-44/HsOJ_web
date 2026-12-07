@@ -95,9 +95,13 @@ export const contestApi = {
   detail: (contestId: string) =>
     unwrapResponse<ContestRules>(http.get(`/contests/${contestId}`)),
 
-  batchTests: (contestId: string, signal?: AbortSignal) =>
+  batchTests: (
+    contestId: string,
+    query: { page?: number; pageSize?: number } = {},
+    signal?: AbortSignal,
+  ) =>
     unwrapResponse<ContestBatchPage>(
-      http.get(`/contests/${contestId}/batches`, { signal }),
+      http.get(`/contests/${contestId}/batches`, { params: query, signal }),
     ),
 
   batchTest: (

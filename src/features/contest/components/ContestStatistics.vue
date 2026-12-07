@@ -33,7 +33,11 @@ const canOfficial = computed(
     props.contest.permissions?.manage === true ||
     props.contest.permissions?.scoreboard === true,
 )
-const canBatch = computed(() => props.contest.permissions?.batchTest === true)
+const canBatch = computed(
+  () =>
+    props.contest.permissions?.manage === true ||
+    props.contest.permissions?.batchTest === true,
+)
 
 const sourceMode = ref<'official' | 'batch'>(
   props.batchId && canBatch.value
@@ -45,6 +49,9 @@ const sourceMode = ref<'official' | 'batch'>(
 const selectedBatchId = ref(props.batchId ?? '')
 const batches = ref<ContestBatch[]>([])
 const loadingBatches = ref(false)
+const batchTotal = ref(0)
+const batchPage = ref(1)
+const loadingMoreBatches = ref(false)
 
 function extractErrorCode(error: unknown): string {
   const details = (
@@ -78,15 +85,20 @@ function formatRatio(value: number): string {
 
 function batchOptionLabel(b: ContestBatch): string {
   const time = new Date(b.createdAt).toLocaleString()
-  return `#${b.id.slice(0, 8)} · ${t(`contest.batch.status.${b.status}`)} · ${time}`
+  return `${b.ownerName ? `${b.ownerName} · ` : ''}#${b.id.slice(0, 8)} · ${t(`contest.batch.status.${b.status}`)} · ${time}`
 }
 
 async function ensureBatchesLoaded() {
   if (!canBatch.value || loadingBatches.value) return
   loadingBatches.value = true
   try {
-    const res = await contestApi.batchTests(props.contest.id)
+    const res = await contestApi.batchTests(props.contest.id, {
+      page: 1,
+      pageSize: 20,
+    })
     batches.value = res.items
+    batchTotal.value = res.total
+    batchPage.value = res.page
     if (!selectedBatchId.value && res.items.length > 0) {
       const done = res.items.find((item) => item.status === 'done')
       selectedBatchId.value = (done ?? res.items[0])!.id
@@ -98,6 +110,26 @@ async function ensureBatchesLoaded() {
     batches.value = []
   } finally {
     loadingBatches.value = false
+  }
+}
+
+async function loadMoreBatchRuns() {
+  if (loadingMoreBatches.value || batchPage.value * 20 >= batchTotal.value) return
+  loadingMoreBatches.value = true
+  try {
+    const res = await contestApi.batchTests(props.contest.id, {
+      page: batchPage.value + 1,
+      pageSize: 20,
+    })
+    const ids = new Set(batches.value.map((item) => item.id))
+    batches.value.push(...res.items.filter((item) => !ids.has(item.id)))
+    batchPage.value = res.page
+    batchTotal.value = res.total
+    errorMessage.value = ''
+  } catch (cause) {
+    errorMessage.value = getApiErrorMessage(cause)
+  } finally {
+    loadingMoreBatches.value = false
   }
 }
 
@@ -495,6 +527,15 @@ onMounted(() => {
               {{ batchOptionLabel(item) }}
             </option>
           </select>
+          <button
+            v-if="batchPage * 20 < batchTotal"
+            type="button"
+            class="text-button"
+            :disabled="loadingMoreBatches"
+            @click="loadMoreBatchRuns"
+          >
+            {{ loadingMoreBatches ? $t('contest.batch.loading') : $t('contest.batch.loadMoreRuns') }}
+          </button>
         </label>
       </div>
 

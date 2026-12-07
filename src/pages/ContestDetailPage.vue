@@ -107,7 +107,7 @@ const tabs = computed(() => {
     ...(manager.value || contest.value?.permissions?.scoreboard
       ? ['scoreboard']
       : []),
-    ...(contest.value?.permissions?.batchTest ? ['batch'] : []),
+    ...(manager.value || contest.value?.permissions?.batchTest ? ['batch'] : []),
     ...(manager.value ||
     contest.value?.permissions?.scoreboard ||
     contest.value?.permissions?.batchTest
@@ -597,16 +597,18 @@ watch([id, virtualId], ([resource, vId]) => {
           />
           <ContestStatistics
             v-else-if="activeTab === 'statistics'"
+            :key="`stats-${contest.id}`"
             :contest="contest"
             :active="activeTab === 'statistics'"
             :batch-id="statisticsBatchId"
             @update:batch-id="updateStatisticsBatchId"
           />
           <ContestBatchTests
-            v-if="contest.permissions?.batchTest"
+            v-if="manager || contest.permissions?.batchTest"
             v-show="activeTab === 'batch'"
             :key="contest.id"
             :active="activeTab === 'batch'"
+            :can-create="contest.permissions?.batchTest === true"
             :contest-id="contest.id"
             :problems="contest.problems"
             @view-statistics="openBatchStatistics"

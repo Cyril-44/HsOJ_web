@@ -150,6 +150,10 @@ const batchRun = {
   totalProblems: 2,
   remainingProblems: 0,
   status: 'done',
+  activePrograms: [],
+  entries: [],
+  skippedCount: 0,
+  problemLabels: ['A', 'B'],
   logs: [
     {
       cursor: 1,
@@ -355,7 +359,7 @@ try {
     } else if (path === `/contests/${contestId}`) {
       data = contestRules
     } else if (path === `/contests/${contestId}/batches`) {
-      data = { items: [batchRun] }
+      data = { items: [batchRun], total: 1, page: 1, pageSize: 20 }
     } else if (path === `/contests/${contestId}/batches/${batchId}`) {
       data = batchRun
     } else if (path === `/contests/${contestId}/statistics`) {

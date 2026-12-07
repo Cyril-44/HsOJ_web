@@ -15,7 +15,9 @@ const user = {
 const token = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
 const enabledId = id(2),
   disabledId = id(3),
-  batchId = id(4)
+  batchId = id(4),
+  managerId = id(5)
+const secondManagerBatchId = id(6)
 const now = new Date().toISOString()
 const batch = {
   id: batchId,
@@ -116,7 +118,29 @@ try {
         body: 'event: stream.open\ndata: {}\n\n',
       })
       return
-    } else if (path === `/contests/${disabledId}`)
+    } else if (path === `/contests/${managerId}`)
+      data = {
+        id: managerId,
+        name: 'Manager batch history',
+        startsAt: now,
+        endsAt: now,
+        format: 'fully_open',
+        scoreBasis: 'best',
+        scoreboardVisibility: 'live',
+        ownScoreVisible: true,
+        problems: [],
+        createdBy: user.id,
+        createdAt: now,
+        permissions: {
+          manage: true,
+          readProblems: true,
+          submit: true,
+          scoreboard: true,
+          registered: true,
+          batchTest: false,
+        },
+      }
+    else if (path === `/contests/${disabledId}`)
       data = {
         id: disabledId,
         name: 'No batch permission',
@@ -139,10 +163,30 @@ try {
         },
       }
     else if (
+      path === `/contests/${managerId}/batches` &&
+      request.method() === 'GET'
+    ) {
+      const page = Number(url.searchParams.get('page') ?? 1)
+      data = {
+        items: page === 1
+          ? [{ ...batch, contestId: managerId, ownerName: 'Other Manager' }]
+          : [{ ...batch, id: secondManagerBatchId, contestId: managerId, ownerName: 'Earlier Manager' }],
+        total: 21,
+        page,
+        pageSize: 20,
+      }
+    } else if (path === `/contests/${managerId}/batches/${batchId}`) {
+      data = { ...batch, contestId: managerId, ownerName: 'Other Manager' }
+    } else if (
       path === `/contests/${enabledId}/batches` &&
       request.method() === 'GET'
     )
-      data = { items: postCount ? [{ ...batch, status: 'running' }] : [] }
+      data = {
+        items: postCount ? [{ ...batch, status: 'running' }] : [],
+        total: postCount ? 1 : 0,
+        page: Number(url.searchParams.get('page') ?? 1),
+        pageSize: Number(url.searchParams.get('pageSize') ?? 20),
+      }
     else if (
       path === `/contests/${enabledId}/batches` &&
       request.method() === 'POST'
@@ -370,7 +414,9 @@ try {
     (await page.locator('.batch-scoreboard-table tbody tr').first().innerText()).includes('Bob'),
     'scoreboard ranks Bob first with 100 points',
   )
-  const aliceRow = page.locator('.batch-scoreboard-table tbody tr').nth(1)
+  const aliceRow = page.locator('.batch-scoreboard-table tbody tr').filter({
+    hasText: 'Alice',
+  })
   assert(
     (await aliceRow.locator('.board-cell-running .program-count').innerText()) === '0/12',
     'running scoreboard cell displays spinner + xx/xx',
@@ -452,6 +498,25 @@ try {
     0,
     'unauthorized users do not see the batch-test tab',
   )
+  let managerBatchReads = 0
+  page.on('request', (request) => {
+    if (
+      new URL(request.url()).pathname === `/api/contests/${managerId}/batches` &&
+      request.method() === 'GET'
+    ) managerBatchReads++
+  })
+  await page.goto(`${base}/contests/${managerId}?tab=batch`)
+  await page.getByRole('tab', { name: 'Batch tests' }).waitFor()
+  await page.getByText('Other Manager').waitFor({ state: 'attached' })
+  assert.equal(managerBatchReads, 1, 'contest managers load batch history without batch_test')
+  assert.equal(
+    await page.getByRole('button', { name: /Upload batch files/ }).count(),
+    0,
+    'batch_test remains required to stage new batch uploads',
+  )
+  await page.getByRole('button', { name: 'Load more runs' }).click()
+  await page.getByText('Earlier Manager').waitFor({ state: 'attached' })
+  assert.equal(managerBatchReads, 2, 'contest managers can page through all batch runs')
   assert.deepEqual(errors, [], 'batch-test UI has no uncaught browser errors')
   console.log(
     'PASS contest batch ZIP upload, progress and completion log; hidden without permission',
