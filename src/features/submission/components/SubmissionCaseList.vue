@@ -667,10 +667,14 @@ const selectedCase = computed(() =>
 :deep(.case-tile-verdict.verdict--se) {
   background: #9f252a;
 }
+:deep(.case-tile-verdict.verdict--running) {
+  background: #0ea5e9;
+}
+:deep(.case-tile-verdict.verdict--queued),
 :deep(.case-tile-verdict.verdict--skipped),
 :deep(.case-tile-verdict.verdict--pending),
 :deep(.case-tile-verdict.verdict--unknown) {
-  background: #536273;
+  background: #64748b;
 }
 
 .case-tile:hover :deep(.verdict-badge.case-tile-verdict),
@@ -679,6 +683,7 @@ const selectedCase = computed(() =>
 }
 
 .case-tile-verdict :deep(.verdict-icon),
+.case-tile-verdict :deep(.verdict-spinner),
 .case-tile-verdict :deep(.verdict-label) {
   display: none;
 }

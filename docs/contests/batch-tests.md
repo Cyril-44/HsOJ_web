@@ -21,11 +21,11 @@ It is available to users with full access in a Fully Open contest by default;
 contest managers and platform administrators can use it in any contest. The
 batch run is isolated from ordinary contest submissions and result lists.
 
-The batch tab shows remaining contestants, problems, and source files, per-problem
-real-time judging progress bars in the contest's configured problem order and
-casing, and a live scoreboard alongside the Judging Log. While
-the batch is running, the Judging Log also shows each active contestant program,
-its compile or judging phase, and its completed test cases. The log is scoped to
+The batch tab shows remaining contestants, problems, and source files, horizontal
+active-program spinner indicators with completed test case counts (`xx/xx`), and
+Scoreboard / Judging Log tabs preserving the contest's configured problem order and
+casing. While the batch is running, active contestant programs update live above the
+tabs. The log is scoped to
 the selected batch and loads more entries automatically as you scroll. Judged
 results show their verdict and score; skipped archive entries show the full
 archive path and a localized reason. The log virtualizes rows so large archives

@@ -1330,10 +1330,13 @@ select {
   color: #be123c;
   background: #ffe4e6;
 }
-.status-pill[data-status='running'],
 .status-pill[data-status='queued'] {
-  color: #1d4ed8;
-  background: #dbeafe;
+  color: #475569;
+  background: #e2e8f0;
+}
+.status-pill[data-status='running'] {
+  color: #0284c7;
+  background: #e0f2fe;
 }
 :root[data-theme='dark'] .status-pill[data-status='done'] {
   color: #86efac;
@@ -1343,10 +1346,13 @@ select {
   color: #fecdd3;
   background: #3f1d24;
 }
-:root[data-theme='dark'] .status-pill[data-status='running'],
 :root[data-theme='dark'] .status-pill[data-status='queued'] {
-  color: #93c5fd;
-  background: #172554;
+  color: #cbd5e1;
+  background: #334155;
+}
+:root[data-theme='dark'] .status-pill[data-status='running'] {
+  color: #38bdf8;
+  background: #0c4a6e;
 }
 
 .select-row {

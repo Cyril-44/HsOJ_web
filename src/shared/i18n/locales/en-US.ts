@@ -814,7 +814,6 @@ export default {
       contestantCode: 'Contestant',
       contestantPlaceholder: 'Contestant ID',
       contestantRequired: 'Enter a valid contestant ID for loose files',
-      perProblemProgress: 'Per-problem judging progress',
       scoreboard: 'Scoreboard',
       totalScore: 'Total',
       queued: 'Batch test queued.',

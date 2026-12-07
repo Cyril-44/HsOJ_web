@@ -121,6 +121,38 @@ try {
   assert.match(await page.locator('.submission-summary-stats').innerText(), /最长耗时\s+23 ms/)
   assert.match(await page.locator('.submission-summary-stats').innerText(), /最大内存\s+4(?:\.0)? MiB/)
   backend = snapshot(terminal)
+  const waitingItem = {
+    ...snapshot(initial),
+    id: id(8),
+  }
+  const runningItem = {
+    ...snapshot({ ...initial, status: 'running', verdict: 'running', verdictCode: 'pending' }),
+    id: id(9),
+  }
+  const listWaitRun = await context.newPage()
+  await listWaitRun.route(/\/api\//, async route => {
+    const path = new URL(route.request().url()).pathname.replace(/^\/api/, '')
+    let data = { items: [] }
+    if (path === '/auth/me') data = user
+    else if (path === '/auth/recaptcha-policy') data = { deploymentEnabled: false, revision: { revisionNo: 1, enabled: {} }, catalog: [] }
+    else if (path === '/submissions') data = { items: [waitingItem, runningItem], total: 2, page: 1, pageSize: 20 }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) })
+  })
+  await listWaitRun.goto(`${base}/submissions`)
+  const waitingBadge = listWaitRun.locator('.submission-row').nth(0).locator('.verdict--queued')
+  const runningBadge = listWaitRun.locator('.submission-row').nth(1).locator('.verdict--running')
+  await waitingBadge.waitFor()
+  await runningBadge.waitFor()
+  assert.equal(await listWaitRun.locator('.submission-row').nth(1).locator('.verdict-spinner').count(), 1, 'running submission displays spinner')
+  const [waitBg, runBg] = await Promise.all([
+    waitingBadge.evaluate(el => getComputedStyle(el).backgroundColor),
+    runningBadge.evaluate(el => getComputedStyle(el).backgroundColor),
+  ])
+  assert.notEqual(waitBg, runBg, 'waiting (gray) and running (light blue) must have distinct colors')
+  assert.equal(waitBg, 'rgb(100, 116, 139)', 'waiting badge uses gray')
+  assert.equal(runBg, 'rgb(56, 189, 248)', 'running badge uses light blue')
+  await listWaitRun.close()
+
   for (const path of ['/submissions', '/problems/live-judge/submissions']) {
     await page.goto(`${base}${path}`)
     const row = page.locator('.submission-row').first()

@@ -489,19 +489,26 @@ const headerCols: HeaderCol[] = [
 :deep(.result-cell .verdict--tle),
 :deep(.result-cell .verdict--mle) { background: #8f5d00; }
 :deep(.result-cell .verdict--ce) { background: #566375; }
+:deep(.result-cell .verdict--running) {
+  background: #38bdf8;
+  color: #082f49;
+}
+:deep(.result-cell .verdict--queued),
 :deep(.result-cell .verdict--skipped),
 :deep(.result-cell .verdict--pending),
-:deep(.result-cell .verdict--unknown) { background: #566375; }
+:deep(.result-cell .verdict--unknown) { background: #64748b; }
 .record-score {
   color: var(--primary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 :deep(.verdict--accepted + .record-score) { color: #237a3e; }
+:deep(.verdict--running + .record-score) { color: #0284c7; }
 :deep(.verdict--wrong + .record-score),
 :deep(.verdict--re + .record-score),
 :deep(.verdict--se + .record-score) { color: #b9332b; }
 :global(:root[data-theme='dark'] .submission-row .verdict--accepted + .record-score) { color: #71d48f; }
+:global(:root[data-theme='dark'] .submission-row .verdict--running + .record-score) { color: #38bdf8; }
 :global(:root[data-theme='dark'] .submission-row .verdict--wrong + .record-score),
 :global(:root[data-theme='dark'] .submission-row .verdict--re + .record-score),
 :global(:root[data-theme='dark'] .submission-row .verdict--se + .record-score) { color: #ff8177; }

@@ -251,9 +251,15 @@ try {
     buffer: Buffer.from('zip fixture'),
   })
   await popover.getByRole('button', { name: 'Submit', exact: true }).click()
+  const post1 = page.waitForResponse(
+    (res) =>
+      new URL(res.url()).pathname === `/api/contests/${enabledId}/batches` &&
+      res.request().method() === 'POST',
+  )
   await page.getByRole('button', { name: 'Start batch test', exact: true }).click()
+  await post1
   await page.locator('.upload-queue').waitFor()
-  await page.locator('.batch-log-row').first().waitFor({ timeout: 5000 })
+  await page.locator('#contest-batch-tab-scoreboard').waitFor({ timeout: 5000 })
   assert.equal(postCount, 1, 'one selected archive starts one batch request')
 
   await page.getByRole('button', { name: /Upload batch files/ }).click()
@@ -261,7 +267,13 @@ try {
   await popover.getByRole('button', { name: /Upload from links/ }).click()
   await popover.locator('textarea').fill('https://tmpfile.link/batch.zip')
   await popover.getByRole('button', { name: 'Submit', exact: true }).click()
+  const post2 = page.waitForResponse(
+    (res) =>
+      new URL(res.url()).pathname === `/api/contests/${enabledId}/batches` &&
+      res.request().method() === 'POST',
+  )
   await page.getByRole('button', { name: 'Start batch test', exact: true }).click()
+  await post2
   await page.waitForFunction(
     () => document.querySelectorAll('.upload-queue li').length >= 2,
   )
@@ -295,7 +307,13 @@ try {
   await popover.getByRole('button', { name: 'Submit', exact: true }).click()
   assert.equal(await page.locator('.batch-staged-item').count(), 2, 'two upload batches are staged together')
   await page.locator('.staged-contestant-field input').fill('BJ-01')
+  const post3 = page.waitForResponse(
+    (res) =>
+      new URL(res.url()).pathname === `/api/contests/${enabledId}/batches` &&
+      res.request().method() === 'POST',
+  )
   await page.getByRole('button', { name: 'Start batch test', exact: true }).click()
+  await post3
   await page.waitForFunction(() => document.querySelectorAll('.upload-queue li').length >= 3)
   assert.equal(postCount, 3, 'stitched ZIP + loose files submits as one combined batch request')
 
@@ -303,12 +321,41 @@ try {
     await page.locator('.batch-counts').innerText(),
     /1[\s\S]*contestants remaining \/ 2[\s\S]*3[\s\S]*programs remaining \/ 4/,
   )
-  assert.deepEqual(
-    await page.locator('.problem-progress-label').allInnerTexts(),
-    ['tree', 'Apple'],
-    'per-problem progress bars preserve configured problem order and casing',
+  assert.equal(
+    await page.locator('.problem-progress-panel').count(),
+    0,
+    'per-problem progress bars are removed',
   )
-  assert.equal(await page.locator('.problem-progress-row progress').count(), 2)
+  assert.equal(
+    await page.locator('.active-programs progress, .batch-scoreboard-table progress').count(),
+    0,
+    'horizontal active chips and scoreboard cells replace <progress> bars with spinner + xx/xx',
+  )
+  await page.getByText('Programs in progress').waitFor()
+  assert.equal(await page.locator('.active-program').count(), 2)
+  const [chip0Box, chip1Box] = await Promise.all([
+    page.locator('.active-program').nth(0).boundingBox(),
+    page.locator('.active-program').nth(1).boundingBox(),
+  ])
+  assert(
+    chip0Box && chip1Box && Math.abs(chip0Box.y - chip1Box.y) <= 4 && chip1Box.x > chip0Box.x,
+    'active contestant progress items are arranged horizontally',
+  )
+  assert.equal(await page.locator('.active-program .batch-spinner').count(), 2)
+  assert.equal(
+    await page.locator('.active-program [role="progressbar"]').first().getAttribute('aria-label'),
+    'Alice, tree: 0 of 12 test cases',
+  )
+  assert.equal(await page.locator('.active-program .program-count').nth(0).innerText(), '0/12')
+  assert.equal(await page.locator('.active-program .program-count').nth(1).innerText(), '7/20')
+  assert.equal(await page.locator('.program-phase').first().innerText(), 'Compiling')
+  assert.equal(await page.locator('.program-phase').nth(1).innerText(), 'Judging')
+
+  assert.equal(
+    await page.locator('#contest-batch-tab-scoreboard').getAttribute('aria-selected'),
+    'true',
+    'Scoreboard tab is active by default',
+  )
   assert.deepEqual(
     (await page.locator('.batch-scoreboard-table thead th').allInnerTexts()).slice(3),
     ['tree', 'Apple'],
@@ -318,12 +365,19 @@ try {
     (await page.locator('.batch-scoreboard-table tbody tr').first().innerText()).includes('Bob'),
     'scoreboard ranks Bob first with 100 points',
   )
+  const aliceRow = page.locator('.batch-scoreboard-table tbody tr').nth(1)
+  assert(
+    (await aliceRow.locator('.board-cell-running .program-count').innerText()) === '0/12',
+    'running scoreboard cell displays spinner + xx/xx',
+  )
+  assert.equal(
+    await aliceRow.locator('.verdict--queued').count(),
+    1,
+    'queued scoreboard cell displays gray queued badge',
+  )
+
+  await page.locator('#contest-batch-tab-logs').click()
   assert(await page.locator('.batch-log-row').count() <= 60, 'initial log window is virtualized')
-  await page.getByText('Programs in progress').waitFor()
-  assert.equal(await page.locator('.active-program').count(), 2)
-  assert.equal(await page.locator('.active-program progress').first().getAttribute('aria-label'), 'Alice, tree: 0 of 12 test cases')
-  assert.equal(await page.locator('.program-phase').first().innerText(), 'Compiling')
-  assert.equal(await page.locator('.program-phase').nth(1).innerText(), 'Judging')
   await page.locator('.batch-log').evaluate((element) => {
     element.scrollTop = 0
     element.dispatchEvent(new Event('scroll'))

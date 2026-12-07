@@ -6,7 +6,6 @@ import type {
   ContestBatch,
   ContestBatchEntryResult,
   ContestBatchLog,
-  ContestBatchProblemProgress,
   ContestProblem,
 } from '../types'
 import { useAuthStore } from '../../auth/stores/auth'
@@ -54,6 +53,8 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const maxArchiveBytes = 32 * 1024 * 1024
 const rowHeight = 38
+type BatchViewTab = 'scoreboard' | 'logs'
+const activeViewTab = ref<BatchViewTab>('scoreboard')
 const batches = ref<ContestBatch[]>([])
 const selectedId = ref('')
 const batch = ref<ContestBatch | null>(null)
@@ -108,7 +109,6 @@ const orderedLabels = computed<string[]>(() => {
   if (out.length === 0) {
     for (const p of props.problems) push(p.label)
   }
-  for (const p of current?.problemProgress ?? []) push(p.label)
   for (const e of current?.entries ?? []) push(e.label)
   for (const a of current?.activePrograms ?? []) push(a.label)
   for (const l of current?.logs ?? []) {
@@ -183,50 +183,6 @@ const mergedCellMap = computed(() => {
     }
   }
   return map
-})
-
-const problemProgressList = computed<
-  Array<ContestBatchProblemProgress & { percent: number }>
->(() => {
-  const current = batch.value
-  if (!current) return []
-  const backendMap = new Map<string, ContestBatchProblemProgress>()
-  for (const item of current.problemProgress ?? []) {
-    backendMap.set(item.label.toLowerCase(), item)
-  }
-  const derivedTotals = new Map<
-    string,
-    { total: number; completed: number; running: number }
-  >()
-  for (const cell of mergedCellMap.value.values()) {
-    const fold = cell.label.toLowerCase()
-    const bucket = derivedTotals.get(fold) ?? {
-      total: 0,
-      completed: 0,
-      running: 0,
-    }
-    bucket.total++
-    if (cell.status === 'done' || cell.status === 'failed') bucket.completed++
-    else if (cell.status === 'running') bucket.running++
-    derivedTotals.set(fold, bucket)
-  }
-  return orderedLabels.value.map((label) => {
-    const fold = label.toLowerCase()
-    const fromBackend = backendMap.get(fold)
-    const derived = derivedTotals.get(fold)
-    const total = fromBackend ? fromBackend.total : (derived?.total ?? 0)
-    const completed = fromBackend
-      ? fromBackend.completed
-      : (derived?.completed ?? 0)
-    const running = fromBackend ? fromBackend.running : (derived?.running ?? 0)
-    const percent =
-      total > 0
-        ? Math.round((completed / total) * 100)
-        : current.status === 'done'
-          ? 100
-          : 0
-    return { label, completed, running, total, percent }
-  })
 })
 
 type ScoreboardCell = {
@@ -725,11 +681,28 @@ async function loadList(preferredId?: string) {
   }
 }
 
+function selectViewTab(next: BatchViewTab) {
+  activeViewTab.value = next
+  if (next === 'logs') {
+    void nextTick(() => {
+      const panel = logPanel.value
+      if (panel) {
+        logViewportHeight.value = panel.clientHeight || 400
+        logScrollTop.value = panel.scrollTop
+      }
+    })
+  }
+}
+
 async function loadBatch(batchId: string) {
   const epoch = ++selectionEpoch
   logScrollTop.value = 0
   loadingMoreLogs.value = false
-  if (batch.value?.id !== batchId) batch.value = null
+  const switchedBatch = batch.value?.id !== batchId
+  if (switchedBatch) {
+    batch.value = null
+    activeViewTab.value = 'scoreboard'
+  }
   pollingBlocked = false
   request?.abort()
   request = new AbortController()
@@ -743,6 +716,9 @@ async function loadBatch(batchId: string) {
       request.signal,
     )
     syncFrom(value, epoch)
+    if (epoch === selectionEpoch && value.totalSolutions === 0 && value.skippedCount > 0) {
+      selectViewTab('logs')
+    }
   } catch (cause) {
     if (!request?.signal.aborted && epoch === selectionEpoch) {
       errorKind.value = 'load'
@@ -1060,40 +1036,106 @@ onUnmounted(() => {
       </div>
 
       <section
-        v-if="problemProgressList.length"
-        class="problem-progress-panel"
-        :aria-label="$t('contest.batch.perProblemProgress')"
+        v-if="batch.activePrograms.length"
+        class="active-programs"
+        :aria-label="$t('contest.batch.activePrograms')"
       >
-        <h3>{{ $t('contest.batch.perProblemProgress') }}</h3>
-        <div class="problem-progress-list">
+        <h3>{{ $t('contest.batch.activePrograms') }}</h3>
+        <div class="active-programs-list">
           <div
-            v-for="item in problemProgressList"
-            :key="item.label"
-            class="problem-progress-row"
+            v-for="(program, index) in batch.activePrograms"
+            :key="`${program.contestant}-${program.label}-${index}`"
+            class="active-program"
           >
-            <strong class="problem-progress-label">{{ item.label }}</strong>
-            <progress
-              :value="item.completed"
-              :max="Math.max(1, item.total)"
-              :aria-label="`${item.label}: ${item.completed} / ${item.total}`"
+            <span
+              class="batch-spinner"
+              :class="
+                program.phase === 'compiling' ? 'is-compiling' : 'is-judging'
+              "
+              aria-hidden="true"
             />
-            <span class="problem-progress-meta">
-              {{ item.completed }} / {{ item.total }} ({{ item.percent }}%)
-            </span>
+            <strong>{{ program.contestant }}</strong>
+            <span class="batch-label">{{ program.label }}</span>
+            <span
+              class="program-phase"
+              :class="
+                program.phase === 'compiling' ? 'is-compiling' : 'is-judging'
+              "
+              >{{
+                program.phase === 'compiling'
+                  ? $t('contest.batch.phase.compiling')
+                  : $t('contest.batch.phase.judging')
+              }}</span
+            >
+            <span
+              class="program-count"
+              role="progressbar"
+              :aria-valuenow="program.completed"
+              aria-valuemin="0"
+              :aria-valuemax="Math.max(1, program.total)"
+              :aria-label="
+                $t('contest.batch.programProgress', {
+                  contestant: program.contestant,
+                  label: program.label,
+                  completed: program.completed,
+                  total: program.total,
+                })
+              "
+              >{{ program.completed }}/{{ program.total }}</span
+            >
           </div>
         </div>
       </section>
 
+      <div
+        class="batch-view-tabs"
+        role="tablist"
+        :aria-label="$t('contest.batch.title')"
+      >
+        <button
+          id="contest-batch-tab-scoreboard"
+          type="button"
+          role="tab"
+          class="batch-view-tab"
+          :class="{ 'is-active': activeViewTab === 'scoreboard' }"
+          :aria-selected="activeViewTab === 'scoreboard'"
+          aria-controls="contest-batch-panel-scoreboard"
+          @click="selectViewTab('scoreboard')"
+        >
+          <span>{{ $t('contest.batch.scoreboard') }}</span>
+          <span class="tab-count">{{ scoreboardRows.length }}</span>
+        </button>
+        <button
+          id="contest-batch-tab-logs"
+          type="button"
+          role="tab"
+          class="batch-view-tab"
+          :class="{ 'is-active': activeViewTab === 'logs' }"
+          :aria-selected="activeViewTab === 'logs'"
+          aria-controls="contest-batch-panel-logs"
+          @click="selectViewTab('logs')"
+        >
+          <span>{{ $t('contest.batch.completed') }}</span>
+          <span class="tab-count">{{ batch.logs.length }}</span>
+        </button>
+      </div>
+
       <section
-        v-if="scoreboardRows.length"
+        v-show="activeViewTab === 'scoreboard'"
+        id="contest-batch-panel-scoreboard"
+        role="tabpanel"
+        aria-labelledby="contest-batch-tab-scoreboard"
         class="batch-scoreboard-panel"
         :aria-label="$t('contest.batch.scoreboard')"
       >
-        <div class="batch-section-heading">
-          <h2>{{ $t('contest.batch.scoreboard') }}</h2>
-          <span>{{ scoreboardRows.length }}</span>
-        </div>
-        <div class="batch-scoreboard-scroll" tabindex="0">
+        <p v-if="scoreboardRows.length === 0" class="empty-state">
+          {{
+            loadingBatch
+              ? $t('contest.batch.loading')
+              : $t('contest.batch.noLogs')
+          }}
+        </p>
+        <div v-else class="batch-scoreboard-scroll" tabindex="0">
           <table class="batch-scoreboard-table">
             <thead>
               <tr>
@@ -1116,6 +1158,15 @@ onUnmounted(() => {
                   <span v-if="!cell.present" class="muted">—</span>
                   <div v-else-if="cell.active" class="board-cell-running">
                     <span
+                      class="batch-spinner"
+                      :class="
+                        cell.active.phase === 'compiling'
+                          ? 'is-compiling'
+                          : 'is-judging'
+                      "
+                      aria-hidden="true"
+                    />
+                    <span
                       class="board-phase"
                       :class="
                         cell.active.phase === 'compiling'
@@ -1129,24 +1180,18 @@ onUnmounted(() => {
                           : $t('contest.batch.phase.judging')
                       }}
                     </span>
-                    <progress
-                      :value="cell.active.completed"
-                      :max="Math.max(1, cell.active.total)"
-                    />
-                    <small class="program-count"
-                      >{{ cell.active.completed }}/{{ cell.active.total }}</small
+                    <span class="program-count"
+                      >{{ cell.active.completed }}/{{ cell.active.total }}</span
                     >
                   </div>
-                  <span
-                    v-else-if="cell.status === 'queued' || cell.status === 'running'"
-                    class="board-cell-pending"
-                  >
-                    {{
-                      cell.status === 'running'
-                        ? $t('contest.batch.status.running')
-                        : $t('contest.batch.status.queued')
-                    }}
-                  </span>
+                  <VerdictBadge
+                    v-else-if="
+                      cell.status === 'queued' || cell.status === 'running'
+                    "
+                    size="sm"
+                    :status="cell.status"
+                    :verdict="cell.status"
+                  />
                   <div v-else class="board-cell-done">
                     <VerdictBadge
                       size="sm"
@@ -1169,122 +1214,91 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <div class="batch-log-heading">
-        <h2>{{ $t('contest.batch.completed') }}</h2>
-        <span>{{ batch.logs.length }}</span>
-        <span v-if="batch.skippedCount">{{
-          $t('contest.batch.skippedCount', { count: batch.skippedCount })
-        }}</span>
-      </div>
       <section
-        v-if="batch.activePrograms.length"
-        class="active-programs"
-        :aria-label="$t('contest.batch.activePrograms')"
+        v-show="activeViewTab === 'logs'"
+        id="contest-batch-panel-logs"
+        role="tabpanel"
+        aria-labelledby="contest-batch-tab-logs"
+        class="batch-logs-panel"
       >
-        <h3>{{ $t('contest.batch.activePrograms') }}</h3>
+        <div class="batch-log-heading">
+          <h2>{{ $t('contest.batch.completed') }}</h2>
+          <span>{{ batch.logs.length }}</span>
+          <span v-if="batch.skippedCount">{{
+            $t('contest.batch.skippedCount', { count: batch.skippedCount })
+          }}</span>
+        </div>
         <div
-          v-for="(program, index) in batch.activePrograms"
-          :key="`${program.contestant}-${program.label}-${index}`"
-          class="active-program"
+          ref="logPanel"
+          class="batch-log"
+          role="log"
+          tabindex="0"
+          :aria-label="$t('contest.batch.completed')"
+          aria-live="polite"
+          @scroll="onLogScroll"
         >
-          <strong>{{ program.contestant }}</strong>
-          <span class="batch-label">{{ program.label }}</span>
-          <span
-            class="program-phase"
-            :class="
-              program.phase === 'compiling' ? 'is-compiling' : 'is-judging'
-            "
-            >{{
-              program.phase === 'compiling'
-                ? $t('contest.batch.phase.compiling')
-                : $t('contest.batch.phase.judging')
-            }}</span
-          >
-          <progress
-            :value="program.completed"
-            :max="Math.max(1, program.total)"
-            :aria-label="
-              $t('contest.batch.programProgress', {
-                contestant: program.contestant,
-                label: program.label,
-                completed: program.completed,
-                total: program.total,
-              })
-            "
+          <p v-if="batch.logs.length === 0" class="empty-state">
+            {{
+              loadingBatch
+                ? $t('contest.batch.loading')
+                : $t('contest.batch.noLogs')
+            }}
+          </p>
+          <div
+            v-if="visibleLogs.before"
+            class="log-spacer"
+            :style="{ height: `${visibleLogs.before}px` }"
+            aria-hidden="true"
           />
-          <span class="program-count"
-            >{{ program.completed }} / {{ program.total }}</span
+          <div
+            v-for="item in visibleLogs.items"
+            :key="item.cursor"
+            class="batch-log-row"
+            :class="{ 'is-skipped': item.kind === 'skipped' }"
           >
+            <time>{{
+              new Date(item.finishedAt).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: false,
+              })
+            }}</time>
+            <template v-if="item.kind === 'skipped'">
+              <strong class="batch-skip-label">{{
+                $t('contest.batch.skipped')
+              }}</strong>
+              <span class="batch-skip-reason">{{
+                $t(
+                  `contest.batch.skipReason.${item.reason ?? 'invalid_layout'}`,
+                )
+              }}</span>
+              <span class="batch-skip-path" :title="item.path">{{
+                item.path
+              }}</span>
+            </template>
+            <template v-else>
+              <strong class="contestant-name">{{ item.contestant }}</strong>
+              <span class="batch-label">{{ item.label }}</span>
+              <span class="batch-result-status">
+                <span
+                  class="batch-verdict"
+                  :class="`verdict-${item.verdict.toLowerCase().replace(/[^a-z0-9_-]/g, '-')}`"
+                  >{{ item.verdict }}</span
+                >
+                <span class="batch-score"
+                  >{{ item.score }} / {{ item.maxScore }}</span
+                >
+              </span>
+            </template>
+          </div>
+          <div
+            class="log-spacer"
+            :style="{ height: `${visibleLogs.after}px` }"
+            aria-hidden="true"
+          />
         </div>
       </section>
-      <div
-        ref="logPanel"
-        class="batch-log"
-        role="log"
-        tabindex="0"
-        :aria-label="$t('contest.batch.completed')"
-        aria-live="polite"
-        @scroll="onLogScroll"
-      >
-        <p v-if="batch.logs.length === 0" class="empty-state">
-          {{
-            loadingBatch
-              ? $t('contest.batch.loading')
-              : $t('contest.batch.noLogs')
-          }}
-        </p>
-        <div
-          v-if="visibleLogs.before"
-          class="log-spacer"
-          :style="{ height: `${visibleLogs.before}px` }"
-          aria-hidden="true"
-        />
-        <div
-          v-for="item in visibleLogs.items"
-          :key="item.cursor"
-          class="batch-log-row"
-          :class="{ 'is-skipped': item.kind === 'skipped' }"
-        >
-          <time>{{
-            new Date(item.finishedAt).toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-              hour12: false,
-            })
-          }}</time>
-          <template v-if="item.kind === 'skipped'">
-            <strong class="batch-skip-label">{{
-              $t('contest.batch.skipped')
-            }}</strong>
-            <span class="batch-skip-reason">{{
-              $t(`contest.batch.skipReason.${item.reason ?? 'invalid_layout'}`)
-            }}</span>
-            <span class="batch-skip-path" :title="item.path">{{
-              item.path
-            }}</span>
-          </template>
-          <template v-else>
-            <strong class="contestant-name">{{ item.contestant }}</strong>
-            <span class="batch-label">{{ item.label }}</span>
-            <span class="batch-result-status">
-              <span
-                class="batch-verdict"
-                :class="`verdict-${item.verdict.toLowerCase().replace(/[^a-z0-9_-]/g, '-')}`"
-                >{{ item.verdict }}</span
-              >
-              <span class="batch-score"
-                >{{ item.score }} / {{ item.maxScore }}</span
-              >
-            </span>
-          </template>
-        </div>
-        <div
-          class="log-spacer"
-          :style="{ height: `${visibleLogs.after}px` }"
-          aria-hidden="true"
-        />
-      </div>
     </div>
     <p v-else-if="loadingList || loadingBatch" class="empty-state">
       {{ $t('contest.batch.loading') }}
@@ -1461,8 +1475,11 @@ onUnmounted(() => {
   background: var(--surface);
   font-size: 0.78rem !important;
 }
+.run-status.is-queued {
+  color: var(--muted);
+}
 .run-status.is-running {
-  color: var(--primary);
+  color: light-dark(#0284c7, #38bdf8);
 }
 .run-status.is-done {
   color: #15803d;
@@ -1484,63 +1501,61 @@ onUnmounted(() => {
   background: var(--primary);
   transition: width 0.25s ease;
 }
-.problem-progress-panel {
-  display: grid;
-  gap: 8px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-}
-.problem-progress-panel h3 {
-  margin: 0;
-  font-size: 0.9rem;
-}
-.problem-progress-list {
-  display: grid;
-  gap: 8px;
-}
-.problem-progress-row {
-  display: grid;
-  grid-template-columns: 96px minmax(120px, 1fr) 112px;
+.batch-view-tabs {
+  display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 0.84rem;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
 }
-.problem-progress-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono, monospace);
-}
-.problem-progress-row progress {
-  width: 100%;
-  accent-color: var(--primary);
-}
-.problem-progress-meta {
+.batch-view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
   color: var(--muted);
-  font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  text-align: right;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
-.batch-scoreboard-panel {
+.batch-view-tab:hover {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+.batch-view-tab.is-active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+.tab-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+.batch-scoreboard-panel,
+.batch-logs-panel {
   display: grid;
   gap: 8px;
   min-width: 0;
 }
-.batch-section-heading,
 .batch-log-heading {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.batch-section-heading h2,
 .batch-log-heading h2 {
   margin: 0;
   font-size: 1rem;
 }
-.batch-section-heading > span,
 .batch-log-heading > span {
   color: var(--muted);
   font-size: 0.8rem;
@@ -1587,14 +1602,6 @@ onUnmounted(() => {
   gap: 6px;
   font-size: 0.78rem;
 }
-.board-cell-running progress {
-  width: 64px;
-  accent-color: var(--primary);
-}
-.board-cell-pending {
-  color: var(--muted);
-  font-size: 0.78rem;
-}
 .board-cell-done {
   display: inline-flex;
   align-items: center;
@@ -1619,34 +1626,56 @@ onUnmounted(() => {
 .active-programs {
   display: grid;
   gap: 8px;
-  padding: 12px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
 }
 .active-programs h3 {
   margin: 0;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
+}
+.active-programs-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 .active-program {
-  display: grid;
-  grid-template-columns: 150px 96px 76px minmax(120px, 1fr) 72px;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-muted);
   font-size: 0.82rem;
-}
-.active-program strong,
-.active-program .batch-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.active-program progress {
-  width: 100%;
-  accent-color: var(--primary);
+.batch-spinner {
+  width: 13px;
+  height: 13px;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: batch-spin 0.8s linear infinite;
+  flex: none;
 }
-.active-program .program-count {
-  text-align: right;
+.batch-spinner.is-compiling {
+  color: #d97706;
+}
+.batch-spinner.is-judging {
+  color: light-dark(#0284c7, #38bdf8);
+}
+@keyframes batch-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .batch-spinner {
+    animation: none;
+  }
 }
 .program-phase,
 .board-phase {
@@ -1658,7 +1687,7 @@ onUnmounted(() => {
 }
 .program-phase.is-judging,
 .board-phase.is-judging {
-  color: var(--primary);
+  color: light-dark(#0284c7, #38bdf8);
 }
 .program-count {
   color: var(--muted);
@@ -1794,13 +1823,6 @@ onUnmounted(() => {
   }
   .batch-result-status {
     gap: 6px;
-  }
-  .active-program {
-    grid-template-columns: minmax(70px, 1fr) auto auto;
-    gap: 6px;
-  }
-  .active-program progress {
-    grid-column: 1 / 3;
   }
   .batch-log-row time {
     overflow: hidden;

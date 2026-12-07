@@ -19,7 +19,7 @@ const props = withDefaults(
   { verdictCode: null, verdict: null, status: null, size: 'md' },
 )
 
-type BadgeStyle = { icon: string; cls: string }
+type BadgeStyle = { icon: string; cls: string; spin?: boolean }
 
 const STYLES: Record<string, BadgeStyle> = {
   accepted: { icon: '✓', cls: 'verdict--accepted' },
@@ -32,6 +32,8 @@ const STYLES: Record<string, BadgeStyle> = {
   system_error: { icon: '⚠', cls: 'verdict--se' },
   uke: { icon: '⚠', cls: 'verdict--se' },
   skipped: { icon: '—', cls: 'verdict--skipped' },
+  queued: { icon: '…', cls: 'verdict--queued' },
+  running: { icon: '', cls: 'verdict--running', spin: true },
   pending: { icon: '…', cls: 'verdict--pending' },
 }
 
@@ -50,15 +52,31 @@ const ALIASES: Array<[RegExp, string]> = [
 ]
 
 const normalized = computed<string>(() => {
-  if (props.verdictCode && STYLES[props.verdictCode]) return props.verdictCode
+  const status = (props.status || '').trim().toLowerCase()
+  const code = (props.verdictCode || '').trim().toLowerCase()
   const raw = (props.verdictCode || props.verdict || props.status || '').trim()
-  if (STYLES[raw]) return raw
-  for (const [pattern, code] of ALIASES) {
-    if (pattern.test(raw)) return code
+
+  if (
+    (!code || code === 'pending') &&
+    (status === 'running' || status === 'judging' || status === 'compiling')
+  ) {
+    return 'running'
   }
-  // 任务态映射：排队/运行中 → pending；done 且无可识别判定 → accepted 兜底样式外。
-  if (/^(queued|waiting)$/i.test(raw)) return 'pending'
-  if (/^(running|judging|compiling)$/i.test(raw)) return 'pending'
+  if (
+    (!code || code === 'pending') &&
+    (status === 'queued' || status === 'waiting')
+  ) {
+    return 'queued'
+  }
+  if (code && code !== 'pending' && STYLES[code]) return code
+  if (STYLES[raw]) return raw
+  for (const [pattern, mapped] of ALIASES) {
+    if (pattern.test(raw)) return mapped
+  }
+  // 任务态映射：排队(Waiting)为灰色；运行中(Running)为浅蓝色。
+  if (/^(running|judging|compiling)$/i.test(raw)) return 'running'
+  if (/^(queued|waiting)$/i.test(raw)) return 'queued'
+  if (/^pending$/i.test(raw)) return 'pending'
   return raw ? 'unknown' : 'pending'
 })
 
@@ -73,6 +91,12 @@ const { t, te } = useI18n()
 
 const label = computed(() => {
   // 后端约定：徽章只认 verdictCode（已归一化）；verdict 原串仅作展示兜底。
+  if (normalized.value === 'queued') return t('submission.phase.queued')
+  if (normalized.value === 'running') {
+    return props.verdict?.trim().toLowerCase() === 'compiling'
+      ? t('submission.phase.compiling')
+      : t('submission.phase.judging')
+  }
   if (normalized.value === 'pending' && props.status === 'queued')
     return t('submission.phase.queued')
   if (normalized.value === 'pending' && props.status === 'running')
@@ -89,7 +113,8 @@ const label = computed(() => {
     class="verdict-badge"
     :class="[style.cls, size === 'sm' ? 'verdict-badge--sm' : '']"
   >
-    <span class="verdict-icon" aria-hidden="true">{{ style.icon }}</span>
+    <span v-if="style.spin" class="verdict-spinner" aria-hidden="true" />
+    <span v-else class="verdict-icon" aria-hidden="true">{{ style.icon }}</span>
     <span class="verdict-label">{{ label }}</span>
   </span>
 </template>
@@ -115,6 +140,28 @@ const label = computed(() => {
 .verdict-icon {
   font-size: 12px;
   line-height: 1;
+}
+
+.verdict-spinner {
+  width: 11px;
+  height: 11px;
+  border: 2px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: verdict-spin 0.8s linear infinite;
+  flex: none;
+}
+
+@keyframes verdict-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .verdict-spinner {
+    animation: none;
+  }
 }
 
 .verdict--accepted {
@@ -153,10 +200,16 @@ const label = computed(() => {
   border-style: dashed;
 }
 
+.verdict--running {
+  color: light-dark(#0284c7, #38bdf8);
+  background: color-mix(in srgb, #38bdf8 16%, transparent);
+}
+
+.verdict--queued,
 .verdict--skipped,
 .verdict--pending,
 .verdict--unknown {
   color: #8a97a5;
-  background: color-mix(in srgb, #8a97a5 10%, transparent);
+  background: color-mix(in srgb, #8a97a5 12%, transparent);
 }
 </style>
