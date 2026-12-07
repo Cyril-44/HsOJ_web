@@ -99,31 +99,6 @@ function programsForLabel(programs: AdminBatchProgram[], label: string) {
   return programs.filter((item) => item.label.toLowerCase() === folded)
 }
 
-const submissionIdByEntry = computed(() => {
-  const map = new Map<string, string>()
-  for (const contestant of detail.value?.contestants ?? []) {
-    const cFold = contestant.name.toLowerCase()
-    for (const program of contestant.programs) {
-      if (program.submissionId) {
-        map.set(
-          `${cFold}\x00${program.label.toLowerCase()}`,
-          program.submissionId,
-        )
-      }
-    }
-  }
-  return map
-})
-
-function logSubmissionId(
-  contestant: string,
-  label: string,
-): string | undefined {
-  return submissionIdByEntry.value.get(
-    `${contestant.toLowerCase()}\x00${label.toLowerCase()}`,
-  )
-}
-
 function formatLogTime(iso: string) {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString()
@@ -443,9 +418,9 @@ onUnmounted(() => {
                   </td>
                   <td class="col-status">
                     <RouterLink
-                      v-if="logSubmissionId(entry.contestant, entry.label)"
+                      v-if="entry.submissionId"
                       class="program-link log-status-link"
-                      :to="`/submissions/${encodeURIComponent(logSubmissionId(entry.contestant, entry.label)!)}`"
+                      :to="`/submissions/${encodeURIComponent(entry.submissionId)}`"
                     >
                       <VerdictBadge
                         size="sm"

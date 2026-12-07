@@ -65,6 +65,7 @@ type ContestBatchLogBase = {
   cursor: number
   contestant: string
   label: string
+  submissionId?: string
   verdict: string
   score: number
   maxScore: number

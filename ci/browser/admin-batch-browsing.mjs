@@ -134,8 +134,9 @@ try {
           {
             cursor: 2,
             kind: 'result',
-            contestant: 'Ada',
-            label: 'tree',
+            contestant: 'ADA (not on detail page)',
+            label: 'TREE',
+            submissionId: '00000000-0000-4000-8000-000000000099',
             verdict: 'accepted',
             score: 10,
             maxScore: 10,
@@ -185,10 +186,26 @@ try {
     ['Time', 'Contestant', 'Problem', 'Status'],
   )
   await page.locator('.batch-log-table').getByText('__MACOSX/Ada/tree.cpp').waitFor()
-  await page.locator('.batch-log-table').getByText('Ada', { exact: true }).waitFor()
+  await page
+    .locator('.batch-log-table')
+    .getByText('ADA (not on detail page)', { exact: true })
+    .waitFor()
   const logResultLink = page.locator('.batch-log-table a.log-status-link')
   assert.equal(await logResultLink.count(), 1, 'non-skipped log row links to testcase detail')
-  assert.equal(await logResultLink.first().getAttribute('href'), '/submissions/child-1')
+  assert.equal(
+    await logResultLink.first().getAttribute('href'),
+    '/submissions/00000000-0000-4000-8000-000000000099',
+    'log uses its direct submission ID even when contestant and label do not match loaded detail casing',
+  )
+  assert.equal(
+    await page.locator('.batch-log-table .log-skip-reason a').count(),
+    0,
+    'skipped log status remains text',
+  )
+  await logResultLink.first().click()
+  await page.waitForURL(/\/submissions\/00000000-0000-4000-8000-000000000099$/)
+  await page.goBack()
+  await page.getByRole('tab', { name: /Batch log/ }).waitFor()
   assert.equal(
     await page.locator('.batch-log .pagination, .batch-log button').count(),
     0,
