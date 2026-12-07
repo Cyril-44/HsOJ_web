@@ -58,6 +58,8 @@ const loading = ref(editing.value),
   saving = ref(false),
   editable = ref(!editing.value)
 const error = useNotificationMessage('error')
+const defaultProblemLabel = (index: number) =>
+  index < 26 ? String.fromCharCode(97 + index) : `p${index + 1}`
 const form = ref({
   name: '',
   description: '',
@@ -68,7 +70,12 @@ const form = ref({
   penaltyMode: 'score' as 'score' | 'submission_lock',
   maxSubmissionsPerProblem: 0,
   problems: [
-    { label: 'A', problemSlug: '', points: 100, maxSubmissions: 0 },
+    {
+      label: defaultProblemLabel(0),
+      problemSlug: '',
+      points: 100,
+      maxSubmissions: 0,
+    },
   ] as ContestProblem[],
   reason: '',
 })
@@ -153,15 +160,12 @@ watch(
 )
 function addProblem() {
   const labels = new Set(
-    form.value.problems.map((item) => item.label.toUpperCase()),
+    form.value.problems.map((item) => item.label.trim().toLowerCase()),
   )
   let index = 0
-  while (
-    labels.has(index < 26 ? String.fromCharCode(65 + index) : `P${index + 1}`)
-  )
-    index++
+  while (labels.has(defaultProblemLabel(index))) index++
   form.value.problems.push({
-    label: index < 26 ? String.fromCharCode(65 + index) : `P${index + 1}`,
+    label: defaultProblemLabel(index),
     problemSlug: '',
     points: 100,
     maxSubmissions: 0,
@@ -200,7 +204,12 @@ watch(
         penaltyMode: 'score' as const,
         maxSubmissionsPerProblem: 0,
         problems: [
-          { label: 'A', problemSlug: '', points: 100, maxSubmissions: 0 },
+          {
+            label: defaultProblemLabel(0),
+            problemSlug: '',
+            points: 100,
+            maxSubmissions: 0,
+          },
         ],
         reason: '',
       })
@@ -601,6 +610,8 @@ function onConfigRestored(revision: ContestConfigRevision) {
                           :aria-label="$t('contest.problemLabel')"
                           required
                           maxlength="16"
+                          autocapitalize="none"
+                          spellcheck="false"
                         />
                       </td>
                       <td>
