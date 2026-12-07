@@ -356,6 +356,11 @@ try {
     'true',
     'Scoreboard tab is active by default',
   )
+  assert.equal(
+    await page.locator('.batch-view-tab .tab-count').count(),
+    0,
+    'Scoreboard and Judging log tabs do not show count badges',
+  )
   assert.deepEqual(
     (await page.locator('.batch-scoreboard-table thead th').allInnerTexts()).slice(3),
     ['tree', 'Apple'],
@@ -406,12 +411,13 @@ try {
     })
     await page.waitForFunction(
       (count) =>
-        Number(document.querySelector('.batch-log-heading > span')?.textContent) >= count,
+        (document.querySelector('.batch-log')?.scrollHeight ?? 0) >= count * 38,
       expectedCount,
     )
   }
+  assert.equal(await page.locator('.batch-log-heading > span').count(), 1)
   assert.equal(
-    await page.locator('.batch-log-heading > span').nth(1).innerText(),
+    await page.locator('.batch-log-heading > span').first().innerText(),
     '99 skipped',
   )
   await page.locator('.batch-log').evaluate((element) => {

@@ -1103,7 +1103,6 @@ onUnmounted(() => {
           @click="selectViewTab('scoreboard')"
         >
           <span>{{ $t('contest.batch.scoreboard') }}</span>
-          <span class="tab-count">{{ scoreboardRows.length }}</span>
         </button>
         <button
           id="contest-batch-tab-logs"
@@ -1116,7 +1115,6 @@ onUnmounted(() => {
           @click="selectViewTab('logs')"
         >
           <span>{{ $t('contest.batch.completed') }}</span>
-          <span class="tab-count">{{ batch.logs.length }}</span>
         </button>
       </div>
 
@@ -1223,7 +1221,6 @@ onUnmounted(() => {
       >
         <div class="batch-log-heading">
           <h2>{{ $t('contest.batch.completed') }}</h2>
-          <span>{{ batch.logs.length }}</span>
           <span v-if="batch.skippedCount">{{
             $t('contest.batch.skippedCount', { count: batch.skippedCount })
           }}</span>
@@ -1533,13 +1530,6 @@ onUnmounted(() => {
 .batch-view-tab.is-active {
   color: var(--primary);
   border-bottom-color: var(--primary);
-}
-.tab-count {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--surface-muted);
-  font-size: 0.76rem;
-  font-variant-numeric: tabular-nums;
 }
 .batch-scoreboard-panel,
 .batch-logs-panel {
