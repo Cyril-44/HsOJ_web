@@ -699,7 +699,12 @@ async function downloadCompileOutput() {
           <div>
             <dt>{{ $t('submission.submitter') }}</dt>
             <dd>
-              <UserIdentity :user-id="submission.userId" compact />
+              <span
+                v-if="submission.batchContestant"
+                class="batch-contestant-submitter"
+                >{{ submission.batchContestant }}</span
+              >
+              <UserIdentity v-else :user-id="submission.userId" compact />
             </dd>
           </div>
           <div>

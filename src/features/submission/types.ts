@@ -146,6 +146,8 @@ export type SubmissionRevision = {
 export type Submission = {
   /** Present on privately exposed child submissions from a platform admin batch. */
   batchId?: string
+  /** Contestant name for child submissions from a contest batch test. */
+  batchContestant?: string
   sharing?: SubmissionSharing
   temporary?: boolean
   contestId?: string

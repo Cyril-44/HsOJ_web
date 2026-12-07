@@ -43,6 +43,7 @@ export function mergeSubmission(
   const revision = latestRevision(current.currentRevision, next.currentRevision)
   return {
     ...next,
+    batchContestant: next.batchContestant || current.batchContestant,
     sharing:
       (current.sharing?.version ?? 0) > (next.sharing?.version ?? 0)
         ? current.sharing

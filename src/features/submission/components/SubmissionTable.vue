@@ -48,10 +48,14 @@ function time(value: string) {
   })
 }
 function identityOf(item: SubmissionView) {
-  return resolveIdentity(item.userId)
+  return item.batchContestant ? null : resolveIdentity(item.userId)
 }
 function displayName(item: SubmissionView) {
-  return identityOf(item)?.displayName || item.userId.slice(0, 8)
+  return (
+    item.batchContestant ||
+    identityOf(item)?.displayName ||
+    item.userId.slice(0, 8)
+  )
 }
 function initials(name: string) {
   return name.trim().slice(0, 1).toLocaleUpperCase() || '?'
@@ -212,7 +216,13 @@ const headerCols: HeaderCol[] = [
             <template v-else>{{ initials(displayName(item)) }}</template>
           </span>
           <div class="record-person-copy">
+            <span
+              v-if="item.batchContestant"
+              class="record-user batch-contestant-submitter"
+              >{{ item.batchContestant }}</span
+            >
             <UserIdentity
+              v-else
               class="record-user"
               :user-id="item.userId"
               :display-name="identityOf(item)?.displayName"
