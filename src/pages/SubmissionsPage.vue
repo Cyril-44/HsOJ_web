@@ -25,6 +25,10 @@ import {
 } from '../features/submission/filters'
 import type { AdminBatch } from '../features/submission/admin-api'
 import { useAuthStore } from '../features/auth/stores/auth'
+import {
+  ADMIN_CAPABILITIES,
+  hasAdminCapability,
+} from '../features/admin/capabilities'
 
 /** 提交目录：服务端执行范围、搜索和分页，临时提交仅本人和管理员可见。 */
 type ScopeTab = 'public' | 'mine'
@@ -33,13 +37,15 @@ const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const auth = useAuthStore()
-const authIsFullAdmin = computed(() => auth.user?.role === 'admin')
+const canViewAdminSubmissions = computed(() =>
+  hasAdminCapability(auth.user, ADMIN_CAPABILITIES.submissions),
+)
 const isAdminContext = computed(() => route.meta.adminContext === true)
 const isBatchMode = computed(
   () =>
     isAdminContext.value &&
     route.query.kind === 'batch' &&
-    authIsFullAdmin.value,
+    canViewAdminSubmissions.value,
 )
 
 const keyword = ref('')
@@ -228,7 +234,7 @@ watch([isBatchMode, () => route.query.page], ([batch, value], [wasBatch]) => {
               </button>
             </div>
           </template>
-          <template v-else-if="authIsFullAdmin" #above>
+          <template v-else-if="canViewAdminSubmissions" #above>
             <div
               class="admin-submission-kinds"
               role="group"

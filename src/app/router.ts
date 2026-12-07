@@ -32,7 +32,7 @@ import {
   type NativeNavHandle,
 } from '../shared/navigation/native-nav-indicator'
 import { useAuthStore } from '../features/auth/stores/auth'
-import { ADMIN_CAPABILITY_ROUTES, hasAdminCapability, firstAdminRoute } from '../features/admin/capabilities'
+import { ADMIN_CAPABILITIES, adminCapabilityForRoute, hasAdminCapability, firstAdminRoute } from '../features/admin/capabilities'
 import AppLayout from '../layouts/AppLayout.vue'
 import AdminLayout from '../layouts/AdminLayout.vue'
 import AdminPage from '../pages/AdminPage.vue'
@@ -313,7 +313,12 @@ const routes: RouteRecordRaw[] = [
           {
             path: 'submissions/batches/:batchId',
             component: AdminSubmissionBatchPage,
-            meta: { title: 'adminBatch.title', authRequired: true, actualAdmin: true },
+            meta: {
+              title: 'adminBatch.title',
+              authRequired: true,
+              adminContext: true,
+              adminCapability: ADMIN_CAPABILITIES.submissions,
+            },
           },
           {
             path: 'translate',
@@ -513,9 +518,15 @@ router.beforeEach(async (to, from) => {
       const destination = firstAdminRoute(auth.user)
       return destination ? { path: destination, replace: true } : { path: '/home', replace: true }
     }
-    if ((to.meta as { actualAdmin?: boolean }).actualAdmin && auth.user?.role !== 'admin') return { path: '/admin/submissions', replace: true }
-    const required = ADMIN_CAPABILITY_ROUTES[to.path]
-    if (required && auth.user?.role === 'moderator' && !hasAdminCapability(auth.user, required)) return true
+    const required = adminCapabilityForRoute(to.path, to.meta.adminCapability)
+    if (
+      auth.isAuthenticated &&
+      to.meta.adminCapability &&
+      required &&
+      !hasAdminCapability(auth.user, required)
+    ) {
+      return { path: '/admin/submissions', replace: true }
+    }
   }
   if (to.meta.authRequired && !auth.isAuthenticated) {
     return { path: '/login', query: { redirect: to.fullPath } }

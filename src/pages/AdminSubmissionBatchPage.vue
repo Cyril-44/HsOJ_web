@@ -11,6 +11,10 @@ import {
 import type { ContestBatchLog } from '../features/contest/types'
 import VerdictBadge from '../shared/components/VerdictBadge.vue'
 import { formatScore } from '../shared/format/score'
+import {
+  ADMIN_CAPABILITIES,
+  hasAdminCapability,
+} from '../features/admin/capabilities'
 
 type BatchAdminTab = 'contestants' | 'logs'
 
@@ -18,6 +22,9 @@ const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const auth = useAuthStore()
+const canViewAdminSubmissions = computed(() =>
+  hasAdminCapability(auth.user, ADMIN_CAPABILITIES.submissions),
+)
 const activeTab = ref<BatchAdminTab>(
   route.query.tab === 'logs' ? 'logs' : 'contestants',
 )
@@ -174,7 +181,7 @@ function onLogScroll(event: Event) {
 }
 
 onMounted(() => {
-  if (auth.user?.role === 'admin') {
+  if (canViewAdminSubmissions.value) {
     void load()
     void loadLogs()
     pollTimer = window.setInterval(() => {
@@ -192,7 +199,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section v-if="auth.user?.role === 'admin'" class="page admin-batch-page">
+  <section v-if="canViewAdminSubmissions" class="page admin-batch-page">
     <header class="batch-heading">
       <RouterLink class="back-link" :to="returnTo"
         >← {{ t('common.back') }}</RouterLink

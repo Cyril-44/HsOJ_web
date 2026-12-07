@@ -236,8 +236,25 @@ try {
   await page.waitForURL(/\/submissions\/child-1$/)
   await context.close()
   const denied = await browser.newPage()
-  const user = { ...admin, role: 'moderator' }
+  const user = {
+    ...admin,
+    role: 'moderator',
+    adminPermissions: ['admin.submissions.view'],
+  }
   const userToken = `header.${Buffer.from(JSON.stringify({ sub: user.id, exp: 1999999999 })).toString('base64url')}.signature`
+  const moderatorBatch = {
+    id: batchId,
+    contestId: 'c1',
+    contestTitle: 'Moderator batch',
+    ownerId: admin.id,
+    ownerName: 'Admin',
+    createdAt: '2026-11-01T00:00:00Z',
+    status: 'done',
+    totalContestants: 1,
+    totalSolutions: 1,
+    totalProblems: 1,
+    skippedCount: 0,
+  }
   await denied.addInitScript((value) => {
     localStorage.setItem('oj.accessToken', value)
   }, userToken)
@@ -245,29 +262,122 @@ try {
     const url = new URL(route.request().url())
     if (!url.pathname.startsWith('/api/')) return route.continue()
     const path = url.pathname.slice(4)
-    const data =
-      path === '/auth/me'
-        ? user
-        : path === '/auth/recaptcha-policy'
-          ? {
-              deploymentEnabled: false,
-              revision: { revisionNo: 1, enabled: {} },
-              catalog: [],
-            }
-          : path === '/auth/capabilities'
-            ? { registrationEnabled: true }
-            : { items: [] }
+    let data = { items: [] }
+    if (path === '/auth/me') data = user
+    else if (path === '/auth/recaptcha-policy') {
+      data = {
+        deploymentEnabled: false,
+        revision: { revisionNo: 1, enabled: {} },
+        catalog: [],
+      }
+    } else if (path === '/auth/capabilities') {
+      data = { registrationEnabled: true }
+    } else if (path === '/admin/submissions/batches') {
+      data = { items: [moderatorBatch], total: 1, page: 1, pageSize: 50 }
+    } else if (path === `/admin/submissions/batches/${batchId}`) {
+      data = {
+        batch: moderatorBatch,
+        problemLabels: ['tree'],
+        contestants: [
+          {
+            name: 'Ada',
+            programs: [
+              {
+                label: 'tree',
+                status: 'done',
+                verdict: 'accepted',
+                score: 10,
+                maxScore: 10,
+              },
+            ],
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 1,
+      }
+    } else if (path === `/admin/submissions/batches/${batchId}/log`) {
+      data = {
+        logs: [
+          {
+            cursor: 1,
+            kind: 'result',
+            contestant: 'Ada',
+            label: 'tree',
+            verdict: 'accepted',
+            score: 10,
+            maxScore: 10,
+            finishedAt: '2026-11-01T00:00:02Z',
+          },
+        ],
+        nextCursor: 1,
+        hasMore: false,
+        activePrograms: [],
+      }
+    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({ data }),
     })
   })
-  await denied.goto(`${base}/admin/submissions/batches/${batchId}`)
-  await denied.waitForURL(/\/admin\/submissions$/)
+  const moderatorRequests = []
+  denied.on('request', (request) => {
+    if (request.url().includes('/api/admin/submissions/batches'))
+      moderatorRequests.push(request.url())
+  })
+  await denied.goto(`${base}/admin/submissions?kind=batch`)
+  await denied.getByRole('link', { name: 'Moderator batch' }).click()
+  await denied.getByRole('tab', { name: /Contestants/ }).waitFor()
+  await denied.getByRole('button', { name: /accepted.*10 \/ 10/i }).waitFor()
+  assert.equal(
+    await denied.locator('#admin-batch-panel-contestants a').count(),
+    0,
+    'redacted child IDs do not produce links',
+  )
+  await denied.getByRole('tab', { name: /Batch log/ }).click()
+  await denied.locator('.batch-log-table').getByText('Ada', { exact: true }).waitFor()
+  assert.equal(
+    await denied.locator('.batch-log-table a.log-status-link').count(),
+    0,
+    'redacted log IDs do not produce links',
+  )
+  assert.ok(moderatorRequests.some((url) => url.includes('/batches?')))
+  assert.ok(moderatorRequests.some((url) => url.endsWith(`/batches/${batchId}`)))
+  assert.ok(moderatorRequests.some((url) => url.includes(`/batches/${batchId}/log`)))
+
+  const plainModerator = await browser.newPage()
+  const plainUser = { ...user, adminPermissions: [] }
+  const plainToken = `header.${Buffer.from(JSON.stringify({ sub: plainUser.id, exp: 1999999999 })).toString('base64url')}.signature`
+  await plainModerator.addInitScript(
+    (value) => localStorage.setItem('oj.accessToken', value),
+    plainToken,
+  )
+  let plainBatchRequests = 0
+  await plainModerator.route(/.*/, async (route) => {
+    const url = new URL(route.request().url())
+    if (!url.pathname.startsWith('/api/')) return route.continue()
+    if (url.pathname.includes('/admin/submissions/batches')) plainBatchRequests += 1
+    const path = url.pathname.slice(4)
+    let data = { items: [] }
+    if (path === '/auth/me') data = plainUser
+    else if (path === '/auth/recaptcha-policy') {
+      data = {
+        deploymentEnabled: false,
+        revision: { revisionNo: 1, enabled: {} },
+        catalog: [],
+      }
+    } else if (path === '/auth/capabilities') {
+      data = { registrationEnabled: true }
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) })
+  })
+  await plainModerator.goto(`${base}/admin/submissions/batches/${batchId}`)
+  await plainModerator.waitForURL(/\/admin\/submissions$/)
+  assert.equal(plainBatchRequests, 0, 'unauthorized moderator is redirected without a batch API request')
   await browser.close()
   console.log(
-    'Admin batch browsing: batch list, missing and legacy-disabled result buttons, child submission route, moderator guard passed',
+    'Admin batch browsing: admin child links, authorized moderator redacted detail/log, and unauthorized moderator guard passed',
   )
 } catch (error) {
   await browser.close()

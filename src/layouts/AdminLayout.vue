@@ -3,11 +3,13 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../features/auth/stores/auth'
 import AdminTabs from '../features/admin/components/AdminTabs.vue'
-import { ADMIN_CAPABILITY_ROUTES, hasAdminCapability } from '../features/admin/capabilities'
+import { adminCapabilityForRoute, hasAdminCapability } from '../features/admin/capabilities'
 
 const auth = useAuthStore()
 const route = useRoute()
-const requiredCapability = computed(() => ADMIN_CAPABILITY_ROUTES[route.path])
+const requiredCapability = computed(() =>
+  adminCapabilityForRoute(route.path, route.meta.adminCapability),
+)
 const isAllowed = computed(() =>
   auth.user?.role === 'admin' && auth.user.isActive !== false ||
   !!requiredCapability.value && hasAdminCapability(auth.user, requiredCapability.value),

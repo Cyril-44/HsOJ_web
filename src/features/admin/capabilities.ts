@@ -13,6 +13,19 @@ export const ADMIN_CAPABILITIES = {
 export type AdminCapability =
   (typeof ADMIN_CAPABILITIES)[keyof typeof ADMIN_CAPABILITIES]
 
+export function adminCapabilityForRoute(
+  path: string,
+  declared?: unknown,
+): AdminCapability | undefined {
+  if (
+    typeof declared === 'string' &&
+    Object.values(ADMIN_CAPABILITIES).includes(declared as AdminCapability)
+  ) {
+    return declared as AdminCapability
+  }
+  return ADMIN_CAPABILITY_ROUTES[path]
+}
+
 export const ADMIN_CAPABILITY_ROUTES: Partial<Record<string, AdminCapability>> =
   {
     '/admin/logs': ADMIN_CAPABILITIES.logs,
