@@ -162,6 +162,11 @@ try {
     0,
     'participant pagination is removed from Admin Batch detail',
   )
+  assert.equal(
+    await page.locator('.admin-batch-tab .tab-count').count(),
+    0,
+    'Admin Batch tabs do not show count badges',
+  )
   const problemHeaders = (
     await page.locator('#admin-batch-panel-contestants thead th').allInnerTexts()
   ).slice(1, 4)

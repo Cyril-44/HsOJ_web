@@ -226,7 +226,6 @@ onUnmounted(() => {
         @click="selectTab('contestants')"
       >
         <span>{{ t('adminBatch.contestantsTab') }}</span>
-        <span class="tab-count">{{ detail.contestants.length }}</span>
       </button>
       <button
         id="admin-batch-tab-logs"
@@ -239,7 +238,6 @@ onUnmounted(() => {
         @click="selectTab('logs')"
       >
         <span>{{ t('adminBatch.log') }}</span>
-        <span class="tab-count">{{ logs.length }}</span>
       </button>
     </div>
 
@@ -541,13 +539,6 @@ onUnmounted(() => {
 .admin-batch-tab.is-active {
   color: var(--primary);
   border-bottom-color: var(--primary);
-}
-.tab-count {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--surface-muted);
-  font-size: 0.76rem;
-  font-variant-numeric: tabular-nums;
 }
 .batch-table-scroll {
   overflow-x: auto;
