@@ -109,6 +109,7 @@ export type ContestBatchProblemProgress = {
 export type ContestBatchEntryResult = {
   contestant: string
   label: string
+  submissionId?: string
   status: string
   verdict: string
   score: number
@@ -134,9 +135,11 @@ export type ContestBatch = {
   activePrograms: Array<{
     contestant: string
     label: string
+    submissionId?: string
     phase: string
     completed: number
     total: number
+    startedAt?: string | null
   }>
   entries?: ContestBatchEntryResult[]
   skippedCount: number

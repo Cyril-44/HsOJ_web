@@ -1,8 +1,26 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import nodePath from 'node:path'
 import { chromium } from 'playwright'
 
 const base = process.env.SMOKE_URL
 assert(base)
+const captureDir = process.env.CAPTURE_DIR || ''
+if (captureDir) fs.mkdirSync(captureDir, { recursive: true })
+async function maybeCapture(page, name) {
+  if (!captureDir) return
+  await page.screenshot({ path: nodePath.join(captureDir, name) })
+}
+async function switchTheme(page, target) {
+  for (let i = 0; i < 3; i++) {
+    const current = await page.evaluate(() => document.documentElement.dataset.theme)
+    if (current === target) break
+    await page.locator('button[aria-label="Toggle color theme"]').click()
+    await page.waitForTimeout(150)
+  }
+  await page.waitForFunction((t) => document.documentElement.dataset.theme === t, target)
+  await page.waitForTimeout(250)
+}
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const user = {
   id: id(1),
@@ -36,14 +54,63 @@ const batch = {
     { label: 'Apple', completed: 0, running: 1, total: 2 },
   ],
   activePrograms: [
-    { contestant: 'Alice', label: 'tree', phase: 'compiling', completed: 0, total: 12 },
-    { contestant: 'Bob', label: 'Apple', phase: 'judging', completed: 7, total: 20 },
+    {
+      contestant: 'Alice',
+      label: 'tree',
+      submissionId: id(101),
+      phase: 'compiling',
+      completed: 0,
+      total: 12,
+      startedAt: now,
+    },
+    {
+      contestant: 'Bob',
+      label: 'Apple',
+      submissionId: id(102),
+      phase: 'judging',
+      completed: 7,
+      total: 20,
+      startedAt: now,
+    },
   ],
   entries: [
-    { contestant: 'Alice', label: 'tree', status: 'running', verdict: 'compiling', score: 0, maxScore: 100 },
-    { contestant: 'Alice', label: 'Apple', status: 'queued', verdict: 'queued', score: 0, maxScore: 100 },
-    { contestant: 'Bob', label: 'tree', status: 'done', verdict: 'accepted', score: 100, maxScore: 100, finishedAt: now },
-    { contestant: 'Bob', label: 'Apple', status: 'running', verdict: 'judging', score: 0, maxScore: 100 },
+    {
+      contestant: 'Alice',
+      label: 'tree',
+      submissionId: id(101),
+      status: 'running',
+      verdict: 'compiling',
+      score: 0,
+      maxScore: 100,
+    },
+    {
+      contestant: 'Alice',
+      label: 'Apple',
+      submissionId: id(103),
+      status: 'queued',
+      verdict: 'queued',
+      score: 0,
+      maxScore: 100,
+    },
+    {
+      contestant: 'Bob',
+      label: 'tree',
+      submissionId: id(104),
+      status: 'done',
+      verdict: 'accepted',
+      score: 100,
+      maxScore: 100,
+      finishedAt: now,
+    },
+    {
+      contestant: 'Bob',
+      label: 'Apple',
+      submissionId: id(102),
+      status: 'running',
+      verdict: 'judging',
+      score: 0,
+      maxScore: 100,
+    },
   ],
   logs: [],
   nextCursor: 0,
@@ -62,6 +129,7 @@ const preparingBatch = {
   preparation: { phase: 'building', completed: 3, total: 8 },
 }
 let postCount = 0
+let releaseAliceCompletion = false
 const errors = []
 const browser = await chromium.launch({ headless: true })
 try {
@@ -277,6 +345,7 @@ try {
                   kind: 'result',
                   contestant: 'Bob',
                   label: 'tree',
+                  submissionId: id(104),
                   verdict: 'AC',
                   score: 100,
                   maxScore: 100,
@@ -293,29 +362,53 @@ try {
                   finishedAt: now,
                 })),
               ]
-            : Array.from(
-                { length: Math.min(100, 600 - after) },
-                (_, index) => ({
-                  cursor: after + index + 1,
-                  kind: 'result',
-                  contestant:
-                    after >= 500 && index === 99
-                      ? 'Late'
-                      : `Contestant ${after + index + 1}`,
-                  label: 'tree',
-                  verdict: 'AC',
-                  score: 100,
-                  maxScore: 100,
-                  finishedAt: now,
-                }),
-              )
+            : !releaseAliceCompletion
+              ? []
+              : Array.from(
+                  { length: Math.min(100, 600 - after) },
+                  (_, index) => {
+                    const cursor = after + index + 1
+                    if (cursor === 101) {
+                      return {
+                        cursor,
+                        kind: 'result',
+                        contestant: 'Alice',
+                        label: 'tree',
+                        submissionId: id(101),
+                        verdict: 'accepted',
+                        score: 85,
+                        maxScore: 100,
+                        finishedAt: now,
+                      }
+                    }
+                    return {
+                      cursor,
+                      kind: 'result',
+                      contestant:
+                        after >= 500 && index === 99
+                          ? 'Late'
+                          : `Contestant ${cursor}`,
+                      label: 'tree',
+                      submissionId: id(200 + cursor),
+                      verdict: 'AC',
+                      score: 100,
+                      maxScore: 100,
+                      finishedAt: now,
+                    }
+                  },
+                )
         data = {
           ...batch,
           skippedCount: 99,
-          remainingSolutions: logs.length ? 3 : 4,
+          remainingSolutions:
+            after + logs.length >= 600 ? 0 : logs.length && after > 0 ? 1 : 3,
           status: after + logs.length >= 600 ? 'done' : 'running',
           activePrograms:
-            after + logs.length >= 600 ? [] : batch.activePrograms,
+            after + logs.length >= 600
+              ? []
+              : releaseAliceCompletion && after + logs.length >= 101
+                ? batch.activePrograms.slice(1)
+                : batch.activePrograms,
           logs,
           nextCursor: after + logs.length,
           hasMore: after + logs.length < 600,
@@ -430,29 +523,10 @@ try {
     'per-problem progress bars are removed',
   )
   assert.equal(
-    await page.locator('.active-programs progress, .batch-scoreboard-table progress').count(),
+    await page.locator('.active-programs').count(),
     0,
-    'horizontal active chips and scoreboard cells replace <progress> bars with spinner + xx/xx',
+    'standalone real-time active programs section is removed from scoreboard',
   )
-  await page.getByText('Programs in progress').waitFor()
-  assert.equal(await page.locator('.active-program').count(), 2)
-  const [chip0Box, chip1Box] = await Promise.all([
-    page.locator('.active-program').nth(0).boundingBox(),
-    page.locator('.active-program').nth(1).boundingBox(),
-  ])
-  assert(
-    chip0Box && chip1Box && Math.abs(chip0Box.y - chip1Box.y) <= 4 && chip1Box.x > chip0Box.x,
-    'active contestant progress items are arranged horizontally',
-  )
-  assert.equal(await page.locator('.active-program .batch-spinner').count(), 2)
-  assert.equal(
-    await page.locator('.active-program [role="progressbar"]').first().getAttribute('aria-label'),
-    'Alice, tree: 0 of 12 test cases',
-  )
-  assert.equal(await page.locator('.active-program .program-count').nth(0).innerText(), '0/12')
-  assert.equal(await page.locator('.active-program .program-count').nth(1).innerText(), '7/20')
-  assert.equal(await page.locator('.program-phase').first().innerText(), 'Compiling')
-  assert.equal(await page.locator('.program-phase').nth(1).innerText(), 'Judging')
 
   assert.equal(
     await page.locator('#contest-batch-tab-scoreboard').getAttribute('aria-selected'),
@@ -464,8 +538,17 @@ try {
     0,
     'Scoreboard and Judging log tabs do not show count badges',
   )
+  assert.equal(
+    await page.locator('.batch-scoreboard-table thead th.col-rank').getAttribute('aria-sort'),
+    'ascending',
+    'scoreboard sorts by rank (#) ascending by default',
+  )
   assert.deepEqual(
-    (await page.locator('.batch-scoreboard-table thead th').allInnerTexts()).slice(3),
+    (
+      await page
+        .locator('.batch-scoreboard-table thead th .sort-header-label')
+        .allInnerTexts()
+    ).slice(3),
     ['tree', 'Apple'],
     'scoreboard columns preserve configured problem order and casing',
   )
@@ -473,20 +556,123 @@ try {
     (await page.locator('.batch-scoreboard-table tbody tr').first().innerText()).includes('Bob'),
     'scoreboard ranks Bob first with 100 points',
   )
+  await page.locator('[data-sort-key="contestant"]').click()
+  assert(
+    (await page.locator('.batch-scoreboard-table tbody tr').first().innerText()).includes('Alice'),
+    'clicking Contestant header sorts Alice first ascending',
+  )
+  await page.locator('[data-sort-key="contestant"]').click()
+  assert(
+    (await page.locator('.batch-scoreboard-table tbody tr').first().innerText()).includes('Bob'),
+    'clicking Contestant header again sorts descending',
+  )
+  await page.locator('[data-sort-key="problem:tree"]').click()
+  assert(
+    (await page.locator('.batch-scoreboard-table tbody tr').first().innerText()).includes('Bob'),
+    'clicking problem column header sorts by that problem score',
+  )
+  await page.locator('[data-sort-key="rank"]').click()
+  assert.equal(
+    await page.locator('.batch-scoreboard-table thead th.col-rank').getAttribute('aria-sort'),
+    'ascending',
+    'clicking # header restores default rank ascending order',
+  )
+
   const aliceRow = page.locator('.batch-scoreboard-table tbody tr').filter({
     hasText: 'Alice',
   })
-  assert(
-    (await aliceRow.locator('.board-cell-running .program-count').innerText()) === '0/12',
-    'running scoreboard cell displays spinner + xx/xx',
+  const bobRow = page.locator('.batch-scoreboard-table tbody tr').filter({
+    hasText: 'Bob',
+  })
+  assert.equal(
+    await aliceRow.locator('.board-progress-count').innerText(),
+    '0/12',
+    'running/compiling scoreboard cell displays xx/xx progress',
   )
   assert.equal(
-    await aliceRow.locator('.verdict--queued').count(),
-    1,
-    'queued scoreboard cell displays gray queued badge',
+    await aliceRow.locator('.verdict--queued .verdict-label').innerText(),
+    'Queueing',
+    'queued scoreboard cell displays unified Queueing label',
   )
+  assert.equal(
+    await aliceRow.locator('.verdict--compiling .verdict-label').innerText(),
+    'Preparing and compiling',
+    'compiling scoreboard cell displays Preparing and compiling label',
+  )
+  assert.equal(
+    await bobRow.locator('.verdict--running .verdict-label').innerText(),
+    'Running',
+    'running scoreboard cell displays unified Running label',
+  )
+  const [queuedColor, compilingColor, runningColor] = await Promise.all([
+    aliceRow.locator('.verdict--queued').evaluate((el) => getComputedStyle(el).color),
+    aliceRow.locator('.verdict--compiling').evaluate((el) => getComputedStyle(el).color),
+    bobRow.locator('.verdict--running').evaluate((el) => getComputedStyle(el).color),
+  ])
+  assert.notEqual(queuedColor, runningColor, 'Queueing and Running use distinct colors')
+  assert.notEqual(compilingColor, runningColor, 'Compiling and Running use distinct colors')
+
+  const boardStatusLink = aliceRow.locator('a.board-status-link').first()
+  assert.equal(
+    await boardStatusLink.getAttribute('href'),
+    `/submissions/${id(101)}`,
+    'authorized scoreboard cell links to child submission detail',
+  )
+  assert.equal(
+    await boardStatusLink.evaluate((el) => getComputedStyle(el).borderTopWidth),
+    '0px',
+    'scoreboard status+score control has no outer border box',
+  )
+  await maybeCapture(page, 'contest-batch-scoreboard-dark.png')
+  await switchTheme(page, 'light')
+  await maybeCapture(page, 'contest-batch-scoreboard-light.png')
 
   await page.locator('#contest-batch-tab-logs').click()
+  await page.locator('.batch-log-row.is-active').first().waitFor()
+  assert.equal(
+    await page.locator('.batch-log-row.is-active').count(),
+    2,
+    'active evaluations appear inside the Judging log',
+  )
+  const aliceActiveRow = page.locator('[data-row-key="prog:alice:tree"]')
+  assert.equal(
+    await aliceActiveRow.locator('[role="progressbar"]').getAttribute('aria-label'),
+    'Alice, tree: 0 of 12 test cases',
+  )
+  assert.equal(await aliceActiveRow.locator('.log-progress-count').innerText(), '0/12')
+  assert.equal(
+    await page.locator('[data-row-key="prog:bob:apple"] .log-progress-count').innerText(),
+    '7/20',
+  )
+  assert.equal(
+    await aliceActiveRow.locator('a.log-status-link').evaluate((el) => getComputedStyle(el).borderTopWidth),
+    '0px',
+    'log status+score link has no outer border box',
+  )
+  await maybeCapture(page, 'contest-batch-logs-light.png')
+  await switchTheme(page, 'dark')
+  await maybeCapture(page, 'contest-batch-logs-dark.png')
+
+  // Verify in-place completion: pin scroll slightly above bottom-trigger so stickToBottom=false and row 100 stays mounted.
+  await page.locator('.batch-log').evaluate((element) => {
+    element.scrollTop = Math.max(0, element.scrollHeight - element.clientHeight - 260)
+    element.dispatchEvent(new Event('scroll'))
+  })
+  releaseAliceCompletion = true
+  await page.locator('[data-row-key="prog:alice:tree"]:not(.is-active)').waitFor({
+    timeout: 5000,
+  })
+  assert.equal(
+    await page.locator('[data-row-key="prog:alice:tree"]').count(),
+    1,
+    'completed entry updates in place inside the log without duplicating the row',
+  )
+  const aliceDoneText = await page.locator('[data-row-key="prog:alice:tree"]').innerText()
+  assert(
+    aliceDoneText.includes('Accepted') && aliceDoneText.includes('85 / 100'),
+    'in-place updated row shows unified VerdictBadge label and score',
+  )
+
   assert(await page.locator('.batch-log-row').count() <= 60, 'initial log window is virtualized')
   await page.locator('.batch-log').evaluate((element) => {
     element.scrollTop = 0
@@ -495,15 +681,24 @@ try {
   await page.getByText('__MACOSX/A/problem.cpp').waitFor()
   await page.getByText('Unsupported file').first().waitFor()
   // Verify Skip and Result rows align cleanly across all 4 columns on desktop.
-  const firstResultRow = page.locator('.batch-log-row:not(.is-skipped)').first()
+  const firstResultRow = page.locator('.batch-log-row:not(.is-skipped):not(.is-active)').first()
   const firstSkippedRow = page.locator('.batch-log-row.is-skipped').first()
+  assert.equal(
+    await firstResultRow.locator('.verdict-label').innerText(),
+    'Accepted',
+    'completed log row uses unified VerdictBadge text instead of raw AC',
+  )
+  assert.equal(
+    await firstResultRow.locator('a.log-status-link').getAttribute('href'),
+    `/submissions/${id(104)}`,
+  )
   const [resCol2, skipCol2, resCol3, skipCol3, resCol4, skipCol4] = await Promise.all([
     firstResultRow.locator('.contestant-name').boundingBox(),
     firstSkippedRow.locator('.batch-skip-label').boundingBox(),
     firstResultRow.locator('.batch-label').boundingBox(),
-    firstSkippedRow.locator('.batch-skip-reason').boundingBox(),
-    firstResultRow.locator('.batch-result-status').boundingBox(),
     firstSkippedRow.locator('.batch-skip-path').boundingBox(),
+    firstResultRow.locator('.col-status').boundingBox(),
+    firstSkippedRow.locator('.batch-skip-reason').boundingBox(),
   ])
   assert(resCol2 && skipCol2 && Math.abs(resCol2.x - skipCol2.x) <= 1, 'column 2 aligns between result and skipped rows')
   assert(resCol3 && skipCol3 && Math.abs(resCol3.x - skipCol3.x) <= 1, 'column 3 aligns between result and skipped rows')
@@ -516,7 +711,7 @@ try {
     })
     await page.waitForFunction(
       (count) =>
-        (document.querySelector('.batch-log')?.scrollHeight ?? 0) >= count * 38,
+        (document.querySelector('.batch-log')?.scrollHeight ?? 0) >= count * 42,
       expectedCount,
     )
   }
@@ -537,12 +732,8 @@ try {
     element.dispatchEvent(new Event('scroll'))
   })
   await page.getByText('__MACOSX/A/problem.cpp').waitFor()
-  await page.locator('.batch-log').evaluate((element) => {
-    element.scrollTop = 0
-    element.dispatchEvent(new Event('scroll'))
-  })
-  await page.getByText('__MACOSX/A/problem.cpp').waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
+  await switchTheme(page, 'light')
   const logWidth = await page
     .locator('.batch-log')
     .evaluate((element) => [element.clientWidth, element.scrollWidth])
@@ -550,6 +741,7 @@ try {
     logWidth[1] <= logWidth[0] + 1,
     'mobile completion log has no horizontal scrolling',
   )
+  await maybeCapture(page, 'contest-batch-logs-mobile.png')
   await page.goto(`${base}/contests/${disabledId}?tab=batch`)
   await page.getByRole('heading', { name: 'No batch permission' }).waitFor()
   assert.equal(

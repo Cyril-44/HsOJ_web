@@ -17,8 +17,16 @@ import {
   createUploadId,
   toUploadJobProgress,
 } from '../../file/upload-stream'
-import VerdictBadge from '../../../shared/components/VerdictBadge.vue'
-import { formatScore } from '../../../shared/format/score'
+import BatchScoreboardTable from './BatchScoreboardTable.vue'
+import BatchJudgingLog from './BatchJudgingLog.vue'
+import {
+  computeCompetitionRanks,
+  createBatchLogLedger,
+  ledgerRows,
+  reconcileBatchLogLedger,
+  type BatchScoreboardCell,
+  type BatchScoreboardRow,
+} from '../batch-log-model'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { notify } from '../../../shared/notifications/notifications'
 
@@ -53,7 +61,6 @@ const emit = defineEmits<{ viewStatistics: [batchId: string] }>()
 const { t } = useI18n()
 const auth = useAuthStore()
 const maxArchiveBytes = 32 * 1024 * 1024
-const rowHeight = 38
 type BatchViewTab = 'scoreboard' | 'logs'
 const activeViewTab = ref<BatchViewTab>('scoreboard')
 const batches = ref<ContestBatch[]>([])
@@ -62,7 +69,8 @@ const batch = ref<ContestBatch | null>(null)
 const stagedGroups = ref<StagedGroup[]>([])
 const retrySnapshots = new Map<string, StagedGroup[]>()
 let stagedSeq = 0
-const logPanel = ref<HTMLElement | null>(null)
+const logPanelRef = ref<InstanceType<typeof BatchJudgingLog> | null>(null)
+const logLedger = ref(createBatchLogLedger())
 const loadingList = ref(true)
 const hasLoadedList = ref(false)
 const loadingBatch = ref(false)
@@ -70,16 +78,12 @@ const loadingMoreLogs = ref(false)
 const uploading = ref(false)
 const error = ref('')
 const errorKind = ref<'load' | 'list' | 'upload'>('load')
-const logScrollTop = ref(0)
-const logViewportHeight = ref(400)
 let listEpoch = 0
 let selectionEpoch = 0
 let request: AbortController | null = null
 let pollTimer = 0
-let stickToBottom = true
 let polling = false
 let pollingBlocked = false
-let suppressEdgeFetch = false
 let disposed = false
 
 const progress = computed(() => {
@@ -172,13 +176,14 @@ const orderedLabels = computed<string[]>(() => {
 const activeProgramMap = computed(() => {
   const map = new Map<
     string,
-    { phase: string; completed: number; total: number }
+    { phase: string; completed: number; total: number; submissionId?: string }
   >()
   for (const p of batch.value?.activePrograms ?? []) {
     map.set(`${p.contestant.toLowerCase()}\x00${p.label.toLowerCase()}`, {
       phase: p.phase,
       completed: p.completed,
       total: p.total,
+      submissionId: p.submissionId,
     })
   }
   return map
@@ -195,11 +200,14 @@ const mergedCellMap = computed(() => {
   const upsert = (entry: ContestBatchEntryResult) => {
     const cFold = entry.contestant.toLowerCase()
     const lFold = entry.label.toLowerCase()
+    const key = `${cFold}\x00${lFold}`
+    const prev = map.get(key)
     const cName = canonicalContestant.get(cFold) ?? entry.contestant
     if (!canonicalContestant.has(cFold)) canonicalContestant.set(cFold, cName)
     const lName = canonicalLabel.get(lFold) ?? entry.label
-    map.set(`${cFold}\x00${lFold}`, {
+    map.set(key, {
       ...entry,
+      submissionId: entry.submissionId ?? prev?.submissionId,
       contestant: cName,
       label: lName,
     })
@@ -211,6 +219,7 @@ const mergedCellMap = computed(() => {
     upsert({
       contestant: item.contestant,
       label: item.label,
+      submissionId: item.submissionId,
       status: 'done',
       verdict: item.verdict,
       score: item.score,
@@ -225,46 +234,35 @@ const mergedCellMap = computed(() => {
       upsert({
         contestant: prog.contestant,
         label: prog.label,
+        submissionId: prog.submissionId,
         status: 'running',
         verdict: prog.phase,
         score: 0,
         maxScore: 100,
       })
     } else if (existing.status !== 'done' && existing.status !== 'failed') {
-      map.set(key, { ...existing, status: 'running', verdict: prog.phase })
+      map.set(key, {
+        ...existing,
+        submissionId: prog.submissionId ?? existing.submissionId,
+        status: 'running',
+        verdict: prog.phase,
+      })
     }
   }
   return map
 })
 
-type ScoreboardCell = {
-  label: string
-  present: boolean
-  status: string
-  verdict: string
-  score: number
-  maxScore: number
-  active?: { phase: string; completed: number; total: number }
-}
-
-type ScoreboardRow = {
-  rank: number
-  contestant: string
-  totalScore: number
-  cells: ScoreboardCell[]
-}
-
-const scoreboardRows = computed<ScoreboardRow[]>(() => {
+const scoreboardRows = computed<BatchScoreboardRow[]>(() => {
   const labels = orderedLabels.value
   const contestants = new Map<string, string>()
   for (const cell of mergedCellMap.value.values()) {
     const fold = cell.contestant.toLowerCase()
     if (!contestants.has(fold)) contestants.set(fold, cell.contestant)
   }
-  const rows: ScoreboardRow[] = []
+  const rows: Array<Omit<BatchScoreboardRow, 'rank'>> = []
   for (const [cFold, contestant] of contestants.entries()) {
     let totalScore = 0
-    const cells: ScoreboardCell[] = labels.map((label) => {
+    const cells: BatchScoreboardCell[] = labels.map((label) => {
       const lFold = label.toLowerCase()
       const key = `${cFold}\x00${lFold}`
       const active = activeProgramMap.value.get(key)
@@ -284,6 +282,7 @@ const scoreboardRows = computed<ScoreboardRow[]>(() => {
       return {
         label,
         present: true,
+        submissionId: entry.submissionId ?? active?.submissionId,
         status: finished ? entry.status : active ? 'running' : entry.status,
         verdict: entry.verdict,
         score: entry.score,
@@ -292,34 +291,15 @@ const scoreboardRows = computed<ScoreboardRow[]>(() => {
       }
     })
     rows.push({
-      rank: 0,
       contestant,
       totalScore: Math.round(totalScore * 100) / 100,
       cells,
     })
   }
-  rows.sort((a, b) => {
-    if (Math.abs(a.totalScore - b.totalScore) > 1e-9)
-      return b.totalScore - a.totalScore
-    return a.contestant.toLowerCase().localeCompare(b.contestant.toLowerCase())
-  })
-  for (let i = 0; i < rows.length; i++) {
-    const prev = i > 0 ? rows[i - 1] : undefined
-    rows[i]!.rank =
-      prev && Math.abs(prev.totalScore - rows[i]!.totalScore) <= 1e-9
-        ? prev.rank
-        : i + 1
-  }
-  return rows
+  return computeCompetitionRanks(rows)
 })
 
-function scoreTone(score: number, maxScore: number) {
-  if (!Number.isFinite(score) || !Number.isFinite(maxScore) || maxScore <= 0)
-    return 'neutral'
-  if (score >= maxScore) return 'full'
-  if (score > 0) return 'partial'
-  return 'zero'
-}
+const unifiedLogRows = computed(() => ledgerRows(logLedger.value))
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`
@@ -571,6 +551,12 @@ function startStagedBatch() {
         )
         selectionEpoch++
         retrySnapshots.set(created.id, snapshot)
+        logLedger.value = reconcileBatchLogLedger(createBatchLogLedger(), {
+          logs: created.logs ?? [],
+          activePrograms: created.activePrograms ?? [],
+          batchDone: created.status === 'done' || created.status === 'failed',
+          hasMore: created.hasMore,
+        })
         batch.value = created
         selectedId.value = created.id
         void loadList(created.id)
@@ -603,20 +589,6 @@ function normalizeLogs(
   for (const item of incoming) byCursor.set(item.cursor, item)
   return [...byCursor.values()].sort((a, b) => a.cursor - b.cursor)
 }
-
-const visibleLogs = computed(() => {
-  const logs = batch.value?.logs ?? []
-  const start = Math.max(0, Math.floor(logScrollTop.value / rowHeight) - 5)
-  const end = Math.min(
-    logs.length,
-    start + Math.ceil(logViewportHeight.value / rowHeight) + 12,
-  )
-  return {
-    items: logs.slice(start, end),
-    before: start * rowHeight,
-    after: Math.max(0, (logs.length - end) * rowHeight),
-  }
-})
 
 async function loadNextLogPage() {
   const current = batch.value
@@ -657,36 +629,17 @@ async function loadNextLogPage() {
   }
 }
 
-function onLogScroll() {
-  const panel = logPanel.value
-  if (!panel) return
-  logScrollTop.value = panel.scrollTop
-  logViewportHeight.value = panel.clientHeight
-  stickToBottom = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 72
-  if (suppressEdgeFetch) {
-    suppressEdgeFetch = false
-    return
-  }
-  const current = batch.value
-  if (
-    current?.hasMore &&
-    !loadingMoreLogs.value &&
-    panel.scrollHeight - panel.scrollTop - panel.clientHeight < 180
-  )
-    void loadNextLogPage()
-}
-
 function syncFrom(value: ContestBatch, epoch: number) {
   if (epoch !== selectionEpoch || value.contestId !== props.contestId) return
-  const panel = logPanel.value
-  stickToBottom =
-    !panel || panel.scrollHeight - panel.scrollTop - panel.clientHeight < 72
   const previous = batch.value?.id === value.id ? batch.value : null
   const previousLogs = previous?.logs ?? []
-  const previousLogCount = previousLogs.length
   const fetchedPage = loadingMoreLogs.value
-  const shouldFollow = stickToBottom
   const nextCursor = Math.max(previous?.nextCursor ?? 0, value.nextCursor)
+  const mergedLogs = normalizeLogs(previousLogs, value.logs ?? [])
+  const mergedHasMore =
+    previous && previous.nextCursor > value.nextCursor
+      ? previous.hasMore
+      : value.hasMore
   batch.value = {
     ...value,
     problemLabels: value.problemLabels?.length
@@ -697,12 +650,16 @@ function syncFrom(value: ContestBatch, epoch: number) {
       : previous?.problemProgress,
     entries: value.entries?.length ? value.entries : previous?.entries,
     nextCursor,
-    hasMore:
-      previous && previous.nextCursor > value.nextCursor
-        ? previous.hasMore
-        : value.hasMore,
-    logs: normalizeLogs(previousLogs, value.logs ?? []),
+    hasMore: mergedHasMore,
+    logs: mergedLogs,
   }
+  const baseLedger = previous ? logLedger.value : createBatchLogLedger()
+  logLedger.value = reconcileBatchLogLedger(baseLedger, {
+    logs: mergedLogs,
+    activePrograms: value.activePrograms ?? [],
+    batchDone: value.status === 'done' || value.status === 'failed',
+    hasMore: mergedHasMore,
+  })
   if (value.status === 'failed') {
     const snapshot = retrySnapshots.get(value.id)
     if (snapshot && value.contestId === props.contestId)
@@ -715,19 +672,7 @@ function syncFrom(value: ContestBatch, epoch: number) {
   if (index >= 0)
     batches.value[index] = { ...batches.value[index]!, ...value, logs: [] }
   void nextTick(() => {
-    const current = batch.value
-    const panel = logPanel.value
-    if (
-      shouldFollow &&
-      current &&
-      panel &&
-      current.logs.length !== previousLogCount
-    ) {
-      if (fetchedPage) suppressEdgeFetch = true
-      panel.scrollTop = panel.scrollHeight
-      logScrollTop.value = panel.scrollTop
-      logViewportHeight.value = panel.clientHeight
-    }
+    logPanelRef.value?.syncViewport(fetchedPage)
   })
 }
 
@@ -805,22 +750,18 @@ function selectViewTab(next: BatchViewTab) {
   activeViewTab.value = next
   if (next === 'logs') {
     void nextTick(() => {
-      const panel = logPanel.value
-      if (panel) {
-        logViewportHeight.value = panel.clientHeight || 400
-        logScrollTop.value = panel.scrollTop
-      }
+      logPanelRef.value?.syncViewport(true)
     })
   }
 }
 
 async function loadBatch(batchId: string) {
   const epoch = ++selectionEpoch
-  logScrollTop.value = 0
   loadingMoreLogs.value = false
   const switchedBatch = batch.value?.id !== batchId
   if (switchedBatch) {
     batch.value = null
+    logLedger.value = createBatchLogLedger()
     activeViewTab.value = 'scoreboard'
   }
   pollingBlocked = false
@@ -900,7 +841,10 @@ watch(selectedId, (value, previous) => {
   if (value && value !== previous) {
     pollingBlocked = false
     void loadBatch(value)
-  } else if (!value) batch.value = null
+  } else if (!value) {
+    batch.value = null
+    logLedger.value = createBatchLogLedger()
+  }
 })
 watch(
   () => props.active,
@@ -924,6 +868,7 @@ watch(
     request?.abort()
     selectedId.value = ''
     batch.value = null
+    logLedger.value = createBatchLogLedger()
     batches.value = []
     batchTotal.value = 0
     batchPage.value = 1
@@ -1214,58 +1159,6 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <section
-        v-if="batch.status !== 'preparing' && batch.status !== 'failed' && batch.activePrograms.length"
-        class="active-programs"
-        :aria-label="$t('contest.batch.activePrograms')"
-      >
-        <h3>{{ $t('contest.batch.activePrograms') }}</h3>
-        <div class="active-programs-list">
-          <div
-            v-for="(program, index) in batch.activePrograms"
-            :key="`${program.contestant}-${program.label}-${index}`"
-            class="active-program"
-          >
-            <span
-              class="batch-spinner"
-              :class="
-                program.phase === 'compiling' ? 'is-compiling' : 'is-judging'
-              "
-              aria-hidden="true"
-            />
-            <strong>{{ program.contestant }}</strong>
-            <span class="batch-label">{{ program.label }}</span>
-            <span
-              class="program-phase"
-              :class="
-                program.phase === 'compiling' ? 'is-compiling' : 'is-judging'
-              "
-              >{{
-                program.phase === 'compiling'
-                  ? $t('contest.batch.phase.compiling')
-                  : $t('contest.batch.phase.judging')
-              }}</span
-            >
-            <span
-              class="program-count"
-              role="progressbar"
-              :aria-valuenow="program.completed"
-              aria-valuemin="0"
-              :aria-valuemax="Math.max(1, program.total)"
-              :aria-label="
-                $t('contest.batch.programProgress', {
-                  contestant: program.contestant,
-                  label: program.label,
-                  completed: program.completed,
-                  total: program.total,
-                })
-              "
-              >{{ program.completed }}/{{ program.total }}</span
-            >
-          </div>
-        </div>
-      </section>
-
       <div
         class="batch-view-tabs"
         role="tablist"
@@ -1305,90 +1198,11 @@ onUnmounted(() => {
         class="batch-scoreboard-panel"
         :aria-label="$t('contest.batch.scoreboard')"
       >
-        <p v-if="scoreboardRows.length === 0" class="empty-state">
-          {{
-            loadingBatch
-              ? $t('contest.batch.loading')
-              : $t('contest.batch.noLogs')
-          }}
-        </p>
-        <div v-else class="batch-scoreboard-scroll" tabindex="0">
-          <table class="batch-scoreboard-table">
-            <thead>
-              <tr>
-                <th class="col-rank">#</th>
-                <th>{{ $t('contest.batch.contestantCode') }}</th>
-                <th class="col-total">{{ $t('contest.batch.totalScore') }}</th>
-                <th v-for="label in orderedLabels" :key="label">
-                  {{ label }}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in scoreboardRows" :key="row.contestant">
-                <td class="col-rank">{{ row.rank }}</td>
-                <th scope="row" class="col-contestant">{{ row.contestant }}</th>
-                <td class="col-total">
-                  <strong>{{ formatScore(row.totalScore) }}</strong>
-                </td>
-                <td v-for="cell in row.cells" :key="cell.label">
-                  <span v-if="!cell.present" class="muted">—</span>
-                  <div v-else-if="cell.active" class="board-cell-running">
-                    <span
-                      class="batch-spinner"
-                      :class="
-                        cell.active.phase === 'compiling'
-                          ? 'is-compiling'
-                          : 'is-judging'
-                      "
-                      aria-hidden="true"
-                    />
-                    <span
-                      class="board-phase"
-                      :class="
-                        cell.active.phase === 'compiling'
-                          ? 'is-compiling'
-                          : 'is-judging'
-                      "
-                    >
-                      {{
-                        cell.active.phase === 'compiling'
-                          ? $t('contest.batch.phase.compiling')
-                          : $t('contest.batch.phase.judging')
-                      }}
-                    </span>
-                    <span class="program-count"
-                      >{{ cell.active.completed }}/{{ cell.active.total }}</span
-                    >
-                  </div>
-                  <VerdictBadge
-                    v-else-if="
-                      cell.status === 'queued' || cell.status === 'running'
-                    "
-                    size="sm"
-                    :status="cell.status"
-                    :verdict="cell.status"
-                  />
-                  <div v-else class="board-cell-done">
-                    <VerdictBadge
-                      size="sm"
-                      :status="cell.status"
-                      :verdict="cell.verdict"
-                    />
-                    <strong
-                      class="board-score"
-                      :class="`board-score--${scoreTone(cell.score, cell.maxScore)}`"
-                      >{{ formatScore(cell.score)
-                      }}<small v-if="cell.maxScore > 0">
-                        / {{ formatScore(cell.maxScore) }}</small
-                      ></strong
-                    >
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <BatchScoreboardTable
+          :rows="scoreboardRows"
+          :labels="orderedLabels"
+          :loading="loadingBatch"
+        />
       </section>
 
       <section
@@ -1404,76 +1218,15 @@ onUnmounted(() => {
             $t('contest.batch.skippedCount', { count: batch.skippedCount })
           }}</span>
         </div>
-        <div
-          ref="logPanel"
-          class="batch-log"
-          role="log"
-          tabindex="0"
+        <BatchJudgingLog
+          ref="logPanelRef"
+          :rows="unifiedLogRows"
+          :loading="loadingBatch"
+          :has-more="batch.hasMore"
+          :loading-more="loadingMoreLogs"
           :aria-label="$t('contest.batch.completed')"
-          aria-live="polite"
-          @scroll="onLogScroll"
-        >
-          <p v-if="batch.logs.length === 0" class="empty-state">
-            {{
-              loadingBatch
-                ? $t('contest.batch.loading')
-                : $t('contest.batch.noLogs')
-            }}
-          </p>
-          <div
-            v-if="visibleLogs.before"
-            class="log-spacer"
-            :style="{ height: `${visibleLogs.before}px` }"
-            aria-hidden="true"
-          />
-          <div
-            v-for="item in visibleLogs.items"
-            :key="item.cursor"
-            class="batch-log-row"
-            :class="{ 'is-skipped': item.kind === 'skipped' }"
-          >
-            <time>{{
-              new Date(item.finishedAt).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-                hour12: false,
-              })
-            }}</time>
-            <template v-if="item.kind === 'skipped'">
-              <strong class="batch-skip-label">{{
-                $t('contest.batch.skipped')
-              }}</strong>
-              <span class="batch-skip-reason">{{
-                $t(
-                  `contest.batch.skipReason.${item.reason ?? 'invalid_layout'}`,
-                )
-              }}</span>
-              <span class="batch-skip-path" :title="item.path">{{
-                item.path
-              }}</span>
-            </template>
-            <template v-else>
-              <strong class="contestant-name">{{ item.contestant }}</strong>
-              <span class="batch-label">{{ item.label }}</span>
-              <span class="batch-result-status">
-                <span
-                  class="batch-verdict"
-                  :class="`verdict-${item.verdict.toLowerCase().replace(/[^a-z0-9_-]/g, '-')}`"
-                  >{{ item.verdict }}</span
-                >
-                <span class="batch-score"
-                  >{{ item.score }} / {{ item.maxScore }}</span
-                >
-              </span>
-            </template>
-          </div>
-          <div
-            class="log-spacer"
-            :style="{ height: `${visibleLogs.after}px` }"
-            aria-hidden="true"
-          />
-        </div>
+          @load-more="loadNextLogPage"
+        />
       </section>
     </div>
     <p v-else-if="loadingList || loadingBatch" class="empty-state">
@@ -1646,22 +1399,30 @@ onUnmounted(() => {
 }
 .run-status {
   margin-left: auto;
-  padding: 3px 8px;
-  border-radius: 4px;
-  background: var(--surface);
+  padding: 3px 9px;
+  border-radius: 999px;
   font-size: 0.78rem !important;
+  font-weight: 600;
 }
 .run-status.is-queued {
-  color: var(--muted);
+  color: #64748b;
+  background: color-mix(in srgb, #64748b 14%, transparent);
 }
 .run-status.is-running {
   color: light-dark(#0284c7, #38bdf8);
+  background: color-mix(in srgb, #38bdf8 16%, transparent);
 }
 .run-status.is-preparing {
-  color: light-dark(#0284c7, #38bdf8);
+  color: light-dark(#b45309, #fbbf24);
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
 }
 .run-status.is-done {
   color: #15803d;
+  background: color-mix(in srgb, #22c55e 14%, transparent);
+}
+.run-status.is-failed {
+  color: light-dark(#dc2626, #f87171);
+  background: color-mix(in srgb, #ef4444 14%, transparent);
 }
 .batch-stats-btn {
   padding: 4px 10px;
@@ -1746,235 +1507,6 @@ onUnmounted(() => {
   color: var(--muted);
   font-size: 0.8rem;
 }
-.batch-scoreboard-scroll {
-  overflow-x: auto;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  overscroll-behavior-inline: contain;
-}
-.batch-scoreboard-table {
-  width: max-content;
-  min-width: 100%;
-  border-collapse: collapse;
-  font-size: 0.84rem;
-}
-.batch-scoreboard-table th,
-.batch-scoreboard-table td {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  white-space: nowrap;
-}
-.batch-scoreboard-table tbody tr:last-child th,
-.batch-scoreboard-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-.batch-scoreboard-table thead th {
-  color: var(--muted);
-  font-weight: 600;
-  background: color-mix(in srgb, var(--muted) 5%, var(--surface));
-}
-.col-rank,
-.col-total {
-  font-variant-numeric: tabular-nums;
-}
-.col-contestant {
-  font-weight: 600;
-}
-.board-cell-running {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.78rem;
-}
-.board-cell-done {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.board-score {
-  font-variant-numeric: tabular-nums;
-}
-.board-score small {
-  color: var(--muted);
-  font-weight: 500;
-}
-.board-score--full {
-  color: #2f9e6e;
-}
-.board-score--partial {
-  color: #b8860b;
-}
-.board-score--zero {
-  color: var(--danger, #dc2626);
-}
-.active-programs {
-  display: grid;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-}
-.active-programs h3 {
-  margin: 0;
-  font-size: 0.88rem;
-}
-.active-programs-list {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.active-program {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-muted);
-  font-size: 0.82rem;
-  white-space: nowrap;
-}
-.batch-spinner {
-  width: 13px;
-  height: 13px;
-  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
-  border-top-color: currentColor;
-  border-radius: 50%;
-  animation: batch-spin 0.8s linear infinite;
-  flex: none;
-}
-.batch-spinner.is-compiling {
-  color: #d97706;
-}
-.batch-spinner.is-judging {
-  color: light-dark(#0284c7, #38bdf8);
-}
-@keyframes batch-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .batch-spinner {
-    animation: none;
-  }
-}
-.program-phase,
-.board-phase {
-  font-weight: 650;
-}
-.program-phase.is-compiling,
-.board-phase.is-compiling {
-  color: #d97706;
-}
-.program-phase.is-judging,
-.board-phase.is-judging {
-  color: light-dark(#0284c7, #38bdf8);
-}
-.program-count {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.log-spacer {
-  width: 1px;
-  pointer-events: none;
-}
-.batch-log {
-  max-height: min(52vh, 520px);
-  min-height: 180px;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  overscroll-behavior: contain;
-}
-.batch-log-row {
-  display: grid;
-  grid-template-columns: 78px minmax(110px, 160px) minmax(110px, 170px) minmax(
-      180px,
-      1fr
-    );
-  align-items: center;
-  gap: 12px;
-  box-sizing: border-box;
-  height: 38px;
-  min-height: 38px;
-  overflow: hidden;
-  padding: 5px 12px;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.85rem;
-}
-.batch-log-row:last-child {
-  border-bottom: 0;
-}
-.batch-log-row.is-skipped {
-  background: color-mix(in srgb, var(--muted) 5%, var(--surface));
-}
-.batch-skip-label,
-.batch-skip-reason,
-.batch-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.batch-skip-label {
-  color: var(--muted);
-}
-.batch-skip-reason {
-  color: var(--muted);
-}
-.batch-skip-path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono, monospace);
-  font-size: 0.78rem;
-}
-.batch-result-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  justify-self: start;
-  min-width: 0;
-  white-space: nowrap;
-}
-.batch-log-row time,
-.batch-score {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.batch-log-row time {
-  white-space: nowrap;
-  font-size: 0.75rem;
-}
-.contestant-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.batch-label {
-  color: var(--muted);
-  font-family: var(--font-mono, monospace);
-}
-.batch-verdict {
-  font-weight: 650;
-}
-.verdict-accepted,
-.verdict-ac,
-.verdict-ok {
-  color: #16a34a;
-}
-.verdict-wrong-answer,
-.verdict-wa,
-.verdict-time-limit-exceeded,
-.verdict-runtime-error {
-  color: #dc2626;
-}
 .empty-state {
   margin: 0;
   padding: 18px 8px;
@@ -1996,29 +1528,6 @@ onUnmounted(() => {
   }
   .run-status {
     margin-left: 0;
-  }
-  .batch-log-row,
-  .batch-log-row.is-skipped {
-    grid-template-columns: 54px minmax(52px, 0.75fr) minmax(56px, 0.85fr) minmax(
-        86px,
-        1.4fr
-      );
-    gap: 6px;
-    padding-inline: 7px;
-    font-size: 0.72rem;
-  }
-  .batch-result-status {
-    gap: 6px;
-  }
-  .batch-log-row time {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .batch-score {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 0.68rem;
   }
 }
 </style>

@@ -381,9 +381,12 @@ watch([isBatchMode, () => route.query.page], ([batch, value], [wasBatch]) => {
                 }"
                 >{{ batch.contestTitle }}</RouterLink
               >
-              <span>{{ batch.ownerName }}</span><span>{{
-                $t(batchStatusKey(batch.status))
-              }}</span>
+              <span>{{ batch.ownerName }}</span
+              ><span
+                class="batch-status-badge"
+                :class="`is-${batch.status}`"
+                >{{ $t(batchStatusKey(batch.status)) }}</span
+              >
               <span
                 >{{ batch.totalContestants }}
                 {{ $t('adminBatch.contestants') }} · {{ batch.totalSolutions }}
@@ -534,6 +537,35 @@ watch([isBatchMode, () => route.query.page], ([batch, value], [wasBatch]) => {
 }
 .admin-batch-name {
   font-weight: 600;
+}
+.batch-status-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.batch-status-badge.is-queued {
+  color: #64748b;
+  background: color-mix(in srgb, #64748b 14%, transparent);
+}
+.batch-status-badge.is-running {
+  color: light-dark(#0284c7, #38bdf8);
+  background: color-mix(in srgb, #38bdf8 16%, transparent);
+}
+.batch-status-badge.is-preparing {
+  color: light-dark(#b45309, #fbbf24);
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+}
+.batch-status-badge.is-done {
+  color: #15803d;
+  background: color-mix(in srgb, #22c55e 14%, transparent);
+}
+.batch-status-badge.is-failed {
+  color: light-dark(#dc2626, #f87171);
+  background: color-mix(in srgb, #ef4444 14%, transparent);
 }
 @media (max-width: 760px) {
   .admin-batch-row {

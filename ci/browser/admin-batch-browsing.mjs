@@ -1,8 +1,26 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import nodePath from 'node:path'
 import { chromium } from 'playwright'
 
 const base = process.env.SMOKE_URL
 assert(base)
+const captureDir = process.env.CAPTURE_DIR || ''
+if (captureDir) fs.mkdirSync(captureDir, { recursive: true })
+async function maybeCapture(page, name) {
+  if (!captureDir) return
+  await page.screenshot({ path: nodePath.join(captureDir, name) })
+}
+async function switchTheme(page, target) {
+  for (let i = 0; i < 3; i++) {
+    const current = await page.evaluate(() => document.documentElement.dataset.theme)
+    if (current === target) break
+    await page.locator('button[aria-label="Toggle color theme"]').click()
+    await page.waitForTimeout(150)
+  }
+  await page.waitForFunction((t) => document.documentElement.dataset.theme === t, target)
+  await page.waitForTimeout(250)
+}
 const admin = {
   id: '00000000-0000-4000-8000-000000000001',
   email: 'admin@example.com',
@@ -22,6 +40,7 @@ try {
   await context.addInitScript((value) => {
     localStorage.setItem('oj.accessToken', value)
     localStorage.setItem('oj.locale', 'en-US')
+    localStorage.setItem('oj.theme', 'light')
   }, token)
   await context.route(/.*/, async (route) => {
     const url = new URL(route.request().url())
@@ -72,9 +91,9 @@ try {
           ownerId: admin.id,
           ownerName: 'Admin',
           createdAt: '2026-11-01T00:00:00Z',
-          status: 'done',
-          totalContestants: 1,
-          totalSolutions: 3,
+          status: 'running',
+          totalContestants: 2,
+          totalSolutions: 5,
           totalProblems: 3,
           skippedCount: 0,
         },
@@ -116,10 +135,31 @@ try {
               },
             ],
           },
+          {
+            name: 'Ben',
+            programs: [
+              {
+                label: 'tree',
+                submissionId: 'child-4',
+                status: 'running',
+                verdict: 'compiling',
+                score: 0,
+                maxScore: 10,
+              },
+              {
+                label: 'Apple',
+                submissionId: 'child-5',
+                status: 'queued',
+                verdict: 'queued',
+                score: 0,
+                maxScore: 10,
+              },
+            ],
+          },
         ],
-        total: 1,
+        total: 2,
         page: 1,
-        pageSize: 1,
+        pageSize: 2,
       })
     if (path === `/admin/submissions/batches/${batchId}/log`)
       return send({
@@ -145,7 +185,17 @@ try {
         ],
         nextCursor: 2,
         hasMore: false,
-        activePrograms: [],
+        activePrograms: [
+          {
+            contestant: 'Ben',
+            label: 'tree',
+            submissionId: 'child-4',
+            phase: 'compiling',
+            completed: 3,
+            total: 10,
+            startedAt: '2026-11-01T00:00:03Z',
+          },
+        ],
       })
     if (path === '/admin/submissions')
       return send({ items: [], total: 0, page: 1, pageSize: 50 })
@@ -167,27 +217,54 @@ try {
     0,
     'Admin Batch tabs do not show count badges',
   )
+  assert.equal(
+    await page.locator('.active-programs').count(),
+    0,
+    'standalone active-programs card is removed from Admin Batch',
+  )
   const problemHeaders = (
-    await page.locator('#admin-batch-panel-contestants thead th').allInnerTexts()
-  ).slice(1, 4)
+    await page
+      .locator('#admin-batch-panel-contestants thead th .sort-header-label')
+      .allInnerTexts()
+  ).slice(3, 6)
   assert.deepEqual(
     problemHeaders,
     ['tree', 'Apple', 'bag'],
     'configured problem order and casing are preserved',
   )
-  await page.getByRole('link', { name: /accepted.*10 \/ 10/i }).waitFor()
-  assert.equal(await page.locator('.program-link.legacy').isDisabled(), true)
-  assert.ok((await page.getByRole('button', { name: 'Missing' }).count()) > 0)
-  assert.equal(await page.locator('#admin-batch-panel-contestants .program-score--full').count(), 1)
-  assert.equal(await page.locator('#admin-batch-panel-contestants .program-score--zero').count(), 1)
-  assert.equal(await page.locator('#admin-batch-panel-contestants .program-score--partial').count(), 1)
-  assert.equal(await page.locator('.program-pending').count(), 0)
-  await page.getByRole('link', { name: /system error.*3 \/ 10/i }).waitFor()
+  assert(
+    (await page.locator('#admin-batch-panel-contestants tbody tr').first().innerText()).includes('Ada'),
+    'rank sort places Ada first (total 13)',
+  )
+  await page.locator('#admin-batch-panel-contestants [data-sort-key="contestant"]').click()
+  await page.locator('#admin-batch-panel-contestants [data-sort-key="contestant"]').click()
+  assert(
+    (await page.locator('#admin-batch-panel-contestants tbody tr').first().innerText()).includes('Ben'),
+    'descending contestant sort places Ben first',
+  )
+  await page.locator('#admin-batch-panel-contestants [data-sort-key="rank"]').click()
 
-  // Switch to Logs tab and verify the 4-column Batch log header, rows, and clickable non-skipped link.
+  await page.getByRole('link', { name: /accepted.*10 \/ 10/i }).waitFor()
+  assert.equal(
+    await page.locator('#admin-batch-panel-contestants a.board-status-link').first().evaluate((el) => getComputedStyle(el).borderTopWidth),
+    '0px',
+    'admin scoreboard cell links have no outer border box',
+  )
+  assert.equal(await page.locator('#admin-batch-panel-contestants .board-score--full').count(), 1)
+  assert.equal(await page.locator('#admin-batch-panel-contestants .board-score--zero').count(), 1)
+  assert.equal(await page.locator('#admin-batch-panel-contestants .board-score--partial').count(), 1)
+  assert.equal(await page.locator('#admin-batch-panel-contestants .verdict--compiling').count(), 1)
+  assert.equal(await page.locator('#admin-batch-panel-contestants .verdict--queued').count(), 1)
+  await page.getByRole('link', { name: /system error.*3 \/ 10/i }).waitFor()
+  await maybeCapture(page, 'admin-batch-scoreboard-light.png')
+  await switchTheme(page, 'dark')
+  await maybeCapture(page, 'admin-batch-scoreboard-dark.png')
+  await switchTheme(page, 'light')
+
+  // Switch to Logs tab and verify the 4-column Batch log header, active progress row, and clickable non-skipped link.
   await page.getByRole('tab', { name: /Batch log/ }).click()
   assert.deepEqual(
-    await page.locator('.batch-log-table thead th').allInnerTexts(),
+    await page.locator('.batch-log-head [role="columnheader"]').allInnerTexts(),
     ['Time', 'Contestant', 'Problem', 'Status'],
   )
   await page.locator('.batch-log-table').getByText('__MACOSX/Ada/tree.cpp').waitFor()
@@ -195,18 +272,36 @@ try {
     .locator('.batch-log-table')
     .getByText('ADA (not on detail page)', { exact: true })
     .waitFor()
+  assert.equal(
+    await page.locator('.batch-log-row.is-active [role="progressbar"]').count(),
+    1,
+    'active evaluation renders inside Admin Batch judging log with progressbar',
+  )
+  assert.equal(
+    await page.locator('.batch-log-row.is-active .log-progress-count').innerText(),
+    '3/10',
+  )
   const logResultLink = page.locator('.batch-log-table a.log-status-link')
-  assert.equal(await logResultLink.count(), 1, 'non-skipped log row links to testcase detail')
+  assert.equal(await logResultLink.count(), 2, 'active and non-skipped log rows with submissionId link to testcase detail')
   assert.equal(
     await logResultLink.first().getAttribute('href'),
     '/submissions/00000000-0000-4000-8000-000000000099',
     'log uses its direct submission ID even when contestant and label do not match loaded detail casing',
   )
   assert.equal(
-    await page.locator('.batch-log-table .log-skip-reason a').count(),
+    await logResultLink.first().evaluate((el) => getComputedStyle(el).borderTopWidth),
+    '0px',
+    'admin batch log status+score links have no outer border box',
+  )
+  assert.equal(
+    await page.locator('.batch-log-table .batch-skip-reason a').count(),
     0,
     'skipped log status remains text',
   )
+  await maybeCapture(page, 'admin-batch-logs-light.png')
+  await switchTheme(page, 'dark')
+  await maybeCapture(page, 'admin-batch-logs-dark.png')
+  await switchTheme(page, 'light')
   await logResultLink.first().click()
   await page.waitForURL(/\/submissions\/00000000-0000-4000-8000-000000000099$/)
   await page.goBack()
@@ -221,14 +316,14 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   assert.equal(
     await page
-      .locator('.batch-table-scroll')
+      .locator('.batch-scoreboard-scroll')
       .evaluate((node) => node.scrollWidth > node.clientWidth),
     true,
   )
-  await page.locator('.batch-table-scroll').focus()
+  await page.locator('.batch-scoreboard-scroll').focus()
   assert.equal(
     await page
-      .locator('.batch-table-scroll')
+      .locator('.batch-scoreboard-scroll')
       .evaluate((node) => node === document.activeElement),
     true,
   )
@@ -329,7 +424,7 @@ try {
   await denied.goto(`${base}/admin/submissions?kind=batch`)
   await denied.getByRole('link', { name: 'Moderator batch' }).click()
   await denied.getByRole('tab', { name: /Contestants/ }).waitFor()
-  await denied.getByRole('button', { name: /accepted.*10 \/ 10/i }).waitFor()
+  await denied.locator('#admin-batch-panel-contestants .board-status-static').filter({ hasText: /accepted/i }).waitFor()
   assert.equal(
     await denied.locator('#admin-batch-panel-contestants a').count(),
     0,

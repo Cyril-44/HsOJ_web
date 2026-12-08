@@ -84,6 +84,12 @@ const style = computed<BadgeStyle>(() => {
   if (normalized.value === 'unknown') {
     return { icon: '?', cls: 'verdict--unknown' }
   }
+  if (
+    normalized.value === 'running' &&
+    props.verdict?.trim().toLowerCase() === 'compiling'
+  ) {
+    return { icon: '', cls: 'verdict--running verdict--compiling', spin: true }
+  }
   return STYLES[normalized.value] ?? { icon: '•', cls: 'verdict--unknown' }
 })
 
@@ -203,6 +209,11 @@ const label = computed(() => {
 .verdict--running {
   color: light-dark(#0284c7, #38bdf8);
   background: color-mix(in srgb, #38bdf8 16%, transparent);
+}
+
+.verdict--compiling {
+  color: light-dark(#b45309, #fbbf24);
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
 }
 
 .verdict--queued,
