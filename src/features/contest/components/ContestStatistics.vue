@@ -96,12 +96,14 @@ async function ensureBatchesLoaded() {
       page: 1,
       pageSize: 20,
     })
-    batches.value = res.items
+    batches.value = res.items.filter((item) =>
+      ['queued', 'running', 'done'].includes(item.status),
+    )
     batchTotal.value = res.total
     batchPage.value = res.page
-    if (!selectedBatchId.value && res.items.length > 0) {
-      const done = res.items.find((item) => item.status === 'done')
-      selectedBatchId.value = (done ?? res.items[0])!.id
+    if (!selectedBatchId.value && batches.value.length > 0) {
+      const done = batches.value.find((item) => item.status === 'done')
+      selectedBatchId.value = (done ?? batches.value[0])!.id
       if (sourceMode.value === 'batch') {
         emit('update:batchId', selectedBatchId.value)
       }
@@ -122,7 +124,13 @@ async function loadMoreBatchRuns() {
       pageSize: 20,
     })
     const ids = new Set(batches.value.map((item) => item.id))
-    batches.value.push(...res.items.filter((item) => !ids.has(item.id)))
+    batches.value.push(
+      ...res.items.filter(
+        (item) =>
+          !ids.has(item.id) &&
+          ['queued', 'running', 'done'].includes(item.status),
+      ),
+    )
     batchPage.value = res.page
     batchTotal.value = res.total
     errorMessage.value = ''
@@ -519,6 +527,9 @@ onMounted(() => {
               )
             "
           >
+            <option v-if="!selectedBatchId" disabled value="">
+              {{ $t('contest.batch.selectRun') }}
+            </option>
             <option
               v-for="item in batches"
               :key="item.id"

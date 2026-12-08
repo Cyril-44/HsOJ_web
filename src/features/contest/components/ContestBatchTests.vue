@@ -60,6 +60,7 @@ const batches = ref<ContestBatch[]>([])
 const selectedId = ref('')
 const batch = ref<ContestBatch | null>(null)
 const stagedGroups = ref<StagedGroup[]>([])
+const retrySnapshots = new Map<string, StagedGroup[]>()
 let stagedSeq = 0
 const logPanel = ref<HTMLElement | null>(null)
 const loadingList = ref(true)
@@ -91,6 +92,49 @@ const progress = computed(() => {
       ? 100
       : 0
 })
+const preparationMetric = computed(() => {
+  const prep = batch.value?.preparation
+  if (!prep) return null
+  const useBytes = ['receiving', 'downloading'].includes(prep.phase)
+  const current = useBytes ? prep.bytes : prep.completed
+  const total = useBytes ? prep.totalBytes : prep.total
+  if (useBytes && current !== undefined && total !== undefined && total > 0)
+    return {
+      current: formatBytes(current),
+      total: formatBytes(total),
+      percent: Math.max(0, Math.min(100, Math.round((current / total) * 100))),
+    }
+  if (!useBytes && current !== undefined && total !== undefined && total > 0)
+    return {
+      current: String(current),
+      total: String(total),
+      percent: Math.max(0, Math.min(100, Math.round((current / total) * 100))),
+    }
+  if (useBytes && current !== undefined && current > 0)
+    return { current: formatBytes(current), total: '', percent: null }
+  return null
+})
+function safeLinkLabel(raw: string) {
+  try {
+    return new URL(raw).host || t('contest.batch.linkUpload')
+  } catch {
+    return t('contest.batch.linkUpload')
+  }
+}
+function safeErrorDetail(raw: string) {
+  return raw.replace(/https?:\/\/[^\s"'<>]+/gi, (value) => {
+    try {
+      return new URL(value).host
+    } catch {
+      return t('contest.batch.linkUpload')
+    }
+  })
+}
+function preparationErrorCode(code: string) {
+  if (code === 'import_rate_limited') return t('apiError.import_rate_limited')
+  if (code.startsWith('contest_batch_')) return t(`apiError.${code}`)
+  return code
+}
 const orderedBatches = computed(() => batches.value)
 const batchPage = ref(1)
 const batchTotal = ref(0)
@@ -442,9 +486,8 @@ function startStagedBatch() {
     labelSummary = file.name
     fileNames = [file.name]
   } else if (snapshot.length === 1 && snapshot[0]!.kind === 'link') {
-    const url = snapshot[0]!.url
-    payload = { kind: 'link', url }
-    labelSummary = url
+    payload = { kind: 'link', url: snapshot[0]!.url }
+    labelSummary = t('contest.batch.linkUpload')
   } else {
     const archives: File[] = []
     const looseFiles: File[] = []
@@ -480,7 +523,7 @@ function startStagedBatch() {
         }
       } else {
         groups.push({ kind: 'link', url: group.url })
-        names.push(group.url)
+        names.push(safeLinkLabel(group.url))
       }
     }
     payload = {
@@ -498,6 +541,7 @@ function startStagedBatch() {
     label: `${t('contest.batch.title')} · ${labelSummary}`,
     fileNames,
     account: uploadAccountKey(auth.user?.id),
+    initialPhase: 'queued',
     run: async (onProgress, signal) => {
       uploading.value = true
       try {
@@ -507,11 +551,29 @@ function startStagedBatch() {
           {
             uploadId,
             signal,
-            onProgress: (event) => onProgress(toUploadJobProgress(event)),
+            onProgress: (event) =>
+              onProgress(
+                event.phase === 'progressUnavailable'
+                  ? { phase: 'waitingServer' }
+                  : toUploadJobProgress(event),
+              ),
           },
         )
         if (disposed || contestId !== props.contestId) return
-        await loadList(created.id)
+        const existingIndex = batches.value.findIndex(
+          (item) => item.id === created.id,
+        )
+        if (existingIndex >= 0) batches.value[existingIndex] = created
+        else batches.value.unshift(created)
+        batchTotal.value = Math.max(
+          batchTotal.value + (existingIndex < 0 ? 1 : 0),
+          batches.value.length,
+        )
+        selectionEpoch++
+        retrySnapshots.set(created.id, snapshot)
+        batch.value = created
+        selectedId.value = created.id
+        void loadList(created.id)
         notify(t('contest.batch.queued'), 'success')
       } catch (cause) {
         if (!disposed && contestId === props.contestId) {
@@ -641,6 +703,14 @@ function syncFrom(value: ContestBatch, epoch: number) {
         : value.hasMore,
     logs: normalizeLogs(previousLogs, value.logs ?? []),
   }
+  if (value.status === 'failed') {
+    const snapshot = retrySnapshots.get(value.id)
+    if (snapshot && value.contestId === props.contestId)
+      stagedGroups.value = snapshot
+    retrySnapshots.delete(value.id)
+  } else if (value.status === 'done') {
+    retrySnapshots.delete(value.id)
+  }
   const index = batches.value.findIndex((item) => item.id === value.id)
   if (index >= 0)
     batches.value[index] = { ...batches.value[index]!, ...value, logs: [] }
@@ -672,13 +742,22 @@ async function loadList(preferredId?: string) {
       { page: 1, pageSize: batchPageSize },
     )
     if (epoch !== listEpoch) return
+    const preferredBatch = preferredId
+      ? batches.value.find((item) => item.id === preferredId)
+      : undefined
     batches.value = result.items
-    batchTotal.value = result.total
+    if (
+      preferredBatch &&
+      !batches.value.some((item) => item.id === preferredBatch.id)
+    )
+      batches.value.unshift(preferredBatch)
+    batchTotal.value = Math.max(result.total, batches.value.length)
     batchPage.value = result.page
     hasLoadedList.value = true
     error.value = ''
     const target =
-      preferredId && result.items.some((item) => item.id === preferredId)
+      preferredId &&
+      (preferredBatch || result.items.some((item) => item.id === preferredId))
         ? preferredId
         : result.items.some((item) => item.id === selectedId.value)
           ? selectedId.value
@@ -783,7 +862,7 @@ async function poll() {
     pollingBlocked
   )
     return
-  if (current.status === 'done') return
+  if (current.status === 'done' || current.status === 'failed') return
   polling = true
   const epoch = selectionEpoch
   request?.abort()
@@ -851,6 +930,7 @@ watch(
     hasLoadedList.value = false
     loadingMoreBatches.value = false
     stagedGroups.value = []
+    retrySnapshots.clear()
     void loadList()
   },
 )
@@ -1006,7 +1086,9 @@ onUnmounted(() => {
           </template>
           <template v-else>
             <span class="staged-badge">URL</span>
-            <span class="staged-name" :title="group.url">{{ group.url }}</span>
+            <span class="staged-name" :title="safeLinkLabel(group.url)">{{
+              safeLinkLabel(group.url)
+            }}</span>
           </template>
           <button
             type="button"
@@ -1043,7 +1125,49 @@ onUnmounted(() => {
 
     <div v-if="batch" class="batch-run" :aria-busy="loadingBatch">
       <div class="batch-progress-card">
-        <div class="batch-counts">
+        <div v-if="batch.status === 'preparing'" class="preparation-status">
+          <span class="run-status is-preparing">{{
+            $t('contest.batch.status.preparing')
+          }}</span>
+          <strong>{{
+            $t(`contest.batch.preparation.${batch.preparation?.phase ?? 'waiting'}`)
+          }}</strong>
+          <span v-if="preparationMetric">
+            {{ preparationMetric.current }}<template v-if="preparationMetric.total">
+              / {{ preparationMetric.total }}</template>
+          </span>
+        </div>
+        <div
+          v-if="batch.status === 'preparing'"
+          class="progress-track"
+          :class="{ 'is-indeterminate': preparationMetric?.percent == null }"
+          role="progressbar"
+          :aria-valuenow="preparationMetric?.percent ?? undefined"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-label="$t('contest.batch.preparationProgress')"
+        >
+          <span :style="preparationMetric?.percent != null ? { width: `${preparationMetric.percent}%` } : undefined" />
+        </div>
+        <div v-if="batch.status === 'failed'" class="batch-error" role="alert">
+          {{
+            batch.preparation?.error?.code
+              ? preparationErrorCode(batch.preparation.error.code)
+              : $t('contest.batch.preparationFailed')
+          }}
+          <span v-if="batch.preparation?.error?.message">
+            · {{ safeErrorDetail(batch.preparation.error.message) }}</span
+          >
+          <button
+            type="button"
+            class="text-button"
+            :disabled="uploading || stagedGroups.length === 0"
+            @click="startStagedBatch"
+          >
+            {{ $t('contest.batch.retryPreparation') }}
+          </button>
+        </div>
+        <div v-if="batch.status !== 'preparing' && batch.status !== 'failed'" class="batch-counts">
           <div>
             <strong>{{ batch.remainingContestants }}</strong
             ><span
@@ -1078,6 +1202,7 @@ onUnmounted(() => {
           </button>
         </div>
         <div
+          v-if="batch.status !== 'preparing' && batch.status !== 'failed'"
           class="progress-track"
           role="progressbar"
           :aria-valuenow="progress"
@@ -1090,7 +1215,7 @@ onUnmounted(() => {
       </div>
 
       <section
-        v-if="batch.activePrograms.length"
+        v-if="batch.status !== 'preparing' && batch.status !== 'failed' && batch.activePrograms.length"
         class="active-programs"
         :aria-label="$t('contest.batch.activePrograms')"
       >
@@ -1532,6 +1657,9 @@ onUnmounted(() => {
 .run-status.is-running {
   color: light-dark(#0284c7, #38bdf8);
 }
+.run-status.is-preparing {
+  color: light-dark(#0284c7, #38bdf8);
+}
 .run-status.is-done {
   color: #15803d;
 }
@@ -1551,6 +1679,20 @@ onUnmounted(() => {
   border-radius: inherit;
   background: var(--primary);
   transition: width 0.25s ease;
+}
+.progress-track.is-indeterminate span {
+  width: 35%;
+  animation: batch-progress-indeterminate 1.4s ease-in-out infinite alternate;
+}
+@keyframes batch-progress-indeterminate {
+  from { transform: translateX(0); }
+  to { transform: translateX(185%); }
+}
+.preparation-status {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
 }
 .batch-view-tabs {
   display: flex;

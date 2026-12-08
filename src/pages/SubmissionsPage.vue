@@ -51,7 +51,9 @@ const isBatchMode = computed(
 const keyword = ref('')
 const userQuery = ref('')
 const statuses = ref<string[]>([])
-const batchStatus = ref<'queued' | 'running' | 'done' | ''>('')
+const batchStatus = ref<
+  'preparing' | 'queued' | 'running' | 'done' | 'failed' | ''
+>('')
 const languages = ref<string[]>([])
 const languageCatalog = ref<LanguageCatalogEntry[]>(LANGUAGE_CATALOG)
 const languageCatalogError = ref(false)
@@ -131,7 +133,9 @@ function canQuery() {
 }
 
 function batchStatusKey(status: string) {
-  return status === 'queued'
+  return status === 'preparing' || status === 'failed'
+    ? `contest.batch.status.${status}`
+    : status === 'queued'
     ? 'contest.batch.status.queued'
     : status === 'running'
       ? 'contest.batch.status.running'
@@ -296,6 +300,9 @@ watch([isBatchMode, () => route.query.page], ([batch, value], [wasBatch]) => {
               <span>{{ $t('submission.statusFilter') }}</span>
               <select v-model="batchStatus">
                 <option value="">{{ $t('adminBatch.allStatuses') }}</option>
+                <option value="preparing">
+                  {{ $t('contest.batch.status.preparing') }}
+                </option>
                 <option value="queued">
                   {{ $t('contest.batch.status.queued') }}
                 </option>
@@ -304,6 +311,9 @@ watch([isBatchMode, () => route.query.page], ([batch, value], [wasBatch]) => {
                 </option>
                 <option value="done">
                   {{ $t('contest.batch.status.done') }}
+                </option>
+                <option value="failed">
+                  {{ $t('contest.batch.status.failed') }}
                 </option>
               </select>
             </label>

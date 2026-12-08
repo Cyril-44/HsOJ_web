@@ -51,7 +51,7 @@ export const adminSubmissionApi = {
     query: {
       q?: string
       user?: string
-      status?: 'queued' | 'running' | 'done'
+      status?: 'preparing' | 'queued' | 'running' | 'done' | 'failed'
       createdFrom?: string
       createdBefore?: string
       page?: number

@@ -81,6 +81,7 @@ type UploadJob = {
   account: string
   operationId?: string
   problemSlug?: string
+  initialPhase?: string
   run: (
     progress: (value: UploadJobProgress) => void,
     signal: AbortSignal,
@@ -117,7 +118,7 @@ function pump() {
     active.set(job.id, { job, controller })
     const state = items.value.find((x) => x.id === job.id)!
     state.status = 'running'
-    state.phase = 'waitingServer'
+    state.phase = job.initialPhase ?? 'waitingServer'
     const current = () =>
       runEpoch === epoch &&
       job.account === account &&

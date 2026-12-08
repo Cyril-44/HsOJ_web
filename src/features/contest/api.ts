@@ -120,23 +120,6 @@ export const contestApi = {
       ),
     ),
 
-  createBatchTest: (
-    contestId: string,
-    file: File,
-    onUploadProgress?: (loaded: number, total?: number) => void,
-  ) => {
-    const form = new FormData()
-    form.append('file', file)
-    return unwrapResponse<ContestBatch>(
-      http.post(`/contests/${contestId}/batches`, form, {
-        headers: { 'Content-Type': undefined },
-        timeout: 0,
-        onUploadProgress: (event) =>
-          onUploadProgress?.(event.loaded, event.total),
-      }),
-    )
-  },
-
   createBatchTestQueued: (
     contestId: string,
     input:
@@ -159,7 +142,7 @@ export const contestApi = {
   ) => {
     const uploadId = options?.uploadId ?? createUploadId()
     return withUploadProgressStream(
-      uploadId,
+      input.kind === 'file' || input.kind === 'stitched' ? uploadId : undefined,
       options?.onProgress,
       options?.signal,
       () => {
@@ -172,14 +155,6 @@ export const contestApi = {
               params: { uploadId },
               signal: options?.signal,
               timeout: 0,
-              onUploadProgress: (event) =>
-                options?.onProgress?.({
-                  phase: 'uploading',
-                  bytes: event.loaded,
-                  totalBytes: event.total,
-                  fileIndex: 1,
-                  fileCount: 1,
-                }),
             }),
           )
         }
@@ -188,24 +163,12 @@ export const contestApi = {
           form.append('manifest', JSON.stringify(input.manifest))
           for (const archive of input.archives) form.append('archive', archive)
           for (const loose of input.looseFiles) form.append('loose', loose)
-          const fileCount = Math.max(
-            1,
-            input.archives.length + input.looseFiles.length,
-          )
           return unwrapResponse<ContestBatch>(
             http.post(`/contests/${contestId}/batches`, form, {
               headers: { 'Content-Type': undefined },
               params: { uploadId },
               signal: options?.signal,
               timeout: 0,
-              onUploadProgress: (event) =>
-                options?.onProgress?.({
-                  phase: 'uploading',
-                  bytes: event.loaded,
-                  totalBytes: event.total,
-                  fileIndex: fileCount,
-                  fileCount,
-                }),
             }),
           )
         }

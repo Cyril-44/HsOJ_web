@@ -50,7 +50,24 @@ export type ContestRules = {
   deletedAt?: string | null
 }
 
-export type ContestBatchStatus = 'queued' | 'running' | 'done'
+export type ContestBatchStatus =
+  'preparing' | 'queued' | 'running' | 'done' | 'failed'
+export type ContestBatchPreparation = {
+  phase:
+    | 'waiting'
+    | 'receiving'
+    | 'downloading'
+    | 'parsing'
+    | 'building'
+    | 'committing'
+  completed?: number
+  total?: number
+  bytes?: number
+  totalBytes?: number
+  fileIndex?: number
+  fileCount?: number
+  error?: { code: string; message: string; details?: unknown }
+}
 export type ContestBatchLogKind = 'result' | 'skipped'
 export type ContestBatchSkipReason =
   | 'unsupported_file'
@@ -111,6 +128,7 @@ export type ContestBatch = {
   totalProblems: number
   remainingProblems: number
   status: ContestBatchStatus
+  preparation?: ContestBatchPreparation
   problemLabels?: string[]
   problemProgress?: ContestBatchProblemProgress[]
   activePrograms: Array<{

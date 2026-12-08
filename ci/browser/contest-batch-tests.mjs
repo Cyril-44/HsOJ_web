@@ -49,8 +49,19 @@ const batch = {
   nextCursor: 0,
   hasMore: false,
 }
-let postCount = 0,
-  detailReads = 0
+const preparingBatch = {
+  ...batch,
+  status: 'preparing',
+  totalContestants: 0,
+  remainingContestants: 0,
+  totalSolutions: 0,
+  remainingSolutions: 0,
+  totalProblems: 0,
+  remainingProblems: 0,
+  activePrograms: [],
+  preparation: { phase: 'building', completed: 3, total: 8 },
+}
+let postCount = 0
 const errors = []
 const browser = await chromium.launch({ headless: true })
 try {
@@ -115,7 +126,7 @@ try {
       await route.fulfill({
         status: 200,
         contentType: 'text/event-stream',
-        body: 'event: stream.open\ndata: {}\n\n',
+        body: 'event: stream.open\ndata: {}\n\nevent: upload.progress\ndata: {"phase":"receiving","bytes":123,"totalBytes":456}\n\n',
       })
       return
     } else if (path === `/contests/${managerId}`)
@@ -182,7 +193,24 @@ try {
       request.method() === 'GET'
     )
       data = {
-        items: postCount ? [{ ...batch, status: 'running' }] : [],
+        items: postCount
+          ? [
+              postCount === 2
+                ? {
+                    ...preparingBatch,
+                    status: 'failed',
+                    preparation: {
+                      error: {
+                        code: 'import_rate_limited',
+                        message: 'provider rate-limited download',
+                      },
+                    },
+                  }
+                : postCount < 3
+                  ? preparingBatch
+                  : { ...batch, status: 'running' },
+            ]
+          : [],
         total: postCount ? 1 : 0,
         page: Number(url.searchParams.get('page') ?? 1),
         pageSize: Number(url.searchParams.get('pageSize') ?? 20),
@@ -224,55 +252,78 @@ try {
           'stitched payload must include manifest, archive, and loose parts',
         )
       }
-      data = batch
+      data = preparingBatch
     } else if (path === `/contests/${enabledId}/batches/${batchId}`) {
-      detailReads++
-      const after = Number(url.searchParams.get('after') ?? 0)
-      const logs =
-        after === 0
-          ? [
-              {
-                cursor: 1,
-                kind: 'result',
-                contestant: 'Bob',
-                label: 'tree',
-                verdict: 'AC',
-                score: 100,
-                maxScore: 100,
-                finishedAt: now,
-              },
-              ...Array.from({ length: 99 }, (_, index) => ({
-                cursor: index + 2,
-                kind: 'skipped',
-                path:
-                  index === 0
-                    ? '__MACOSX/A/problem.cpp'
-                    : `extra/skip-${index + 1}.txt`,
-                reason: 'unsupported_file',
-                finishedAt: now,
-              })),
-            ]
-          : Array.from({ length: Math.min(100, 600 - after) }, (_, index) => ({
-              cursor: after + index + 1,
-              kind: 'result',
-              contestant: after >= 500 && index === 99 ? 'Late' : `Contestant ${after + index + 1}`,
-              label: 'tree',
-              verdict: 'AC',
-              score: 100,
-              maxScore: 100,
-              finishedAt: now,
-            }))
-      data = {
-        ...batch,
-        skippedCount: 99,
-        remainingSolutions: logs.length ? 3 : 4,
-        status: after + logs.length >= 600 ? 'done' : 'running',
-        activePrograms: after + logs.length >= 600 ? [] : batch.activePrograms,
-        logs,
-        nextCursor: after + logs.length,
-        hasMore: after + logs.length < 600,
+      if (postCount === 1) {
+        data = preparingBatch
+      } else if (postCount === 2) {
+        data = {
+          ...preparingBatch,
+          status: 'failed',
+          preparation: {
+            error: {
+              code: 'import_rate_limited',
+              message: 'provider rate-limited download',
+            },
+          },
+        }
+      } else {
+        const after = Number(url.searchParams.get('after') ?? 0)
+        const logs =
+          after === 0
+            ? [
+                {
+                  cursor: 1,
+                  kind: 'result',
+                  contestant: 'Bob',
+                  label: 'tree',
+                  verdict: 'AC',
+                  score: 100,
+                  maxScore: 100,
+                  finishedAt: now,
+                },
+                ...Array.from({ length: 99 }, (_, index) => ({
+                  cursor: index + 2,
+                  kind: 'skipped',
+                  path:
+                    index === 0
+                      ? '__MACOSX/A/problem.cpp'
+                      : `extra/skip-${index + 1}.txt`,
+                  reason: 'unsupported_file',
+                  finishedAt: now,
+                })),
+              ]
+            : Array.from(
+                { length: Math.min(100, 600 - after) },
+                (_, index) => ({
+                  cursor: after + index + 1,
+                  kind: 'result',
+                  contestant:
+                    after >= 500 && index === 99
+                      ? 'Late'
+                      : `Contestant ${after + index + 1}`,
+                  label: 'tree',
+                  verdict: 'AC',
+                  score: 100,
+                  maxScore: 100,
+                  finishedAt: now,
+                }),
+              )
+        data = {
+          ...batch,
+          skippedCount: 99,
+          remainingSolutions: logs.length ? 3 : 4,
+          status: after + logs.length >= 600 ? 'done' : 'running',
+          activePrograms:
+            after + logs.length >= 600 ? [] : batch.activePrograms,
+          logs,
+          nextCursor: after + logs.length,
+          hasMore: after + logs.length < 600,
+        }
       }
     }
+    if (postCount > 0 && request.method() === 'GET' && path.startsWith(`/contests/${enabledId}/batches`))
+      await new Promise((resolve) => setTimeout(resolve, 400))
     await route.fulfill({
       status:
         path.endsWith('/batches') && request.method() === 'POST' ? 202 : 200,
@@ -303,6 +354,9 @@ try {
   await page.getByRole('button', { name: 'Start batch test', exact: true }).click()
   await post1
   await page.locator('.upload-queue').waitFor()
+  await page.getByText('Preparing submissions').waitFor()
+  assert.match(await page.locator('.preparation-status').innerText(), /3 \/ 8/)
+  assert.match(await page.locator('.upload-queue').innerText(), /26%/, 'receiving progress comes from the server event stream')
   await page.locator('#contest-batch-tab-scoreboard').waitFor({ timeout: 5000 })
   assert.equal(postCount, 1, 'one selected archive starts one batch request')
 
@@ -321,6 +375,11 @@ try {
   await page.waitForFunction(
     () => document.querySelectorAll('.upload-queue li').length >= 2,
   )
+  await page.getByText('The file host is rate-limiting; try again later').waitFor()
+  assert.equal(await page.locator('.batch-stats-btn').count(), 0, 'failed preparation has no statistics link')
+  assert(!(await page.locator('.upload-queue').innerText()).includes('https://tmpfile.link/batch.zip'), 'credential-bearing links are not copied into the upload queue')
+  await page.reload()
+  await page.getByText('The file host is rate-limiting; try again later').waitFor()
   assert.equal(postCount, 2, 'link import also creates a batch request')
 
   // Multi-upload stitching: stage a ZIP first, then stage loose .cpp files and combine them.

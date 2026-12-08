@@ -87,7 +87,9 @@ const programPhaseKey = (phase: string) =>
     : 'contest.batch.phase.judging'
 
 const batchStatusKey = (status: string) =>
-  status === 'queued'
+  status === 'preparing' || status === 'failed'
+    ? `contest.batch.status.${status}`
+    : status === 'queued'
     ? 'contest.batch.status.queued'
     : status === 'running'
       ? 'contest.batch.status.running'
@@ -185,7 +187,10 @@ onMounted(() => {
     void load()
     void loadLogs()
     pollTimer = window.setInterval(() => {
-      if (!document.hidden && detail.value?.batch.status !== 'done') {
+      if (
+        !document.hidden &&
+        !['done', 'failed'].includes(detail.value?.batch.status ?? '')
+      ) {
         void load(true)
         void loadLogs()
       }
