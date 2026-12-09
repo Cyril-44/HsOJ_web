@@ -9,6 +9,73 @@ import {
 } from './batch-log-model'
 
 describe('batch-log-model', () => {
+  it('clears orphaned active rows after a terminated batch log cursor is drained', () => {
+    const ledger = createBatchLogLedger()
+    const activeLedger = reconcileBatchLogLedger(ledger, {
+      logs: [
+        {
+          cursor: 1,
+          kind: 'skipped',
+          path: 'extra.txt',
+          reason: 'unsupported_file',
+          finishedAt: '2026-12-08T10:00:00Z',
+        },
+      ],
+      activePrograms: [
+        {
+          contestant: 'Alice',
+          label: 'tree',
+          phase: 'judging',
+          completed: 2,
+          total: 10,
+        },
+      ],
+      batchDone: false,
+      hasMore: false,
+    })
+
+    const drainingLedger = reconcileBatchLogLedger(activeLedger, {
+      logs: [],
+      activePrograms: [],
+      batchDone: true,
+      hasMore: true,
+    })
+    expect(ledgerRows(drainingLedger).map((row) => row.kind)).toEqual([
+      'skipped',
+      'active',
+    ])
+
+    const drainedLedger = reconcileBatchLogLedger(drainingLedger, {
+      logs: [
+        {
+          cursor: 2,
+          kind: 'result',
+          contestant: 'Bob',
+          label: 'Apple',
+          verdict: 'AC',
+          score: 100,
+          maxScore: 100,
+          finishedAt: '2026-12-08T10:00:01Z',
+        },
+      ],
+      activePrograms: [
+        {
+          contestant: 'Alice',
+          label: 'tree',
+          phase: 'judging',
+          completed: 2,
+          total: 10,
+        },
+      ],
+      batchDone: true,
+      hasMore: false,
+    })
+    expect(ledgerRows(drainedLedger).map((row) => row.kind)).toEqual([
+      'skipped',
+      'result',
+    ])
+  })
+
   it('reconciles active programs into the log and updates them in place on completion', () => {
     let ledger = createBatchLogLedger()
     ledger = reconcileBatchLogLedger(ledger, {

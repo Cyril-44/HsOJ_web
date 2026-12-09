@@ -3,6 +3,10 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../features/auth/stores/auth'
+import ReasonAction from '../shared/components/ReasonAction.vue'
+import { contestApi } from '../features/contest/api'
+import { getApiErrorMessage } from '../shared/api/http'
+import { notify } from '../shared/notifications/notifications'
 import {
   adminSubmissionApi,
   type AdminBatchDetail,
@@ -30,6 +34,8 @@ const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const auth = useAuthStore()
+const terminating = ref(false)
+const isPlatformAdmin = computed(() => auth.user?.role === 'admin')
 const canViewAdminSubmissions = computed(() =>
   hasAdminCapability(auth.user, ADMIN_CAPABILITIES.submissions),
 )
@@ -37,6 +43,14 @@ const activeTab = ref<BatchAdminTab>(
   route.query.tab === 'logs' ? 'logs' : 'contestants',
 )
 const detail = ref<AdminBatchDetail | null>(null)
+const canTerminateBatch = computed(() => {
+  const batch = detail.value?.batch
+  return Boolean(
+    batch &&
+      (batch.canTerminate || isPlatformAdmin.value) &&
+      ['preparing', 'queued', 'running'].includes(batch.status),
+  )
+})
 const detailBusy = ref(false)
 const logs = ref<ContestBatchLog[]>([])
 const activePrograms = ref<ContestBatch['activePrograms']>([])
@@ -57,7 +71,7 @@ const returnTo =
 let pollTimer: number | undefined
 
 const batchStatusKey = (status: string) =>
-  status === 'preparing' || status === 'failed'
+  status === 'preparing' || status === 'failed' || status === 'terminated'
     ? `contest.batch.status.${status}`
     : status === 'queued'
       ? 'contest.batch.status.queued'
@@ -72,6 +86,7 @@ const activeProgramMap = computed(() => {
     string,
     { phase: string; completed: number; total: number; submissionId?: string }
   >()
+  if (detail.value?.batch.status === 'terminated') return map
   for (const p of activePrograms.value) {
     map.set(`${p.contestant.toLowerCase()}\x00${p.label.toLowerCase()}`, {
       phase: p.phase,
@@ -124,13 +139,22 @@ const scoreboardRows = computed<BatchScoreboardRow[]>(() => {
           active,
         }
       }
+      const terminated =
+        current.batch.status === 'terminated' &&
+        (prog!.status === 'queued' || prog!.status === 'running')
       const finished = prog!.status === 'done' || prog!.status === 'failed'
       if (finished && Number.isFinite(prog!.score)) totalScore += prog!.score
       return {
         label,
         present: true,
         submissionId: prog!.submissionId ?? active?.submissionId,
-        status: finished ? prog!.status : active ? 'running' : prog!.status,
+        status: terminated
+          ? 'terminated'
+          : finished
+            ? prog!.status
+            : active
+              ? 'running'
+              : prog!.status,
         verdict: prog!.verdict,
         score: prog!.score,
         maxScore: prog!.maxScore,
@@ -155,7 +179,7 @@ function reconcileLedger() {
   logLedger.value = reconcileBatchLogLedger(logLedger.value, {
     logs: logs.value,
     activePrograms: activePrograms.value,
-    batchDone: batchStatus === 'done' || batchStatus === 'failed',
+    batchDone: ['done', 'failed', 'terminated'].includes(batchStatus),
     hasMore: logMore.value,
   })
 }
@@ -192,7 +216,11 @@ async function load(quiet = false) {
 }
 
 async function loadLogs() {
-  if (loadingLogs || (!logMore.value && detail.value?.batch.status === 'done'))
+  if (
+    loadingLogs ||
+    (!logMore.value &&
+      ['done', 'failed', 'terminated'].includes(detail.value?.batch.status ?? ''))
+  )
     return
   loadingLogs = true
   try {
@@ -223,6 +251,47 @@ async function loadLogs() {
   }
 }
 
+async function terminateBatch(reason: string) {
+  const current = detail.value
+  if (!current || !canTerminateBatch.value || terminating.value) return
+  const routeBatchId = String(route.params.batchId)
+  if (routeBatchId !== current.batch.id) return
+  terminating.value = true
+  try {
+    const updated = await contestApi.terminateBatchTest(
+      current.batch.contestId,
+      current.batch.id,
+      reason,
+    )
+    if (
+      String(route.params.batchId) !== routeBatchId ||
+      detail.value?.batch.id !== current.batch.id
+    ) return
+    detail.value = {
+      ...current,
+      batch: { ...current.batch, ...updated },
+    }
+    const byCursor = new Map(logs.value.map((entry) => [entry.cursor, entry]))
+    for (const entry of updated.logs ?? []) byCursor.set(entry.cursor, entry)
+    logs.value = [...byCursor.values()].sort(
+      (left, right) => left.cursor - right.cursor,
+    )
+    logCursor.value = Math.max(logCursor.value, updated.nextCursor)
+    logMore.value = logMore.value || updated.hasMore
+    activePrograms.value = updated.activePrograms ?? []
+    reconcileLedger()
+    notify(t('adminBatch.terminated'), 'success')
+    await loadLogs()
+  } catch (cause) {
+    if (
+      String(route.params.batchId) === routeBatchId &&
+      detail.value?.batch.id === current.batch.id
+    ) notify(getApiErrorMessage(cause), 'error')
+  } finally {
+    terminating.value = false
+  }
+}
+
 onMounted(() => {
   if (canViewAdminSubmissions.value) {
     void load()
@@ -230,9 +299,10 @@ onMounted(() => {
     pollTimer = window.setInterval(() => {
       if (
         !document.hidden &&
-        !['done', 'failed'].includes(detail.value?.batch.status ?? '')
+        !['done', 'failed'].includes(detail.value?.batch.status ?? '') &&
+        (detail.value?.batch.status !== 'terminated' || logMore.value)
       ) {
-        void load(true)
+        if (detail.value?.batch.status !== 'terminated') void load(true)
         void loadLogs()
       }
     }, 2500)
@@ -257,6 +327,14 @@ onUnmounted(() => {
         :class="`is-${detail.batch.status}`"
         >{{ t(batchStatusKey(detail.batch.status)) }}</span
       >
+      <ReasonAction
+        v-if="canTerminateBatch"
+        :action-label="t('adminBatch.terminate')"
+        :auto-reason="t('adminBatch.terminateReason')"
+        button-class="danger"
+        :disabled="terminating"
+        @run="terminateBatch"
+      />
     </header>
     <p v-if="detail" class="batch-summary">
       <template
@@ -386,6 +464,10 @@ onUnmounted(() => {
 .batch-status.is-failed {
   color: light-dark(#dc2626, #f87171);
   background: color-mix(in srgb, #ef4444 14%, transparent);
+}
+.batch-status.is-terminated {
+  color: #64748b;
+  background: color-mix(in srgb, #64748b 14%, transparent);
 }
 .batch-summary {
   margin: 0;

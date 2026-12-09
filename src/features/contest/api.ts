@@ -197,6 +197,14 @@ export const contestApi = {
       ),
     ),
 
+  terminateBatchTest: (contestId: string, batchId: string, reason: string) =>
+    unwrapResponse<ContestBatch>(
+      http.post(
+        `/contests/${encodeURIComponent(contestId)}/batches/${encodeURIComponent(batchId)}/terminate`,
+        { reason },
+      ),
+    ),
+
   create: (payload: ContestCreateRequest) =>
     unwrapResponse<ContestRules>(http.post('/contests', payload)),
 

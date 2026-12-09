@@ -156,6 +156,7 @@ export type AdminJudgeWorker = {
   sandbox: string
   startedAt: string
   lastSeenAt: string
+  frozen: boolean
 }
 
 export type AdminJudgeWorkersResponse = {
@@ -170,6 +171,7 @@ export type AdminJudgeQueueItem = {
   submissionId: string
   revisionId: string
   status: AdminJudgeQueueStatus
+  priority: number
   problemSlug: string
   problemTitle: string
   language: string
@@ -203,3 +205,6 @@ export type AdminJudgeTermination = {
   message: 'terminated by admin' | string
   finishedAt: string
 }
+
+export type AdminJudgeWorkerFreeze = { id: string; frozen: boolean }
+export type AdminJudgeQueuePriority = { jobId: string; priority: number }

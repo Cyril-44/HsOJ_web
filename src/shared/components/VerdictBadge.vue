@@ -34,6 +34,7 @@ const STYLES: Record<string, BadgeStyle> = {
   skipped: { icon: '—', cls: 'verdict--skipped' },
   queued: { icon: '…', cls: 'verdict--queued' },
   running: { icon: '', cls: 'verdict--running', spin: true },
+  terminated: { icon: '×', cls: 'verdict--skipped' },
   pending: { icon: '…', cls: 'verdict--pending' },
 }
 
@@ -55,6 +56,8 @@ const normalized = computed<string>(() => {
   const status = (props.status || '').trim().toLowerCase()
   const code = (props.verdictCode || '').trim().toLowerCase()
   const raw = (props.verdictCode || props.verdict || props.status || '').trim()
+
+  if (status === 'terminated') return 'terminated'
 
   if (
     (!code || code === 'pending') &&
@@ -96,6 +99,8 @@ const style = computed<BadgeStyle>(() => {
 const { t, te } = useI18n()
 
 const label = computed(() => {
+  if (normalized.value === 'terminated')
+    return t('contest.batch.status.terminated')
   // 后端约定：徽章只认 verdictCode（已归一化）；verdict 原串仅作展示兜底。
   if (normalized.value === 'queued') return t('submission.phase.queued')
   if (normalized.value === 'running') {

@@ -49,6 +49,7 @@ const batch = {
   totalProblems: 2,
   remainingProblems: 1,
   status: 'running',
+  canTerminate: true,
   problemLabels: ['tree', 'Apple'],
   problemProgress: [
     { label: 'tree', completed: 1, running: 1, total: 2 },
@@ -250,14 +251,14 @@ try {
       const page = Number(url.searchParams.get('page') ?? 1)
       data = {
         items: page === 1
-          ? [{ ...batch, contestId: managerId, name: 'Manager batch history', ownerName: 'Other Manager' }]
-          : [{ ...batch, id: secondManagerBatchId, contestId: managerId, name: 'Manager batch history', ownerName: 'Earlier Manager' }],
+          ? [{ ...batch, canTerminate: false, contestId: managerId, name: 'Manager batch history', ownerName: 'Other Manager' }]
+          : [{ ...batch, canTerminate: false, id: secondManagerBatchId, contestId: managerId, name: 'Manager batch history', ownerName: 'Earlier Manager' }],
         total: 21,
         page,
         pageSize: 20,
       }
     } else if (path === `/contests/${managerId}/batches/${batchId}`) {
-      data = { ...batch, contestId: managerId, name: 'Manager batch history', ownerName: 'Other Manager' }
+      data = { ...batch, canTerminate: false, contestId: managerId, name: 'Manager batch history', ownerName: 'Other Manager' }
     } else if (
       path === `/contests/${enabledId}/batches` &&
       request.method() === 'GET'
@@ -527,6 +528,11 @@ try {
   assert.match(
     await page.locator('.batch-counts').innerText(),
     /1[\s\S]*contestants remaining \/ 2[\s\S]*3[\s\S]*programs remaining \/ 4/,
+  )
+  assert.equal(
+    await page.getByRole('button', { name: 'Stop batch' }).count(),
+    1,
+    'the batch owner can terminate an active batch when the server grants it',
   )
   assert.equal(
     await page.locator('.problem-progress-panel').count(),
@@ -822,6 +828,11 @@ try {
   await page.getByRole('tab', { name: 'Batch tests' }).waitFor()
   await page.getByText('Other Manager').waitFor({ state: 'attached' })
   assert.equal(managerBatchReads, 1, 'contest managers load batch history without batch_test')
+  assert.equal(
+    await page.getByRole('button', { name: 'Stop batch' }).count(),
+    0,
+    'delegated batch viewers without the server termination flag do not see the action',
+  )
   assert.equal(
     await page.getByRole('button', { name: /Upload batch files/ }).count(),
     0,

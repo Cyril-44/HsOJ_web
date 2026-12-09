@@ -10,7 +10,9 @@ export type AdminBatch = {
   ownerId: string
   ownerName: string
   createdAt: string
-  status: string
+  status: ContestBatch['status']
+  terminatedAt?: string | null
+  canTerminate?: boolean
   totalContestants: number
   totalSolutions: number
   totalProblems: number
@@ -52,7 +54,7 @@ export const adminSubmissionApi = {
     query: {
       q?: string
       user?: string
-      status?: 'preparing' | 'queued' | 'running' | 'done' | 'failed'
+      status?: ContestBatch['status']
       createdFrom?: string
       createdBefore?: string
       page?: number

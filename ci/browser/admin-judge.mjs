@@ -58,6 +58,7 @@ const initialWorkers = [
     sandbox: 'isolate',
     startedAt: isoOffset(-3725),
     lastSeenAt: isoOffset(-3),
+    frozen: false,
   },
   {
     id: id(102),
@@ -70,6 +71,7 @@ const initialWorkers = [
     sandbox: 'isolate',
     startedAt: isoOffset(-125),
     lastSeenAt: isoOffset(-12),
+    frozen: true,
   },
 ]
 
@@ -79,6 +81,7 @@ const initialQueue = [
     submissionId: id(301),
     revisionId: id(401),
     status: 'running',
+    priority: 0,
     problemSlug: 'P1001',
     problemTitle: 'A+B Problem',
     language: 'cpp/17',
@@ -92,6 +95,7 @@ const initialQueue = [
     submissionId: id(302),
     revisionId: id(402),
     status: 'queued',
+    priority: 10,
     problemSlug: 'P1002',
     problemTitle: 'Prefix Sums',
     language: 'python/3',
@@ -104,6 +108,7 @@ const initialQueue = [
     submissionId: id(303),
     revisionId: id(403),
     status: 'queued',
+    priority: 0,
     problemSlug: 'P1003',
     problemTitle: 'Tree Path',
     language: 'go',
@@ -135,9 +140,12 @@ try {
   const queueRequests = []
   const terminateCalls = []
   let queueItems = structuredClone(initialQueue)
+  const workerItems = structuredClone(initialWorkers)
+  const priorityCalls = []
+  const freezeCalls = []
   let nextTerminateBehavior = 'unavailable-once'
 
-  await context.route('**/api/**', async (route) => {
+  await context.route((url) => new URL(url).pathname.startsWith('/api/'), async (route) => {
     const request = route.request()
     const url = new URL(request.url())
     const path = url.pathname.replace(/^\/api/, '')
@@ -169,7 +177,27 @@ try {
       if (workersMode === 'unavailable') {
         return respond(503, { error: { code: 'judge_telemetry_unavailable' } })
       }
-      return respond(200, { data: { items: initialWorkers, asOf: isoOffset(0) } })
+      return respond(200, { data: { items: workerItems, asOf: isoOffset(0) } })
+    }
+
+    const freezeMatch = path.match(/^\/admin\/judge\/workers\/([^/]+)\/freeze$/)
+    if (freezeMatch && method === 'PATCH') {
+      const worker = workerItems.find((item) => item.id === freezeMatch[1])
+      const body = request.postDataJSON()
+      freezeCalls.push({ workerId: freezeMatch[1], ...body })
+      if (!worker) return respond(404, { error: { code: 'not_found' } })
+      worker.frozen = body.frozen
+      return respond(200, { data: { id: worker.id, frozen: worker.frozen } })
+    }
+
+    const priorityMatch = path.match(/^\/admin\/judge\/queue\/([^/]+)\/priority$/)
+    if (priorityMatch && method === 'PATCH') {
+      const body = request.postDataJSON()
+      priorityCalls.push({ jobId: priorityMatch[1], ...body })
+      const item = queueItems.find((entry) => entry.jobId === priorityMatch[1])
+      if (item?.status === 'running') return respond(409, { error: { code: 'judge_job_not_queued' } })
+      if (item) item.priority = body.priority
+      return respond(200, { data: { jobId: priorityMatch[1], priority: body.priority } })
     }
 
     if (path === '/admin/judge/queue' && method === 'GET') {
@@ -240,18 +268,31 @@ try {
   await page.goto(`${base}/admin/judge`)
   await page.locator('[data-kpi="workers"]').waitFor()
   assert.equal(await page.locator('[data-kpi="workers"]').innerText(), '2')
-  assert.equal(await page.locator('[data-kpi="concurrency"]').innerText(), '6')
+  assert.equal(await page.locator('[data-kpi="concurrency"]').innerText(), '4')
   assert.equal(await page.locator('[data-kpi="running"]').innerText(), '1')
   assert.equal(await page.locator('[data-kpi="queued"]').innerText(), '2')
 
   await page.getByRole('link', { name: '判题运行状态' }).waitFor()
   await page.getByText('judge-node-01').waitFor()
+  const node1Row = page.locator('tbody tr', { hasText: 'judge-node-01' })
+  const node2Row = page.locator('tbody tr', { hasText: 'judge-node-02' })
+  await node2Row.getByText('已冻结').waitFor()
   await page.getByText('CPU 0–3').waitFor()
   await page.getByText('CPU 4, 6').waitFor()
   await page.getByText('单作业 512 MiB').waitFor()
   await page.getByText('cgroup 4 GiB').waitFor()
-  const node2Row = page.locator('tbody tr', { hasText: 'judge-node-02' })
   assert.equal(await node2Row.getByText(/cgroup/).count(), 0, 'omits workerMemoryLimitBytes when absent')
+
+  await node1Row.locator('input').fill('maintenance window')
+  await node1Row.getByRole('button', { name: '冻结' }).click()
+  await page.getByRole('status').filter({ hasText: '已冻结' }).waitFor()
+  assert.deepEqual(freezeCalls[0], { workerId: id(101), frozen: true, reason: 'maintenance window' })
+  assert.equal(await page.locator('[data-kpi="concurrency"]').innerText(), '0', 'freezing immediately excludes capacity')
+  await node1Row.locator('input').fill('maintenance complete')
+  await node1Row.getByRole('button', { name: '恢复' }).click()
+  await page.getByRole('status').filter({ hasText: '已恢复' }).waitFor()
+  assert.equal(freezeCalls[1].frozen, false)
+  assert.equal(await page.locator('[data-kpi="concurrency"]').innerText(), '4')
 
   const row1 = page.locator(`tr[data-job-id="${id(201)}"]`)
   assert.equal(await row1.locator('.verdict--running').count(), 1)
@@ -268,6 +309,21 @@ try {
     `/admin/submissions/batches/${id(601)}`,
   )
   await row2.getByText('待派发').waitFor()
+
+  await row2.locator('.priority-row-form input[type="number"]').fill('35')
+  await row2.locator('.priority-row-form input[type="text"]').fill('urgent rejudge')
+  await row2.locator('.priority-row-form button').click()
+  await page.getByRole('status').filter({ hasText: '优先级已设为 35' }).waitFor()
+  assert.deepEqual(priorityCalls[0], { jobId: id(202), priority: 35, reason: 'urgent rejudge' })
+  await page.locator('#priority-lookup-id').fill(id(299))
+  await page.locator('#priority-lookup-value').fill('-100')
+  await page.locator('#priority-lookup-reason').fill('restore archived queued job ordering')
+  await page.locator('.priority-lookup button').click()
+  await page.getByRole('status').filter({ hasText: '优先级已设为 -100' }).waitFor()
+  assert.equal(priorityCalls[1].jobId, id(299), 'UUID action works outside the current queue page')
+  assert.equal(priorityCalls[1].priority, -100)
+  await row1.waitFor()
+  await row1.getByRole('button', { name: '设置优先级' }).count().then((count) => assert.equal(count, 0, 'running jobs have no row reprioritize action'))
 
   if (captureDir) {
     await mkdir(captureDir, { recursive: true })
@@ -406,7 +462,7 @@ try {
       },
       tokenFor(deniedUser.id),
     )
-    await deniedContext.route('**/api/**', async (route) => {
+    await deniedContext.route((url) => new URL(url).pathname.startsWith('/api/'), async (route) => {
       const url = new URL(route.request().url())
       const path = url.pathname.replace(/^\/api/, '')
       if (path.startsWith('/admin/judge')) deniedJudgeRequests.push(path)

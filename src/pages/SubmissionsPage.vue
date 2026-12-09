@@ -52,7 +52,7 @@ const keyword = ref('')
 const userQuery = ref('')
 const statuses = ref<string[]>([])
 const batchStatus = ref<
-  'preparing' | 'queued' | 'running' | 'done' | 'failed' | ''
+  'preparing' | 'queued' | 'running' | 'done' | 'failed' | 'terminated' | ''
 >('')
 const languages = ref<string[]>([])
 const languageCatalog = ref<LanguageCatalogEntry[]>(LANGUAGE_CATALOG)
@@ -133,7 +133,7 @@ function canQuery() {
 }
 
 function batchStatusKey(status: string) {
-  return status === 'preparing' || status === 'failed'
+  return status === 'preparing' || status === 'failed' || status === 'terminated'
     ? `contest.batch.status.${status}`
     : status === 'queued'
     ? 'contest.batch.status.queued'
@@ -314,6 +314,9 @@ watch([isBatchMode, () => route.query.page], ([batch, value], [wasBatch]) => {
                 </option>
                 <option value="failed">
                   {{ $t('contest.batch.status.failed') }}
+                </option>
+                <option value="terminated">
+                  {{ $t('contest.batch.status.terminated') }}
                 </option>
               </select>
             </label>

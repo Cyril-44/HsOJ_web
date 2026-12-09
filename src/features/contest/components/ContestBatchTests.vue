@@ -29,6 +29,7 @@ import {
 } from '../batch-log-model'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { notify } from '../../../shared/notifications/notifications'
+import ReasonAction from '../../../shared/components/ReasonAction.vue'
 
 type StagedGroup =
   | { id: string; kind: 'zip'; file: File }
@@ -81,6 +82,7 @@ const uploading = ref(false)
 const renameDraft = ref('')
 const renameDirty = ref(false)
 const renaming = ref(false)
+const terminating = ref(false)
 const error = ref('')
 const errorKind = ref<'load' | 'list' | 'upload'>('load')
 let listEpoch = 0
@@ -183,6 +185,7 @@ const activeProgramMap = computed(() => {
     string,
     { phase: string; completed: number; total: number; submissionId?: string }
   >()
+  if (batch.value?.status === 'terminated') return map
   for (const p of batch.value?.activePrograms ?? []) {
     map.set(`${p.contestant.toLowerCase()}\x00${p.label.toLowerCase()}`, {
       phase: p.phase,
@@ -218,7 +221,13 @@ const mergedCellMap = computed(() => {
     })
   }
 
-  for (const entry of current?.entries ?? []) upsert(entry)
+  for (const entry of current?.entries ?? [])
+    upsert(
+      current?.status === 'terminated' &&
+        (entry.status === 'queued' || entry.status === 'running')
+        ? { ...entry, status: 'terminated' }
+        : entry,
+    )
   for (const item of current?.logs ?? []) {
     if (item.kind !== 'result') continue
     upsert({
@@ -662,7 +671,7 @@ function syncFrom(value: ContestBatch, epoch: number) {
   logLedger.value = reconcileBatchLogLedger(baseLedger, {
     logs: mergedLogs,
     activePrograms: value.activePrograms ?? [],
-    batchDone: value.status === 'done' || value.status === 'failed',
+    batchDone: ['done', 'failed', 'terminated'].includes(value.status),
     hasMore: mergedHasMore,
   })
   if (value.status === 'failed') {
@@ -764,6 +773,42 @@ const canSaveRename = computed(() => {
   return next !== batchDisplayName(current)
 })
 
+const canTerminateBatch = computed(() =>
+  Boolean(
+    batch.value?.canTerminate &&
+      ['preparing', 'queued', 'running'].includes(batch.value.status),
+  ),
+)
+
+async function terminateBatch(reason: string) {
+  const current = batch.value
+  if (!current || !canTerminateBatch.value || terminating.value) return
+  const epoch = selectionEpoch
+  terminating.value = true
+  try {
+    const updated = await contestApi.terminateBatchTest(
+      props.contestId,
+      current.id,
+      reason,
+    )
+    if (
+      disposed ||
+      epoch !== selectionEpoch ||
+      batch.value?.id !== current.id
+    ) return
+    syncFrom(updated, epoch)
+    notify(t('contest.batch.terminated'), 'success')
+  } catch (cause) {
+    if (
+      !disposed &&
+      epoch === selectionEpoch &&
+      batch.value?.id === current.id
+    ) notify(getApiErrorMessage(cause), 'error')
+  } finally {
+    terminating.value = false
+  }
+}
+
 async function saveBatchName() {
   const current = batch.value
   if (!current || !canSaveRename.value) return
@@ -864,7 +909,11 @@ async function poll() {
     pollingBlocked
   )
     return
-  if (current.status === 'done' || current.status === 'failed') return
+  if (
+    current.status === 'done' ||
+    current.status === 'failed' ||
+    (current.status === 'terminated' && !current.hasMore)
+  ) return
   polling = true
   const epoch = selectionEpoch
   request?.abort()
@@ -1243,6 +1292,15 @@ onUnmounted(() => {
             {{ $t('contest.batch.viewStatistics') }}
           </button>
         </div>
+        <div v-if="canTerminateBatch" class="batch-status-actions">
+          <ReasonAction
+            :action-label="$t('contest.batch.terminate')"
+            :auto-reason="$t('contest.batch.terminateReason')"
+            button-class="danger"
+            :disabled="terminating"
+            @run="terminateBatch"
+          />
+        </div>
         <div
           v-if="batch.status !== 'preparing' && batch.status !== 'failed'"
           class="progress-track"
@@ -1545,6 +1603,15 @@ onUnmounted(() => {
 .run-status.is-failed {
   color: light-dark(#dc2626, #f87171);
   background: color-mix(in srgb, #ef4444 14%, transparent);
+}
+.run-status.is-terminated {
+  color: #64748b;
+  background: color-mix(in srgb, #64748b 14%, transparent);
+}
+.batch-status-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
 }
 .batch-stats-btn {
   padding: 4px 10px;

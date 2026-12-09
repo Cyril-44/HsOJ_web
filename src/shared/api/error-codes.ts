@@ -13,6 +13,7 @@ export const API_ERROR_KEYS: Record<string, string> = {
   file_history_conflict: 'apiError.file_history_conflict',
   invalid_contest_archive: 'apiError.invalid_contest_archive',
   unsupported_contest_batch: 'apiError.unsupported_contest_batch',
+  contest_batch_not_active: 'apiError.contest_batch_not_active',
   contest_batch_queue_full: 'apiError.contest_batch_queue_full',
   contest_batch_case_limit: 'apiError.contest_batch_case_limit',
   contest_batch_source_limit: 'apiError.contest_batch_source_limit',

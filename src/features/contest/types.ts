@@ -51,7 +51,7 @@ export type ContestRules = {
 }
 
 export type ContestBatchStatus =
-  'preparing' | 'queued' | 'running' | 'done' | 'failed'
+  'preparing' | 'queued' | 'running' | 'done' | 'failed' | 'terminated'
 export type ContestBatchPreparation = {
   phase:
     | 'waiting'
@@ -130,6 +130,8 @@ export type ContestBatch = {
   totalProblems: number
   remainingProblems: number
   status: ContestBatchStatus
+  terminatedAt?: string | null
+  canTerminate?: boolean
   preparation?: ContestBatchPreparation
   problemLabels?: string[]
   problemProgress?: ContestBatchProblemProgress[]

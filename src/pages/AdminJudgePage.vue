@@ -55,6 +55,16 @@ const isPageHidden = ref(
 )
 
 const terminatingJobId = ref('')
+const workerActionId = ref('')
+const workerReasons = ref<Record<string, string>>({})
+const workerFeedback = ref<Record<string, { kind: 'success' | 'error'; message: string }>>({})
+const priorityJobId = ref('')
+const priorityValues = ref<Record<string, number>>({})
+const priorityReasons = ref<Record<string, string>>({})
+const priorityLookupId = ref('')
+const priorityLookupValue = ref(0)
+const priorityLookupReason = ref('')
+const runtimeFeedback = ref<{ kind: 'success' | 'error'; message: string } | null>(null)
 const actionFeedback = ref<{
   kind: 'success' | 'error'
   message: string
@@ -74,7 +84,7 @@ const pageCount = computed(() =>
   Math.max(1, Math.ceil(queueTotal.value / pageSize.value)),
 )
 const totalConcurrency = computed(() =>
-  workers.value.reduce((sum, worker) => sum + worker.concurrency, 0),
+  workers.value.reduce((sum, worker) => sum + (worker.frozen ? 0 : worker.concurrency), 0),
 )
 const lastSyncTime = computed(() => queueSyncedAt.value || workersAsOf.value)
 
@@ -143,18 +153,84 @@ async function loadWorkers() {
   workersController = controller
   try {
     const result = await judgeAdminApi.workers(controller.signal)
-    if (disposed) return
+    if (disposed || controller.signal.aborted || workersController !== controller) return
     workers.value = result.items
     workersAsOf.value = result.asOf
     workersLoaded.value = true
     workersError.value = ''
   } catch (error) {
-    if (disposed || isAborted(error)) return
+    if (disposed || workersController !== controller || isAborted(error)) return
     // Preserve telemetry unavailability explicitly; never display it as zero workers offline.
     workersError.value = getApiErrorMessage(error)
   } finally {
     if (workersController === controller) workersController = null
     workersInFlight.value = false
+  }
+}
+
+async function setWorkerFrozen(worker: AdminJudgeWorker, reason: string) {
+  if (workerActionId.value) return
+  workersController?.abort()
+  workerActionId.value = worker.id
+  const clearedFeedback = { ...workerFeedback.value }
+  delete clearedFeedback[worker.id]
+  workerFeedback.value = clearedFeedback
+  try {
+    const result = await judgeAdminApi.freezeWorker(worker.id, !worker.frozen, reason.trim())
+    const current = workers.value.find((entry) => entry.id === result.id)
+    if (current) current.frozen = result.frozen
+    workerReasons.value = { ...workerReasons.value, [worker.id]: '' }
+    workerFeedback.value = {
+      ...workerFeedback.value,
+      [worker.id]: {
+        kind: 'success',
+        message: t(result.frozen ? 'adminJudge.workerFrozen' : 'adminJudge.workerResumed', { id: shortUuid(worker.id) }),
+      },
+    }
+  } catch (error) {
+    workerFeedback.value = { ...workerFeedback.value, [worker.id]: { kind: 'error', message: getApiErrorMessage(error) } }
+  } finally {
+    workerActionId.value = ''
+  }
+}
+
+async function updatePriority(jobId: string, value: number, reason: string) {
+  const normalizedId = jobId.trim()
+  if (!normalizedId || !Number.isInteger(value) || value < -100 || value > 100 || priorityJobId.value) return
+  const item = queueItems.value.find((entry) => entry.jobId === normalizedId)
+  if (item?.status === 'running') {
+    runtimeFeedback.value = { kind: 'error', message: t('adminJudge.runningPriorityError') }
+    return
+  }
+  queueController?.abort()
+  queueSeq += 1
+  queueController = null
+  queueInFlight.value = false
+  priorityJobId.value = normalizedId
+  runtimeFeedback.value = null
+  try {
+    const result = await judgeAdminApi.setPriority(normalizedId, value, reason.trim())
+    const current = queueItems.value.find((entry) => entry.jobId === result.jobId)
+    if (current) current.priority = result.priority
+    if (priorityLookupId.value.trim() === result.jobId) priorityLookupValue.value = result.priority
+    runtimeFeedback.value = {
+      kind: 'success',
+      message: t('adminJudge.priorityUpdated', { id: shortUuid(result.jobId), priority: result.priority }),
+    }
+    priorityReasons.value = { ...priorityReasons.value, [normalizedId]: '' }
+    priorityLookupReason.value = ''
+    await loadQueue(true)
+  } catch (error) {
+    const code = extractApiErrorCode(error)
+    runtimeFeedback.value = {
+      kind: 'error',
+      message:
+        code === 'judge_job_not_active'
+          ? t('adminJudge.runningPriorityError')
+          : getApiErrorMessage(error),
+    }
+  } finally {
+    priorityJobId.value = ''
   }
 }
 
@@ -308,6 +384,7 @@ function retryBannerJob() {
     submissionId: '',
     revisionId: '',
     status: 'running',
+    priority: 0,
     problemSlug: '',
     problemTitle: '',
     language: '',
@@ -469,6 +546,7 @@ onBeforeUnmount(() => {
                 <th>{{ $t('adminJudge.workerCols.memory') }}</th>
                 <th>{{ $t('adminJudge.workerCols.started') }}</th>
                 <th>{{ $t('adminJudge.workerCols.heartbeat') }}</th>
+                <th>{{ $t('adminJudge.workerCols.runtime') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -571,6 +649,22 @@ onBeforeUnmount(() => {
                     >
                   </div>
                 </td>
+                <td>
+                  <div class="cell-stack runtime-cell">
+                    <span class="judge-pill" :class="worker.frozen ? 'is-frozen' : 'is-running'">
+                      {{ $t(worker.frozen ? 'adminJudge.workerFrozenState' : 'adminJudge.workerRunningState') }}
+                    </span>
+                    <form class="compact-action-form" @submit.prevent="setWorkerFrozen(worker, workerReasons[worker.id] || '')">
+                      <input :id="`worker-reason-${worker.id}`" v-model="workerReasons[worker.id]" type="text" maxlength="2048" :aria-label="$t('adminJudge.reasonLabel')" :placeholder="$t('adminJudge.reasonLabel')" required />
+                      <button type="submit" class="small-button secondary" :disabled="workerActionId !== ''">
+                        {{ $t(worker.frozen ? 'adminJudge.resumeWorker' : 'adminJudge.freezeWorker') }}
+                      </button>
+                    </form>
+                    <span v-if="workerFeedback[worker.id]" class="cell-sub" :class="workerFeedback[worker.id]?.kind === 'error' ? 'is-feedback-error' : 'is-feedback-success'" :role="workerFeedback[worker.id]?.kind === 'error' ? 'alert' : 'status'">
+                      {{ workerFeedback[worker.id]?.message }}
+                    </span>
+                  </div>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -642,6 +736,20 @@ onBeforeUnmount(() => {
             </label>
           </div>
         </header>
+
+        <div v-if="runtimeFeedback" class="judge-banner" :class="runtimeFeedback.kind === 'error' ? 'is-error' : 'is-success'" :role="runtimeFeedback.kind === 'error' ? 'alert' : 'status'">
+          {{ runtimeFeedback.message }}
+        </div>
+
+        <form class="priority-lookup" @submit.prevent="updatePriority(priorityLookupId, priorityLookupValue, priorityLookupReason)">
+          <label class="priority-lookup-title" for="priority-lookup-id">{{ $t('adminJudge.priorityById') }}</label>
+          <input id="priority-lookup-id" v-model="priorityLookupId" class="priority-id-input" type="text" maxlength="128" :placeholder="$t('adminJudge.jobIdPlaceholder')" required />
+          <label class="sr-only" for="priority-lookup-value">{{ $t('adminJudge.priorityLabel') }}</label>
+          <input id="priority-lookup-value" v-model.number="priorityLookupValue" type="number" min="-100" max="100" step="1" required />
+          <label class="sr-only" for="priority-lookup-reason">{{ $t('adminJudge.reasonLabel') }}</label>
+          <input id="priority-lookup-reason" v-model="priorityLookupReason" class="priority-reason-input" type="text" maxlength="2048" :placeholder="$t('adminJudge.reasonLabel')" required />
+          <button type="submit" class="small-button secondary" :disabled="!!priorityJobId">{{ $t('adminJudge.setPriority') }}</button>
+        </form>
 
         <div
           v-if="actionFeedback"
@@ -793,6 +901,11 @@ onBeforeUnmount(() => {
                 </td>
                 <td class="col-actions">
                   <div class="queue-action-cell">
+                    <form v-if="item.status === 'queued'" class="priority-row-form" @submit.prevent="updatePriority(item.jobId, priorityValues[item.jobId] ?? item.priority, priorityReasons[item.jobId] || '')">
+                      <input :id="`priority-${item.jobId}`" :value="priorityValues[item.jobId] ?? item.priority" type="number" min="-100" max="100" step="1" :aria-label="$t('adminJudge.priorityLabel')" @input="priorityValues[item.jobId] = Number(($event.target as HTMLInputElement).value)" required />
+                      <input :value="priorityReasons[item.jobId] ?? $t('adminJudge.priorityReasonDefault')" class="priority-reason-input" type="text" maxlength="2048" :aria-label="$t('adminJudge.reasonLabel')" :placeholder="$t('adminJudge.reasonLabel')" @input="priorityReasons[item.jobId] = ($event.target as HTMLInputElement).value" required />
+                      <button type="submit" class="small-button secondary" :disabled="!!priorityJobId">{{ $t('adminJudge.setPriority') }}</button>
+                    </form>
                     <button
                       v-if="pendingRetries[item.jobId]"
                       type="button"
@@ -1014,6 +1127,8 @@ onBeforeUnmount(() => {
 }
 
 .judge-table-scroll {
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1025,6 +1140,10 @@ onBeforeUnmount(() => {
   min-width: 100%;
   border-collapse: collapse;
   font-size: 0.85rem;
+}
+
+.judge-section {
+  min-width: 0;
 }
 
 .judge-table th,
@@ -1077,6 +1196,78 @@ onBeforeUnmount(() => {
   font-size: 0.74rem;
   color: var(--text);
   text-decoration: none;
+}
+
+.judge-pill.is-running {
+  color: light-dark(#15803d, #86efac);
+}
+
+.judge-pill.is-frozen {
+  color: light-dark(#b45309, #fbbf24);
+}
+
+.runtime-cell {
+  min-width: 190px;
+}
+
+.compact-action-form,
+.priority-row-form,
+.priority-lookup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.compact-action-form input,
+.priority-row-form input,
+.priority-lookup input {
+  min-width: 0;
+  width: 76px;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.compact-action-form input,
+.priority-reason-input {
+  width: 150px !important;
+}
+
+.priority-lookup {
+  flex-wrap: wrap;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+
+.priority-lookup-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.priority-id-input {
+  flex: 1 1 220px;
+  width: min(290px, 100%) !important;
+  font-family: var(--font-mono, monospace) !important;
+}
+
+.is-feedback-error {
+  color: light-dark(#b91c1c, #fca5a5);
+}
+
+.is-feedback-success {
+  color: light-dark(#15803d, #86efac);
+}
+
+.priority-row-form {
+  margin-right: 4px;
 }
 
 .judge-context-tag:hover {

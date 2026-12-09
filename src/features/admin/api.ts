@@ -14,6 +14,8 @@ import type {
   AdminJudgeQueueStatus,
   AdminJudgeQueuePage,
   AdminJudgeTermination,
+  AdminJudgeWorkerFreeze,
+  AdminJudgeQueuePriority,
 } from './types'
 
 export const adminLogApi = {
@@ -182,5 +184,13 @@ export const judgeAdminApi = {
           },
         },
       ),
+    ),
+  freezeWorker: (workerId: string, frozen: boolean, reason: string) =>
+    unwrapResponse<AdminJudgeWorkerFreeze>(
+      http.patch(`/admin/judge/workers/${encodeURIComponent(workerId)}/freeze`, { frozen, reason }),
+    ),
+  setPriority: (jobId: string, priority: number, reason: string) =>
+    unwrapResponse<AdminJudgeQueuePriority>(
+      http.patch(`/admin/judge/queue/${encodeURIComponent(jobId)}/priority`, { priority, reason }),
     ),
 }

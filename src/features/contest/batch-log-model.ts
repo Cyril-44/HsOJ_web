@@ -113,7 +113,7 @@ export function reconcileBatchLogLedger(
   }
 
   const currentActiveKeys = new Set<string>()
-  for (const prog of input.activePrograms) {
+  for (const prog of input.batchDone ? [] : input.activePrograms) {
     const key = programRowKey(prog.contestant, prog.label)
     currentActiveKeys.add(key)
     const existing = byKey.get(key)
