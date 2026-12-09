@@ -68,6 +68,11 @@ function activeVerdict(phase?: string): 'compiling' | 'running' {
   return phase === 'compiling' ? 'compiling' : 'running'
 }
 
+function activeProgress(active?: { completed: number; total: number }): number {
+  if (!active || !(active.total > 0)) return 0
+  return active.completed / active.total
+}
+
 watch(
   () => props.rows,
   (rows) => {
@@ -246,6 +251,7 @@ const sortedRows = computed(() =>
                 size="sm"
                 status="running"
                 :verdict="activeVerdict(cell.active.phase)"
+                :progress="activeProgress(cell.active)"
               />
               <span class="board-progress-count"
                 >{{ cell.active.completed }}/{{ cell.active.total }}</span
@@ -256,6 +262,7 @@ const sortedRows = computed(() =>
                 size="sm"
                 status="running"
                 :verdict="activeVerdict(cell.active.phase)"
+                :progress="activeProgress(cell.active)"
               />
               <span class="board-progress-count"
                 >{{ cell.active.completed }}/{{ cell.active.total }}</span
@@ -278,6 +285,7 @@ const sortedRows = computed(() =>
                     ? 'queued'
                     : activeVerdict(cell.verdict)
                 "
+                :progress="cell.status === 'running' ? 0 : null"
               />
             </RouterLink>
             <span
@@ -292,6 +300,7 @@ const sortedRows = computed(() =>
                     ? 'queued'
                     : activeVerdict(cell.verdict)
                 "
+                :progress="cell.status === 'running' ? 0 : null"
               />
             </span>
 

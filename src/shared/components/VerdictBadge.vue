@@ -15,8 +15,16 @@ const props = withDefaults(
     verdict?: string | null
     status?: string | null
     size?: 'sm' | 'md'
+    /** 进行中时以静态圆环展示进度（0–1）；未提供时保持转圈。 */
+    progress?: number | null
   }>(),
-  { verdictCode: null, verdict: null, status: null, size: 'md' },
+  {
+    verdictCode: null,
+    verdict: null,
+    status: null,
+    size: 'md',
+    progress: null,
+  },
 )
 
 type BadgeStyle = { icon: string; cls: string; spin?: boolean }
@@ -96,6 +104,12 @@ const style = computed<BadgeStyle>(() => {
   return STYLES[normalized.value] ?? { icon: '•', cls: 'verdict--unknown' }
 })
 
+const progressPercent = computed<number | null>(() => {
+  const p = props.progress
+  if (p === null || p === undefined || !Number.isFinite(p)) return null
+  return Math.min(100, Math.max(0, p * 100))
+})
+
 const { t, te } = useI18n()
 
 const label = computed(() => {
@@ -124,7 +138,23 @@ const label = computed(() => {
     class="verdict-badge"
     :class="[style.cls, size === 'sm' ? 'verdict-badge--sm' : '']"
   >
-    <span v-if="style.spin" class="verdict-spinner" aria-hidden="true" />
+    <svg
+      v-if="style.spin && progressPercent !== null"
+      class="verdict-progress"
+      viewBox="0 0 12 12"
+      aria-hidden="true"
+    >
+      <circle class="verdict-progress-track" cx="6" cy="6" r="5" />
+      <circle
+        class="verdict-progress-value"
+        cx="6"
+        cy="6"
+        r="5"
+        pathLength="100"
+        :stroke-dasharray="`${progressPercent} 100`"
+      />
+    </svg>
+    <span v-else-if="style.spin" class="verdict-spinner" aria-hidden="true" />
     <span v-else class="verdict-icon" aria-hidden="true">{{ style.icon }}</span>
     <span class="verdict-label">{{ label }}</span>
   </span>
@@ -163,6 +193,27 @@ const label = computed(() => {
   flex: none;
 }
 
+.verdict-progress {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  transform: rotate(-90deg);
+}
+
+.verdict-progress circle {
+  fill: none;
+  stroke-width: 2;
+}
+
+.verdict-progress-track {
+  stroke: color-mix(in srgb, currentColor 28%, transparent);
+}
+
+.verdict-progress-value {
+  stroke: currentColor;
+  transition: stroke-dasharray 0.3s ease;
+}
+
 @keyframes verdict-spin {
   to {
     transform: rotate(360deg);
@@ -172,6 +223,9 @@ const label = computed(() => {
 @media (prefers-reduced-motion: reduce) {
   .verdict-spinner {
     animation: none;
+  }
+  .verdict-progress-value {
+    transition: none;
   }
 }
 

@@ -675,6 +675,18 @@ try {
   ])
   assert.notEqual(queuedColor, runningColor, 'Queueing and Running use distinct colors')
   assert.notEqual(compilingColor, runningColor, 'Compiling and Running use distinct colors')
+  assert.equal(
+    await page.locator('.batch-scoreboard-table .verdict-spinner').count(),
+    0,
+    'scoreboard active cells do not use the infinite spinner',
+  )
+  assert.equal(
+    await bobRow
+      .locator('.verdict--running .verdict-progress-value')
+      .getAttribute('stroke-dasharray'),
+    '35 100',
+    'running scoreboard cell shows a ring proportional to completed/total',
+  )
 
   const boardStatusLink = aliceRow.locator('a.board-status-link').first()
   assert.equal(
