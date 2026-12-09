@@ -117,7 +117,9 @@ try {
 
   // Simulate an old enabled selection in this tab after another tab disabled it.
   await page.evaluate(async settings => {
-    const { setRecaptchaSettings } = await import('/src/shared/domain/recaptcha-settings.ts')
+    const { setRecaptchaSettings } =
+      window.__hsojCiHooks ??
+      (await import('/src/shared/domain/recaptcha-settings.ts'))
     settings.revision.enabled.problem_list = true
     setRecaptchaSettings(settings)
   }, settings())

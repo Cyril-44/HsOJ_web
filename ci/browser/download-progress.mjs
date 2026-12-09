@@ -198,7 +198,9 @@ try {
 
   // Also inject a pending upload job to verify zero overlap between upload & download panels
   await page.evaluate(async () => {
-    const { uploadQueue, uploadAccountKey } = await import('/src/features/file/upload-jobs.ts')
+    const { uploadQueue, uploadAccountKey } =
+      window.__hsojCiHooks ??
+      (await import('/src/features/file/upload-jobs.ts'))
     uploadQueue.enqueue({
       id: 'stack-check-upload',
       label: 'simultaneous-upload.zip',
@@ -270,7 +272,8 @@ try {
 
   // 3) Test unknown-length batch ZIP download
   await page.evaluate(async () => {
-    const { downloadBatchFiles } = await import('/src/features/file/api.ts')
+    const { downloadBatchFiles } =
+      window.__hsojCiHooks ?? (await import('/src/features/file/api.ts'))
     window.__batchPromise = downloadBatchFiles(
       [{ name: 'a.txt', text: 'hello' }],
       'archive-stream.zip',

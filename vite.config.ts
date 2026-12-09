@@ -78,6 +78,13 @@ export default defineConfig(({ command, mode }) => {
     },
     server: {
       port: 5173,
+      warmup: {
+        clientFiles: [
+          './index.html',
+          './src/app/main.ts',
+          './src/pages/HomePage.vue',
+        ],
+      },
       // 开发代理：.env 的 VITE_API_BASE_URL 指向相对前缀（/api）
       // 时，转发到 Go API（服务挂在 origin 根路径），与生产反代部署同构。
       proxy: {

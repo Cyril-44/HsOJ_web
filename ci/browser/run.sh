@@ -9,21 +9,69 @@ if [[ $# -eq 0 ]]; then
   set -- "$@" ci/browser/account-navigation.mjs ci/browser/markdown-attachments.mjs ci/browser/audit-log-groups.mjs
   set -- "$@" ci/browser/favorites.mjs ci/browser/problem-sets.mjs ci/browser/site-pages.mjs ci/browser/problem-history.mjs ci/browser/download-progress.mjs ci/browser/page-transition-ripple.mjs ci/browser/statistics.mjs ci/browser/virtual-contest.mjs
 fi
+
+server_mode="${BROWSER_SERVER_MODE:-dev}"
+if [[ "$server_mode" != "dev" && "$server_mode" != "preview" ]]; then
+  echo "Unsupported BROWSER_SERVER_MODE: $server_mode (expected 'dev' or 'preview')" >&2
+  exit 1
+fi
+
+vite_env=(
+  "VITE_API_BASE_URL=/api"
+  "VITE_USE_MOCK=false"
+  "VITE_ASSET_MODE=local"
+  "VITE_HITOKOTO_ENABLED=true"
+  "VITE_HITOKOTO_API_URL=${VITE_HITOKOTO_API_URL:-https://quotes.fixture.invalid/v1}"
+  "VITE_RECAPTCHA_V3_SITE_KEY=${BROWSER_RECAPTCHA_SITE_KEY:-}"
+  "VITE_RECAPTCHA_V2_SITE_KEY=${BROWSER_RECAPTCHA_SITE_KEY:-}"
+  "VITE_BROWSER_CI_HOOKS=true"
+)
+
 preview_port="$(node --input-type=module -e 'import net from "node:net";const s=net.createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
-VITE_API_BASE_URL=/api VITE_HITOKOTO_API_URL="${VITE_HITOKOTO_API_URL:-https://quotes.fixture.invalid/v1}" VITE_RECAPTCHA_V3_SITE_KEY="${BROWSER_RECAPTCHA_SITE_KEY:-}" VITE_RECAPTCHA_V2_SITE_KEY="${BROWSER_RECAPTCHA_SITE_KEY:-}" node node_modules/vite/bin/vite.js --host 127.0.0.1 --port "$preview_port" --strictPort > /tmp/hsoj-web-ci-vite.log 2>&1 &
-preview_pid=$!
+preview_pid=""
+preview_dist=""
 cleanup() {
-  kill "$preview_pid" 2>/dev/null || true
-  wait "$preview_pid" 2>/dev/null || true
+  if [[ -n "$preview_pid" ]]; then
+    kill "$preview_pid" 2>/dev/null || true
+    wait "$preview_pid" 2>/dev/null || true
+  fi
+  if [[ -n "$preview_dist" ]]; then
+    rm -rf "$preview_dist" 2>/dev/null || true
+  fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+if [[ "$server_mode" == "preview" ]]; then
+  preview_dist="$(mktemp -d "${TMPDIR:-/tmp}/hsoj-web-ci-dist.XXXXXX")"
+  if ! env "${vite_env[@]}" node --max-old-space-size=4096 node_modules/vite/bin/vite.js build --outDir "$preview_dist" --emptyOutDir > /tmp/hsoj-web-ci-vite-build.log 2>&1; then
+    cat /tmp/hsoj-web-ci-vite-build.log >&2
+    exit 1
+  fi
+  env "${vite_env[@]}" node node_modules/vite/bin/vite.js preview --outDir "$preview_dist" --host 127.0.0.1 --port "$preview_port" --strictPort > /tmp/hsoj-web-ci-vite.log 2>&1 &
+  preview_pid=$!
+else
+  env "${vite_env[@]}" node node_modules/vite/bin/vite.js --host 127.0.0.1 --port "$preview_port" --strictPort > /tmp/hsoj-web-ci-vite.log 2>&1 &
+  preview_pid=$!
+fi
+
+ready=0
 for attempt in {1..50}; do
-  if curl --fail --silent "http://127.0.0.1:$preview_port/" > /dev/null; then break; fi
+  if curl --fail --silent "http://127.0.0.1:$preview_port/" > /dev/null; then
+    ready=1
+    break
+  fi
   kill -0 "$preview_pid"
   sleep 0.2
 done
+if [[ "$ready" -ne 1 ]]; then
+  cat /tmp/hsoj-web-ci-vite.log >&2
+  exit 1
+fi
+
+SMOKE_URL="http://127.0.0.1:$preview_port" node ci/browser/warmup.mjs
+
 for suite in "$@"; do
   SMOKE_URL="http://127.0.0.1:$preview_port" node "$suite"
 done

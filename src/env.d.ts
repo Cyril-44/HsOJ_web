@@ -10,6 +10,7 @@ interface ImportMetaEnv {
   readonly VITE_RECAPTCHA_V3_SITE_KEY?: string
   /** reCAPTCHA v2 Checkbox 站点密钥（登录、注册、后台敏感操作）。 */
   readonly VITE_RECAPTCHA_V2_SITE_KEY?: string
+  readonly VITE_BROWSER_CI_HOOKS?: string
 }
 
 interface ImportMeta {

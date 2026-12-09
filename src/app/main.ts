@@ -21,6 +21,7 @@ import { i18n } from '../shared/i18n'
 import { vPermission } from '../shared/domain/vPermission'
 import { installClickRipple } from '../shared/ui/ripple'
 import { ensureMarkdownEditorReady } from '../shared/markdown/editor-assets'
+import { installBrowserCiHooks } from './ci-hooks'
 import '../shared/styles.css'
 
 void ensureMarkdownEditorReady()
@@ -43,6 +44,10 @@ const naive = create({
 })
 
 installClickRipple()
+
+if (import.meta.env.VITE_BROWSER_CI_HOOKS === 'true') {
+  installBrowserCiHooks()
+}
 
 createApp(App)
   .use(createPinia())

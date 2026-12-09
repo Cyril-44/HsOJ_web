@@ -95,7 +95,8 @@ try {
 
   const result = await page.evaluate(async (expired) => {
     localStorage.setItem('oj.accessToken', expired)
-    const { fileApi } = await import('/src/features/file/api.ts')
+    const { fileApi } =
+      window.__hsojCiHooks ?? (await import('/src/features/file/api.ts'))
     const blob = await fileApi.blob('00000000-0000-4000-8000-000000000002', 'assets')
     return { text: await blob.text(), token: localStorage.getItem('oj.accessToken') }
   }, expired)
@@ -105,7 +106,8 @@ try {
   unavailable = true
   await page.evaluate(async (expired) => {
     localStorage.setItem('oj.accessToken', expired)
-    const { http } = await import('/src/shared/api/http.ts')
+    const { http } =
+      window.__hsojCiHooks ?? (await import('/src/shared/api/http.ts'))
     try { await http.get('/auth/me') } catch { /* transient failure */ }
   }, expired)
   assert.equal(await page.evaluate(() => localStorage.getItem('oj.accessToken')), expired, 'temporary failure erased login')
