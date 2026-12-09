@@ -120,6 +120,7 @@ export type ContestBatchEntryResult = {
 export type ContestBatch = {
   id: string
   contestId: string
+  name?: string
   ownerName?: string
   createdAt: string
   totalContestants: number

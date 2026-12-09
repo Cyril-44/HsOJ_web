@@ -40,6 +40,7 @@ const now = new Date().toISOString()
 const batch = {
   id: batchId,
   contestId: enabledId,
+  name: 'Batch test fixture',
   createdAt: now,
   totalContestants: 2,
   remainingContestants: 1,
@@ -129,6 +130,7 @@ const preparingBatch = {
   preparation: { phase: 'building', completed: 3, total: 8 },
 }
 let postCount = 0
+let batchName = 'Batch test fixture'
 let releaseAliceCompletion = false
 const errors = []
 const browser = await chromium.launch({ headless: true })
@@ -248,14 +250,14 @@ try {
       const page = Number(url.searchParams.get('page') ?? 1)
       data = {
         items: page === 1
-          ? [{ ...batch, contestId: managerId, ownerName: 'Other Manager' }]
-          : [{ ...batch, id: secondManagerBatchId, contestId: managerId, ownerName: 'Earlier Manager' }],
+          ? [{ ...batch, contestId: managerId, name: 'Manager batch history', ownerName: 'Other Manager' }]
+          : [{ ...batch, id: secondManagerBatchId, contestId: managerId, name: 'Manager batch history', ownerName: 'Earlier Manager' }],
         total: 21,
         page,
         pageSize: 20,
       }
     } else if (path === `/contests/${managerId}/batches/${batchId}`) {
-      data = { ...batch, contestId: managerId, ownerName: 'Other Manager' }
+      data = { ...batch, contestId: managerId, name: 'Manager batch history', ownerName: 'Other Manager' }
     } else if (
       path === `/contests/${enabledId}/batches` &&
       request.method() === 'GET'
@@ -266,6 +268,7 @@ try {
               postCount === 2
                 ? {
                     ...preparingBatch,
+                    name: batchName,
                     status: 'failed',
                     preparation: {
                       error: {
@@ -275,8 +278,8 @@ try {
                     },
                   }
                 : postCount < 3
-                  ? preparingBatch
-                  : { ...batch, status: 'running' },
+                  ? { ...preparingBatch, name: batchName }
+                  : { ...batch, name: batchName, status: 'running' },
             ]
           : [],
         total: postCount ? 1 : 0,
@@ -320,7 +323,14 @@ try {
           'stitched payload must include manifest, archive, and loose parts',
         )
       }
-      data = preparingBatch
+      data = { ...preparingBatch, name: batchName }
+    } else if (
+      path === `/contests/${enabledId}/batches/${batchId}` &&
+      request.method() === 'PATCH'
+    ) {
+      const payload = request.postDataJSON()
+      batchName = (payload?.name ?? '').trim() || 'Batch test fixture'
+      data = { ...batch, name: batchName }
     } else if (path === `/contests/${enabledId}/batches/${batchId}`) {
       if (postCount === 1) {
         data = preparingBatch
@@ -399,6 +409,7 @@ try {
                 )
         data = {
           ...batch,
+          name: batchName,
           skippedCount: 99,
           remainingSolutions:
             after + logs.length >= 600 ? 0 : logs.length && after > 0 ? 1 : 3,
@@ -526,6 +537,53 @@ try {
     await page.locator('.active-programs').count(),
     0,
     'standalone real-time active programs section is removed from scoreboard',
+  )
+
+  const [uploadBox, renameBox, pickerBox] = await Promise.all([
+    page.locator('.batch-upload').boundingBox(),
+    page.locator('.batch-rename').boundingBox(),
+    page.locator('.batch-picker').boundingBox(),
+  ])
+  assert(
+    uploadBox &&
+      renameBox &&
+      pickerBox &&
+      uploadBox.x + uploadBox.width <= renameBox.x + 1 &&
+      renameBox.x + renameBox.width <= pickerBox.x + 1,
+    'rename input sits in the middle of the batch-toolbar row between upload and batch picker',
+  )
+  const renameInput = page.locator('.batch-rename input')
+  const renameSubmit = page.locator('.batch-rename button[type="submit"]')
+  assert.equal(
+    await renameInput.inputValue(),
+    'Batch test fixture',
+    'batch name defaults to the contest name',
+  )
+  assert.equal(
+    await renameSubmit.isDisabled(),
+    true,
+    'save button stays disabled until batch name changes',
+  )
+  await renameInput.fill('Day 1 Preliminary')
+  assert.equal(await renameSubmit.isDisabled(), false)
+  const renamePatch = page.waitForResponse(
+    (res) =>
+      new URL(res.url()).pathname ===
+        `/api/contests/${enabledId}/batches/${batchId}` &&
+      res.request().method() === 'PATCH',
+  )
+  await renameSubmit.click()
+  await renamePatch
+  assert.equal(
+    await renameInput.inputValue(),
+    'Day 1 Preliminary',
+  )
+  assert.equal(await renameSubmit.isDisabled(), true)
+  assert(
+    (await page.locator('.batch-picker select option').first().innerText()).includes(
+      'Day 1 Preliminary',
+    ),
+    'picker option updates to renamed batch name',
   )
 
   assert.equal(
@@ -741,6 +799,10 @@ try {
     logWidth[1] <= logWidth[0] + 1,
     'mobile completion log has no horizontal scrolling',
   )
+  const mobileToolbarOverflow = await page
+    .locator('.batch-toolbar')
+    .evaluate((el) => el.scrollWidth > el.clientWidth + 1)
+  assert.equal(mobileToolbarOverflow, false, 'mobile batch toolbar fits without overflow')
   await maybeCapture(page, 'contest-batch-logs-mobile.png')
   await page.goto(`${base}/contests/${disabledId}?tab=batch`)
   await page.getByRole('heading', { name: 'No batch permission' }).waitFor()

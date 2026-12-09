@@ -379,7 +379,7 @@ watch([isBatchMode, () => route.query.page], ([batch, value], [wasBatch]) => {
                   path: `/admin/submissions/batches/${encodeURIComponent(batch.id)}`,
                   query: { returnTo: route.fullPath },
                 }"
-                >{{ batch.contestTitle }}</RouterLink
+                >{{ batch.name || batch.contestTitle }}</RouterLink
               >
               <span>{{ batch.ownerName }}</span
               ><span

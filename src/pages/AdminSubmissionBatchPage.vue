@@ -250,7 +250,7 @@ onUnmounted(() => {
       <RouterLink class="back-link" :to="returnTo"
         >← {{ t('common.back') }}</RouterLink
       >
-      <h2>{{ detail?.batch.contestTitle || t('adminBatch.title') }}</h2>
+      <h2>{{ detail?.batch.name || detail?.batch.contestTitle || t('adminBatch.title') }}</h2>
       <span
         v-if="detail"
         class="batch-status"
@@ -259,7 +259,14 @@ onUnmounted(() => {
       >
     </header>
     <p v-if="detail" class="batch-summary">
-      {{ detail.batch.ownerName }} · {{ detail.batch.totalContestants }}
+      <template
+        v-if="
+          detail.batch.name &&
+          detail.batch.contestTitle &&
+          detail.batch.name !== detail.batch.contestTitle
+        "
+        >{{ detail.batch.contestTitle }} · </template
+      >{{ detail.batch.ownerName }} · {{ detail.batch.totalContestants }}
       {{ t('adminBatch.contestants') }} · {{ detail.batch.totalSolutions }}
       {{ t('adminBatch.solutions') }} · {{ detail.batch.skippedCount }}
       {{ t('adminBatch.skipped') }}

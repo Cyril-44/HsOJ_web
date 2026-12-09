@@ -67,6 +67,7 @@ try {
           {
             id: batchId,
             contestId: 'c1',
+            name: 'Day 1 Preliminary',
             contestTitle: 'Fixture contest',
             ownerId: admin.id,
             ownerName: 'Admin',
@@ -87,6 +88,7 @@ try {
         batch: {
           id: batchId,
           contestId: 'c1',
+          name: 'Day 1 Preliminary',
           contestTitle: 'Fixture contest',
           ownerId: admin.id,
           ownerName: 'Admin',
@@ -204,9 +206,18 @@ try {
   })
   const page = await context.newPage()
   await page.goto(`${base}/admin/submissions?kind=batch`)
-  await page.getByRole('link', { name: 'Fixture contest' }).waitFor()
-  await page.getByRole('link', { name: 'Fixture contest' }).click()
+  await page.getByRole('link', { name: 'Day 1 Preliminary' }).waitFor()
+  await page.getByRole('link', { name: 'Day 1 Preliminary' }).click()
   await page.getByRole('tab', { name: /Contestants/ }).waitFor()
+  assert.equal(
+    await page.locator('.batch-heading h2').innerText(),
+    'Day 1 Preliminary',
+    'admin batch detail heading displays custom batch name',
+  )
+  assert(
+    (await page.locator('.batch-summary').innerText()).includes('Fixture contest'),
+    'admin batch summary retains original contest title when renamed',
+  )
   assert.equal(
     await page.locator('#admin-batch-panel-contestants .pagination').count(),
     0,

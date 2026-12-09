@@ -49,11 +49,13 @@ type StagedGroup =
 const props = withDefaults(
   defineProps<{
     contestId: string
+    contestName?: string
     active: boolean
     canCreate: boolean
     problems?: ContestProblem[]
   }>(),
   {
+    contestName: '',
     problems: () => [],
   },
 )
@@ -76,6 +78,9 @@ const hasLoadedList = ref(false)
 const loadingBatch = ref(false)
 const loadingMoreLogs = ref(false)
 const uploading = ref(false)
+const renameDraft = ref('')
+const renameDirty = ref(false)
+const renaming = ref(false)
 const error = ref('')
 const errorKind = ref<'load' | 'list' | 'upload'>('load')
 let listEpoch = 0
@@ -746,6 +751,62 @@ async function loadMoreBatches() {
   }
 }
 
+function batchDisplayName(item?: ContestBatch | null): string {
+  const custom = item?.name?.trim() ?? ''
+  if (custom) return custom
+  return props.contestName?.trim() ?? ''
+}
+
+const canSaveRename = computed(() => {
+  const current = batch.value
+  if (!current || renaming.value) return false
+  const next = renameDraft.value.trim() || (props.contestName?.trim() ?? '')
+  return next !== batchDisplayName(current)
+})
+
+async function saveBatchName() {
+  const current = batch.value
+  if (!current || !canSaveRename.value) return
+  renaming.value = true
+  try {
+    const updated = await contestApi.renameBatchTest(
+      props.contestId,
+      current.id,
+      renameDraft.value.trim(),
+    )
+    if (batch.value?.id === current.id) {
+      batch.value = {
+        ...batch.value,
+        ...updated,
+        logs: batch.value.logs,
+        problemLabels: updated.problemLabels?.length
+          ? updated.problemLabels
+          : batch.value.problemLabels,
+        problemProgress: updated.problemProgress?.length
+          ? updated.problemProgress
+          : batch.value.problemProgress,
+        entries: updated.entries?.length
+          ? updated.entries
+          : batch.value.entries,
+      }
+      renameDraft.value = batchDisplayName(batch.value)
+      renameDirty.value = false
+    }
+    const index = batches.value.findIndex((item) => item.id === updated.id)
+    if (index >= 0) {
+      batches.value[index] = {
+        ...batches.value[index]!,
+        name: updated.name,
+      }
+    }
+    notify(t('contest.batch.renamed'), 'success')
+  } catch (cause) {
+    notify(getApiErrorMessage(cause), 'error')
+  } finally {
+    renaming.value = false
+  }
+}
+
 function selectViewTab(next: BatchViewTab) {
   activeViewTab.value = next
   if (next === 'logs') {
@@ -847,6 +908,20 @@ watch(selectedId, (value, previous) => {
   }
 })
 watch(
+  [() => batch.value?.id, () => batch.value?.name, () => props.contestName],
+  ([id], [previousId]) => {
+    if (id !== previousId) {
+      renameDirty.value = false
+      renameDraft.value = batchDisplayName(batch.value)
+      return
+    }
+    if (!renameDirty.value && !renaming.value) {
+      renameDraft.value = batchDisplayName(batch.value)
+    }
+  },
+  { immediate: true },
+)
+watch(
   () => props.active,
   (active) => {
     if (!active) {
@@ -916,6 +991,28 @@ onUnmounted(() => {
           :enqueue-upload="stageBatchUpload"
         />
       </div>
+      <form v-if="batch" class="batch-rename" @submit.prevent="saveBatchName">
+        <label class="batch-rename-field">
+          <span>{{ $t('contest.batch.name') }}</span>
+          <div class="batch-rename-controls">
+            <input
+              v-model="renameDraft"
+              type="text"
+              maxlength="120"
+              :placeholder="contestName || $t('contest.batch.namePlaceholder')"
+              :disabled="renaming"
+              @input="renameDirty = true"
+            />
+            <button type="submit" class="secondary" :disabled="!canSaveRename">
+              {{
+                renaming
+                  ? $t('contest.batch.savingName')
+                  : $t('contest.batch.saveName')
+              }}
+            </button>
+          </div>
+        </label>
+      </form>
       <label class="batch-picker">
         <span>{{ $t('contest.batch.runs') }}</span>
         <select
@@ -927,7 +1024,7 @@ onUnmounted(() => {
             :key="item.id"
             :value="item.id"
           >
-            {{ item.ownerName ? `${item.ownerName} · ` : '' }}{{ new Date(item.createdAt).toLocaleString() }} ·
+            {{ item.name ? `${item.name} · ` : '' }}{{ item.ownerName ? `${item.ownerName} · ` : '' }}{{ new Date(item.createdAt).toLocaleString() }} ·
             {{ $t(`contest.batch.status.${item.status}`) }}
           </option>
         </select>
@@ -1261,6 +1358,31 @@ onUnmounted(() => {
   flex-wrap: wrap;
   min-width: 0;
 }
+.batch-rename {
+  flex: 1 1 240px;
+  min-width: min(100%, 220px);
+  max-width: 420px;
+  margin: 0 auto;
+}
+.batch-rename-field {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.batch-rename-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.batch-rename-controls input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.batch-rename-controls button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .batch-picker {
   display: grid;
   gap: 4px;
@@ -1516,6 +1638,11 @@ onUnmounted(() => {
 @media (max-width: 600px) {
   .batch-toolbar {
     align-items: stretch;
+  }
+  .batch-rename {
+    flex-basis: 100%;
+    max-width: none;
+    width: 100%;
   }
   .batch-picker {
     width: 100%;

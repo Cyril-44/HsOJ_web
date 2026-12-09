@@ -5,6 +5,7 @@ import type { ContestBatch } from '../contest/types'
 export type AdminBatch = {
   id: string
   contestId: string
+  name?: string
   contestTitle: string
   ownerId: string
   ownerName: string

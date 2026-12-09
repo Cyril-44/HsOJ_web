@@ -610,6 +610,7 @@ watch([id, virtualId], ([resource, vId]) => {
             :active="activeTab === 'batch'"
             :can-create="contest.permissions?.batchTest === true"
             :contest-id="contest.id"
+            :contest-name="contest.name"
             :problems="contest.problems"
             @view-statistics="openBatchStatistics"
           />

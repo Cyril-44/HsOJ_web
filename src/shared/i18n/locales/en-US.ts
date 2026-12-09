@@ -851,6 +851,11 @@ export default {
       viewStatistics: 'Statistics / Export',
       selectRun: 'Select batch run',
       loadMoreRuns: 'Load more runs',
+      name: 'Batch name',
+      namePlaceholder: 'Batch name (blank uses contest name)',
+      saveName: 'Save',
+      savingName: 'Saving…',
+      renamed: 'Batch name updated.',
     },
     statistics: {
       title: 'Contest statistics',

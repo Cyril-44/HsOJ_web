@@ -85,7 +85,7 @@ function formatRatio(value: number): string {
 
 function batchOptionLabel(b: ContestBatch): string {
   const time = new Date(b.createdAt).toLocaleString()
-  return `${b.ownerName ? `${b.ownerName} · ` : ''}#${b.id.slice(0, 8)} · ${t(`contest.batch.status.${b.status}`)} · ${time}`
+  return `${b.name ? `${b.name} · ` : ''}${b.ownerName ? `${b.ownerName} · ` : ''}#${b.id.slice(0, 8)} · ${t(`contest.batch.status.${b.status}`)} · ${time}`
 }
 
 async function ensureBatchesLoaded() {

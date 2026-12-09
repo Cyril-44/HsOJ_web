@@ -189,6 +189,14 @@ export const contestApi = {
     )
   },
 
+  renameBatchTest: (contestId: string, batchId: string, name: string) =>
+    unwrapResponse<ContestBatch>(
+      http.patch(
+        `/contests/${encodeURIComponent(contestId)}/batches/${encodeURIComponent(batchId)}`,
+        { name },
+      ),
+    ),
+
   create: (payload: ContestCreateRequest) =>
     unwrapResponse<ContestRules>(http.post('/contests', payload)),
 

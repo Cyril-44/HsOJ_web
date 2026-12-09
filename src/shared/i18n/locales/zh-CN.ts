@@ -822,6 +822,11 @@ export default {
       viewStatistics: '查看统计 / 导出',
       selectRun: '选择批量测评记录',
       loadMoreRuns: '加载更多批次',
+      name: '名称',
+      namePlaceholder: '输入批测名称（留空恢复比赛名）',
+      saveName: '保存',
+      savingName: '保存中…',
+      renamed: '批测名称已更新。',
     },
     statistics: {
       title: '比赛统计',
