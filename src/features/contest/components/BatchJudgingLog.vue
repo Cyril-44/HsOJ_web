@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import VerdictBadge from '../../../shared/components/VerdictBadge.vue'
 import { formatScore } from '../../../shared/format/score'
@@ -11,12 +11,14 @@ const props = withDefaults(
     loading?: boolean
     hasMore?: boolean
     loadingMore?: boolean
+    followLatest?: boolean
     ariaLabel?: string
   }>(),
   {
     loading: false,
     hasMore: false,
     loadingMore: false,
+    followLatest: true,
     ariaLabel: '',
   },
 )
@@ -28,10 +30,8 @@ const rowHeight = 42
 const logEl = ref<HTMLElement | null>(null)
 const scrollTop = ref(0)
 const viewportHeight = ref(420)
-let stickToBottom = true
+let stickToBottom = props.followLatest
 let suppressEdgeFetch = false
-const flashingKeys = ref<Record<string, true>>({})
-let flashTimer = 0
 
 const visibleWindow = computed(() => {
   const start = Math.max(0, Math.floor(scrollTop.value / rowHeight) - 8)
@@ -93,7 +93,7 @@ function syncViewport(keepScroll = false) {
   const panel = logEl.value
   if (!panel) return
   viewportHeight.value = panel.clientHeight || 420
-  if (!keepScroll && stickToBottom) {
+  if (!keepScroll && props.followLatest && stickToBottom) {
     const target = Math.max(0, panel.scrollHeight - panel.clientHeight)
     if (Math.abs(panel.scrollTop - target) > 1) {
       suppressEdgeFetch = true
@@ -109,30 +109,9 @@ function syncViewport(keepScroll = false) {
 }
 
 watch(
-  () => props.rows,
-  (rows) => {
-    const completed = rows
-      .filter(
-        (row): row is Extract<UnifiedBatchLogRow, { kind: 'result' }> =>
-          row.kind === 'result' && Boolean(row.justCompleted),
-      )
-      .map((row) => row.key)
-    if (completed.length > 0) {
-      const nextFlash = { ...flashingKeys.value }
-      for (const key of completed) nextFlash[key] = true
-      flashingKeys.value = nextFlash
-      if (flashTimer) window.clearTimeout(flashTimer)
-      flashTimer = window.setTimeout(() => {
-        flashingKeys.value = {}
-      }, 1150)
-    }
-    void nextTick(() => syncViewport())
-  },
+  () => props.rows.length,
+  () => void nextTick(() => syncViewport()),
 )
-
-onBeforeUnmount(() => {
-  if (flashTimer) window.clearTimeout(flashTimer)
-})
 
 defineExpose({
   syncViewport,
@@ -181,7 +160,7 @@ defineExpose({
           'is-skipped': item.kind === 'skipped',
           'is-active': item.kind === 'active',
           'is-just-completed':
-            item.kind === 'result' && Boolean(flashingKeys[item.key]),
+            item.kind === 'result' && item.justCompleted,
         }"
         :data-row-key="item.key"
       >

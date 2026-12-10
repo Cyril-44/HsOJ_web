@@ -1,32 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { contestApi } from '../api'
-import type {
-  ContestBatch,
-  ContestBatchEntryResult,
-  ContestBatchLog,
-  ContestProblem,
-} from '../types'
+import type { ContestBatch, ContestProblem } from '../types'
 import { useAuthStore } from '../../auth/stores/auth'
 import FileUploadField, {
   type UnifiedUploadRequest,
 } from '../../file/FileUploadField.vue'
 import { uploadAccountKey, uploadQueue } from '../../file/upload-jobs'
-import {
-  createUploadId,
-  toUploadJobProgress,
-} from '../../file/upload-stream'
-import BatchScoreboardTable from './BatchScoreboardTable.vue'
-import BatchJudgingLog from './BatchJudgingLog.vue'
-import {
-  computeCompetitionRanks,
-  createBatchLogLedger,
-  ledgerRows,
-  reconcileBatchLogLedger,
-  type BatchScoreboardCell,
-  type BatchScoreboardRow,
-} from '../batch-log-model'
+import { createUploadId, toUploadJobProgress } from '../../file/upload-stream'
+import BatchMonitor from './BatchMonitor.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { notify } from '../../../shared/notifications/notifications'
 import ReasonAction from '../../../shared/components/ReasonAction.vue'
@@ -63,21 +46,16 @@ const props = withDefaults(
 const emit = defineEmits<{ viewStatistics: [batchId: string] }>()
 const { t } = useI18n()
 const auth = useAuthStore()
-const maxArchiveBytes = 32 * 1024 * 1024
-type BatchViewTab = 'scoreboard' | 'logs'
-const activeViewTab = ref<BatchViewTab>('scoreboard')
+const maxArchiveBytes = ref<number>()
 const batches = ref<ContestBatch[]>([])
 const selectedId = ref('')
 const batch = ref<ContestBatch | null>(null)
 const stagedGroups = ref<StagedGroup[]>([])
 const retrySnapshots = new Map<string, StagedGroup[]>()
 let stagedSeq = 0
-const logPanelRef = ref<InstanceType<typeof BatchJudgingLog> | null>(null)
-const logLedger = ref(createBatchLogLedger())
+const monitor = ref<InstanceType<typeof BatchMonitor> | null>(null)
 const loadingList = ref(true)
 const hasLoadedList = ref(false)
-const loadingBatch = ref(false)
-const loadingMoreLogs = ref(false)
 const uploading = ref(false)
 const renameDraft = ref('')
 const renameDirty = ref(false)
@@ -87,10 +65,6 @@ const error = ref('')
 const errorKind = ref<'load' | 'list' | 'upload'>('load')
 let listEpoch = 0
 let selectionEpoch = 0
-let request: AbortController | null = null
-let pollTimer = 0
-let polling = false
-let pollingBlocked = false
 let disposed = false
 
 const progress = computed(() => {
@@ -155,166 +129,6 @@ const hasMoreBatches = computed(
   () => batchPage.value * batchPageSize < batchTotal.value,
 )
 
-/** Preserve configured problem order and original user casing. */
-const orderedLabels = computed<string[]>(() => {
-  const current = batch.value
-  const out: string[] = []
-  const seen = new Set<string>()
-  const push = (raw: string | undefined) => {
-    const trimmed = raw?.trim()
-    if (!trimmed) return
-    const fold = trimmed.toLowerCase()
-    if (seen.has(fold)) return
-    seen.add(fold)
-    out.push(trimmed)
-  }
-  for (const label of current?.problemLabels ?? []) push(label)
-  if (out.length === 0) {
-    for (const p of props.problems) push(p.label)
-  }
-  for (const e of current?.entries ?? []) push(e.label)
-  for (const a of current?.activePrograms ?? []) push(a.label)
-  for (const l of current?.logs ?? []) {
-    if (l.kind === 'result') push(l.label)
-  }
-  return out
-})
-
-const activeProgramMap = computed(() => {
-  const map = new Map<
-    string,
-    { phase: string; completed: number; total: number; submissionId?: string }
-  >()
-  if (batch.value?.status === 'terminated') return map
-  for (const p of batch.value?.activePrograms ?? []) {
-    map.set(`${p.contestant.toLowerCase()}\x00${p.label.toLowerCase()}`, {
-      phase: p.phase,
-      completed: p.completed,
-      total: p.total,
-      submissionId: p.submissionId,
-    })
-  }
-  return map
-})
-
-/** Merged per-(contestant, label) cells combining backend entries, live logs, and activePrograms. */
-const mergedCellMap = computed(() => {
-  const current = batch.value
-  const map = new Map<string, ContestBatchEntryResult>()
-  const canonicalContestant = new Map<string, string>()
-  const canonicalLabel = new Map<string, string>()
-  for (const l of orderedLabels.value) canonicalLabel.set(l.toLowerCase(), l)
-
-  const upsert = (entry: ContestBatchEntryResult) => {
-    const cFold = entry.contestant.toLowerCase()
-    const lFold = entry.label.toLowerCase()
-    const key = `${cFold}\x00${lFold}`
-    const prev = map.get(key)
-    const cName = canonicalContestant.get(cFold) ?? entry.contestant
-    if (!canonicalContestant.has(cFold)) canonicalContestant.set(cFold, cName)
-    const lName = canonicalLabel.get(lFold) ?? entry.label
-    map.set(key, {
-      ...entry,
-      submissionId: entry.submissionId ?? prev?.submissionId,
-      contestant: cName,
-      label: lName,
-    })
-  }
-
-  for (const entry of current?.entries ?? [])
-    upsert(
-      current?.status === 'terminated' &&
-        (entry.status === 'queued' || entry.status === 'running')
-        ? { ...entry, status: 'terminated' }
-        : entry,
-    )
-  for (const item of current?.logs ?? []) {
-    if (item.kind !== 'result') continue
-    upsert({
-      contestant: item.contestant,
-      label: item.label,
-      submissionId: item.submissionId,
-      status: 'done',
-      verdict: item.verdict,
-      score: item.score,
-      maxScore: item.maxScore,
-      finishedAt: item.finishedAt,
-    })
-  }
-  for (const prog of current?.activePrograms ?? []) {
-    const key = `${prog.contestant.toLowerCase()}\x00${prog.label.toLowerCase()}`
-    const existing = map.get(key)
-    if (!existing) {
-      upsert({
-        contestant: prog.contestant,
-        label: prog.label,
-        submissionId: prog.submissionId,
-        status: 'running',
-        verdict: prog.phase,
-        score: 0,
-        maxScore: 100,
-      })
-    } else if (existing.status !== 'done' && existing.status !== 'failed') {
-      map.set(key, {
-        ...existing,
-        submissionId: prog.submissionId ?? existing.submissionId,
-        status: 'running',
-        verdict: prog.phase,
-      })
-    }
-  }
-  return map
-})
-
-const scoreboardRows = computed<BatchScoreboardRow[]>(() => {
-  const labels = orderedLabels.value
-  const contestants = new Map<string, string>()
-  for (const cell of mergedCellMap.value.values()) {
-    const fold = cell.contestant.toLowerCase()
-    if (!contestants.has(fold)) contestants.set(fold, cell.contestant)
-  }
-  const rows: Array<Omit<BatchScoreboardRow, 'rank'>> = []
-  for (const [cFold, contestant] of contestants.entries()) {
-    let totalScore = 0
-    const cells: BatchScoreboardCell[] = labels.map((label) => {
-      const lFold = label.toLowerCase()
-      const key = `${cFold}\x00${lFold}`
-      const active = activeProgramMap.value.get(key)
-      const entry = mergedCellMap.value.get(key)
-      if (!entry) {
-        return {
-          label,
-          present: false,
-          status: '',
-          verdict: '',
-          score: 0,
-          maxScore: 0,
-        }
-      }
-      const finished = entry.status === 'done' || entry.status === 'failed'
-      if (finished && Number.isFinite(entry.score)) totalScore += entry.score
-      return {
-        label,
-        present: true,
-        submissionId: entry.submissionId ?? active?.submissionId,
-        status: finished ? entry.status : active ? 'running' : entry.status,
-        verdict: entry.verdict,
-        score: entry.score,
-        maxScore: entry.maxScore,
-        active: finished ? undefined : active,
-      }
-    })
-    rows.push({
-      contestant,
-      totalScore: Math.round(totalScore * 100) / 100,
-      cells,
-    })
-  }
-  return computeCompetitionRanks(rows)
-})
-
-const unifiedLogRows = computed(() => ledgerRows(logLedger.value))
-
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`
@@ -346,7 +160,9 @@ function nextDefaultContestant(): string {
   let index = 1
   const existing = new Set(
     stagedGroups.value
-      .filter((g): g is Extract<StagedGroup, { kind: 'loose' }> => g.kind === 'loose')
+      .filter(
+        (g): g is Extract<StagedGroup, { kind: 'loose' }> => g.kind === 'loose',
+      )
       .map((g) => g.contestant.trim().toLowerCase()),
   )
   while (existing.has(`contestant-${index}`)) index++
@@ -381,10 +197,15 @@ function stageBatchUpload(req: UnifiedUploadRequest): boolean {
     }
     incomingBytes += file.size
   }
-  if (stagedLocalBytes.value + incomingBytes > maxArchiveBytes) {
+  if (
+    maxArchiveBytes.value &&
+    stagedLocalBytes.value + incomingBytes > maxArchiveBytes.value
+  ) {
     errorKind.value = 'upload'
-    error.value = 'contest.batch.tooLarge'
-    notify(t('contest.batch.tooLarge'), 'error')
+    error.value = t('contest.batch.tooLarge', {
+      limit: formatBytes(maxArchiveBytes.value),
+    })
+    notify(error.value, 'error')
     return false
   }
 
@@ -442,7 +263,8 @@ function clearStagedGroups() {
 }
 
 function startStagedBatch() {
-  if (!props.canCreate || uploading.value || stagedGroups.value.length === 0) return
+  if (!props.canCreate || uploading.value || stagedGroups.value.length === 0)
+    return
   if (!uploadQueue.canEnqueue()) {
     notify(t('uploadQueue.capacity'), 'error')
     return
@@ -450,7 +272,13 @@ function startStagedBatch() {
   for (const group of stagedGroups.value) {
     if (group.kind === 'loose') {
       const c = group.contestant.trim()
-      if (!c || c.includes('/') || c.includes('\\') || c === '.' || c === '..') {
+      if (
+        !c ||
+        c.includes('/') ||
+        c.includes('\\') ||
+        c === '.' ||
+        c === '..'
+      ) {
         errorKind.value = 'upload'
         error.value = 'contest.batch.contestantRequired'
         notify(t('contest.batch.contestantRequired'), 'error')
@@ -458,10 +286,12 @@ function startStagedBatch() {
       }
     }
   }
-  if (stagedLocalBytes.value > maxArchiveBytes) {
+  if (maxArchiveBytes.value && stagedLocalBytes.value > maxArchiveBytes.value) {
     errorKind.value = 'upload'
-    error.value = 'contest.batch.tooLarge'
-    notify(t('contest.batch.tooLarge'), 'error')
+    error.value = t('contest.batch.tooLarge', {
+      limit: formatBytes(maxArchiveBytes.value),
+    })
+    notify(error.value, 'error')
     return
   }
 
@@ -565,14 +395,9 @@ function startStagedBatch() {
         )
         selectionEpoch++
         retrySnapshots.set(created.id, snapshot)
-        logLedger.value = reconcileBatchLogLedger(createBatchLogLedger(), {
-          logs: created.logs ?? [],
-          activePrograms: created.activePrograms ?? [],
-          batchDone: created.status === 'done' || created.status === 'failed',
-          hasMore: created.hasMore,
-        })
         batch.value = created
-        selectedId.value = created.id
+        if (selectedId.value === created.id) monitor.value?.reload()
+        else selectedId.value = created.id
         void loadList(created.id)
         notify(t('contest.batch.queued'), 'success')
       } catch (cause) {
@@ -589,105 +414,23 @@ function startStagedBatch() {
   if (accepted) stagedGroups.value = []
 }
 
-function normalizeLogs(
-  existing: ContestBatchLog[],
-  incoming: ContestBatchLog[],
-) {
-  if (incoming.length === 0) return existing
-  const lastCursor = existing.at(-1)?.cursor ?? -1
-  if (incoming.every((item) => item.cursor > lastCursor)) {
-    existing.push(...incoming)
-    return existing
-  }
-  const byCursor = new Map(existing.map((item) => [item.cursor, item]))
-  for (const item of incoming) byCursor.set(item.cursor, item)
-  return [...byCursor.values()].sort((a, b) => a.cursor - b.cursor)
-}
-
-async function loadNextLogPage() {
-  const current = batch.value
-  if (
-    !current ||
-    !current.hasMore ||
-    loadingMoreLogs.value ||
-    !props.active ||
-    document.hidden
-  )
+function updateView(value: ContestBatch) {
+  if (value.id !== selectedId.value || value.contestId !== props.contestId)
     return
-  const epoch = selectionEpoch
-  const after = current.nextCursor
-  loadingMoreLogs.value = true
-  request?.abort()
-  const controller = new AbortController()
-  request = controller
-  try {
-    const value = await contestApi.batchTest(
-      props.contestId,
-      current.id,
-      after,
-      controller.signal,
-    )
-    if (value.nextCursor <= after && value.hasMore) {
-      errorKind.value = 'load'
-      error.value = t('contest.batch.invalidLogCursor')
-      return
-    }
-    syncFrom(value, epoch)
-  } catch (cause) {
-    if (!controller.signal.aborted && epoch === selectionEpoch) {
-      errorKind.value = 'load'
-      error.value = getApiErrorMessage(cause)
-    }
-  } finally {
-    if (epoch === selectionEpoch) loadingMoreLogs.value = false
-  }
-}
-
-function syncFrom(value: ContestBatch, epoch: number) {
-  if (epoch !== selectionEpoch || value.contestId !== props.contestId) return
-  const previous = batch.value?.id === value.id ? batch.value : null
-  const previousLogs = previous?.logs ?? []
-  const fetchedPage = loadingMoreLogs.value
-  const nextCursor = Math.max(previous?.nextCursor ?? 0, value.nextCursor)
-  const mergedLogs = normalizeLogs(previousLogs, value.logs ?? [])
-  const mergedHasMore =
-    previous && previous.nextCursor > value.nextCursor
-      ? previous.hasMore
-      : value.hasMore
-  batch.value = {
-    ...value,
-    problemLabels: value.problemLabels?.length
-      ? value.problemLabels
-      : previous?.problemLabels,
-    problemProgress: value.problemProgress?.length
-      ? value.problemProgress
-      : previous?.problemProgress,
-    entries: value.entries?.length ? value.entries : previous?.entries,
-    nextCursor,
-    hasMore: mergedHasMore,
-    logs: mergedLogs,
-  }
-  const baseLedger = previous ? logLedger.value : createBatchLogLedger()
-  logLedger.value = reconcileBatchLogLedger(baseLedger, {
-    logs: mergedLogs,
-    activePrograms: value.activePrograms ?? [],
-    batchDone: ['done', 'failed', 'terminated'].includes(value.status),
-    hasMore: mergedHasMore,
-  })
+  batch.value = value
   if (value.status === 'failed') {
-    const snapshot = retrySnapshots.get(value.id)
-    if (snapshot && value.contestId === props.contestId)
-      stagedGroups.value = snapshot
+    const staged = retrySnapshots.get(value.id)
+    if (staged) stagedGroups.value = staged
     retrySnapshots.delete(value.id)
-  } else if (value.status === 'done') {
-    retrySnapshots.delete(value.id)
-  }
+  } else if (value.status !== 'preparing') retrySnapshots.delete(value.id)
   const index = batches.value.findIndex((item) => item.id === value.id)
   if (index >= 0)
-    batches.value[index] = { ...batches.value[index]!, ...value, logs: [] }
-  void nextTick(() => {
-    logPanelRef.value?.syncViewport(fetchedPage)
-  })
+    batches.value[index] = {
+      ...value,
+      entries: [],
+      activePrograms: [],
+      logs: [],
+    }
 }
 
 async function loadList(preferredId?: string) {
@@ -696,11 +439,12 @@ async function loadList(preferredId?: string) {
   loadingList.value = true
   error.value = ''
   try {
-    const result = await contestApi.batchTests(
-      props.contestId,
-      { page: 1, pageSize: batchPageSize },
-    )
+    const result = await contestApi.batchTests(props.contestId, {
+      page: 1,
+      pageSize: batchPageSize,
+    })
     if (epoch !== listEpoch) return
+    maxArchiveBytes.value = result.maxUploadBytes
     const preferredBatch = preferredId
       ? batches.value.find((item) => item.id === preferredId)
       : undefined
@@ -722,8 +466,7 @@ async function loadList(preferredId?: string) {
           ? selectedId.value
           : (result.items[0]?.id ?? '')
     if (target !== selectedId.value) selectedId.value = target
-    else if (target) await loadBatch(target)
-    else batch.value = null
+    else if (!target) batch.value = null
   } catch (cause) {
     if (epoch === listEpoch) {
       errorKind.value = 'list'
@@ -776,7 +519,7 @@ const canSaveRename = computed(() => {
 const canTerminateBatch = computed(() =>
   Boolean(
     batch.value?.canTerminate &&
-      ['preparing', 'queued', 'running'].includes(batch.value.status),
+    ['preparing', 'queued', 'running'].includes(batch.value.status),
   ),
 )
 
@@ -791,19 +534,14 @@ async function terminateBatch(reason: string) {
       current.id,
       reason,
     )
-    if (
-      disposed ||
-      epoch !== selectionEpoch ||
-      batch.value?.id !== current.id
-    ) return
-    syncFrom(updated, epoch)
+    if (disposed || epoch !== selectionEpoch || batch.value?.id !== current.id)
+      return
+    updateView(updated)
+    monitor.value?.reload()
     notify(t('contest.batch.terminated'), 'success')
   } catch (cause) {
-    if (
-      !disposed &&
-      epoch === selectionEpoch &&
-      batch.value?.id === current.id
-    ) notify(getApiErrorMessage(cause), 'error')
+    if (!disposed && epoch === selectionEpoch && batch.value?.id === current.id)
+      notify(getApiErrorMessage(cause), 'error')
   } finally {
     terminating.value = false
   }
@@ -852,109 +590,9 @@ async function saveBatchName() {
   }
 }
 
-function selectViewTab(next: BatchViewTab) {
-  activeViewTab.value = next
-  if (next === 'logs') {
-    void nextTick(() => {
-      logPanelRef.value?.syncViewport(true)
-    })
-  }
-}
-
-async function loadBatch(batchId: string) {
-  const epoch = ++selectionEpoch
-  loadingMoreLogs.value = false
-  const switchedBatch = batch.value?.id !== batchId
-  if (switchedBatch) {
-    batch.value = null
-    logLedger.value = createBatchLogLedger()
-    activeViewTab.value = 'scoreboard'
-  }
-  pollingBlocked = false
-  request?.abort()
-  request = new AbortController()
-  loadingBatch.value = true
-  error.value = ''
-  try {
-    const value = await contestApi.batchTest(
-      props.contestId,
-      batchId,
-      0,
-      request.signal,
-    )
-    syncFrom(value, epoch)
-    if (epoch === selectionEpoch && value.totalSolutions === 0 && value.skippedCount > 0) {
-      selectViewTab('logs')
-    }
-  } catch (cause) {
-    if (!request?.signal.aborted && epoch === selectionEpoch) {
-      errorKind.value = 'load'
-      error.value = getApiErrorMessage(cause)
-    }
-  } finally {
-    if (epoch === selectionEpoch) loadingBatch.value = false
-  }
-}
-
-async function poll() {
-  const current = batch.value
-  if (
-    !current ||
-    !props.active ||
-    document.hidden ||
-    loadingBatch.value ||
-    loadingMoreLogs.value ||
-    loadingList.value ||
-    polling ||
-    pollingBlocked
-  )
-    return
-  if (
-    current.status === 'done' ||
-    current.status === 'failed' ||
-    (current.status === 'terminated' && !current.hasMore)
-  ) return
-  polling = true
-  const epoch = selectionEpoch
-  request?.abort()
-  const controller = new AbortController()
-  request = controller
-  try {
-    const value = await contestApi.batchTest(
-      props.contestId,
-      current.id,
-      current.nextCursor,
-      controller.signal,
-    )
-    error.value = ''
-    syncFrom(value, epoch)
-  } catch (cause) {
-    const status =
-      typeof cause === 'object' && cause !== null && 'response' in cause
-        ? ((cause as { response?: { status?: number } }).response?.status ?? 0)
-        : 0
-    if ([401, 403, 404].includes(status)) pollingBlocked = true
-    if (!controller.signal.aborted && epoch === selectionEpoch) {
-      errorKind.value = 'load'
-      error.value = getApiErrorMessage(cause)
-    }
-  } finally {
-    polling = false
-  }
-}
-
-function onVisibilityChange() {
-  if (!document.hidden) void poll()
-}
-
-watch(selectedId, (value, previous) => {
-  if (value && value !== previous) {
-    pollingBlocked = false
-    void loadBatch(value)
-  } else if (!value) {
-    batch.value = null
-    logLedger.value = createBatchLogLedger()
-  }
+watch(selectedId, (value) => {
+  selectionEpoch++
+  batch.value = batches.value.find((item) => item.id === value) ?? null
 })
 watch(
   [() => batch.value?.id, () => batch.value?.name, () => props.contestName],
@@ -973,15 +611,7 @@ watch(
 watch(
   () => props.active,
   (active) => {
-    if (!active) {
-      request?.abort()
-      selectionEpoch++
-      loadingBatch.value = false
-      loadingMoreLogs.value = false
-      return
-    }
-    if (selectedId.value) void loadBatch(selectedId.value)
-    else if (!hasLoadedList.value) void loadList()
+    if (active && !hasLoadedList.value) void loadList()
   },
 )
 watch(
@@ -989,10 +619,9 @@ watch(
   () => {
     listEpoch++
     selectionEpoch++
-    request?.abort()
     selectedId.value = ''
+    maxArchiveBytes.value = undefined
     batch.value = null
-    logLedger.value = createBatchLogLedger()
     batches.value = []
     batchTotal.value = 0
     batchPage.value = 1
@@ -1006,16 +635,11 @@ watch(
 onMounted(() => {
   disposed = false
   if (props.active) void loadList()
-  pollTimer = window.setInterval(() => void poll(), 1000)
-  document.addEventListener('visibilitychange', onVisibilityChange)
 })
 onUnmounted(() => {
   disposed = true
-  window.clearInterval(pollTimer)
-  document.removeEventListener('visibilitychange', onVisibilityChange)
   listEpoch++
   selectionEpoch++
-  request?.abort()
 })
 </script>
 
@@ -1073,7 +697,9 @@ onUnmounted(() => {
             :key="item.id"
             :value="item.id"
           >
-            {{ item.name ? `${item.name} · ` : '' }}{{ item.ownerName ? `${item.ownerName} · ` : '' }}{{ new Date(item.createdAt).toLocaleString() }} ·
+            {{ item.name ? `${item.name} · ` : ''
+            }}{{ item.ownerName ? `${item.ownerName} · ` : ''
+            }}{{ new Date(item.createdAt).toLocaleString() }} ·
             {{ $t(`contest.batch.status.${item.status}`) }}
           </option>
         </select>
@@ -1084,7 +710,11 @@ onUnmounted(() => {
           :disabled="loadingMoreBatches"
           @click="loadMoreBatches"
         >
-          {{ loadingMoreBatches ? $t('contest.batch.loading') : $t('contest.batch.loadMoreRuns') }}
+          {{
+            loadingMoreBatches
+              ? $t('contest.batch.loading')
+              : $t('contest.batch.loadMoreRuns')
+          }}
         </button>
       </label>
     </header>
@@ -1200,32 +830,37 @@ onUnmounted(() => {
         v-if="errorKind === 'load' || errorKind === 'list'"
         type="button"
         class="text-button"
-        @click="errorKind === 'list' ? (hasLoadedList ? loadMoreBatches() : loadList()) : selectedId ? loadBatch(selectedId) : loadList()"
+        @click="
+          errorKind === 'list'
+            ? hasLoadedList
+              ? loadMoreBatches()
+              : loadList()
+            : loadList()
+        "
       >
         {{ $t('common.retry') }}
       </button>
-      <button
-        v-else
-        type="button"
-        class="text-button"
-        @click="error = ''"
-      >
+      <button v-else type="button" class="text-button" @click="error = ''">
         {{ $t('common.close') }}
       </button>
     </p>
 
-    <div v-if="batch" class="batch-run" :aria-busy="loadingBatch">
+    <div v-if="batch" class="batch-run">
       <div class="batch-progress-card">
         <div v-if="batch.status === 'preparing'" class="preparation-status">
           <span class="run-status is-preparing">{{
             $t('contest.batch.status.preparing')
           }}</span>
           <strong>{{
-            $t(`contest.batch.preparation.${batch.preparation?.phase ?? 'waiting'}`)
+            $t(
+              `contest.batch.preparation.${batch.preparation?.phase ?? 'waiting'}`,
+            )
           }}</strong>
           <span v-if="preparationMetric">
-            {{ preparationMetric.current }}<template v-if="preparationMetric.total">
-              / {{ preparationMetric.total }}</template>
+            {{ preparationMetric.current
+            }}<template v-if="preparationMetric.total">
+              / {{ preparationMetric.total }}</template
+            >
           </span>
         </div>
         <div
@@ -1238,7 +873,13 @@ onUnmounted(() => {
           aria-valuemax="100"
           :aria-label="$t('contest.batch.preparationProgress')"
         >
-          <span :style="preparationMetric?.percent != null ? { width: `${preparationMetric.percent}%` } : undefined" />
+          <span
+            :style="
+              preparationMetric?.percent != null
+                ? { width: `${preparationMetric.percent}%` }
+                : undefined
+            "
+          />
         </div>
         <div v-if="batch.status === 'failed'" class="batch-error" role="alert">
           {{
@@ -1258,24 +899,24 @@ onUnmounted(() => {
             {{ $t('contest.batch.retryPreparation') }}
           </button>
         </div>
-        <div v-if="batch.status !== 'preparing' && batch.status !== 'failed'" class="batch-counts">
+        <div
+          v-if="batch.status !== 'preparing' && batch.status !== 'failed'"
+          class="batch-counts"
+        >
           <div>
-            <strong>{{ batch.remainingContestants }}</strong
-            ><span
+            <strong>{{ batch.remainingContestants }}</strong><span
               >{{ $t('contest.batch.contestantsRemaining') }} /
               {{ batch.totalContestants }}</span
             >
           </div>
           <div>
-            <strong>{{ batch.remainingProblems }}</strong
-            ><span
+            <strong>{{ batch.remainingProblems }}</strong><span
               >{{ $t('contest.batch.problemsRemaining') }} /
               {{ batch.totalProblems }}</span
             >
           </div>
           <div>
-            <strong>{{ batch.remainingSolutions }}</strong
-            ><span
+            <strong>{{ batch.remainingSolutions }}</strong><span
               >{{ $t('contest.batch.solutionsRemaining') }} /
               {{ batch.totalSolutions }}</span
             >
@@ -1314,77 +955,17 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div
-        class="batch-view-tabs"
-        role="tablist"
-        :aria-label="$t('contest.batch.title')"
-      >
-        <button
-          id="contest-batch-tab-scoreboard"
-          type="button"
-          role="tab"
-          class="batch-view-tab"
-          :class="{ 'is-active': activeViewTab === 'scoreboard' }"
-          :aria-selected="activeViewTab === 'scoreboard'"
-          aria-controls="contest-batch-panel-scoreboard"
-          @click="selectViewTab('scoreboard')"
-        >
-          <span>{{ $t('contest.batch.scoreboard') }}</span>
-        </button>
-        <button
-          id="contest-batch-tab-logs"
-          type="button"
-          role="tab"
-          class="batch-view-tab"
-          :class="{ 'is-active': activeViewTab === 'logs' }"
-          :aria-selected="activeViewTab === 'logs'"
-          aria-controls="contest-batch-panel-logs"
-          @click="selectViewTab('logs')"
-        >
-          <span>{{ $t('contest.batch.completed') }}</span>
-        </button>
-      </div>
-
-      <section
-        v-show="activeViewTab === 'scoreboard'"
-        id="contest-batch-panel-scoreboard"
-        role="tabpanel"
-        aria-labelledby="contest-batch-tab-scoreboard"
-        class="batch-scoreboard-panel"
-        :aria-label="$t('contest.batch.scoreboard')"
-      >
-        <BatchScoreboardTable
-          :rows="scoreboardRows"
-          :labels="orderedLabels"
-          :loading="loadingBatch"
-        />
-      </section>
-
-      <section
-        v-show="activeViewTab === 'logs'"
-        id="contest-batch-panel-logs"
-        role="tabpanel"
-        aria-labelledby="contest-batch-tab-logs"
-        class="batch-logs-panel"
-      >
-        <div class="batch-log-heading">
-          <h2>{{ $t('contest.batch.completed') }}</h2>
-          <span v-if="batch.skippedCount">{{
-            $t('contest.batch.skippedCount', { count: batch.skippedCount })
-          }}</span>
-        </div>
-        <BatchJudgingLog
-          ref="logPanelRef"
-          :rows="unifiedLogRows"
-          :loading="loadingBatch"
-          :has-more="batch.hasMore"
-          :loading-more="loadingMoreLogs"
-          :aria-label="$t('contest.batch.completed')"
-          @load-more="loadNextLogPage"
-        />
-      </section>
+      <BatchMonitor
+        v-if="selectedId"
+        ref="monitor"
+        :key="selectedId"
+        :batch-id="selectedId"
+        :contest-id="contestId"
+        :active="active"
+        @snapshot="updateView"
+      />
     </div>
-    <p v-else-if="loadingList || loadingBatch" class="empty-state">
+    <p v-else-if="loadingList" class="empty-state">
       {{ $t('contest.batch.loading') }}
     </p>
     <p v-else class="empty-state">{{ $t('contest.batch.noRuns') }}</p>
@@ -1635,66 +1216,18 @@ onUnmounted(() => {
   animation: batch-progress-indeterminate 1.4s ease-in-out infinite alternate;
 }
 @keyframes batch-progress-indeterminate {
-  from { transform: translateX(0); }
-  to { transform: translateX(185%); }
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(185%);
+  }
 }
 .preparation-status {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   flex-wrap: wrap;
-}
-.batch-view-tabs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border-bottom: 1px solid var(--border);
-}
-.batch-view-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 6px 6px 0 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    color 0.15s ease,
-    border-color 0.15s ease,
-    background-color 0.15s ease;
-}
-.batch-view-tab:hover {
-  color: var(--text);
-  background: var(--surface-muted);
-}
-.batch-view-tab.is-active {
-  color: var(--primary);
-  border-bottom-color: var(--primary);
-}
-.batch-scoreboard-panel,
-.batch-logs-panel {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-}
-.batch-log-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.batch-log-heading h2 {
-  margin: 0;
-  font-size: 1rem;
-}
-.batch-log-heading > span {
-  color: var(--muted);
-  font-size: 0.8rem;
 }
 .empty-state {
   margin: 0;

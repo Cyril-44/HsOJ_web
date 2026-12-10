@@ -39,14 +39,16 @@ export type UnifiedBatchLogRow =
     }
 
 export type BatchLogLedger = {
-  order: string[]
-  byKey: Map<string, UnifiedBatchLogRow>
+  rows: UnifiedBatchLogRow[]
+  positions: Map<string, number>
+  activeKeys: Set<string>
 }
 
 export function createBatchLogLedger(): BatchLogLedger {
   return {
-    order: [],
-    byKey: new Map(),
+    rows: [],
+    positions: new Map(),
+    activeKeys: new Set(),
   }
 }
 
@@ -69,19 +71,25 @@ export function reconcileBatchLogLedger(
     nowIso?: string
   },
 ): BatchLogLedger {
-  const order = [...previous.order]
-  const byKey = new Map<string, UnifiedBatchLogRow>(previous.byKey)
+  const { rows, positions, activeKeys } = previous
   const fallbackTime = input.nowIso ?? new Date().toISOString()
-
-  const ensureKey = (key: string) => {
-    if (!byKey.has(key)) order.push(key)
+  const get = (key: string) => {
+    const pos = positions.get(key)
+    return pos === undefined ? undefined : rows[pos]
+  }
+  const put = (key: string, row: UnifiedBatchLogRow) => {
+    const pos = positions.get(key)
+    if (pos !== undefined) rows[pos] = row
+    else {
+      positions.set(key, rows.length)
+      rows.push(row)
+    }
   }
 
   for (const item of input.logs) {
     if (item.kind === 'skipped') {
       const key = `skip:${item.cursor}`
-      ensureKey(key)
-      byKey.set(key, {
+      put(key, {
         key,
         kind: 'skipped',
         cursor: item.cursor,
@@ -92,10 +100,10 @@ export function reconcileBatchLogLedger(
       continue
     }
     const key = programRowKey(item.contestant, item.label)
-    const prev = byKey.get(key)
+    const prev = get(key)
+    activeKeys.delete(key)
     const transitioned = prev?.kind === 'active'
-    ensureKey(key)
-    byKey.set(key, {
+    put(key, {
       key,
       kind: 'result',
       cursor: item.cursor,
@@ -112,19 +120,17 @@ export function reconcileBatchLogLedger(
     })
   }
 
-  const currentActiveKeys = new Set<string>()
   for (const prog of input.batchDone ? [] : input.activePrograms) {
     const key = programRowKey(prog.contestant, prog.label)
-    currentActiveKeys.add(key)
-    const existing = byKey.get(key)
+    const existing = get(key)
     // Never let a delayed active snapshot overwrite an already completed result.
     if (existing?.kind === 'result') continue
+    activeKeys.add(key)
     const timestamp =
       prog.startedAt ||
       (existing?.kind === 'active' ? existing.timestamp : '') ||
       fallbackTime
-    ensureKey(key)
-    byKey.set(key, {
+    put(key, {
       key,
       kind: 'active',
       contestant: prog.contestant,
@@ -141,30 +147,14 @@ export function reconcileBatchLogLedger(
     })
   }
 
-  // Drop orphaned active rows once the batch is finished and no more cursor pages remain,
-  // or if an active row disappeared before completion due to re-sync.
-  const prunedOrder = order.filter((key) => {
-    const row = byKey.get(key)
-    if (!row) return false
-    if (row.kind !== 'active') return true
-    if (currentActiveKeys.has(key)) return true
-    if (input.batchDone && !input.hasMore) {
-      byKey.delete(key)
-      return false
-    }
-    return true
-  })
-
-  return { order: prunedOrder, byKey }
-}
-
-export function ledgerRows(ledger: BatchLogLedger): UnifiedBatchLogRow[] {
-  const out: UnifiedBatchLogRow[] = []
-  for (const key of ledger.order) {
-    const row = ledger.byKey.get(key)
-    if (row) out.push(row)
+  if (input.batchDone && !input.hasMore && activeKeys.size) {
+    const kept = rows.filter((row) => !activeKeys.has(row.key))
+    rows.length = 0
+    positions.clear()
+    for (const row of kept) put(row.key, row)
+    activeKeys.clear()
   }
-  return out
+  return previous
 }
 
 export type BatchScoreboardCell = {
@@ -191,10 +181,7 @@ export type BatchScoreboardRow = {
 }
 
 export type BatchScoreboardSortKey =
-  | 'rank'
-  | 'contestant'
-  | 'total'
-  | `problem:${string}`
+  'rank' | 'contestant' | 'total' | `problem:${string}`
 
 export type BatchScoreboardSortDir = 'asc' | 'desc'
 
@@ -203,77 +190,4 @@ export function defaultSortDirection(
 ): BatchScoreboardSortDir {
   if (key === 'rank' || key === 'contestant') return 'asc'
   return 'desc'
-}
-
-export function compareContestantNames(left: string, right: string): number {
-  return left.localeCompare(right, undefined, {
-    numeric: true,
-    sensitivity: 'base',
-  })
-}
-
-export function computeCompetitionRanks<
-  T extends { contestant: string; totalScore: number },
->(rows: readonly T[]): Array<T & { rank: number }> {
-  const sorted = [...rows].sort((a, b) => {
-    if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore
-    return compareContestantNames(a.contestant, b.contestant)
-  })
-  let rank = 1
-  return sorted.map((row, index) => {
-    if (index > 0 && sorted[index - 1]!.totalScore !== row.totalScore) {
-      rank = index + 1
-    }
-    return { ...row, rank }
-  })
-}
-
-export function sortScoreboardRows(
-  rows: readonly BatchScoreboardRow[],
-  key: BatchScoreboardSortKey,
-  dir: BatchScoreboardSortDir,
-): BatchScoreboardRow[] {
-  const factor = dir === 'asc' ? 1 : -1
-  const problemLabel = key.startsWith('problem:')
-    ? key.slice('problem:'.length).toLowerCase()
-    : ''
-
-  return [...rows].sort((left, right) => {
-    if (key === 'rank') {
-      if (left.rank !== right.rank) return (left.rank - right.rank) * factor
-      return compareContestantNames(left.contestant, right.contestant)
-    }
-    if (key === 'contestant') {
-      const cmp = compareContestantNames(left.contestant, right.contestant)
-      if (cmp !== 0) return cmp * factor
-      return left.rank - right.rank
-    }
-    if (key === 'total') {
-      if (left.totalScore !== right.totalScore) {
-        return (left.totalScore - right.totalScore) * factor
-      }
-      if (left.rank !== right.rank) return left.rank - right.rank
-      return compareContestantNames(left.contestant, right.contestant)
-    }
-
-    const leftCell = left.cells.find(
-      (c) => c.label.toLowerCase() === problemLabel,
-    )
-    const rightCell = right.cells.find(
-      (c) => c.label.toLowerCase() === problemLabel,
-    )
-    const leftPresent = Boolean(leftCell?.present)
-    const rightPresent = Boolean(rightCell?.present)
-    // Missing problem cells always stay after present cells regardless of direction.
-    if (leftPresent !== rightPresent) return leftPresent ? -1 : 1
-    if (leftPresent && rightPresent) {
-      const leftScore = leftCell!.score
-      const rightScore = rightCell!.score
-      if (leftScore !== rightScore) {
-        return (leftScore - rightScore) * factor
-      }
-    }
-    if (left.rank !== right.rank) return left.rank - right.rank
-    return compareContestantNames(left.contestant, right.contestant)
-  })
 }

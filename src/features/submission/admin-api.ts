@@ -1,6 +1,6 @@
 import { http, unwrapResponse } from '../../shared/api/http'
 import type { SubmissionPage, SubmissionListQuery } from './api'
-import type { ContestBatch } from '../contest/types'
+import type { BatchReadQuery, ContestBatch } from '../contest/types'
 
 export type AdminBatch = {
   id: string
@@ -71,13 +71,14 @@ export const adminSubmissionApi = {
     unwrapResponse<AdminBatchDetail>(
       http.get(`/admin/submissions/batches/${encodeURIComponent(batchId)}`),
     ),
-  batchLog: (batchId: string, after = 0) =>
-    unwrapResponse<
-      Pick<ContestBatch, 'logs' | 'nextCursor' | 'hasMore' | 'activePrograms'>
-    >(
+  batchLog: (batchId: string, query: BatchReadQuery, signal?: AbortSignal) =>
+    unwrapResponse<ContestBatch>(
       http.get(
         `/admin/submissions/batches/${encodeURIComponent(batchId)}/log`,
-        { params: { after } },
+        {
+          params: query,
+          signal,
+        },
       ),
     ),
 }

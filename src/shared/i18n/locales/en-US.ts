@@ -844,7 +844,7 @@ export default {
       loading: 'Loading…',
       noRuns: 'No batch tests yet',
       noLogs: 'Waiting for judging results',
-      tooLarge: 'Combined batch files must not exceed 32 MiB',
+      tooLarge: 'Combined batch files must not exceed {limit}',
       emptyFile: 'The ZIP file is empty',
       status: { preparing: 'Preparing', queued: 'Queueing', running: 'Running', done: 'Completed', failed: 'Preparation failed', terminated: 'Stopped' },
       preparation: { waiting: 'Waiting for server', receiving: 'Receiving files', downloading: 'Downloading files', parsing: 'Checking files', building: 'Preparing submissions', committing: 'Saving batch' },
@@ -1854,7 +1854,7 @@ export default {
       length: 'invalid length',
       range: 'out of range',
       format: 'invalid format',
-      archive_too_large: 'archive exceeds the 32 MiB limit',
+      archive_too_large: 'archive exceeds the configured size limit',
       archive_unreadable: 'not a valid ZIP archive',
       archive_too_many_entries: 'too many files or sources in archive',
       archive_unsupported_entry:

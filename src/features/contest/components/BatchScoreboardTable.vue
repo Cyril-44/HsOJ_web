@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import VerdictBadge from '../../../shared/components/VerdictBadge.vue'
 import { formatScore } from '../../../shared/format/score'
 import {
   defaultSortDirection,
-  sortScoreboardRows,
   type BatchScoreboardRow,
   type BatchScoreboardSortDir,
   type BatchScoreboardSortKey,
@@ -13,6 +12,8 @@ import {
 
 const props = withDefaults(
   defineProps<{
+    sortKey: BatchScoreboardSortKey
+    sortDir: BatchScoreboardSortDir
     rows: BatchScoreboardRow[]
     labels: string[]
     loading?: boolean
@@ -26,9 +27,9 @@ const props = withDefaults(
 
 const { t } = useI18n()
 
-const sortKey = ref<BatchScoreboardSortKey>('rank')
-const sortDir = ref<BatchScoreboardSortDir>('asc')
-
+const emit = defineEmits<{
+  sort: [key: BatchScoreboardSortKey, dir: BatchScoreboardSortDir]
+}>()
 const rankUpContestants = ref<Record<string, true>>({})
 const updatedCellKeys = ref<Record<string, true>>({})
 const prevRanks = new Map<string, number>()
@@ -36,24 +37,25 @@ const prevCellSig = new Map<string, string>()
 let pulseTimer = 0
 
 function onSort(key: BatchScoreboardSortKey) {
-  if (sortKey.value === key) {
-    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
-  } else {
-    sortKey.value = key
-    sortDir.value = defaultSortDirection(key)
-  }
+  const dir =
+    props.sortKey === key
+      ? props.sortDir === 'asc'
+        ? 'desc'
+        : 'asc'
+      : defaultSortDirection(key)
+  emit('sort', key, dir)
 }
 
 function ariaSortFor(
   key: BatchScoreboardSortKey,
 ): 'ascending' | 'descending' | 'none' {
-  if (sortKey.value !== key) return 'none'
-  return sortDir.value === 'asc' ? 'ascending' : 'descending'
+  if (props.sortKey !== key) return 'none'
+  return props.sortDir === 'asc' ? 'ascending' : 'descending'
 }
 
 function sortArrow(key: BatchScoreboardSortKey): string {
-  if (sortKey.value !== key) return '↕'
-  return sortDir.value === 'asc' ? '↑' : '↓'
+  if (props.sortKey !== key) return '↕'
+  return props.sortDir === 'asc' ? '↑' : '↓'
 }
 
 function scoreTone(score: number, maxScore: number) {
@@ -121,14 +123,10 @@ watch(
 onBeforeUnmount(() => {
   if (pulseTimer) window.clearTimeout(pulseTimer)
 })
-
-const sortedRows = computed(() =>
-  sortScoreboardRows(props.rows, sortKey.value, sortDir.value),
-)
 </script>
 
 <template>
-  <p v-if="sortedRows.length === 0" class="empty-state">
+  <p v-if="rows.length === 0" class="empty-state">
     {{
       loading
         ? $t('contest.batch.loading')
@@ -219,7 +217,7 @@ const sortedRows = computed(() =>
       </thead>
       <TransitionGroup tag="tbody" name="scoreboard-roll">
         <tr
-          v-for="row in sortedRows"
+          v-for="row in rows"
           :key="row.contestant.toLowerCase()"
           :class="{
             'is-rank-up': rankUpContestants[row.contestant.toLowerCase()],
@@ -243,7 +241,9 @@ const sortedRows = computed(() =>
             <span v-if="!cell.present" class="muted">—</span>
 
             <RouterLink
-              v-else-if="cell.active && (cell.active.submissionId || cell.submissionId)"
+              v-else-if="
+                cell.active && (cell.active.submissionId || cell.submissionId)
+              "
               class="board-status-link"
               :to="`/submissions/${encodeURIComponent((cell.active.submissionId || cell.submissionId)!)}`"
             >

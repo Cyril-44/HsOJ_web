@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  computeCompetitionRanks,
   createBatchLogLedger,
-  ledgerRows,
   reconcileBatchLogLedger,
-  sortScoreboardRows,
-  type BatchScoreboardRow,
 } from './batch-log-model'
 
 describe('batch-log-model', () => {
@@ -40,7 +36,7 @@ describe('batch-log-model', () => {
       batchDone: true,
       hasMore: true,
     })
-    expect(ledgerRows(drainingLedger).map((row) => row.kind)).toEqual([
+    expect(drainingLedger.rows.map((row) => row.kind)).toEqual([
       'skipped',
       'active',
     ])
@@ -70,7 +66,7 @@ describe('batch-log-model', () => {
       batchDone: true,
       hasMore: false,
     })
-    expect(ledgerRows(drainedLedger).map((row) => row.kind)).toEqual([
+    expect(drainedLedger.rows.map((row) => row.kind)).toEqual([
       'skipped',
       'result',
     ])
@@ -111,7 +107,7 @@ describe('batch-log-model', () => {
       hasMore: false,
     })
 
-    let rows = ledgerRows(ledger)
+    let rows = ledger.rows
     expect(rows.map((r) => [r.kind, r.key])).toEqual([
       ['skipped', 'skip:1'],
       ['active', 'prog:alice:tree'],
@@ -154,7 +150,7 @@ describe('batch-log-model', () => {
       hasMore: false,
     })
 
-    rows = ledgerRows(ledger)
+    rows = ledger.rows
     expect(rows).toHaveLength(3)
     expect(rows[1]).toMatchObject({
       kind: 'result',
@@ -169,66 +165,5 @@ describe('batch-log-model', () => {
       completed: 4,
       total: 5,
     })
-  })
-
-  it('computes competition ranks and sorts scoreboard rows by every header key', () => {
-    const base: Array<Omit<BatchScoreboardRow, 'rank'>> = [
-      {
-        contestant: 'BJ-10',
-        totalScore: 100,
-        cells: [
-          { label: 'tree', present: true, status: 'done', verdict: 'accepted', score: 100, maxScore: 100 },
-          { label: 'Apple', present: false, status: 'missing', verdict: '', score: 0, maxScore: 0 },
-        ],
-      },
-      {
-        contestant: 'BJ-2',
-        totalScore: 160,
-        cells: [
-          { label: 'tree', present: true, status: 'done', verdict: 'accepted', score: 100, maxScore: 100 },
-          { label: 'Apple', present: true, status: 'done', verdict: 'wrong_answer', score: 60, maxScore: 100 },
-        ],
-      },
-      {
-        contestant: 'BJ-1',
-        totalScore: 130,
-        cells: [
-          { label: 'tree', present: true, status: 'done', verdict: 'wrong_answer', score: 50, maxScore: 100 },
-          { label: 'Apple', present: true, status: 'done', verdict: 'wrong_answer', score: 80, maxScore: 100 },
-        ],
-      },
-    ]
-
-    const ranked = computeCompetitionRanks(base)
-    expect(ranked.map((r) => [r.contestant, r.rank])).toEqual([
-      ['BJ-2', 1],
-      ['BJ-1', 2],
-      ['BJ-10', 3],
-    ])
-
-    expect(sortScoreboardRows(ranked, 'rank', 'desc').map((r) => r.contestant)).toEqual([
-      'BJ-10',
-      'BJ-1',
-      'BJ-2',
-    ])
-
-    // Natural numeric-aware contestant sorting: BJ-1 < BJ-2 < BJ-10.
-    expect(sortScoreboardRows(ranked, 'contestant', 'asc').map((r) => r.contestant)).toEqual([
-      'BJ-1',
-      'BJ-2',
-      'BJ-10',
-    ])
-
-    // Problem column sorting keeps missing cells at the end even when ascending.
-    expect(sortScoreboardRows(ranked, 'problem:Apple', 'asc').map((r) => r.contestant)).toEqual([
-      'BJ-2',
-      'BJ-1',
-      'BJ-10',
-    ])
-    expect(sortScoreboardRows(ranked, 'problem:Apple', 'desc').map((r) => r.contestant)).toEqual([
-      'BJ-1',
-      'BJ-2',
-      'BJ-10',
-    ])
   })
 })

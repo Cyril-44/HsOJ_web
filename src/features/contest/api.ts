@@ -21,6 +21,7 @@ import type {
   ContestConfigRevision,
   ContestBatch,
   ContestBatchPage,
+  BatchReadQuery,
   ContestInvitation,
   ContestInvitationRevision,
   ContestInvitationChange,
@@ -107,14 +108,14 @@ export const contestApi = {
   batchTest: (
     contestId: string,
     batchId: string,
-    after = 0,
+    query: BatchReadQuery,
     signal?: AbortSignal,
   ) =>
     unwrapResponse<ContestBatch>(
       http.get(
         `/contests/${contestId}/batches/${encodeURIComponent(batchId)}`,
         {
-          params: { after },
+          params: query,
           signal,
         },
       ),

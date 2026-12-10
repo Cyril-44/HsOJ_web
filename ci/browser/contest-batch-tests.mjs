@@ -284,6 +284,7 @@ try {
             ]
           : [],
         total: postCount ? 1 : 0,
+        maxUploadBytes: 1024 ** 3,
         page: Number(url.searchParams.get('page') ?? 1),
         pageSize: Number(url.searchParams.get('pageSize') ?? 20),
       }
@@ -348,83 +349,21 @@ try {
         }
       } else {
         const after = Number(url.searchParams.get('after') ?? 0)
-        const logs =
-          after === 0
-            ? [
-                {
-                  cursor: 1,
-                  kind: 'result',
-                  contestant: 'Bob',
-                  label: 'tree',
-                  submissionId: id(104),
-                  verdict: 'AC',
-                  score: 100,
-                  maxScore: 100,
-                  finishedAt: now,
-                },
-                ...Array.from({ length: 99 }, (_, index) => ({
-                  cursor: index + 2,
-                  kind: 'skipped',
-                  path:
-                    index === 0
-                      ? '__MACOSX/A/problem.cpp'
-                      : `extra/skip-${index + 1}.txt`,
-                  reason: 'unsupported_file',
-                  finishedAt: now,
-                })),
-              ]
-            : !releaseAliceCompletion
-              ? []
-              : Array.from(
-                  { length: Math.min(100, 600 - after) },
-                  (_, index) => {
-                    const cursor = after + index + 1
-                    if (cursor === 101) {
-                      return {
-                        cursor,
-                        kind: 'result',
-                        contestant: 'Alice',
-                        label: 'tree',
-                        submissionId: id(101),
-                        verdict: 'accepted',
-                        score: 85,
-                        maxScore: 100,
-                        finishedAt: now,
-                      }
-                    }
-                    return {
-                      cursor,
-                      kind: 'result',
-                      contestant:
-                        after >= 500 && index === 99
-                          ? 'Late'
-                          : `Contestant ${cursor}`,
-                      label: 'tree',
-                      submissionId: id(200 + cursor),
-                      verdict: 'AC',
-                      score: 100,
-                      maxScore: 100,
-                      finishedAt: now,
-                    }
-                  },
-                )
-        data = {
-          ...batch,
-          name: batchName,
-          skippedCount: 99,
-          remainingSolutions:
-            after + logs.length >= 600 ? 0 : logs.length && after > 0 ? 1 : 3,
-          status: after + logs.length >= 600 ? 'done' : 'running',
-          activePrograms:
-            after + logs.length >= 600
-              ? []
-              : releaseAliceCompletion && after + logs.length >= 101
-                ? batch.activePrograms.slice(1)
-                : batch.activePrograms,
-          logs,
-          nextCursor: after + logs.length,
-          hasMore: after + logs.length < 600,
-        }
+        const view = url.searchParams.get('view')
+        const skip = view==='skipped'
+        const entries=batch.entries.map(e=>({...e,rank:e.contestant==='Bob'?1:2})).sort((a,b)=>url.searchParams.get('sort')==='contestant'
+          ? a.contestant.localeCompare(b.contestant)*(url.searchParams.get('order')==='desc'?-1:1) : a.rank-b.rank)
+        const available=skip?99:releaseAliceCompletion?600:100
+        const logs=view==='standings'?[]:Array.from({length:Math.min(100,Math.max(0,available-after))},(_,i)=>{
+          const cursor=after+i+1
+          if(skip) return {cursor,kind:'skipped',path:cursor===1?'__MACOSX/A/problem.cpp':`extra/skip-${cursor}.txt`,reason:'unsupported_file',finishedAt:now}
+          const alice=cursor===101, bob=cursor===1
+          return {cursor,kind:'result',contestant:alice?'Alice':bob?'Bob':cursor===600?'Late':`Contestant ${cursor}`,label:'tree',submissionId:id(alice?101:bob?104:200+cursor),verdict:'accepted',score:alice?85:100,maxScore:100,finishedAt:now}
+        })
+        data={...batch,name:batchName,skippedCount:99,entries:view==='standings'?entries:[],
+          activePrograms:skip?[]:releaseAliceCompletion?batch.activePrograms.slice(1):batch.activePrograms,
+          logs,nextCursor:after+logs.length,hasMore:view!=='standings' && after+logs.length<available}
+
       }
     }
     if (postCount > 0 && request.method() === 'GET' && path.startsWith(`/contests/${enabledId}/batches`))
@@ -621,16 +560,19 @@ try {
     'scoreboard ranks Bob first with 100 points',
   )
   await page.locator('[data-sort-key="contestant"]').click()
+  await page.locator('.batch-scoreboard-table tbody tr').first().filter({hasText:'Alice'}).waitFor()
   assert(
     (await page.locator('.batch-scoreboard-table tbody tr').first().innerText()).includes('Alice'),
     'clicking Contestant header sorts Alice first ascending',
   )
   await page.locator('[data-sort-key="contestant"]').click()
+  await page.locator('.batch-scoreboard-table tbody tr').first().filter({hasText:'Bob'}).waitFor()
   assert(
     (await page.locator('.batch-scoreboard-table tbody tr').first().innerText()).includes('Bob'),
     'clicking Contestant header again sorts descending',
   )
   await page.locator('[data-sort-key="problem:tree"]').click()
+  await page.locator('.batch-scoreboard-table tbody tr').first().filter({hasText:'Bob'}).waitFor()
   assert(
     (await page.locator('.batch-scoreboard-table tbody tr').first().innerText()).includes('Bob'),
     'clicking problem column header sorts by that problem score',
@@ -754,32 +696,9 @@ try {
     element.scrollTop = 0
     element.dispatchEvent(new Event('scroll'))
   })
-  await page.getByText('__MACOSX/A/problem.cpp').waitFor()
-  await page.getByText('Unsupported file').first().waitFor()
-  // Verify Skip and Result rows align cleanly across all 4 columns on desktop.
-  const firstResultRow = page.locator('.batch-log-row:not(.is-skipped):not(.is-active)').first()
-  const firstSkippedRow = page.locator('.batch-log-row.is-skipped').first()
-  assert.equal(
-    await firstResultRow.locator('.verdict-label').innerText(),
-    'Accepted',
-    'completed log row uses unified VerdictBadge text instead of raw AC',
-  )
-  assert.equal(
-    await firstResultRow.locator('a.log-status-link').getAttribute('href'),
-    `/submissions/${id(104)}`,
-  )
-  const [resCol2, skipCol2, resCol3, skipCol3, resCol4, skipCol4] = await Promise.all([
-    firstResultRow.locator('.contestant-name').boundingBox(),
-    firstSkippedRow.locator('.batch-skip-label').boundingBox(),
-    firstResultRow.locator('.batch-label').boundingBox(),
-    firstSkippedRow.locator('.batch-skip-path').boundingBox(),
-    firstResultRow.locator('.col-status').boundingBox(),
-    firstSkippedRow.locator('.batch-skip-reason').boundingBox(),
-  ])
-  assert(resCol2 && skipCol2 && Math.abs(resCol2.x - skipCol2.x) <= 1, 'column 2 aligns between result and skipped rows')
-  assert(resCol3 && skipCol3 && Math.abs(resCol3.x - skipCol3.x) <= 1, 'column 3 aligns between result and skipped rows')
-  assert(resCol4 && skipCol4 && Math.abs(resCol4.x - skipCol4.x) <= 1, 'column 4 aligns between result and skipped rows')
-  assert.equal(await page.locator('.batch-load-more, .batch-log-pages').count(), 0)
+  assert.equal(await page.locator('.batch-log-row.is-skipped').count(), 0)
+  const firstResult=page.locator('.batch-log-row:not(.is-active)').first()
+  assert.equal(await firstResult.locator('a.log-status-link').getAttribute('href'),`/submissions/${id(104)}`)
   for (const expectedCount of [200, 300, 400, 500, 600]) {
     await page.locator('.batch-log').evaluate((element) => {
       element.scrollTop = element.scrollHeight
@@ -791,11 +710,6 @@ try {
       expectedCount,
     )
   }
-  assert.equal(await page.locator('.batch-log-heading > span').count(), 1)
-  assert.equal(
-    await page.locator('.batch-log-heading > span').first().innerText(),
-    '99 skipped',
-  )
   await page.locator('.batch-log').evaluate((element) => {
     element.scrollTop = element.scrollHeight
     element.dispatchEvent(new Event('scroll'))
@@ -807,6 +721,8 @@ try {
     element.scrollTop = 0
     element.dispatchEvent(new Event('scroll'))
   })
+  await page.locator('#contest-batch-tab-skipped').click()
+  await page.locator('.batch-log').evaluate(el=>{el.scrollTop=0;el.dispatchEvent(new Event('scroll'))})
   await page.getByText('__MACOSX/A/problem.cpp').waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
   await switchTheme(page, 'light')

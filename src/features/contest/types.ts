@@ -106,7 +106,16 @@ export type ContestBatchProblemProgress = {
   total: number
 }
 
+export type BatchReadQuery = {
+  view: 'standings' | 'results' | 'skipped'
+  page?: number
+  sort?: string
+  order?: 'asc' | 'desc'
+  after?: number
+}
+
 export type ContestBatchEntryResult = {
+  rank: number
   contestant: string
   label: string
   submissionId?: string
@@ -122,6 +131,7 @@ export type ContestBatch = {
   contestId: string
   name?: string
   ownerName?: string
+  contestTitle?: string
   createdAt: string
   totalContestants: number
   remainingContestants: number
@@ -152,6 +162,7 @@ export type ContestBatch = {
 }
 
 export type ContestBatchPage = {
+  maxUploadBytes: number
   items: ContestBatch[]
   total: number
   page: number

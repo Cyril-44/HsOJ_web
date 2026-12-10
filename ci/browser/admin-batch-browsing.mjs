@@ -83,8 +83,8 @@ try {
         page: 1,
         pageSize: 50,
       })
-    if (path === `/admin/submissions/batches/${batchId}`)
-      return send({
+    if (path === `/admin/submissions/batches/${batchId}/log`) {
+      const detail = {
         batch: {
           id: batchId,
           contestId: 'c1',
@@ -162,9 +162,8 @@ try {
         total: 2,
         page: 1,
         pageSize: 2,
-      })
-    if (path === `/admin/submissions/batches/${batchId}/log`)
-      return send({
+      }
+      const log = {
         logs: [
           {
             cursor: 1,
@@ -198,7 +197,16 @@ try {
             startedAt: '2026-11-01T00:00:03Z',
           },
         ],
-      })
+      }
+      const query = new URL(route.request().url()).searchParams
+      const view=query.get('view')
+      let people=detail.contestants.map((c,i)=>({...c,rank:i+1}))
+      if(query.get('sort')==='contestant' && query.get('order')==='desc') people.reverse()
+      const logs=log.logs.filter(item=>item.kind===(view==='skipped'?'skipped':'result') && item.cursor>Number(query.get('after')))
+      return send({...detail.batch, skippedCount:1, problemLabels:detail.problemLabels, activePrograms:view==='skipped'?[]:log.activePrograms,
+        entries:view==='standings'?people.flatMap(c=>c.programs.map(p=>({...p,contestant:c.name,rank:c.rank}))):[],
+        logs:view==='standings'?[]:logs,nextCursor:logs.at(-1)?.cursor??0,hasMore:false})
+    }
     if (path === '/admin/submissions')
       return send({ items: [], total: 0, page: 1, pageSize: 50 })
     if (path === '/problems/catalog/languages') return send({ items: [] })
@@ -208,7 +216,7 @@ try {
   await page.goto(`${base}/admin/submissions?kind=batch`)
   await page.getByRole('link', { name: 'Day 1 Preliminary' }).waitFor()
   await page.getByRole('link', { name: 'Day 1 Preliminary' }).click()
-  await page.getByRole('tab', { name: /Contestants/ }).waitFor()
+  await page.getByRole('heading', {name:'Day 1 Preliminary'}).waitFor()
   assert.equal(
     await page.locator('.batch-heading h2').innerText(),
     'Day 1 Preliminary',
@@ -249,6 +257,7 @@ try {
   )
   await page.locator('#admin-batch-panel-contestants [data-sort-key="contestant"]').click()
   await page.locator('#admin-batch-panel-contestants [data-sort-key="contestant"]').click()
+  await page.locator('#admin-batch-panel-contestants tbody tr').first().filter({hasText:'Ben'}).waitFor()
   assert(
     (await page.locator('#admin-batch-panel-contestants tbody tr').first().innerText()).includes('Ben'),
     'descending contestant sort places Ben first',
@@ -274,11 +283,12 @@ try {
 
   // Switch to Logs tab and verify the 4-column Batch log header, active progress row, and clickable non-skipped link.
   await page.getByRole('tab', { name: /Batch log/ }).click()
+  await page.locator('.batch-log-head').waitFor()
   assert.deepEqual(
     await page.locator('.batch-log-head [role="columnheader"]').allInnerTexts(),
     ['Time', 'Contestant', 'Problem', 'Status'],
   )
-  await page.locator('.batch-log-table').getByText('__MACOSX/Ada/tree.cpp').waitFor()
+  assert.equal(await page.locator('.batch-log-row.is-skipped').count(),0)
   await page
     .locator('.batch-log-table')
     .getByText('ADA (not on detail page)', { exact: true })
@@ -309,6 +319,11 @@ try {
     0,
     'skipped log status remains text',
   )
+  await page.locator('#admin-batch-tab-skipped').click()
+  await page.getByText('__MACOSX/Ada/tree.cpp').waitFor()
+  assert.equal(await page.locator('.batch-log-row.is-active').count(),0)
+  await page.locator('#admin-batch-tab-logs').click()
+  await page.locator('.batch-log-row.is-active').waitFor()
   await maybeCapture(page, 'admin-batch-logs-light.png')
   await switchTheme(page, 'dark')
   await maybeCapture(page, 'admin-batch-logs-dark.png')
@@ -325,6 +340,7 @@ try {
   // Switch back to Contestants tab for mobile scroll & child navigation checks.
   await page.getByRole('tab', { name: /Contestants/ }).click()
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('.batch-scoreboard-table tbody tr').first().waitFor()
   assert.equal(
     await page
       .locator('.batch-scoreboard-scroll')
@@ -380,46 +396,11 @@ try {
       data = { registrationEnabled: true }
     } else if (path === '/admin/submissions/batches') {
       data = { items: [moderatorBatch], total: 1, page: 1, pageSize: 50 }
-    } else if (path === `/admin/submissions/batches/${batchId}`) {
-      data = {
-        batch: moderatorBatch,
-        problemLabels: ['tree'],
-        contestants: [
-          {
-            name: 'Ada',
-            programs: [
-              {
-                label: 'tree',
-                status: 'done',
-                verdict: 'accepted',
-                score: 10,
-                maxScore: 10,
-              },
-            ],
-          },
-        ],
-        total: 1,
-        page: 1,
-        pageSize: 1,
-      }
     } else if (path === `/admin/submissions/batches/${batchId}/log`) {
-      data = {
-        logs: [
-          {
-            cursor: 1,
-            kind: 'result',
-            contestant: 'Ada',
-            label: 'tree',
-            verdict: 'accepted',
-            score: 10,
-            maxScore: 10,
-            finishedAt: '2026-11-01T00:00:02Z',
-          },
-        ],
-        nextCursor: 1,
-        hasMore: false,
-        activePrograms: [],
-      }
+      const program={contestant:'Ada',rank:1,label:'tree',status:'done',verdict:'accepted',score:10,maxScore:10}
+      const board=url.searchParams.get('view')==='standings'
+      data={...moderatorBatch,problemLabels:['tree'],entries:board?[program]:[],activePrograms:[],
+        logs:board?[]:[{...program,cursor:1,kind:'result',finishedAt:'2026-11-01T00:00:02Z'}],nextCursor:board?0:1,hasMore:false}
     }
     await route.fulfill({
       status: 200,
@@ -449,7 +430,7 @@ try {
     'redacted log IDs do not produce links',
   )
   assert.ok(moderatorRequests.some((url) => url.includes('/batches?')))
-  assert.ok(moderatorRequests.some((url) => url.endsWith(`/batches/${batchId}`)))
+  assert.ok(moderatorRequests.some((url) => url.includes('view=standings')))
   assert.ok(moderatorRequests.some((url) => url.includes(`/batches/${batchId}/log`)))
 
   const plainModerator = await browser.newPage()
