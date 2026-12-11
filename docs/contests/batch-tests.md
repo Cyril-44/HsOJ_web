@@ -29,14 +29,12 @@ access. Sitewide contest administrators and creators with the contest-wide
 `manage_all` permission retain their existing bypass. Run history is paged in
 groups of 20, with additional runs available from the run picker.
 
-The batch tab shows remaining contestants, problems, and source files, horizontal
-active-program spinner indicators with completed test case counts (`xx/xx`), and
-Scoreboard / Judging Log tabs preserving the contest's configured problem order and
-casing. While the batch is running, active contestant programs update live above the
-tabs. The log is scoped to
-the selected batch and loads more entries automatically as you scroll. Judged
-results show their verdict and score; skipped archive entries show the full
-archive path and a localized reason. The log virtualizes rows so large archives
-remain navigable without rendering every fetched row at once. Scrolling near the
-newest entry keeps the view following live results; scrolling older entries
-keeps your reading position as new results arrive.
+The batch tab shows remaining contestants, problems and source files. The
+scoreboard preserves the contest’s configured problem order and casing.
+
+The Judging log lists completed programs and skipped files together, newest
+first. Results show the verdict and score. Skips show the file path and reason.
+The first page refreshes while judging and shows active programs with their
+completed test case counts. Choose 20, 50, 100 or 200 log entries per page.
+Older pages keep their contents as judging continues. Return to the first
+page to resume live updates.

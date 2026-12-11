@@ -184,8 +184,6 @@ try {
             finishedAt: '2026-11-01T00:00:02Z',
           },
         ],
-        nextCursor: 2,
-        hasMore: false,
         activePrograms: [
           {
             contestant: 'Ben',
@@ -202,10 +200,17 @@ try {
       const view=query.get('view')
       let people=detail.contestants.map((c,i)=>({...c,rank:i+1}))
       if(query.get('sort')==='contestant' && query.get('order')==='desc') people.reverse()
-      const logs=log.logs.filter(item=>item.kind===(view==='skipped'?'skipped':'result') && item.cursor>Number(query.get('after')))
-      return send({...detail.batch, skippedCount:1, problemLabels:detail.problemLabels, activePrograms:view==='skipped'?[]:log.activePrograms,
-        entries:view==='standings'?people.flatMap(c=>c.programs.map(p=>({...p,contestant:c.name,rank:c.rank}))):[],
-        logs:view==='standings'?[]:logs,nextCursor:logs.at(-1)?.cursor??0,hasMore:false})
+      const pageSize = Number(query.get('pageSize') ?? 20)
+      const page = Number(query.get('page') ?? 1)
+      const snapshot = Math.min(2, Number(query.get('snapshot') ?? 2))
+      const logs = log.logs.filter((item) => item.cursor <= snapshot).reverse()
+      return send({
+        ...detail.batch, skippedCount: 1, problemLabels: detail.problemLabels,
+        activePrograms: view === 'logs' && page > 1 ? [] : log.activePrograms,
+        entries: view === 'standings' ? people.flatMap(c => c.programs.map(p => ({ ...p, contestant: c.name, rank: c.rank }))) : [],
+        logs: view === 'logs' ? logs.slice((page - 1) * pageSize, page * pageSize) : [],
+        logPage: view === 'logs' ? { page, pageSize, total: logs.length, snapshot } : undefined,
+      })
     }
     if (path === '/admin/submissions')
       return send({ items: [], total: 0, page: 1, pageSize: 50 })
@@ -288,22 +293,23 @@ try {
     await page.locator('.batch-log-head [role="columnheader"]').allInnerTexts(),
     ['Time', 'Contestant', 'Problem', 'Status'],
   )
-  assert.equal(await page.locator('.batch-log-row.is-skipped').count(),0)
+  assert.equal(await page.locator('.batch-log-row.is-skipped').count(), 1)
   await page
     .locator('.batch-log-table')
     .getByText('ADA (not on detail page)', { exact: true })
     .waitFor()
   assert.equal(
-    await page.locator('.batch-log-row.is-active [role="progressbar"]').count(),
+    await page.locator('.batch-live .is-active [role="progressbar"]').count(),
     1,
     'active evaluation renders inside Admin Batch judging log with progressbar',
   )
   assert.equal(
-    await page.locator('.batch-log-row.is-active .log-progress-count').innerText(),
+    await page.locator('.batch-live .is-active .log-progress-count').innerText(),
     '3/10',
   )
   const logResultLink = page.locator('.batch-log-table a.log-status-link')
-  assert.equal(await logResultLink.count(), 2, 'active and non-skipped log rows with submissionId link to testcase detail')
+  assert.equal(await logResultLink.count(), 1)
+  assert.equal(await page.locator('.batch-live a.log-status-link').getAttribute('href'), '/submissions/child-4')
   assert.equal(
     await logResultLink.first().getAttribute('href'),
     '/submissions/00000000-0000-4000-8000-000000000099',
@@ -315,15 +321,12 @@ try {
     'admin batch log status+score links have no outer border box',
   )
   assert.equal(
-    await page.locator('.batch-log-table .batch-skip-reason a').count(),
+    await page.locator('.batch-log-row.is-skipped a').count(),
     0,
     'skipped log status remains text',
   )
-  await page.locator('#admin-batch-tab-skipped').click()
   await page.getByText('__MACOSX/Ada/tree.cpp').waitFor()
-  assert.equal(await page.locator('.batch-log-row.is-active').count(),0)
-  await page.locator('#admin-batch-tab-logs').click()
-  await page.locator('.batch-log-row.is-active').waitFor()
+  assert.deepEqual(await page.locator('.batch-log-row').evaluateAll(rows => rows.map(row => row.dataset.cursor)), ['2', '1'])
   await maybeCapture(page, 'admin-batch-logs-light.png')
   await switchTheme(page, 'dark')
   await maybeCapture(page, 'admin-batch-logs-dark.png')
@@ -332,10 +335,7 @@ try {
   await page.waitForURL(/\/submissions\/00000000-0000-4000-8000-000000000099$/)
   await page.goBack()
   await page.getByRole('tab', { name: /Batch log/ }).waitFor()
-  assert.equal(
-    await page.locator('.batch-log .pagination, .batch-log button').count(),
-    0,
-  )
+  await page.getByRole('group', { name: 'Per page' }).waitFor()
 
   // Switch back to Contestants tab for mobile scroll & child navigation checks.
   await page.getByRole('tab', { name: /Contestants/ }).click()
@@ -400,7 +400,8 @@ try {
       const program={contestant:'Ada',rank:1,label:'tree',status:'done',verdict:'accepted',score:10,maxScore:10}
       const board=url.searchParams.get('view')==='standings'
       data={...moderatorBatch,problemLabels:['tree'],entries:board?[program]:[],activePrograms:[],
-        logs:board?[]:[{...program,cursor:1,kind:'result',finishedAt:'2026-11-01T00:00:02Z'}],nextCursor:board?0:1,hasMore:false}
+        logs:board?[]:[{...program,cursor:1,kind:'result',finishedAt:'2026-11-01T00:00:02Z'}],
+        logPage:board?undefined:{page:1,pageSize:Number(url.searchParams.get('pageSize')??20),total:1,snapshot:1}}
     }
     await route.fulfill({
       status: 200,

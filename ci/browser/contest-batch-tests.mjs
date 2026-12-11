@@ -115,8 +115,6 @@ const batch = {
     },
   ],
   logs: [],
-  nextCursor: 0,
-  hasMore: false,
 }
 const preparingBatch = {
   ...batch,
@@ -132,7 +130,8 @@ const preparingBatch = {
 }
 let postCount = 0
 let batchName = 'Batch test fixture'
-let releaseAliceCompletion = false
+let logHead = 601
+const logReads = []
 const errors = []
 const browser = await chromium.launch({ headless: true })
 try {
@@ -348,22 +347,40 @@ try {
           },
         }
       } else {
-        const after = Number(url.searchParams.get('after') ?? 0)
-        const view = url.searchParams.get('view')
-        const skip = view==='skipped'
+        const query = url.searchParams
+        const view = query.get('view')
         const entries=batch.entries.map(e=>({...e,rank:e.contestant==='Bob'?1:2})).sort((a,b)=>url.searchParams.get('sort')==='contestant'
           ? a.contestant.localeCompare(b.contestant)*(url.searchParams.get('order')==='desc'?-1:1) : a.rank-b.rank)
-        const available=skip?99:releaseAliceCompletion?600:100
-        const logs=view==='standings'?[]:Array.from({length:Math.min(100,Math.max(0,available-after))},(_,i)=>{
-          const cursor=after+i+1
-          if(skip) return {cursor,kind:'skipped',path:cursor===1?'__MACOSX/A/problem.cpp':`extra/skip-${cursor}.txt`,reason:'unsupported_file',finishedAt:now}
-          const alice=cursor===101, bob=cursor===1
-          return {cursor,kind:'result',contestant:alice?'Alice':bob?'Bob':cursor===600?'Late':`Contestant ${cursor}`,label:'tree',submissionId:id(alice?101:bob?104:200+cursor),verdict:'accepted',score:alice?85:100,maxScore:100,finishedAt:now}
-        })
-        data={...batch,name:batchName,skippedCount:99,entries:view==='standings'?entries:[],
-          activePrograms:skip?[]:releaseAliceCompletion?batch.activePrograms.slice(1):batch.activePrograms,
-          logs,nextCursor:after+logs.length,hasMore:view!=='standings' && after+logs.length<available}
-
+        const page = Number(query.get('page') ?? 1)
+        const size = Number(query.get('pageSize') ?? 20)
+        const snapshot = Math.min(logHead, Number(query.get('snapshot') ?? logHead))
+        const start = snapshot - (page - 1) * size
+        const logs = []
+        if (view === 'logs') {
+          logReads.push(Object.fromEntries(query))
+          for (let cursor = start; cursor > 0 && logs.length < size; cursor--) {
+            if (cursor === 601 || (cursor % 7 === 0 && cursor !== 602)) {
+              logs.push({
+                cursor, kind: 'skipped', reason: 'unsupported_file', finishedAt: now,
+                path: cursor === 601 ? '__MACOSX/A/problem.cpp' : `extra/skip-${cursor}.txt`,
+              })
+            } else {
+              const alice = cursor === 602, bob = cursor === 600
+              logs.push({
+                cursor, kind: 'result', label: 'tree', verdict: 'accepted', finishedAt: now,
+                contestant: alice ? 'Alice' : bob ? 'Bob' : `Contestant ${cursor}`,
+                submissionId: id(alice ? 101 : bob ? 104 : 200 + cursor),
+                score: alice ? 85 : 100, maxScore: 100,
+              })
+            }
+          }
+        }
+        data = {
+          ...batch, name: batchName, skippedCount: 86,
+          entries: view === 'standings' ? entries : [],
+          activePrograms: view === 'logs' && page > 1 ? [] : batch.activePrograms.slice(logHead >= 602 ? 1 : 0),
+          logs, logPage: view === 'logs' ? { page, pageSize: size, total: snapshot, snapshot } : undefined,
+        }
       }
     }
     if (postCount > 0 && request.method() === 'GET' && path.startsWith(`/contests/${enabledId}/batches`))
@@ -646,84 +663,55 @@ try {
   await maybeCapture(page, 'contest-batch-scoreboard-light.png')
 
   await page.locator('#contest-batch-tab-logs').click()
-  await page.locator('.batch-log-row.is-active').first().waitFor()
-  assert.equal(
-    await page.locator('.batch-log-row.is-active').count(),
-    2,
-    'active evaluations appear inside the Judging log',
-  )
-  const aliceActiveRow = page.locator('[data-row-key="prog:alice:tree"]')
-  assert.equal(
-    await aliceActiveRow.locator('[role="progressbar"]').getAttribute('aria-label'),
-    'Alice, tree: 0 of 12 test cases',
-  )
-  assert.equal(await aliceActiveRow.locator('.log-progress-count').innerText(), '0/12')
-  assert.equal(
-    await page.locator('[data-row-key="prog:bob:apple"] .log-progress-count').innerText(),
-    '7/20',
-  )
-  assert.equal(
-    await aliceActiveRow.locator('a.log-status-link').evaluate((el) => getComputedStyle(el).borderTopWidth),
-    '0px',
-    'log status+score link has no outer border box',
-  )
+  const log = page.getByRole('log', { name: 'Judging log' })
+  const rows = log.locator('.batch-log-row')
+  const perPage = page.getByRole('group', { name: 'Per page' })
+  const pager = page.locator('.log-paging .pagination-bar')
+  const activeRow = (name) => page.locator('.batch-live .is-active').filter({ hasText: name })
+  const waitForHead = async (cursor) => {
+    await page.waitForFunction(
+      (id) => document.querySelector('.batch-log-row')?.getAttribute('data-cursor') === String(id),
+      cursor,
+    )
+  }
+  await waitForHead(601)
+  assert.equal(await rows.count(), 20)
+  assert.deepEqual(await perPage.getByRole('button').allTextContents(), ['20', '50', '100', '200'])
+  assert.equal(await rows.first().locator('.batch-skip-path').innerText(), '__MACOSX/A/problem.cpp')
+  assert.equal(await rows.nth(1).locator('a').getAttribute('href'), `/submissions/${id(104)}`)
+  assert.equal(await activeRow('Alice').getByRole('progressbar').getAttribute('aria-label'), 'Alice, tree: 0 of 12 test cases')
+  assert.equal(await activeRow('Bob').locator('.log-progress-count').innerText(), '7/20')
   await maybeCapture(page, 'contest-batch-logs-light.png')
   await switchTheme(page, 'dark')
   await maybeCapture(page, 'contest-batch-logs-dark.png')
 
-  // Verify in-place completion: pin scroll slightly above bottom-trigger so stickToBottom=false and row 100 stays mounted.
-  await page.locator('.batch-log').evaluate((element) => {
-    element.scrollTop = Math.max(0, element.scrollHeight - element.clientHeight - 260)
-    element.dispatchEvent(new Event('scroll'))
-  })
-  releaseAliceCompletion = true
-  await page.locator('[data-row-key="prog:alice:tree"]:not(.is-active)').waitFor({
-    timeout: 5000,
-  })
-  assert.equal(
-    await page.locator('[data-row-key="prog:alice:tree"]').count(),
-    1,
-    'completed entry updates in place inside the log without duplicating the row',
-  )
-  const aliceDoneText = await page.locator('[data-row-key="prog:alice:tree"]').innerText()
-  assert(
-    aliceDoneText.includes('Accepted') && aliceDoneText.includes('85 / 100'),
-    'in-place updated row shows unified VerdictBadge label and score',
-  )
-
-  assert(await page.locator('.batch-log-row').count() <= 60, 'initial log window is virtualized')
-  await page.locator('.batch-log').evaluate((element) => {
-    element.scrollTop = 0
-    element.dispatchEvent(new Event('scroll'))
-  })
-  assert.equal(await page.locator('.batch-log-row.is-skipped').count(), 0)
-  const firstResult=page.locator('.batch-log-row:not(.is-active)').first()
-  assert.equal(await firstResult.locator('a.log-status-link').getAttribute('href'),`/submissions/${id(104)}`)
-  for (const expectedCount of [200, 300, 400, 500, 600]) {
-    await page.locator('.batch-log').evaluate((element) => {
-      element.scrollTop = element.scrollHeight
-      element.dispatchEvent(new Event('scroll'))
-    })
-    await page.waitForFunction(
-      (count) =>
-        (document.querySelector('.batch-log')?.scrollHeight ?? 0) >= count * 42,
-      expectedCount,
-    )
+  logHead = 602
+  await waitForHead(602)
+  assert.equal(await log.evaluate((el) => el.scrollTop), 0, 'a reader at the top sees the new record immediately')
+  assert.match(await rows.first().innerText(), /Alice/)
+  assert.match(await rows.first().innerText(), /85 \/ 100/)
+  assert.equal(await rows.nth(1).getAttribute('data-cursor'), '601', 'the newest result precedes the last skip')
+  assert.equal(await activeRow('Alice').count(), 0)
+  assert.equal(await rows.count(), 20)
+  for (const size of [50, 100, 200, 20]) {
+    await perPage.getByRole('button', { name: String(size), exact: true }).click()
+    await page.waitForFunction((n) => document.querySelectorAll('.batch-log-row').length === n, size)
+    assert.equal(logReads.at(-1).pageSize, String(size))
   }
-  await page.locator('.batch-log').evaluate((element) => {
-    element.scrollTop = element.scrollHeight
-    element.dispatchEvent(new Event('scroll'))
-  })
-  await page.getByRole('log', { name: 'Judging log' }).getByText('Late').waitFor()
-  assert(await page.locator('.batch-log-row').count() <= 60, 'log virtualizes hundreds of loaded rows')
-  await page.locator('.batch-log').evaluate((element) => { element.scrollTop = 0; element.dispatchEvent(new Event('scroll')) })
-  await page.locator('.batch-log').evaluate((element) => {
-    element.scrollTop = 0
-    element.dispatchEvent(new Event('scroll'))
-  })
-  await page.locator('#contest-batch-tab-skipped').click()
-  await page.locator('.batch-log').evaluate(el=>{el.scrollTop=0;el.dispatchEvent(new Event('scroll'))})
-  await page.getByText('__MACOSX/A/problem.cpp').waitFor()
+  await pager.getByRole('button', { name: 'Page 2', exact: true }).click()
+  await waitForHead(582)
+  assert.equal(logReads.at(-1).snapshot, '602')
+  assert.equal(await page.locator('.batch-live').count(), 0)
+
+  logHead = 603
+  await pager.getByRole('button', { name: 'Page 3', exact: true }).click()
+  await waitForHead(562)
+  assert.equal(logReads.at(-1).snapshot, '602', 'browsing older pages keeps the same snapshot')
+  await pager.getByRole('button', { name: 'Page 2', exact: true }).click()
+  await waitForHead(582)
+  await pager.getByRole('button', { name: 'Page 1', exact: true }).click()
+  await waitForHead(603)
+  assert.equal(logReads.at(-1).snapshot, undefined, 'returning to page one resumes live updates')
   await page.setViewportSize({ width: 390, height: 844 })
   await switchTheme(page, 'light')
   const logWidth = await page
@@ -733,10 +721,19 @@ try {
     logWidth[1] <= logWidth[0] + 1,
     'mobile completion log has no horizontal scrolling',
   )
+  const scoreFits = await rows.first().evaluate(row => {
+    const score = row.querySelector('.batch-score').getBoundingClientRect()
+    const bounds = row.getBoundingClientRect()
+    return score.right <= bounds.right && score.bottom <= bounds.bottom
+  })
+  assert.ok(scoreFits, 'the mobile log shows the full score')
   const mobileToolbarOverflow = await page
     .locator('.batch-toolbar')
     .evaluate((el) => el.scrollWidth > el.clientWidth + 1)
   assert.equal(mobileToolbarOverflow, false, 'mobile batch toolbar fits without overflow')
+  const openQueue = page.locator('.upload-queue .queue-heading[aria-expanded="true"]')
+  if (await openQueue.isVisible()) await openQueue.click()
+  await page.locator('.log-paging').evaluate(el => el.scrollIntoView({ block: 'center' }))
   await maybeCapture(page, 'contest-batch-logs-mobile.png')
   await page.goto(`${base}/contests/${disabledId}?tab=batch`)
   await page.getByRole('heading', { name: 'No batch permission' }).waitFor()

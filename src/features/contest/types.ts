@@ -68,7 +68,6 @@ export type ContestBatchPreparation = {
   fileCount?: number
   error?: { code: string; message: string; details?: unknown }
 }
-export type ContestBatchLogKind = 'result' | 'skipped'
 export type ContestBatchSkipReason =
   | 'unsupported_file'
   | 'source_too_large'
@@ -106,13 +105,17 @@ export type ContestBatchProblemProgress = {
   total: number
 }
 
-export type BatchReadQuery = {
-  view: 'standings' | 'results' | 'skipped'
-  page?: number
-  sort?: string
-  order?: 'asc' | 'desc'
-  after?: number
-}
+export const batchLogPageSizes = [20, 50, 100, 200] as const
+export type BatchLogPageSize = (typeof batchLogPageSizes)[number]
+
+export type BatchReadQuery =
+  | { view: 'standings'; page: number; sort: string; order: 'asc' | 'desc' }
+  | {
+      view: 'logs'
+      page: number
+      pageSize: BatchLogPageSize
+      snapshot?: number
+    }
 
 export type ContestBatchEntryResult = {
   rank: number
@@ -157,8 +160,12 @@ export type ContestBatch = {
   entries?: ContestBatchEntryResult[]
   skippedCount: number
   logs: ContestBatchLog[]
-  nextCursor: number
-  hasMore: boolean
+  logPage?: {
+    page: number
+    pageSize: BatchLogPageSize
+    total: number
+    snapshot: number
+  }
 }
 
 export type ContestBatchPage = {

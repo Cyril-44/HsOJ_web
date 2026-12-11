@@ -801,8 +801,6 @@ export default {
       completed: '测评日志',
       programProgress: '{contestant}，{label}：已完成 {completed} / {total} 个测试点',
       skipped: '已跳过',
-      skippedCount: '跳过 {count} 个文件',
-      invalidLogCursor: '日志分页未能继续，请重试。',
       skipReason: {
         unsupported_file: '不支持的文件',
         source_too_large: '源文件过大',
@@ -1829,6 +1827,7 @@ export default {
     remote_bank_unavailable: '远程题库暂不可用',
   },
   pagination: {
+    pageSize: '每页条数',
     label: '分页',
     first: '首页',
     prev: '上一页',

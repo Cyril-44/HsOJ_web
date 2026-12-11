@@ -1,278 +1,148 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import VerdictBadge from '../../../shared/components/VerdictBadge.vue'
 import { formatScore } from '../../../shared/format/score'
-import type { UnifiedBatchLogRow } from '../batch-log-model'
+import type { ContestBatch, ContestBatchLog } from '../types'
 
-const props = withDefaults(
-  defineProps<{
-    rows: UnifiedBatchLogRow[]
-    loading?: boolean
-    hasMore?: boolean
-    loadingMore?: boolean
-    followLatest?: boolean
-    ariaLabel?: string
-  }>(),
-  {
-    loading: false,
-    hasMore: false,
-    loadingMore: false,
-    followLatest: true,
-    ariaLabel: '',
-  },
+defineProps<{
+  logs: ContestBatchLog[]
+  activePrograms: ContestBatch['activePrograms']
+  loading: boolean
+  label: string
+}>()
+const { t, locale } = useI18n()
+const clock = computed(
+  () =>
+    new Intl.DateTimeFormat(locale.value, {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }),
 )
-
-const emit = defineEmits<{ loadMore: [] }>()
-
-const { t } = useI18n()
-const rowHeight = 42
-const logEl = ref<HTMLElement | null>(null)
-const scrollTop = ref(0)
-const viewportHeight = ref(420)
-let stickToBottom = props.followLatest
-let suppressEdgeFetch = false
-
-const visibleWindow = computed(() => {
-  const start = Math.max(0, Math.floor(scrollTop.value / rowHeight) - 8)
-  const end = Math.min(
-    props.rows.length,
-    Math.ceil((scrollTop.value + viewportHeight.value) / rowHeight) + 12,
-  )
-  return {
-    items: props.rows.slice(start, end),
-    before: start * rowHeight,
-    after: Math.max(0, (props.rows.length - end) * rowHeight),
-  }
-})
-
-function formatTime(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  })
+function scoreTone(score: number, max: number) {
+  if (max <= 0) return 'neutral'
+  return score >= max ? 'full' : score > 0 ? 'partial' : 'zero'
 }
-
-function scoreTone(score: number, maxScore: number) {
-  if (!Number.isFinite(score) || !Number.isFinite(maxScore) || maxScore <= 0)
-    return 'neutral'
-  if (score >= maxScore) return 'full'
-  if (score > 0) return 'partial'
-  return 'zero'
-}
-
-function progressPercent(completed: number, total: number): number {
-  if (!Number.isFinite(total) || total <= 0) return 0
-  return Math.min(100, Math.max(0, Math.round((completed / total) * 100)))
-}
-
-function onScroll(event: Event) {
-  const panel = event.currentTarget as HTMLElement
-  scrollTop.value = panel.scrollTop
-  viewportHeight.value = panel.clientHeight || 420
-  stickToBottom =
-    panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 24
-  if (suppressEdgeFetch) {
-    suppressEdgeFetch = false
-    return
-  }
-  if (
-    props.hasMore &&
-    !props.loadingMore &&
-    panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 160
-  ) {
-    emit('loadMore')
-  }
-}
-
-function syncViewport(keepScroll = false) {
-  const panel = logEl.value
-  if (!panel) return
-  viewportHeight.value = panel.clientHeight || 420
-  if (!keepScroll && props.followLatest && stickToBottom) {
-    const target = Math.max(0, panel.scrollHeight - panel.clientHeight)
-    if (Math.abs(panel.scrollTop - target) > 1) {
-      suppressEdgeFetch = true
-      panel.scrollTop = target
-      window.requestAnimationFrame(() => {
-        suppressEdgeFetch = false
-      })
-    }
-    scrollTop.value = panel.scrollTop
-  } else {
-    scrollTop.value = panel.scrollTop
-  }
-}
-
-watch(
-  () => props.rows.length,
-  () => void nextTick(() => syncViewport()),
-)
-
-defineExpose({
-  syncViewport,
-  scrollToTop() {
-    const panel = logEl.value
-    if (!panel) return
-    stickToBottom = false
-    panel.scrollTop = 0
-    scrollTop.value = 0
-  },
-})
 </script>
 
 <template>
+  <details v-if="activePrograms.length" class="batch-live" open>
+    <summary>
+      {{ t('contest.batch.status.running') }} ({{ activePrograms.length }})
+    </summary>
+    <div class="batch-live-list">
+      <div
+        v-for="item in activePrograms"
+        :key="JSON.stringify([item.contestant, item.label])"
+        class="is-active"
+      >
+        <strong class="contestant-name">{{ item.contestant }}</strong>
+        <span class="batch-label">{{ item.label }}</span>
+        <component
+          :is="item.submissionId ? RouterLink : 'span'"
+          :to="
+            item.submissionId
+              ? '/submissions/' + encodeURIComponent(item.submissionId)
+              : undefined
+          "
+          :class="item.submissionId ? 'log-status-link' : 'log-status-static'"
+        >
+          <VerdictBadge
+            size="sm"
+            status="running"
+            :verdict="item.phase === 'compiling' ? 'compiling' : 'running'"
+          />
+          <span
+            class="log-progress-track"
+            role="progressbar"
+            :aria-valuenow="item.completed"
+            aria-valuemin="0"
+            :aria-valuemax="Math.max(1, item.total)"
+            :aria-label="t('contest.batch.programProgress', item)"
+          >
+            <span
+              class="log-progress-fill"
+              :class="
+                item.phase === 'compiling' ? 'is-compiling' : 'is-running'
+              "
+              :style="{
+                width:
+                  (item.total
+                    ? Math.min(100, (100 * item.completed) / item.total)
+                    : 0) + '%',
+              }"
+            ></span>
+          </span>
+          <span class="log-progress-count"
+            >{{ item.completed }}/{{ item.total }}</span
+          >
+        </component>
+      </div>
+    </div>
+  </details>
   <div
-    ref="logEl"
     class="batch-log"
     role="log"
     tabindex="0"
-    :aria-label="ariaLabel || t('contest.batch.completed')"
+    :aria-label="label"
     aria-live="polite"
-    @scroll.passive="onScroll"
+    aria-relevant="additions"
   >
-    <p v-if="rows.length === 0" class="empty-state">
-      {{ loading ? t('contest.batch.loading') : t('contest.batch.noLogs') }}
+    <p v-if="!logs.length" class="empty-state">
+      {{ t(loading ? 'contest.batch.loading' : 'contest.batch.noLogs') }}
     </p>
     <div v-else class="batch-log-table" role="table">
       <div class="batch-log-head" role="row">
         <span role="columnheader">{{ t('adminBatch.logColumns.time') }}</span>
         <span role="columnheader">{{ t('adminBatch.logColumns.code') }}</span>
-        <span role="columnheader">{{ t('adminBatch.logColumns.problem') }}</span>
+        <span role="columnheader">{{
+          t('adminBatch.logColumns.problem')
+        }}</span>
         <span role="columnheader">{{ t('adminBatch.logColumns.status') }}</span>
       </div>
       <div
-        v-if="visibleWindow.before"
-        class="log-spacer"
-        :style="{ height: `${visibleWindow.before}px` }"
-        aria-hidden="true"
-      />
-      <div
-        v-for="item in visibleWindow.items"
-        :key="item.key"
-        role="row"
+        v-for="item in logs"
+        :key="item.cursor"
+        :data-cursor="item.cursor"
         class="batch-log-row"
-        :class="{
-          'is-skipped': item.kind === 'skipped',
-          'is-active': item.kind === 'active',
-          'is-just-completed':
-            item.kind === 'result' && item.justCompleted,
-        }"
-        :data-row-key="item.key"
+        role="row"
+        :class="{ 'is-skipped': item.kind === 'skipped' }"
       >
-        <time class="col-time">{{
-          formatTime(item.kind === 'active' ? item.timestamp : item.finishedAt)
+        <time role="cell" class="col-time" :datetime="item.finishedAt">{{
+          clock.format(new Date(item.finishedAt))
         }}</time>
-
         <template v-if="item.kind === 'skipped'">
-          <span class="batch-skip-label">{{ t('contest.batch.skipped') }}</span>
-          <span class="batch-skip-path mono" :title="item.path">{{
+          <span role="cell" class="batch-skip-label">{{
+            t('contest.batch.skipped')
+          }}</span>
+          <span role="cell" class="batch-skip-path mono" :title="item.path">{{
             item.path
           }}</span>
-          <span class="batch-skip-reason">{{
-            t(`contest.batch.skipReason.${item.reason ?? 'invalid_layout'}`)
+          <span role="cell" class="batch-skip-reason">{{
+            t(`contest.batch.skipReason.${item.reason}`)
           }}</span>
         </template>
-
-        <template v-else-if="item.kind === 'active'">
-          <strong class="contestant-name">{{ item.contestant }}</strong>
-          <span class="batch-label">{{ item.label }}</span>
-          <div class="col-status">
-            <RouterLink
-              v-if="item.submissionId"
-              class="log-status-link"
-              :to="`/submissions/${encodeURIComponent(item.submissionId)}`"
-            >
-              <VerdictBadge
-                size="sm"
-                status="running"
-                :verdict="item.phase === 'compiling' ? 'compiling' : 'running'"
-              />
-              <div
-                class="log-progress-track"
-                role="progressbar"
-                :aria-valuenow="item.completed"
-                aria-valuemin="0"
-                :aria-valuemax="Math.max(1, item.total)"
-                :aria-label="
-                  t('contest.batch.programProgress', {
-                    contestant: item.contestant,
-                    label: item.label,
-                    completed: item.completed,
-                    total: item.total,
-                  })
-                "
-              >
-                <span
-                  class="log-progress-fill"
-                  :class="
-                    item.phase === 'compiling' ? 'is-compiling' : 'is-running'
-                  "
-                  :style="{
-                    width: `${progressPercent(item.completed, item.total)}%`,
-                  }"
-                />
-              </div>
-              <span class="log-progress-count"
-                >{{ item.completed }}/{{ item.total }}</span
-              >
-            </RouterLink>
-            <div v-else class="log-status-static">
-              <VerdictBadge
-                size="sm"
-                status="running"
-                :verdict="item.phase === 'compiling' ? 'compiling' : 'running'"
-              />
-              <div
-                class="log-progress-track"
-                role="progressbar"
-                :aria-valuenow="item.completed"
-                aria-valuemin="0"
-                :aria-valuemax="Math.max(1, item.total)"
-                :aria-label="
-                  t('contest.batch.programProgress', {
-                    contestant: item.contestant,
-                    label: item.label,
-                    completed: item.completed,
-                    total: item.total,
-                  })
-                "
-              >
-                <span
-                  class="log-progress-fill"
-                  :class="
-                    item.phase === 'compiling' ? 'is-compiling' : 'is-running'
-                  "
-                  :style="{
-                    width: `${progressPercent(item.completed, item.total)}%`,
-                  }"
-                />
-              </div>
-              <span class="log-progress-count"
-                >{{ item.completed }}/{{ item.total }}</span
-              >
-            </div>
-          </div>
-        </template>
-
         <template v-else>
-          <strong class="contestant-name">{{ item.contestant }}</strong>
-          <span class="batch-label">{{ item.label }}</span>
-          <div class="col-status">
-            <RouterLink
-              v-if="item.submissionId"
-              class="log-status-link"
-              :to="`/submissions/${encodeURIComponent(item.submissionId)}`"
+          <strong role="cell" class="contestant-name">{{
+            item.contestant
+          }}</strong>
+          <span role="cell" class="batch-label">{{ item.label }}</span>
+          <span role="cell" class="col-status">
+            <component
+              :is="item.submissionId ? RouterLink : 'span'"
+              :to="
+                item.submissionId
+                  ? '/submissions/' + encodeURIComponent(item.submissionId)
+                  : undefined
+              "
+              :class="
+                item.submissionId ? 'log-status-link' : 'log-status-static'
+              "
             >
-              <VerdictBadge
-                size="sm"
-                status="done"
-                :verdict="item.verdict"
-              />
+              <VerdictBadge size="sm" status="done" :verdict="item.verdict" />
               <strong
                 class="batch-score"
                 :class="`batch-score--${scoreTone(item.score, item.maxScore)}`"
@@ -281,31 +151,10 @@ defineExpose({
                   / {{ formatScore(item.maxScore) }}</small
                 ></strong
               >
-            </RouterLink>
-            <span v-else class="log-status-static">
-              <VerdictBadge
-                size="sm"
-                status="done"
-                :verdict="item.verdict"
-              />
-              <strong
-                class="batch-score"
-                :class="`batch-score--${scoreTone(item.score, item.maxScore)}`"
-                >{{ formatScore(item.score)
-                }}<small v-if="item.maxScore > 0">
-                  / {{ formatScore(item.maxScore) }}</small
-                ></strong
-              >
-            </span>
-          </div>
+            </component>
+          </span>
         </template>
       </div>
-      <div
-        v-if="visibleWindow.after"
-        class="log-spacer"
-        :style="{ height: `${visibleWindow.after}px` }"
-        aria-hidden="true"
-      />
     </div>
   </div>
 </template>
@@ -327,10 +176,38 @@ defineExpose({
   border-radius: 6px;
   background: var(--surface);
   overscroll-behavior: contain;
+  overflow-anchor: none;
 }
 
+.batch-live {
+  margin: 0.15rem 0 0.45rem;
+}
+.batch-live summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.batch-live-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.65rem;
+  max-height: 7.5rem;
+  overflow: auto;
+  padding: 0.35rem 0.25rem;
+}
+.batch-live-list .is-active {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.batch-live-list .contestant-name {
+  max-width: 13em;
+}
 .batch-log-table {
-  min-width: 600px;
+  min-width: 0;
 }
 
 .batch-log-head,
@@ -371,15 +248,6 @@ defineExpose({
 
 .batch-log-row.is-skipped {
   background: color-mix(in srgb, var(--muted) 4%, var(--surface));
-}
-
-.batch-log-row.is-just-completed {
-  animation: log-complete-flash 1.1s ease;
-}
-
-.log-spacer {
-  width: 1px;
-  pointer-events: none;
 }
 
 .col-time,
@@ -505,46 +373,53 @@ defineExpose({
   color: var(--danger, #dc2626);
 }
 
-@keyframes log-complete-flash {
-  0% {
-    background-color: color-mix(in srgb, #2f9e6e 18%, transparent);
-  }
-  100% {
-    background-color: transparent;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .batch-log-row.is-just-completed {
-    animation: none;
-  }
-}
-
 @media (max-width: 600px) {
-  .batch-log-table {
-    min-width: 0;
-  }
   .batch-log-head,
   .batch-log-row {
-    grid-template-columns: 54px minmax(48px, 0.75fr) minmax(48px, 0.8fr) minmax(
-        96px,
-        1.45fr
-      );
-    gap: 6px;
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 0.65fr) minmax(0, 1.4fr);
+    column-gap: 6px;
     padding-inline: 8px;
     font-size: 0.74rem;
   }
-  .col-time {
+  .batch-log-head [role='columnheader']:first-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     overflow: hidden;
-    text-overflow: ellipsis;
+    clip-path: inset(50%);
+  }
+  .batch-log-row {
+    grid-template-areas: 'who problem status' 'time problem status';
+    row-gap: 1px;
+    height: auto;
+  }
+  .batch-log-row.is-skipped {
+    grid-template-areas: 'who status status' 'time problem problem';
+  }
+  .col-time {
+    grid-area: time;
     font-size: 0.7rem;
   }
-  .col-status {
-    overflow: hidden;
+  .batch-log-row .contestant-name,
+  .batch-skip-label {
+    grid-area: who;
   }
-  .log-status-link,
-  .log-status-static {
-    gap: 6px;
+  .batch-log-row .batch-label,
+  .batch-skip-path {
+    grid-area: problem;
+  }
+  .col-status,
+  .batch-skip-reason {
+    grid-area: status;
+  }
+  .batch-skip-path,
+  .batch-skip-reason {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .col-status > * {
+    flex-wrap: wrap;
+    gap: 1px 6px;
   }
   .log-progress-track {
     width: 40px;

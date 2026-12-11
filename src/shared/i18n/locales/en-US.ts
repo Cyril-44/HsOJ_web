@@ -830,8 +830,6 @@ export default {
       completed: 'Judging log',
       programProgress: '{contestant}, {label}: {completed} of {total} test cases',
       skipped: 'Skipped',
-      skippedCount: '{count} skipped',
-      invalidLogCursor: 'Log pagination could not continue. Retry to reload.',
       skipReason: {
         unsupported_file: 'Unsupported file',
         source_too_large: 'Source file is too large',
@@ -1922,6 +1920,7 @@ export default {
     remote_bank_unavailable: 'The remote problem bank is unavailable',
   },
   pagination: {
+    pageSize: 'Per page',
     label: 'Pagination',
     first: 'First page',
     prev: 'Previous page',

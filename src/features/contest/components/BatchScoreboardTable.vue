@@ -8,7 +8,7 @@ import {
   type BatchScoreboardRow,
   type BatchScoreboardSortDir,
   type BatchScoreboardSortKey,
-} from '../batch-log-model'
+} from '../batch-scoreboard'
 
 const props = withDefaults(
   defineProps<{

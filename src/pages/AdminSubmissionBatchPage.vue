@@ -25,11 +25,7 @@ const batchId = computed(() => String(route.params.batchId))
 const batch = ref<ContestBatch>()
 const monitor = ref<InstanceType<typeof BatchMonitor>>()
 const initialView = computed(() =>
-  route.query.tab === 'logs'
-    ? 'results'
-    : route.query.tab === 'skipped'
-      ? 'skipped'
-      : 'standings',
+  route.query.tab === 'logs' ? 'logs' : 'standings',
 )
 const returnTo = computed(() =>
   typeof route.query.returnTo === 'string' &&
@@ -48,12 +44,7 @@ function changeView(view: BatchReadQuery['view']) {
   void router.replace({
     query: {
       ...route.query,
-      tab:
-        view === 'standings'
-          ? undefined
-          : view === 'results'
-            ? 'logs'
-            : 'skipped',
+      tab: view === 'logs' ? 'logs' : undefined,
     },
   })
 }

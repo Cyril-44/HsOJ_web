@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
 import { contestApi } from '../api'
 import { adminSubmissionApi } from '../../submission/admin-api'
 import { getApiErrorMessage } from '../../../shared/api/http'
@@ -8,13 +7,16 @@ import PaginationBar from '../../../shared/components/PaginationBar.vue'
 import BatchJudgingLog from './BatchJudgingLog.vue'
 import BatchScoreboardTable from './BatchScoreboardTable.vue'
 import {
-  createBatchLogLedger,
-  reconcileBatchLogLedger,
   type BatchScoreboardRow,
   type BatchScoreboardSortKey,
   type BatchScoreboardSortDir,
-} from '../batch-log-model'
-import type { BatchReadQuery, ContestBatch } from '../types'
+} from '../batch-scoreboard'
+import {
+  batchLogPageSizes,
+  type BatchLogPageSize,
+  type BatchReadQuery,
+  type ContestBatch,
+} from '../types'
 
 const props = withDefaults(
   defineProps<{
@@ -29,17 +31,18 @@ const emit = defineEmits<{
   snapshot: [batch: ContestBatch]
   view: [view: BatchReadQuery['view']]
 }>()
-const { t } = useI18n()
 const view = ref(props.initialView)
 const batch = shallowRef<ContestBatch>()
-const ledger = ref(createBatchLogLedger())
+const logPage = ref(1)
+const logSize = ref<BatchLogPageSize>(batchLogPageSizes[0])
+let logSnapshot: number | undefined
 const page = ref(1)
 const sort = ref<BatchScoreboardSortKey>('rank')
 const order = ref<BatchScoreboardSortDir>('asc')
 const error = ref('')
 const busy = ref(false)
 let request: AbortController | undefined
-let after = 0
+let autoOpenLogs = true
 let timer: number
 const pageSize = 50
 const prefix = computed(() =>
@@ -56,17 +59,24 @@ const tabs = computed(
           : 'adminBatch.contestantsTab',
       },
       {
-        view: 'results',
+        view: 'logs',
         id: 'logs',
         label: props.contestId ? 'contest.batch.completed' : 'adminBatch.log',
       },
-      { view: 'skipped', id: 'skipped', label: 'contest.batch.skipped' },
     ] as const,
 )
 const labels = computed(() => batch.value?.problemLabels ?? [])
 const pages = computed(() =>
   Math.ceil((batch.value?.totalContestants ?? 0) / pageSize),
 )
+const logTotal = computed(() => batch.value?.logPage?.total ?? 0)
+const currentLog = computed(() => {
+  const result = batch.value
+  return result?.logPage?.page === logPage.value &&
+    result.logPage.pageSize === logSize.value
+    ? result
+    : undefined
+})
 const settled = computed(() =>
   ['done', 'terminated', 'failed'].includes(batch.value?.status ?? ''),
 )
@@ -116,6 +126,7 @@ const scoreboard = computed<BatchScoreboardRow[]>(() => {
 })
 
 function choose(next: BatchReadQuery['view']) {
+  autoOpenLogs = false
   if (view.value === next) return
   view.value = next
   emit('view', next)
@@ -138,7 +149,12 @@ async function refresh() {
           sort: sort.value,
           order: order.value,
         }
-      : { view: view.value, after }
+      : {
+          view: 'logs',
+          page: logPage.value,
+          pageSize: logSize.value,
+          snapshot: logPage.value > 1 ? logSnapshot : undefined,
+        }
   try {
     const value = props.contestId
       ? await contestApi.batchTest(
@@ -153,31 +169,17 @@ async function refresh() {
           controller.signal,
         )
     if (controller.signal.aborted || value.id !== props.batchId) return
-    if (
-      query.view !== 'standings' &&
-      value.hasMore &&
-      value.nextCursor <= after
-    )
-      throw new Error(t('contest.batch.invalidLogCursor'))
     error.value = ''
     batch.value = value
-    if (query.view !== 'standings') {
-      // Each feed owns its cursor. Only newly received log rows are reconciled.
-      reconcileBatchLogLedger(ledger.value, {
-        logs: value.logs,
-        activePrograms: query.view === 'results' ? value.activePrograms : [],
-        batchDone: settled.value,
-        hasMore: value.hasMore,
-      })
-      after = value.nextCursor
-    }
+    if (query.view === 'logs') logSnapshot = value.logPage?.snapshot
     emit('snapshot', value)
     if (
+      autoOpenLogs &&
       value.totalSolutions === 0 &&
       value.skippedCount > 0 &&
       view.value === 'standings'
     )
-      choose('skipped')
+      choose('logs')
   } catch (cause) {
     if (!controller.signal.aborted) error.value = getApiErrorMessage(cause)
   } finally {
@@ -188,11 +190,13 @@ function reset() {
   request?.abort()
   request = undefined
   busy.value = false
-  after = 0
-  ledger.value = createBatchLogLedger()
   void refresh()
 }
-watch([view, page, sort, order], reset)
+watch([view, page, sort, order, logPage, logSize], reset)
+function changeLogSize(size: BatchLogPageSize) {
+  logSize.value = size
+  logPage.value = 1
+}
 watch(
   () => props.initialView,
   (next) => {
@@ -210,17 +214,22 @@ watch(
   },
 )
 function poll() {
-  if (!settled.value) void refresh()
+  if (!settled.value && (view.value !== 'logs' || logPage.value === 1))
+    void refresh()
+}
+function refreshVisiblePage() {
+  if (view.value === 'logs' && logPage.value > 1 && currentLog.value) return
+  void refresh()
 }
 onMounted(() => {
   void refresh()
   timer = window.setInterval(poll, 2000)
-  document.addEventListener('visibilitychange', poll)
+  document.addEventListener('visibilitychange', refreshVisiblePage)
 })
 onUnmounted(() => {
   request?.abort()
   window.clearInterval(timer)
-  document.removeEventListener('visibilitychange', poll)
+  document.removeEventListener('visibilitychange', refreshVisiblePage)
 })
 defineExpose({ reload: reset })
 </script>
@@ -239,20 +248,10 @@ defineExpose({ reload: reset })
         type="button"
         role="tab"
         :aria-selected="view === tab.view"
-        :title="
-          tab.view === 'skipped'
-            ? t('contest.batch.skippedCount', {
-                count: batch?.skippedCount ?? 0,
-              })
-            : undefined
-        "
         :aria-controls="`${prefix}-panel-${tab.id}`"
         @click="choose(tab.view)"
       >
-        {{ $t(tab.label)
-        }}<template v-if="tab.view === 'skipped' && batch?.skippedCount">
-          ({{ batch.skippedCount }})</template
-        >
+        {{ $t(tab.label) }}
       </button>
     </div>
     <p v-if="error" role="alert" class="monitor-error">
@@ -281,19 +280,41 @@ defineExpose({ reload: reset })
     </section>
     <section
       v-else
-      :id="`${prefix}-panel-${view === 'results' ? 'logs' : 'skipped'}`"
+      :id="`${prefix}-panel-logs`"
       role="tabpanel"
-      :aria-labelledby="`${prefix}-tab-${view === 'results' ? 'logs' : 'skipped'}`"
+      :aria-labelledby="`${prefix}-tab-logs`"
     >
+      <div class="log-paging">
+        <div
+          class="log-size"
+          role="group"
+          :aria-label="$t('pagination.pageSize')"
+        >
+          <span>{{ $t('pagination.pageSize') }}</span>
+          <button
+            v-for="size in batchLogPageSizes"
+            :key="size"
+            type="button"
+            :aria-pressed="logSize === size"
+            @click="changeLogSize(size)"
+          >
+            {{ size }}
+          </button>
+        </div>
+        <PaginationBar
+          v-model:page="logPage"
+          :pages="Math.ceil(logTotal / logSize)"
+          :total="logTotal"
+        />
+      </div>
       <BatchJudgingLog
-        :key="view"
-        :follow-latest="view === 'results'"
-        :aria-label="$t(view === 'skipped' ? tabs[2].label : tabs[1].label)"
-        :rows="ledger.rows"
-        :loading="busy"
-        :has-more="batch?.hasMore"
-        :loading-more="busy"
-        @load-more="refresh"
+        :key="`${logPage}-${logSize}`"
+        :logs="currentLog?.logs ?? []"
+        :active-programs="
+          logPage === 1 ? (currentLog?.activePrograms ?? []) : []
+        "
+        :loading="busy && !currentLog"
+        :label="$t(tabs[1].label)"
       />
     </section>
   </div>
@@ -330,6 +351,44 @@ defineExpose({ reload: reset })
 }
 .monitor-tabs button:hover {
   background: var(--surface-muted);
+}
+.log-paging {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  padding: 0.35rem 0;
+}
+.log-paging :deep(.pagination-bar) {
+  margin: 0;
+}
+.log-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.log-size span {
+  margin-inline-end: 0.45rem;
+}
+.log-size button {
+  padding: 0.25rem 0.5rem;
+  font: inherit;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.log-size button:hover {
+  background: var(--surface-muted);
+}
+.log-size button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  color: var(--primary);
+  font-weight: 650;
 }
 .monitor-error {
   color: var(--danger);
