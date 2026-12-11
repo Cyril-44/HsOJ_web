@@ -35,6 +35,8 @@ scoreboard preserves the contest’s configured problem order and casing.
 The Judging log lists completed programs and skipped files together, newest
 first. Results show the verdict and score. Skips show the file path and reason.
 The first page refreshes while judging and shows active programs with their
-completed test case counts. Choose 20, 50, 100 or 200 log entries per page.
+completed test case counts. When a program finishes, it leaves the active list
+and its result slides in at the top of the log with a brief highlight; reduced
+motion keeps only the highlight. Choose 20, 50, 100 or 200 log entries per page.
 Older pages keep their contents as judging continues. Return to the first
 page to resume live updates.

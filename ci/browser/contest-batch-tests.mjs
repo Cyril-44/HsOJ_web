@@ -676,6 +676,7 @@ try {
   }
   await waitForHead(601)
   assert.equal(await rows.count(), 20)
+  assert.equal(await log.locator('.is-fresh').count(), 0, 'the initial page does not animate')
   assert.deepEqual(await perPage.getByRole('button').allTextContents(), ['20', '50', '100', '200'])
   assert.equal(await rows.first().locator('.batch-skip-path').innerText(), '__MACOSX/A/problem.cpp')
   assert.equal(await rows.nth(1).locator('a').getAttribute('href'), `/submissions/${id(104)}`)
@@ -691,7 +692,17 @@ try {
   assert.match(await rows.first().innerText(), /Alice/)
   assert.match(await rows.first().innerText(), /85 \/ 100/)
   assert.equal(await rows.nth(1).getAttribute('data-cursor'), '601', 'the newest result precedes the last skip')
-  assert.equal(await activeRow('Alice').count(), 0)
+  assert.match(
+    (await rows.first().getAttribute('class')) ?? '',
+    /\bis-fresh\b/,
+    'a newly completed program animates into the log',
+  )
+  assert.doesNotMatch(
+    (await rows.nth(1).getAttribute('class')) ?? '',
+    /\bis-fresh\b/,
+    'records already shown do not replay the arrival animation',
+  )
+  await activeRow('Alice').waitFor({ state: 'detached' })
   assert.equal(await rows.count(), 20)
   for (const size of [50, 100, 200, 20]) {
     await perPage.getByRole('button', { name: String(size), exact: true }).click()

@@ -1,18 +1,53 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import VerdictBadge from '../../../shared/components/VerdictBadge.vue'
 import { formatScore } from '../../../shared/format/score'
 import type { ContestBatch, ContestBatchLog } from '../types'
 
-defineProps<{
+const props = defineProps<{
   logs: ContestBatchLog[]
   activePrograms: ContestBatch['activePrograms']
   loading: boolean
   label: string
 }>()
 const { t, locale } = useI18n()
+// Rows that arrive after the first rendered page animate in at the top.
+const seen = new Set<number>()
+let primed = false
+let sawLoading = false
+const fresh = ref(new Set<number>())
+const timers = new Set<number>()
+watch(
+  () => [props.logs, props.loading] as const,
+  ([logs, loading]) => {
+    if (loading) sawLoading = true
+    if (!primed) {
+      if (!logs.length && (loading || !sawLoading)) return
+      primed = true
+      for (const item of logs) seen.add(item.cursor)
+      return
+    }
+    const arrived = logs.filter((item) => !seen.has(item.cursor))
+    for (const item of logs) seen.add(item.cursor)
+    if (!arrived.length) return
+    const next = new Set(fresh.value)
+    for (const item of arrived) next.add(item.cursor)
+    fresh.value = next
+    const timer = window.setTimeout(() => {
+      timers.delete(timer)
+      const rest = new Set(fresh.value)
+      for (const item of arrived) rest.delete(item.cursor)
+      fresh.value = rest
+    }, 1800)
+    timers.add(timer)
+  },
+  { immediate: true },
+)
+onUnmounted(() => {
+  for (const timer of timers) window.clearTimeout(timer)
+})
 const clock = computed(
   () =>
     new Intl.DateTimeFormat(locale.value, {
@@ -29,60 +64,62 @@ function scoreTone(score: number, max: number) {
 </script>
 
 <template>
-  <details v-if="activePrograms.length" class="batch-live" open>
-    <summary>
-      {{ t('contest.batch.status.running') }} ({{ activePrograms.length }})
-    </summary>
-    <div class="batch-live-list">
-      <div
-        v-for="item in activePrograms"
-        :key="JSON.stringify([item.contestant, item.label])"
-        class="is-active"
-      >
-        <strong class="contestant-name">{{ item.contestant }}</strong>
-        <span class="batch-label">{{ item.label }}</span>
-        <component
-          :is="item.submissionId ? RouterLink : 'span'"
-          :to="
-            item.submissionId
-              ? '/submissions/' + encodeURIComponent(item.submissionId)
-              : undefined
-          "
-          :class="item.submissionId ? 'log-status-link' : 'log-status-static'"
+  <Transition name="batch-live-panel">
+    <details v-if="activePrograms.length" class="batch-live" open>
+      <summary>
+        {{ t('contest.batch.status.running') }} ({{ activePrograms.length }})
+      </summary>
+      <TransitionGroup tag="div" name="batch-live-item" class="batch-live-list">
+        <div
+          v-for="item in activePrograms"
+          :key="JSON.stringify([item.contestant, item.label])"
+          class="is-active"
         >
-          <VerdictBadge
-            size="sm"
-            status="running"
-            :verdict="item.phase === 'compiling' ? 'compiling' : 'running'"
-          />
-          <span
-            class="log-progress-track"
-            role="progressbar"
-            :aria-valuenow="item.completed"
-            aria-valuemin="0"
-            :aria-valuemax="Math.max(1, item.total)"
-            :aria-label="t('contest.batch.programProgress', item)"
+          <strong class="contestant-name">{{ item.contestant }}</strong>
+          <span class="batch-label">{{ item.label }}</span>
+          <component
+            :is="item.submissionId ? RouterLink : 'span'"
+            :to="
+              item.submissionId
+                ? '/submissions/' + encodeURIComponent(item.submissionId)
+                : undefined
+            "
+            :class="item.submissionId ? 'log-status-link' : 'log-status-static'"
           >
+            <VerdictBadge
+              size="sm"
+              status="running"
+              :verdict="item.phase === 'compiling' ? 'compiling' : 'running'"
+            />
             <span
-              class="log-progress-fill"
-              :class="
-                item.phase === 'compiling' ? 'is-compiling' : 'is-running'
-              "
-              :style="{
-                width:
-                  (item.total
-                    ? Math.min(100, (100 * item.completed) / item.total)
-                    : 0) + '%',
-              }"
-            ></span>
-          </span>
-          <span class="log-progress-count"
-            >{{ item.completed }}/{{ item.total }}</span
-          >
-        </component>
-      </div>
-    </div>
-  </details>
+              class="log-progress-track"
+              role="progressbar"
+              :aria-valuenow="item.completed"
+              aria-valuemin="0"
+              :aria-valuemax="Math.max(1, item.total)"
+              :aria-label="t('contest.batch.programProgress', item)"
+            >
+              <span
+                class="log-progress-fill"
+                :class="
+                  item.phase === 'compiling' ? 'is-compiling' : 'is-running'
+                "
+                :style="{
+                  width:
+                    (item.total
+                      ? Math.min(100, (100 * item.completed) / item.total)
+                      : 0) + '%',
+                }"
+              ></span>
+            </span>
+            <span class="log-progress-count"
+              >{{ item.completed }}/{{ item.total }}</span
+            >
+          </component>
+        </div>
+      </TransitionGroup>
+    </details>
+  </Transition>
   <div
     class="batch-log"
     role="log"
@@ -109,7 +146,10 @@ function scoreTone(score: number, max: number) {
         :data-cursor="item.cursor"
         class="batch-log-row"
         role="row"
-        :class="{ 'is-skipped': item.kind === 'skipped' }"
+        :class="{
+          'is-skipped': item.kind === 'skipped',
+          'is-fresh': fresh.has(item.cursor),
+        }"
       >
         <time role="cell" class="col-time" :datetime="item.finishedAt">{{
           clock.format(new Date(item.finishedAt))
@@ -244,6 +284,84 @@ function scoreTone(score: number, max: number) {
 
 .batch-log-row:last-child {
   border-bottom: 0;
+}
+
+.batch-log-row.is-fresh {
+  animation:
+    batch-log-arrive 0.55s cubic-bezier(0.22, 1, 0.36, 1) both,
+    batch-log-flash 1.6s ease-out;
+}
+
+@keyframes batch-log-arrive {
+  from {
+    max-height: 0;
+    min-height: 0;
+    padding-block: 0;
+    border-bottom-color: transparent;
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    max-height: var(--log-row-max, 42px);
+  }
+}
+
+@keyframes batch-log-flash {
+  from {
+    background-color: color-mix(in srgb, var(--primary) 18%, var(--surface));
+  }
+}
+
+.batch-live-item-move,
+.batch-live-item-enter-active,
+.batch-live-item-leave-active {
+  transition:
+    opacity 0.28s ease,
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.batch-live-item-enter-from {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.batch-live-item-leave-to {
+  opacity: 0;
+  transform: translateY(8px) scale(0.92);
+}
+
+.batch-live-panel-enter-active,
+.batch-live-panel-leave-active {
+  overflow: hidden;
+  transition:
+    opacity 0.28s ease,
+    max-height 0.34s ease,
+    margin 0.34s ease;
+}
+
+.batch-live-panel-enter-from,
+.batch-live-panel-leave-to {
+  max-height: 0;
+  margin-block: 0;
+  opacity: 0;
+}
+
+.batch-live-panel-enter-to,
+.batch-live-panel-leave-from {
+  max-height: 10rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .batch-log-row.is-fresh {
+    animation: batch-log-flash 1.6s ease-out;
+  }
+  .batch-live-item-move,
+  .batch-live-item-enter-active,
+  .batch-live-item-leave-active,
+  .batch-live-panel-enter-active,
+  .batch-live-panel-leave-active {
+    transition: none;
+  }
 }
 
 .batch-log-row.is-skipped {
@@ -389,6 +507,7 @@ function scoreTone(score: number, max: number) {
     clip-path: inset(50%);
   }
   .batch-log-row {
+    --log-row-max: 3.5rem;
     grid-template-areas: 'who problem status' 'time problem status';
     row-gap: 1px;
     height: auto;
