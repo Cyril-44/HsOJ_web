@@ -9,6 +9,7 @@ withDefaults(
     confirmLabel?: string
     cancelLabel?: string
     danger?: boolean
+    compact?: boolean
   }>(),
   { confirmLabel: '', cancelLabel: '', danger: false },
 )
@@ -102,7 +103,7 @@ defineExpose({ show })
     /></template>
     <div
       class="confirm-popover"
-      :class="{ 'is-danger': danger }"
+      :class="{ 'is-danger': danger, compact }"
       role="dialog"
       :aria-label="title"
       @keydown="onPopoverKeydown"
@@ -141,6 +142,10 @@ defineExpose({ show })
   background: var(--surface);
   color: inherit;
   box-shadow: 0 10px 32px #0003;
+}
+.confirm-popover.compact {
+  width: min(300px, 78vw);
+  overflow-wrap: anywhere;
 }
 .confirm-popover p {
   margin: 8px 0 14px;

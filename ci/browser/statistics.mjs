@@ -22,6 +22,7 @@ const token = `header.${Buffer.from(
 const problemSlug = 'stats-demo'
 const contestId = id(20)
 const batchId = id(30)
+const earlierBatchId = id(31)
 const now = new Date('2026-12-05T10:00:00Z').toISOString()
 
 const problemDetail = {
@@ -359,12 +360,19 @@ try {
     } else if (path === `/contests/${contestId}`) {
       data = contestRules
     } else if (path === `/contests/${contestId}/batches`) {
-      data = { items: [batchRun], total: 1, page: 1, pageSize: 20 }
+      const page = Number(url.searchParams.get('page') ?? 1)
+      const items = page === 1
+        ? [{ ...batchRun, name: '最新批次' }]
+        : page === 2
+          ? [{ ...batchRun, id: id(32), status: 'failed' }]
+          : [{ ...batchRun, id: earlierBatchId, name: '早期批次' }]
+      data = { items, total: 41, page, pageSize: 20 }
     } else if (path === `/contests/${contestId}/batches/${batchId}`) {
       data = batchRun
     } else if (path === `/contests/${contestId}/statistics`) {
       const requestedBatch = url.searchParams.get('batchId')
       data = buildContestStats(requestedBatch ? 'batch' : 'official')
+      if (requestedBatch) data.batchId = requestedBatch
     }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data }) })
   })
@@ -466,6 +474,20 @@ try {
   await page.getByRole('button', { name: '导出 Excel', exact: true }).click()
   const batchDownload = await batchDownloadPromise
   assert.match(batchDownload.suggestedFilename(), /batch-.*-statistics\.xlsx$/)
+
+  const runPicker = page.locator('.contest-stats .batch-picker')
+  const runMenu = page.locator('.batch-picker-menu')
+  await runPicker.getByText(/最新批次/).click()
+  await runMenu.getByRole('button', { name: '下一页' }).click()
+  await runMenu.getByText('2 / 3').waitFor()
+  assert.equal(await runMenu.locator('.batch-option').count(), 0, 'unavailable runs are filtered')
+  assert.match(await runPicker.innerText(), /最新批次/)
+  assert.equal(new URL(page.url()).searchParams.get('batchId'), batchId)
+  await runMenu.getByRole('button', { name: '下一页' }).click()
+  await runMenu.getByText('早期批次').click()
+  await page.waitForURL((url) => url.searchParams.get('batchId') === earlierBatchId)
+  await page.locator('.contest-stats .stats-kpi-grid').waitFor()
+  assert.match(await runPicker.innerText(), /早期批次/)
 
   assert.deepEqual(errors, [])
   console.log('Problem and contest statistics UI, charts, prefix/suffix controls, and Excel downloads work cleanly')

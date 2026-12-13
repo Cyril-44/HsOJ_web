@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { contestApi } from '../api'
 import type { ContestBatch, ContestProblem } from '../types'
@@ -12,7 +12,9 @@ import { createUploadId, toUploadJobProgress } from '../../file/upload-stream'
 import BatchMonitor from './BatchMonitor.vue'
 import { getApiErrorMessage } from '../../../shared/api/http'
 import { notify } from '../../../shared/notifications/notifications'
-import ReasonAction from '../../../shared/components/ReasonAction.vue'
+import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
+import BatchRunPicker from './BatchRunPicker.vue'
+import { useBatchRuns } from '../useBatchRuns'
 
 type StagedGroup =
   | { id: string; kind: 'zip'; file: File }
@@ -46,24 +48,20 @@ const props = withDefaults(
 const emit = defineEmits<{ viewStatistics: [batchId: string] }>()
 const { t } = useI18n()
 const auth = useAuthStore()
-const maxArchiveBytes = ref<number>()
-const batches = ref<ContestBatch[]>([])
-const selectedId = ref('')
+const runs = useBatchRuns(() => props.contestId)
+const maxArchiveBytes = computed(() => runs.page?.maxUploadBytes)
+const stopConfirm = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 const batch = ref<ContestBatch | null>(null)
 const stagedGroups = ref<StagedGroup[]>([])
 const retrySnapshots = new Map<string, StagedGroup[]>()
 let stagedSeq = 0
 const monitor = ref<InstanceType<typeof BatchMonitor> | null>(null)
-const loadingList = ref(true)
-const hasLoadedList = ref(false)
 const uploading = ref(false)
 const renameDraft = ref('')
 const renameDirty = ref(false)
 const renaming = ref(false)
 const terminating = ref(false)
 const error = ref('')
-const errorKind = ref<'load' | 'list' | 'upload'>('load')
-let listEpoch = 0
 let selectionEpoch = 0
 let disposed = false
 
@@ -120,14 +118,6 @@ function preparationErrorCode(code: string) {
   if (code.startsWith('contest_batch_')) return t(`apiError.${code}`)
   return code
 }
-const orderedBatches = computed(() => batches.value)
-const batchPage = ref(1)
-const batchTotal = ref(0)
-const loadingMoreBatches = ref(false)
-const batchPageSize = 20
-const hasMoreBatches = computed(
-  () => batchPage.value * batchPageSize < batchTotal.value,
-)
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`
@@ -190,7 +180,6 @@ function stageBatchUpload(req: UnifiedUploadRequest): boolean {
   for (const file of req.files) {
     const isZip = file.name.toLowerCase().endsWith('.zip')
     if (isZip && file.size <= 0) {
-      errorKind.value = 'upload'
       error.value = 'contest.batch.emptyFile'
       notify(t('contest.batch.emptyFile'), 'error')
       return false
@@ -201,7 +190,6 @@ function stageBatchUpload(req: UnifiedUploadRequest): boolean {
     maxArchiveBytes.value &&
     stagedLocalBytes.value + incomingBytes > maxArchiveBytes.value
   ) {
-    errorKind.value = 'upload'
     error.value = t('contest.batch.tooLarge', {
       limit: formatBytes(maxArchiveBytes.value),
     })
@@ -259,7 +247,7 @@ function removeStagedGroup(id: string) {
 
 function clearStagedGroups() {
   stagedGroups.value = []
-  if (errorKind.value === 'upload') error.value = ''
+  error.value = ''
 }
 
 function startStagedBatch() {
@@ -279,7 +267,6 @@ function startStagedBatch() {
         c === '.' ||
         c === '..'
       ) {
-        errorKind.value = 'upload'
         error.value = 'contest.batch.contestantRequired'
         notify(t('contest.batch.contestantRequired'), 'error')
         return
@@ -287,7 +274,6 @@ function startStagedBatch() {
     }
   }
   if (maxArchiveBytes.value && stagedLocalBytes.value > maxArchiveBytes.value) {
-    errorKind.value = 'upload'
     error.value = t('contest.batch.tooLarge', {
       limit: formatBytes(maxArchiveBytes.value),
     })
@@ -384,25 +370,14 @@ function startStagedBatch() {
           },
         )
         if (disposed || contestId !== props.contestId) return
-        const existingIndex = batches.value.findIndex(
-          (item) => item.id === created.id,
-        )
-        if (existingIndex >= 0) batches.value[existingIndex] = created
-        else batches.value.unshift(created)
-        batchTotal.value = Math.max(
-          batchTotal.value + (existingIndex < 0 ? 1 : 0),
-          batches.value.length,
-        )
-        selectionEpoch++
         retrySnapshots.set(created.id, snapshot)
-        batch.value = created
-        if (selectedId.value === created.id) monitor.value?.reload()
-        else selectedId.value = created.id
-        void loadList(created.id)
+        const sameRun = batch.value?.id === created.id
+        selectBatch(created)
+        if (sameRun) monitor.value?.reload()
+        void runs.load()
         notify(t('contest.batch.queued'), 'success')
       } catch (cause) {
         if (!disposed && contestId === props.contestId) {
-          errorKind.value = 'upload'
           error.value = getApiErrorMessage(cause)
         }
         throw cause
@@ -415,92 +390,29 @@ function startStagedBatch() {
 }
 
 function updateView(value: ContestBatch) {
-  if (value.id !== selectedId.value || value.contestId !== props.contestId)
+  if (value.id !== batch.value?.id || value.contestId !== props.contestId)
     return
   batch.value = value
+  const item = runs.page?.items.find((item) => item.id === value.id)
+  if (item) {
+    // Keep menu rows stable while the monitor refreshes counts and logs.
+    Object.assign(item, value, { entries: [], activePrograms: [], logs: [] })
+  }
   if (value.status === 'failed') {
     const staged = retrySnapshots.get(value.id)
     if (staged) stagedGroups.value = staged
     retrySnapshots.delete(value.id)
   } else if (value.status !== 'preparing') retrySnapshots.delete(value.id)
-  const index = batches.value.findIndex((item) => item.id === value.id)
-  if (index >= 0)
-    batches.value[index] = {
-      ...value,
-      entries: [],
-      activePrograms: [],
-      logs: [],
-    }
 }
 
-async function loadList(preferredId?: string) {
-  const epoch = ++listEpoch
-  batchPage.value = 1
-  loadingList.value = true
-  error.value = ''
-  try {
-    const result = await contestApi.batchTests(props.contestId, {
-      page: 1,
-      pageSize: batchPageSize,
-    })
-    if (epoch !== listEpoch) return
-    maxArchiveBytes.value = result.maxUploadBytes
-    const preferredBatch = preferredId
-      ? batches.value.find((item) => item.id === preferredId)
-      : undefined
-    batches.value = result.items
-    if (
-      preferredBatch &&
-      !batches.value.some((item) => item.id === preferredBatch.id)
-    )
-      batches.value.unshift(preferredBatch)
-    batchTotal.value = Math.max(result.total, batches.value.length)
-    batchPage.value = result.page
-    hasLoadedList.value = true
-    error.value = ''
-    const target =
-      preferredId &&
-      (preferredBatch || result.items.some((item) => item.id === preferredId))
-        ? preferredId
-        : result.items.some((item) => item.id === selectedId.value)
-          ? selectedId.value
-          : (result.items[0]?.id ?? '')
-    if (target !== selectedId.value) selectedId.value = target
-    else if (!target) batch.value = null
-  } catch (cause) {
-    if (epoch === listEpoch) {
-      errorKind.value = 'list'
-      error.value = getApiErrorMessage(cause)
-    }
-  } finally {
-    if (epoch === listEpoch) loadingList.value = false
-  }
+function selectBatch(item: ContestBatch) {
+  selectionEpoch++
+  batch.value = item
 }
 
-async function loadMoreBatches() {
-  if (loadingMoreBatches.value || !hasMoreBatches.value) return
-  const epoch = listEpoch
-  const contestId = props.contestId
-  loadingMoreBatches.value = true
-  try {
-    const result = await contestApi.batchTests(contestId, {
-      page: batchPage.value + 1,
-      pageSize: batchPageSize,
-    })
-    if (epoch !== listEpoch || contestId !== props.contestId) return
-    const known = new Set(batches.value.map((item) => item.id))
-    batches.value.push(...result.items.filter((item) => !known.has(item.id)))
-    batchPage.value = result.page
-    batchTotal.value = result.total
-    error.value = ''
-  } catch (cause) {
-    if (epoch === listEpoch) {
-      errorKind.value = 'list'
-      error.value = getApiErrorMessage(cause)
-    }
-  } finally {
-    loadingMoreBatches.value = false
-  }
+async function loadList() {
+  const result = await runs.load()
+  if (result?.items[0] && !batch.value) selectBatch(result.items[0])
 }
 
 function batchDisplayName(item?: ContestBatch | null): string {
@@ -516,23 +428,22 @@ const canSaveRename = computed(() => {
   return next !== batchDisplayName(current)
 })
 
-const canTerminateBatch = computed(() =>
-  Boolean(
-    batch.value?.canTerminate &&
+const activeRun = computed(
+  () =>
+    batch.value &&
     ['preparing', 'queued', 'running'].includes(batch.value.status),
-  ),
 )
 
-async function terminateBatch(reason: string) {
+async function terminateBatch() {
   const current = batch.value
-  if (!current || !canTerminateBatch.value || terminating.value) return
+  if (!current?.canTerminate || !activeRun.value || terminating.value) return
   const epoch = selectionEpoch
   terminating.value = true
   try {
     const updated = await contestApi.terminateBatchTest(
       props.contestId,
       current.id,
-      reason,
+      t('contest.batch.terminateReason'),
     )
     if (disposed || epoch !== selectionEpoch || batch.value?.id !== current.id)
       return
@@ -575,13 +486,8 @@ async function saveBatchName() {
       renameDraft.value = batchDisplayName(batch.value)
       renameDirty.value = false
     }
-    const index = batches.value.findIndex((item) => item.id === updated.id)
-    if (index >= 0) {
-      batches.value[index] = {
-        ...batches.value[index]!,
-        name: updated.name,
-      }
-    }
+    const item = runs.page?.items.find((item) => item.id === updated.id)
+    if (item) item.name = updated.name
     notify(t('contest.batch.renamed'), 'success')
   } catch (cause) {
     notify(getApiErrorMessage(cause), 'error')
@@ -590,10 +496,6 @@ async function saveBatchName() {
   }
 }
 
-watch(selectedId, (value) => {
-  selectionEpoch++
-  batch.value = batches.value.find((item) => item.id === value) ?? null
-})
 watch(
   [() => batch.value?.id, () => batch.value?.name, () => props.contestName],
   ([id], [previousId]) => {
@@ -609,36 +511,24 @@ watch(
   { immediate: true },
 )
 watch(
-  () => props.active,
-  (active) => {
-    if (active && !hasLoadedList.value) void loadList()
+  () => props.contestId,
+  () => {
+    selectionEpoch++
+    batch.value = null
+    error.value = ''
+    stagedGroups.value = []
+    retrySnapshots.clear()
   },
 )
 watch(
-  () => props.contestId,
-  () => {
-    listEpoch++
-    selectionEpoch++
-    selectedId.value = ''
-    maxArchiveBytes.value = undefined
-    batch.value = null
-    batches.value = []
-    batchTotal.value = 0
-    batchPage.value = 1
-    hasLoadedList.value = false
-    loadingMoreBatches.value = false
-    stagedGroups.value = []
-    retrySnapshots.clear()
-    void loadList()
+  [() => props.active, () => props.contestId],
+  ([active]) => {
+    if (active && !runs.page && !runs.loading) void loadList()
   },
+  { immediate: true },
 )
-onMounted(() => {
-  disposed = false
-  if (props.active) void loadList()
-})
 onUnmounted(() => {
   disposed = true
-  listEpoch++
   selectionEpoch++
 })
 </script>
@@ -665,58 +555,45 @@ onUnmounted(() => {
         />
       </div>
       <form v-if="batch" class="batch-rename" @submit.prevent="saveBatchName">
-        <label class="batch-rename-field">
-          <span>{{ $t('contest.batch.name') }}</span>
-          <div class="batch-rename-controls">
-            <input
-              v-model="renameDraft"
-              type="text"
-              maxlength="120"
-              :placeholder="contestName || $t('contest.batch.namePlaceholder')"
-              :disabled="renaming"
-              @input="renameDirty = true"
-            />
-            <button type="submit" class="secondary" :disabled="!canSaveRename">
-              {{
-                renaming
-                  ? $t('contest.batch.savingName')
-                  : $t('contest.batch.saveName')
-              }}
-            </button>
-          </div>
-        </label>
-      </form>
-      <label class="batch-picker">
-        <span>{{ $t('contest.batch.runs') }}</span>
-        <select
-          v-model="selectedId"
-          :disabled="loadingList || orderedBatches.length === 0"
-        >
-          <option
-            v-for="item in orderedBatches"
-            :key="item.id"
-            :value="item.id"
-          >
-            {{ item.name ? `${item.name} · ` : ''
-            }}{{ item.ownerName ? `${item.ownerName} · ` : ''
-            }}{{ new Date(item.createdAt).toLocaleString() }} ·
-            {{ $t(`contest.batch.status.${item.status}`) }}
-          </option>
-        </select>
+        <input
+          v-model="renameDraft"
+          type="text"
+          maxlength="120"
+          :aria-label="$t('contest.batch.name')"
+          :placeholder="contestName || $t('contest.batch.namePlaceholder')"
+          :disabled="renaming"
+          @input="renameDirty = true"
+        />
         <button
-          v-if="hasMoreBatches"
-          type="button"
-          class="text-button"
-          :disabled="loadingMoreBatches"
-          @click="loadMoreBatches"
+          type="submit"
+          :disabled="!canSaveRename"
+          :title="
+            $t(renaming ? 'contest.batch.savingName' : 'contest.batch.saveName')
+          "
+          :aria-label="
+            $t(renaming ? 'contest.batch.savingName' : 'contest.batch.saveName')
+          "
         >
-          {{
-            loadingMoreBatches
-              ? $t('contest.batch.loading')
-              : $t('contest.batch.loadMoreRuns')
-          }}
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m4.5 12.5 5 5 10-11" />
+          </svg>
         </button>
-      </label>
+      </form>
+      <BatchRunPicker
+        :runs="runs"
+        :selected-id="batch?.id ?? ''"
+        :current="batch"
+        @select="selectBatch"
+        @retry="loadList"
+      />
     </header>
 
     <section
@@ -826,42 +703,90 @@ onUnmounted(() => {
 
     <p v-if="error" class="batch-error" role="alert">
       {{ error.startsWith('contest.batch.') ? $t(error) : error }}
-      <button
-        v-if="errorKind === 'load' || errorKind === 'list'"
-        type="button"
-        class="text-button"
-        @click="
-          errorKind === 'list'
-            ? hasLoadedList
-              ? loadMoreBatches()
-              : loadList()
-            : loadList()
-        "
-      >
-        {{ $t('common.retry') }}
-      </button>
-      <button v-else type="button" class="text-button" @click="error = ''">
+      <button type="button" class="text-button" @click="error = ''">
         {{ $t('common.close') }}
       </button>
     </p>
 
     <div v-if="batch" class="batch-run">
       <div class="batch-progress-card">
-        <div v-if="batch.status === 'preparing'" class="preparation-status">
-          <span class="run-status is-preparing">{{
-            $t('contest.batch.status.preparing')
-          }}</span>
-          <strong>{{
-            $t(
-              `contest.batch.preparation.${batch.preparation?.phase ?? 'waiting'}`,
-            )
-          }}</strong>
-          <span v-if="preparationMetric">
-            {{ preparationMetric.current
-            }}<template v-if="preparationMetric.total">
-              / {{ preparationMetric.total }}</template
+        <div v-if="batch.status !== 'failed'" class="batch-summary">
+          <div v-if="batch.status === 'preparing'" class="preparation-status">
+            <span class="run-status is-preparing">{{
+              $t('contest.batch.status.preparing')
+            }}</span>
+            <strong>{{
+              $t(
+                `contest.batch.preparation.${batch.preparation?.phase ?? 'waiting'}`,
+              )
+            }}</strong>
+            <span v-if="preparationMetric">
+              {{ preparationMetric.current
+              }}<template v-if="preparationMetric.total">
+                / {{ preparationMetric.total }}</template
+              >
+            </span>
+          </div>
+          <div v-else class="batch-counts">
+            <div>
+              <strong>{{ batch.remainingContestants }}</strong><span
+                >{{ $t('contest.batch.contestantsRemaining') }} /
+                {{ batch.totalContestants }}</span
+              >
+            </div>
+            <div>
+              <strong>{{ batch.remainingProblems }}</strong><span
+                >{{ $t('contest.batch.problemsRemaining') }} /
+                {{ batch.totalProblems }}</span
+              >
+            </div>
+            <div>
+              <strong>{{ batch.remainingSolutions }}</strong><span
+                >{{ $t('contest.batch.solutionsRemaining') }} /
+                {{ batch.totalSolutions }}</span
+              >
+            </div>
+          </div>
+          <span
+            v-if="batch.status !== 'preparing'"
+            class="run-status"
+            :class="`is-${batch.status}`"
+            >{{ $t(`contest.batch.status.${batch.status}`) }}</span
+          >
+          <template v-if="activeRun && batch.canTerminate">
+            <button
+              type="button"
+              class="danger batch-stop-btn"
+              :disabled="terminating"
+              @click="stopConfirm?.show($event)"
             >
-          </span>
+              {{ $t('contest.batch.terminate') }}
+            </button>
+            <ConfirmDialog
+              v-if="active"
+              :key="batch.id"
+              ref="stopConfirm"
+              compact
+              danger
+              :title="$t('contest.batch.terminate')"
+              :message="
+                $t('contest.batch.terminateConfirm', {
+                  name:
+                    batchDisplayName(batch) ||
+                    new Date(batch.createdAt).toLocaleString(),
+                })
+              "
+              @confirm="terminateBatch"
+            />
+          </template>
+          <button
+            v-else-if="!activeRun && batch.totalSolutions > 0"
+            type="button"
+            class="secondary batch-stats-btn"
+            @click="emit('viewStatistics', batch.id)"
+          >
+            {{ $t('contest.batch.viewStatistics') }}
+          </button>
         </div>
         <div
           v-if="batch.status === 'preparing'"
@@ -901,49 +826,6 @@ onUnmounted(() => {
         </div>
         <div
           v-if="batch.status !== 'preparing' && batch.status !== 'failed'"
-          class="batch-counts"
-        >
-          <div>
-            <strong>{{ batch.remainingContestants }}</strong><span
-              >{{ $t('contest.batch.contestantsRemaining') }} /
-              {{ batch.totalContestants }}</span
-            >
-          </div>
-          <div>
-            <strong>{{ batch.remainingProblems }}</strong><span
-              >{{ $t('contest.batch.problemsRemaining') }} /
-              {{ batch.totalProblems }}</span
-            >
-          </div>
-          <div>
-            <strong>{{ batch.remainingSolutions }}</strong><span
-              >{{ $t('contest.batch.solutionsRemaining') }} /
-              {{ batch.totalSolutions }}</span
-            >
-          </div>
-          <span class="run-status" :class="`is-${batch.status}`">{{
-            $t(`contest.batch.status.${batch.status}`)
-          }}</span>
-          <button
-            v-if="batch.totalSolutions > 0"
-            type="button"
-            class="secondary batch-stats-btn"
-            @click="emit('viewStatistics', batch.id)"
-          >
-            {{ $t('contest.batch.viewStatistics') }}
-          </button>
-        </div>
-        <div v-if="canTerminateBatch" class="batch-status-actions">
-          <ReasonAction
-            :action-label="$t('contest.batch.terminate')"
-            :auto-reason="$t('contest.batch.terminateReason')"
-            button-class="danger"
-            :disabled="terminating"
-            @run="terminateBatch"
-          />
-        </div>
-        <div
-          v-if="batch.status !== 'preparing' && batch.status !== 'failed'"
           class="progress-track"
           role="progressbar"
           :aria-valuenow="progress"
@@ -956,17 +838,19 @@ onUnmounted(() => {
       </div>
 
       <BatchMonitor
-        v-if="selectedId"
         ref="monitor"
-        :key="selectedId"
-        :batch-id="selectedId"
+        :key="batch.id"
+        :batch-id="batch.id"
         :contest-id="contestId"
         :active="active"
         @snapshot="updateView"
       />
     </div>
-    <p v-else-if="loadingList" class="empty-state">
+    <p v-else-if="runs.loading" class="empty-state">
       {{ $t('contest.batch.loading') }}
+    </p>
+    <p v-else-if="runs.error" class="batch-error" role="alert">
+      {{ runs.error }}
     </p>
     <p v-else class="empty-state">{{ $t('contest.batch.noRuns') }}</p>
   </section>
@@ -985,53 +869,63 @@ onUnmounted(() => {
 }
 .batch-toolbar {
   display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
 }
 .batch-upload {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  min-width: 0;
+  flex: none;
 }
 .batch-rename {
-  flex: 1 1 240px;
-  min-width: min(100%, 220px);
-  max-width: 420px;
-  margin: 0 auto;
-}
-.batch-rename-field {
-  display: grid;
-  gap: 4px;
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-.batch-rename-controls {
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-.batch-rename-controls input {
-  flex: 1 1 auto;
+  flex: 1;
   min-width: 0;
+  margin: 0;
+  gap: 4px;
 }
-.batch-rename-controls button {
-  flex-shrink: 0;
-  white-space: nowrap;
+.batch-rename input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 6px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: center;
+  font-weight: 600;
+}
+.batch-rename input:focus {
+  outline: none;
+  box-shadow: none;
+  border-color: var(--primary);
+}
+.batch-rename button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--primary);
+}
+.batch-rename button:hover:enabled {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.batch-rename button:disabled {
+  color: var(--muted);
+}
+.batch-rename svg {
+  width: 20px;
 }
 .batch-picker {
-  display: grid;
-  gap: 4px;
-  min-width: min(100%, 260px);
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-.batch-picker select {
-  min-width: 230px;
-  max-width: 100%;
+  margin-left: auto;
+  width: clamp(210px, 30%, 340px);
 }
 .batch-staged-card {
   display: grid;
@@ -1139,6 +1033,16 @@ onUnmounted(() => {
   border-radius: 7px;
   background: color-mix(in srgb, var(--surface) 94%, var(--primary));
 }
+.batch-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.batch-counts,
+.preparation-status {
+  flex: 1;
+  min-width: 0;
+}
 .batch-counts {
   display: flex;
   align-items: center;
@@ -1159,7 +1063,6 @@ onUnmounted(() => {
   font-size: 0.82rem;
 }
 .run-status {
-  margin-left: auto;
   padding: 3px 9px;
   border-radius: 999px;
   font-size: 0.78rem !important;
@@ -1189,12 +1092,9 @@ onUnmounted(() => {
   color: #64748b;
   background: color-mix(in srgb, #64748b 14%, transparent);
 }
-.batch-status-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 8px;
-}
+.batch-stop-btn,
 .batch-stats-btn {
+  flex: none;
   padding: 4px 10px;
   font-size: 0.82rem;
 }
@@ -1235,26 +1135,29 @@ onUnmounted(() => {
   color: var(--muted);
   text-align: center;
 }
-@media (max-width: 600px) {
+@media (max-width: 760px) {
   .batch-toolbar {
-    align-items: stretch;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .batch-rename {
+    order: 1;
     flex-basis: 100%;
-    max-width: none;
-    width: 100%;
   }
   .batch-picker {
-    width: 100%;
+    flex: 1 1 128px;
   }
-  .batch-picker select {
-    width: 100%;
+  .batch-summary {
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .batch-counts {
-    gap: 10px 16px;
+    flex-basis: 100%;
+    gap: 6px 14px;
   }
-  .run-status {
-    margin-left: 0;
+  .batch-stop-btn,
+  .batch-stats-btn {
+    margin-left: auto;
   }
 }
 </style>

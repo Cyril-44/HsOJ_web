@@ -27,7 +27,13 @@ contest managers. Grant configuration may override those defaults; an explicit
 deny can prevent an editor from starting runs while they retain manager read
 access. Sitewide contest administrators and creators with the contest-wide
 `manage_all` permission retain their existing bypass. Run history is paged in
-groups of 20, with additional runs available from the run picker.
+groups of 20. Paging in the batch or statistics picker keeps the current run
+selected until you choose another one. Edit the title and press Enter or click
+the checkmark to save it.
+
+During preparation, queueing and judging, authorized users can choose **Stop
+batch** and confirm the named run. **Statistics / Export** appears in its place
+once a run with submissions finishes or stops.
 
 The batch tab shows remaining contestants, problems and source files. The
 scoreboard preserves the contest’s configured problem order and casing.

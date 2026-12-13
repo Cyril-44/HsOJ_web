@@ -2,9 +2,10 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { contestApi } from '../api'
+import BatchRunPicker from './BatchRunPicker.vue'
+import { useBatchRuns } from '../useBatchRuns'
 import { buildContestStatisticsSheets } from '../contest-statistics-export'
 import type {
-  ContestBatch,
   ContestRules,
   ContestStatistics,
   ContestStatisticsRow,
@@ -47,11 +48,10 @@ const sourceMode = ref<'official' | 'batch'>(
       : 'batch',
 )
 const selectedBatchId = ref(props.batchId ?? '')
-const batches = ref<ContestBatch[]>([])
-const loadingBatches = ref(false)
-const batchTotal = ref(0)
-const batchPage = ref(1)
-const loadingMoreBatches = ref(false)
+const runs = useBatchRuns(
+  () => props.contest.id,
+  (item) => !['preparing', 'failed'].includes(item.status),
+)
 
 function extractErrorCode(error: unknown): string {
   const details = (
@@ -83,90 +83,44 @@ function formatRatio(value: number): string {
   return `${(value * 100).toFixed(1)}%`
 }
 
-function batchOptionLabel(b: ContestBatch): string {
-  const time = new Date(b.createdAt).toLocaleString()
-  return `${b.name ? `${b.name} · ` : ''}${b.ownerName ? `${b.ownerName} · ` : ''}#${b.id.slice(0, 8)} · ${t(`contest.batch.status.${b.status}`)} · ${time}`
-}
-
-async function ensureBatchesLoaded() {
-  if (!canBatch.value || loadingBatches.value) return
-  loadingBatches.value = true
-  try {
-    const res = await contestApi.batchTests(props.contest.id, {
-      page: 1,
-      pageSize: 20,
-    })
-    batches.value = res.items.filter((item) =>
-      ['queued', 'running', 'done'].includes(item.status),
-    )
-    batchTotal.value = res.total
-    batchPage.value = res.page
-    if (!selectedBatchId.value && batches.value.length > 0) {
-      const done = batches.value.find((item) => item.status === 'done')
-      selectedBatchId.value = (done ?? batches.value[0])!.id
-      if (sourceMode.value === 'batch') {
-        emit('update:batchId', selectedBatchId.value)
-      }
-    }
-  } catch {
-    batches.value = []
-  } finally {
-    loadingBatches.value = false
-  }
-}
-
-async function loadMoreBatchRuns() {
-  if (loadingMoreBatches.value || batchPage.value * 20 >= batchTotal.value) return
-  loadingMoreBatches.value = true
-  try {
-    const res = await contestApi.batchTests(props.contest.id, {
-      page: batchPage.value + 1,
-      pageSize: 20,
-    })
-    const ids = new Set(batches.value.map((item) => item.id))
-    batches.value.push(
-      ...res.items.filter(
-        (item) =>
-          !ids.has(item.id) &&
-          ['queued', 'running', 'done'].includes(item.status),
-      ),
-    )
-    batchPage.value = res.page
-    batchTotal.value = res.total
-    errorMessage.value = ''
-  } catch (cause) {
-    errorMessage.value = getApiErrorMessage(cause)
-  } finally {
-    loadingMoreBatches.value = false
-  }
-}
-
+let statsRequest = 0
 async function loadStatistics() {
   if (!props.active) return
-  if (sourceMode.value === 'batch' && !selectedBatchId.value) {
-    await ensureBatchesLoaded()
-    if (!selectedBatchId.value) {
-      stats.value = null
-      errorMessage.value = ''
-      hidden.value = false
-      loadedOnce.value = true
-      return
-    }
-  }
-
+  const request = ++statsRequest
   loading.value = true
   errorMessage.value = ''
   hidden.value = false
   try {
+    if (sourceMode.value === 'batch' && canBatch.value) {
+      if (!runs.page) {
+        const firstPage = runs.load()
+        if (!selectedBatchId.value) await firstPage
+        if (request !== statsRequest) return
+      }
+      if (!selectedBatchId.value) {
+        const list = runs.page?.items ?? []
+        const initial = list.find((item) => item.status === 'done') ?? list[0]
+        if (!initial) {
+          stats.value = null
+          errorMessage.value = runs.error
+          loadedOnce.value = true
+          return
+        }
+        selectedBatchId.value = initial.id
+        emit('update:batchId', initial.id)
+      }
+    }
     const res = await contestApi.statistics(
       props.contest.id,
       sourceMode.value === 'batch' && selectedBatchId.value
         ? { batchId: selectedBatchId.value }
         : {},
     )
+    if (request !== statsRequest) return
     stats.value = res
     loadedOnce.value = true
   } catch (err) {
+    if (request !== statsRequest) return
     stats.value = null
     if (extractErrorCode(err) === 'scoreboard_hidden') {
       hidden.value = true
@@ -174,7 +128,7 @@ async function loadStatistics() {
       errorMessage.value = getApiErrorMessage(err)
     }
   } finally {
-    loading.value = false
+    if (request === statsRequest) loading.value = false
   }
 }
 
@@ -470,7 +424,6 @@ watch(
   () => props.active,
   (active) => {
     if (active && !loadedOnce.value) {
-      if (canBatch.value) void ensureBatchesLoaded()
       void loadStatistics()
     }
   },
@@ -478,7 +431,6 @@ watch(
 
 onMounted(() => {
   if (props.active) {
-    if (canBatch.value) void ensureBatchesLoaded()
     void loadStatistics()
   }
 })
@@ -513,41 +465,13 @@ onMounted(() => {
           </button>
         </div>
 
-        <label
+        <BatchRunPicker
           v-if="sourceMode === 'batch'"
-          class="batch-select-wrap"
-        >
-          <span class="sr-only">{{ $t('contest.batch.selectRun') }}</span>
-          <select
-            :value="selectedBatchId"
-            :disabled="loadingBatches || batches.length === 0"
-            @change="
-              handleBatchSelectChange(
-                ($event.target as HTMLSelectElement).value,
-              )
-            "
-          >
-            <option v-if="!selectedBatchId" disabled value="">
-              {{ $t('contest.batch.selectRun') }}
-            </option>
-            <option
-              v-for="item in batches"
-              :key="item.id"
-              :value="item.id"
-            >
-              {{ batchOptionLabel(item) }}
-            </option>
-          </select>
-          <button
-            v-if="batchPage * 20 < batchTotal"
-            type="button"
-            class="text-button"
-            :disabled="loadingMoreBatches"
-            @click="loadMoreBatchRuns"
-          >
-            {{ loadingMoreBatches ? $t('contest.batch.loading') : $t('contest.batch.loadMoreRuns') }}
-          </button>
-        </label>
+          :runs="runs"
+          :selected-id="selectedBatchId"
+          @select="handleBatchSelectChange($event.id)"
+          @retry="loadStatistics"
+        />
       </div>
 
       <button
@@ -941,13 +865,13 @@ onMounted(() => {
 }
 
 .contest-stats-controls {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.65rem;
 }
 
-.batch-select-wrap select,
 .prefix-controls select,
 .contestant-search {
   min-height: 2.1rem;

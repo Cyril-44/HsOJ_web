@@ -129,6 +129,8 @@ const preparingBatch = {
   preparation: { phase: 'building', completed: 3, total: 8 },
 }
 let postCount = 0
+let stops = 0
+let failFirstRefresh = true
 let batchName = 'Batch test fixture'
 let logHead = 601
 const logReads = []
@@ -248,20 +250,35 @@ try {
       request.method() === 'GET'
     ) {
       const page = Number(url.searchParams.get('page') ?? 1)
+      assert.equal(url.searchParams.get('pageSize'), '20')
       data = {
         items: page === 1
-          ? [{ ...batch, canTerminate: false, contestId: managerId, name: 'Manager batch history', ownerName: 'Other Manager' }]
-          : [{ ...batch, canTerminate: false, id: secondManagerBatchId, contestId: managerId, name: 'Manager batch history', ownerName: 'Earlier Manager' }],
+          ? Array.from({ length: 20 }, (_, index) => ({
+              ...batch,
+              id: index === 0 ? batchId : id(300 + index),
+              canTerminate: false,
+              contestId: managerId,
+              name: index === 0 ? 'Manager batch history' : `Earlier batch ${index}`,
+              ownerName: index === 0 ? 'Other Manager' : 'Contest manager',
+              status: index === 0 ? 'running' : 'done',
+            }))
+          : [{ ...batch, canTerminate: false, id: secondManagerBatchId, contestId: managerId, name: 'Earlier run', ownerName: 'Earlier Manager' }],
         total: 21,
         page,
         pageSize: 20,
       }
+    } else if (path === `/contests/${managerId}/batches/${secondManagerBatchId}`) {
+      data = { ...batch, id: secondManagerBatchId, canTerminate: false, contestId: managerId, name: 'Earlier run', ownerName: 'Earlier Manager' }
     } else if (path === `/contests/${managerId}/batches/${batchId}`) {
       data = { ...batch, canTerminate: false, contestId: managerId, name: 'Manager batch history', ownerName: 'Other Manager' }
     } else if (
       path === `/contests/${enabledId}/batches` &&
       request.method() === 'GET'
-    )
+    ) {
+      if (postCount === 1 && failFirstRefresh) {
+        failFirstRefresh = false
+        return route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } })
+      }
       data = {
         items: postCount
           ? [
@@ -287,7 +304,7 @@ try {
         page: Number(url.searchParams.get('page') ?? 1),
         pageSize: Number(url.searchParams.get('pageSize') ?? 20),
       }
-    else if (
+    } else if (
       path === `/contests/${enabledId}/batches` &&
       request.method() === 'POST'
     ) {
@@ -332,6 +349,11 @@ try {
       const payload = request.postDataJSON()
       batchName = (payload?.name ?? '').trim() || 'Batch test fixture'
       data = { ...batch, name: batchName }
+    } else if (path === `/contests/${enabledId}/batches/${batchId}/terminate`) {
+      assert.equal(request.method(), 'POST')
+      assert.ok(request.postDataJSON().reason)
+      stops++
+      data = { ...batch, name: batchName, status: 'terminated', canTerminate: false }
     } else if (path === `/contests/${enabledId}/batches/${batchId}`) {
       if (postCount === 1) {
         data = preparingBatch
@@ -377,6 +399,7 @@ try {
         }
         data = {
           ...batch, name: batchName, skippedCount: 86,
+          ...(stops ? { status: 'terminated', canTerminate: false } : {}),
           entries: view === 'standings' ? entries : [],
           activePrograms: view === 'logs' && page > 1 ? [] : batch.activePrograms.slice(logHead >= 602 ? 1 : 0),
           logs, logPage: view === 'logs' ? { page, pageSize: size, total: snapshot, snapshot } : undefined,
@@ -416,6 +439,10 @@ try {
   await post1
   await page.locator('.upload-queue').waitFor()
   await page.getByText('Preparing submissions').waitFor()
+  const retryRuns = page.locator('.batch-picker').getByRole('button', { name: 'Retry' })
+  await retryRuns.click()
+  await page.locator('.batch-picker .n-select:not(.n-select--disabled)').waitFor()
+  assert.equal(await page.locator('.batch-stats-btn').count(), 0)
   assert.match(await page.locator('.preparation-status').innerText(), /3 \/ 8/)
   assert.match(await page.locator('.upload-queue').innerText(), /26%/, 'receiving progress comes from the server event stream')
   await page.locator('#contest-batch-tab-scoreboard').waitFor({ timeout: 5000 })
@@ -501,6 +528,14 @@ try {
     'standalone real-time active programs section is removed from scoreboard',
   )
 
+  const stop = page.locator('.batch-stop-btn')
+  const confirm = page.getByRole('dialog', { name: 'Stop batch' })
+  assert.equal(await page.locator('.batch-stats-btn').count(), 0)
+  await stop.click()
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await confirm.waitFor({ state: 'hidden' })
+  assert.equal(stops, 0, 'cancelling Stop batch does not submit a request')
+
   const [uploadBox, renameBox, pickerBox] = await Promise.all([
     page.locator('.batch-upload').boundingBox(),
     page.locator('.batch-rename').boundingBox(),
@@ -542,7 +577,7 @@ try {
   )
   assert.equal(await renameSubmit.isDisabled(), true)
   assert(
-    (await page.locator('.batch-picker select option').first().innerText()).includes(
+    (await page.locator('.batch-picker').first().innerText()).includes(
       'Day 1 Preliminary',
     ),
     'picker option updates to renamed batch name',
@@ -746,6 +781,21 @@ try {
   if (await openQueue.isVisible()) await openQueue.click()
   await page.locator('.log-paging').evaluate(el => el.scrollIntoView({ block: 'center' }))
   await maybeCapture(page, 'contest-batch-logs-mobile.png')
+  await page.locator('.batch-toolbar').evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await maybeCapture(page, 'batch-toolbar-mobile.png')
+  await stop.click()
+  await confirm.getByText(/Day 1 Preliminary/).waitFor()
+  assert.equal(stops, 0, 'opening the confirmation does not terminate the batch')
+  if (captureDir) await page.waitForTimeout(300)
+  assert.ok(await confirm.evaluate((el) => {
+    const rect = el.getBoundingClientRect()
+    return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
+  }), 'the stop confirmation stays inside the mobile viewport')
+  await maybeCapture(page, 'batch-stop-mobile.png')
+  await confirm.getByRole('button', { name: 'Confirm' }).click()
+  await page.locator('.batch-stats-btn').waitFor()
+  assert.equal(stops, 1)
+  assert.equal(await stop.count(), 0)
   await page.goto(`${base}/contests/${disabledId}?tab=batch`)
   await page.getByRole('heading', { name: 'No batch permission' }).waitFor()
   assert.equal(
@@ -762,7 +812,9 @@ try {
   })
   await page.goto(`${base}/contests/${managerId}?tab=batch`)
   await page.getByRole('tab', { name: 'Batch tests' }).waitFor()
-  await page.getByText('Other Manager').waitFor({ state: 'attached' })
+  const picker = page.locator('.batch-picker')
+  const menu = page.locator('.batch-picker-menu')
+  await picker.getByText(/Other Manager/).waitFor({ state: 'attached' })
   assert.equal(managerBatchReads, 1, 'contest managers load batch history without batch_test')
   assert.equal(
     await page.getByRole('button', { name: 'Stop batch' }).count(),
@@ -774,9 +826,31 @@ try {
     0,
     'batch_test remains required to stage new batch uploads',
   )
-  await page.getByRole('button', { name: 'Load more runs' }).click()
-  await page.getByText('Earlier Manager').waitFor({ state: 'attached' })
+  assert.equal(await page.locator('.batch-stats-btn').count(), 0)
+  await renameInput.fill('Unfinished title')
+  await picker.click()
+  await menu.getByText(/Other Manager/).waitFor()
+  assert.equal(await menu.locator('.batch-option').count(), 20)
+  if (captureDir) await page.waitForTimeout(300)
+  await maybeCapture(page, 'batch-picker-mobile-dark.png')
+  await menu.getByRole('button', { name: 'Next page' }).click()
+  await menu.getByText(/Earlier Manager/).waitFor()
   assert.equal(managerBatchReads, 2, 'contest managers can page through all batch runs')
+  assert.equal(await menu.getByText(/Other Manager/).count(), 0, 'only the current page is rendered')
+  assert.match(await picker.innerText(), /Other Manager/)
+  assert.equal(await renameInput.inputValue(), 'Unfinished title')
+  await menu.getByText(/Earlier Manager/).click()
+  await menu.waitFor({ state: 'hidden' })
+  assert.equal(await renameInput.inputValue(), 'Earlier run')
+  await page.setViewportSize({ width: 1365, height: 900 })
+  await switchTheme(page, 'light')
+  await picker.click()
+  await menu.getByRole('button', { name: 'Previous page' }).click()
+  await menu.getByText(/Other Manager/).waitFor()
+  assert.match(await picker.innerText(), /Earlier Manager/)
+  assert.equal(await renameInput.inputValue(), 'Earlier run')
+  if (captureDir) await page.waitForTimeout(300)
+  await maybeCapture(page, 'batch-picker-light.png')
   assert.deepEqual(errors, [], 'batch-test UI has no uncaught browser errors')
   console.log(
     'PASS contest batch ZIP upload, progress and completion log; hidden without permission',
