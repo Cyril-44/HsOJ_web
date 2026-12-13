@@ -12,9 +12,11 @@ Accepted layouts are `contestant/problem.cpp` and
 `contestant/problem/problem.cpp`, where `problem` matches the contest label
 (`A`, `B`, and so on), the linked problem slug, or an unambiguous File IO base
 name. A contestant directory can contain one source for each contest problem.
-The ZIP archive limit is 32 MiB. Empty source files are accepted. Source files
-larger than 1 MiB are skipped; that contestant is treated as not submitted for
-the corresponding problem.
+The batch list API supplies the current upload limit in `maxUploadBytes`.
+By default, files and remote downloads share a 1 GiB budget per batch.
+The selected source files also have a separate 1 GiB limit after extraction.
+Empty source files are accepted. Files larger than the per-source limit
+(1 MiB by default) are skipped and logged as missing submissions.
 
 Starting batch tests is controlled by the contest's separate `Batch testing`
 grant. Contest managers can inspect all batch runs and batch statistics without
