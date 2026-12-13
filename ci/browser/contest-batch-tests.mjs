@@ -131,6 +131,11 @@ const preparingBatch = {
 let postCount = 0
 let stops = 0
 let failFirstRefresh = true
+let holdSnapshot = false
+const isSnapshot = request =>
+  request.method() === 'GET' &&
+  new URL(request.url()).pathname === `/api/contests/${enabledId}/batches/${batchId}`
+const releaseSnapshot = Promise.withResolvers()
 let batchName = 'Batch test fixture'
 let logHead = 601
 const logReads = []
@@ -406,6 +411,10 @@ try {
         }
       }
     }
+    if (holdSnapshot && isSnapshot(request)) {
+      holdSnapshot = false
+      await releaseSnapshot.promise
+    }
     if (postCount > 0 && request.method() === 'GET' && path.startsWith(`/contests/${enabledId}/batches`))
       await new Promise((resolve) => setTimeout(resolve, 400))
     await route.fulfill({
@@ -561,6 +570,16 @@ try {
     true,
     'save button stays disabled until batch name changes',
   )
+  // Hold a monitor response containing the old title until the rename is saved.
+  holdSnapshot = true
+  const [oldRead] = await Promise.all([
+    page.waitForRequest(isSnapshot, { timeout: 10000 }),
+    page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))),
+  ])
+  const cancelled = page.waitForEvent('requestfailed', {
+    predicate: req => req === oldRead,
+    timeout: 10000,
+  })
   await renameInput.fill('Day 1 Preliminary')
   assert.equal(await renameSubmit.isDisabled(), false)
   const renamePatch = page.waitForResponse(
@@ -571,6 +590,8 @@ try {
   )
   await renameSubmit.click()
   await renamePatch
+  releaseSnapshot.resolve()
+  await cancelled
   assert.equal(
     await renameInput.inputValue(),
     'Day 1 Preliminary',

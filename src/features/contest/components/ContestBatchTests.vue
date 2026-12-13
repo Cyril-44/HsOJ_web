@@ -461,6 +461,7 @@ async function terminateBatch() {
 async function saveBatchName() {
   const current = batch.value
   if (!current || !canSaveRename.value) return
+  const epoch = selectionEpoch
   renaming.value = true
   try {
     const updated = await contestApi.renameBatchTest(
@@ -468,29 +469,17 @@ async function saveBatchName() {
       current.id,
       renameDraft.value.trim(),
     )
-    if (batch.value?.id === current.id) {
-      batch.value = {
-        ...batch.value,
-        ...updated,
-        logs: batch.value.logs,
-        problemLabels: updated.problemLabels?.length
-          ? updated.problemLabels
-          : batch.value.problemLabels,
-        problemProgress: updated.problemProgress?.length
-          ? updated.problemProgress
-          : batch.value.problemProgress,
-        entries: updated.entries?.length
-          ? updated.entries
-          : batch.value.entries,
-      }
-      renameDraft.value = batchDisplayName(batch.value)
-      renameDirty.value = false
-    }
-    const item = runs.page?.items.find((item) => item.id === updated.id)
-    if (item) item.name = updated.name
+    if (disposed || epoch !== selectionEpoch || batch.value?.id !== current.id)
+      return
+    // A monitor read started before this PATCH may still carry the old name.
+    monitor.value?.reload()
+    batch.value = { ...batch.value, name: updated.name }
+    renameDraft.value = batchDisplayName(batch.value)
+    renameDirty.value = false
     notify(t('contest.batch.renamed'), 'success')
   } catch (cause) {
-    notify(getApiErrorMessage(cause), 'error')
+    if (!disposed && epoch === selectionEpoch)
+      notify(getApiErrorMessage(cause), 'error')
   } finally {
     renaming.value = false
   }
@@ -509,6 +498,14 @@ watch(
     }
   },
   { immediate: true },
+)
+// A page requested before a rename can also arrive after the PATCH.
+watch(
+  [() => runs.page, () => batch.value?.id, () => batch.value?.name],
+  ([page, id, name]) => {
+    const item = page?.items.find((row) => row.id === id)
+    if (item) item.name = name
+  },
 )
 watch(
   () => props.contestId,
