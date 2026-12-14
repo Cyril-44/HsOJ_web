@@ -26,31 +26,46 @@ const auth = useAuthStore(),
   route = useRoute(),
   router = useRouter()
 const { t } = useI18n()
-const historyHeight = ref(0)
-const editorHeight = ref(230)
+const thread = ref<HTMLElement>()
+const handleHeight = 12
+const splitHeight = ref(0)
+const composerHeight = ref<number>()
+// Reserve the upload row, two editor lines, toolbars and the send button.
+const composerMin = ref(0)
+const historyMax = computed(() =>
+  Math.max(
+    splitHeight.value - composerMin.value,
+    Math.round(splitHeight.value / 3),
+  ),
+)
+const historyMin = computed(() => Math.min(200, historyMax.value))
+const historyHeight = computed(() =>
+  clampHistory(splitHeight.value - (composerHeight.value ?? 300)),
+)
+watch(thread, (element, _, onCleanup) => {
+  if (!element) return
+  const observer = new ResizeObserver(([entry]) => {
+    composerMin.value = Number.parseInt(
+      getComputedStyle(element).getPropertyValue('--composer-min'),
+    )
+    splitHeight.value = Math.max(
+      0,
+      Math.floor(entry.contentRect.height) - handleHeight,
+    )
+  })
+  observer.observe(element)
+  onCleanup(() => observer.disconnect())
+})
 const splitDrag = ref<{
   pointerId: number
   startY: number
   startHistory: number
 }>()
-const historyMin = 200
-const editorMin = 160
-function resizeBounds() {
-  return Math.max(
-    historyMin + editorMin,
-    Math.round(window.innerHeight * 0.44) + 230,
-  )
-}
 function clampHistory(value: number) {
-  return Math.max(historyMin, Math.min(resizeBounds() - editorMin, value))
+  return Math.max(historyMin.value, Math.min(historyMax.value, value))
 }
-function updateSplitForViewport() {
-  const total = resizeBounds()
-  const next = clampHistory(
-    historyHeight.value || Math.round(window.innerHeight * 0.44),
-  )
-  historyHeight.value = next
-  editorHeight.value = total - next
+function setHistoryHeight(value: number) {
+  composerHeight.value = splitHeight.value - clampHistory(value)
 }
 function beginSplitDrag(event: PointerEvent) {
   if (event.button !== 0) return
@@ -65,10 +80,7 @@ function beginSplitDrag(event: PointerEvent) {
 function moveSplitDrag(event: PointerEvent) {
   const drag = splitDrag.value
   if (!drag || drag.pointerId !== event.pointerId) return
-  historyHeight.value = clampHistory(
-    drag.startHistory + event.clientY - drag.startY,
-  )
-  editorHeight.value = resizeBounds() - historyHeight.value
+  setHistoryHeight(drag.startHistory + event.clientY - drag.startY)
 }
 function endSplitDrag(event: PointerEvent) {
   if (splitDrag.value?.pointerId === event.pointerId)
@@ -77,10 +89,7 @@ function endSplitDrag(event: PointerEvent) {
 function keySplit(event: KeyboardEvent) {
   if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
   event.preventDefault()
-  historyHeight.value = clampHistory(
-    historyHeight.value + (event.key === 'ArrowDown' ? 24 : -24),
-  )
-  editorHeight.value = resizeBounds() - historyHeight.value
+  setHistoryHeight(historyHeight.value + (event.key === 'ArrowDown' ? 24 : -24))
 }
 const peer = ref(String(route.query.user ?? '')),
   current = ref<Conversation>(),
@@ -321,8 +330,6 @@ watch(
   },
 )
 onMounted(() => {
-  updateSplitForViewport()
-  window.addEventListener('resize', updateSplitForViewport)
   void refresh()
   void selectPeer()
   void listenChat(
@@ -341,31 +348,16 @@ onMounted(() => {
     (notice) => void handleChatNotice(notice),
   )
 })
-onBeforeUnmount(() =>
-  window.removeEventListener('resize', updateSplitForViewport),
-)
 </script>
 <template>
-  <section class="page chat-page">
-    <div class="page-heading">
-      <h1>{{ $t('nav.chat') }}</h1>
-      <span
-        v-if="offline"
-        class="connection-state"
-        role="status"
-        aria-live="polite"
-        >{{ $t('social.offline') }}</span
-      >
-      <button
-        v-if="canRequestNotifications"
-        class="secondary"
-        type="button"
-        @click="enableNotifications"
-      >
-        {{ $t('social.enableChatNotifications') }}
-      </button>
-    </div>
-    <div class="chat-layout">
+  <section
+    class="page chat-page"
+    :aria-label="$t('nav.chat')"
+  >
+    <div
+      class="chat-layout"
+      :class="{ 'has-peer': peer }"
+    >
       <aside class="card conversation-list">
         <UserPicker
           :model-value="peer"
@@ -374,6 +366,25 @@ onBeforeUnmount(() =>
           :exclude-ids="auth.user ? [auth.user.id] : []"
           @update:model-value="chooseUser"
         />
+        <div
+          v-if="offline || canRequestNotifications"
+          class="chat-actions"
+        >
+          <span
+            v-if="offline"
+            class="connection-state"
+            role="status"
+          >
+            {{ $t('social.offline') }}
+          </span>
+          <button
+            v-if="canRequestNotifications"
+            type="button"
+            @click="enableNotifications"
+          >
+            {{ $t('social.enableChatNotifications') }}
+          </button>
+        </div>
         <button
           v-for="item in visibleConversations"
           :key="item.id"
@@ -387,9 +398,9 @@ onBeforeUnmount(() =>
             :display-name="item.peerName"
             :link="false"
             compact
-          /><span
-            >{{ item.preview }}</span
-          ><time>{{ new Date(item.updatedAt).toLocaleString() }}</time>
+          />
+          <span>{{ item.preview }}</span>
+          <time>{{ new Date(item.updatedAt).toLocaleString() }}</time>
         </button>
         <p
           v-if="conversations && !visibleConversations.length"
@@ -405,7 +416,12 @@ onBeforeUnmount(() =>
           @update:page="loadConversations"
         />
       </aside>
-      <div v-if="peer" class="card chat-thread">
+      <div
+        v-if="peer"
+        ref="thread"
+        class="card chat-thread"
+        :style="{ gridTemplateRows: `${historyHeight}px ${handleHeight}px minmax(0, 1fr)` }"
+      >
         <ChatMessages
           :key="`${current?.id || peer}:${appliedQuery}:${messages[0]?.id ?? ''}`"
           :messages="messages"
@@ -415,7 +431,6 @@ onBeforeUnmount(() =>
           :conversation-id="current?.id"
           :before="before"
           :loading="loading"
-          :height="`${historyHeight}px`"
           @older="loadMessages(true)"
         >
           <template #header>
@@ -425,13 +440,38 @@ onBeforeUnmount(() =>
                 :display-name="current?.peerName"
                 compact
               />
+              <button
+                v-if="before"
+                class="older-history"
+                type="button"
+                :title="$t('social.older')"
+                :aria-label="$t('social.older')"
+                :disabled="loading"
+                @click="loadMessages(true)"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M5 4h14M6 14l6-6 6 6M12 8v13" />
+                </svg>
+              </button>
               <form @submit.prevent="search">
                 <input
                   v-model="query"
                   type="search"
                   :aria-label="$t('social.searchMessages')"
                   :placeholder="$t('social.searchMessages')"
-                /><button class="primary" type="submit">
+                >
+                <button
+                  class="primary"
+                  type="submit"
+                >
                   {{ $t('common.search') }}
                 </button>
               </form>
@@ -444,7 +484,7 @@ onBeforeUnmount(() =>
           aria-orientation="horizontal"
           :aria-label="$t('social.resizeChat')"
           :aria-valuemin="historyMin"
-          :aria-valuemax="resizeBounds() - editorMin"
+          :aria-valuemax="historyMax"
           :aria-valuenow="historyHeight"
           tabindex="0"
           @pointerdown="beginSplitDrag"
@@ -459,8 +499,9 @@ onBeforeUnmount(() =>
         <div class="chat-composer">
           <MarkdownEditor
             v-model="draft"
-            :height="`${editorHeight}px`"
-          /><button
+            height="100%"
+          />
+          <button
             class="primary send-message"
             :disabled="sending || !draft.trim() || peer === auth.user?.id"
             :aria-busy="sending || undefined"
@@ -470,24 +511,48 @@ onBeforeUnmount(() =>
           </button>
         </div>
       </div>
-      <div v-else class="card chat-empty">
+      <div
+        v-else
+        class="card chat-empty"
+      >
         {{ $t('social.chooseUser') }}
       </div>
     </div>
   </section>
 </template>
 <style scoped>
+.chat-page,
+.chat-layout {
+  height: 100%;
+}
 .chat-layout {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 12px;
-  min-height: 70vh;
 }
 .conversation-list {
   padding: 10px;
-  align-self: start;
-  max-height: 80vh;
   overflow: auto;
+  overscroll-behavior: contain;
+}
+.chat-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.chat-actions button {
+  padding: 2px 0;
+  margin-left: auto;
+  color: var(--primary);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.chat-actions button:hover {
+  text-decoration: underline;
 }
 .conversation-row {
   display: flex;
@@ -534,14 +599,14 @@ time {
   font-size: 11px;
 }
 .chat-thread {
+  --composer-min: 232px;
   padding: 0;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .chat-resize-handle {
-  height: 12px;
-  flex: 0 0 12px;
   display: grid;
   place-items: center;
   cursor: row-resize;
@@ -567,24 +632,91 @@ time {
   align-items: center;
   gap: 12px;
   justify-content: space-between;
-  padding: 12px 16px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--border);
+}
+.chat-heading .user-identity {
+  flex-wrap: nowrap;
+}
+.chat-heading :deep(.user-identity-name) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chat-heading form {
   display: flex;
-  gap: 6px;
+  flex: 0 0 min(252px, 60%);
+  min-width: 0;
+  height: 30px;
+  margin-left: auto;
+  font-size: 13px;
+}
+.older-history {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: 0;
+  color: var(--primary);
+  background: transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.older-history:hover {
+  background: var(--primary-soft);
+}
+.chat-heading input,
+.chat-heading form button {
+  height: 100%;
 }
 .chat-heading input {
-  width: 160px;
+  flex: 1;
+  width: 0;
   min-width: 0;
+  padding: 0 9px;
+  border-right: 0;
+  border-radius: 4px 0 0 4px;
+}
+.chat-heading input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.chat-heading form button {
+  flex: none;
+  min-height: 0;
+  padding: 0 12px;
+  border-radius: 0 4px 4px 0;
+  font-size: inherit;
 }
 .chat-composer {
-  padding: 10px;
-  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 0 8px 8px;
+}
+.chat-composer .markdown-editor-shell {
+  flex: 1;
+  min-height: 0;
+  gap: 6px;
+}
+.chat-composer :deep(.md-editor) {
+  flex: 1;
+  min-height: 0;
+}
+@media (max-height: 660px) {
+  .chat-thread {
+    --composer-min: 180px;
+  }
+  .chat-composer :deep(.md-editor-footer) {
+    display: none;
+  }
 }
 .send-message {
-  display: block;
-  margin: 8px 0 0 auto;
+  align-self: flex-end;
+  flex: none;
+  min-height: 30px;
+  padding: 0 16px;
+  font-size: 13px;
 }
 .connection-state {
   font-size: 12px;
@@ -592,19 +724,44 @@ time {
 }
 @media (max-width: 760px) {
   .chat-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 8px;
   }
-  .conversation-list {
-    max-height: 190px;
+  .chat-layout.has-peer {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .has-peer .conversation-list {
+    max-height: clamp(54px, 16dvh, 144px);
+    padding: 6px 8px;
   }
   .chat-heading {
-    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 8px;
   }
-  .chat-heading form {
-    flex: 1;
+  .chat-heading form button {
+    padding-inline: 8px;
   }
-  .chat-heading input {
-    flex: 1;
+}
+@media (max-height: 500px) and (min-width: 761px) {
+  .chat-thread {
+    --composer-min: 136px;
+  }
+  .chat-composer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .chat-composer .markdown-editor-shell {
+    display: contents;
+  }
+  .chat-composer :deep(.md-editor) {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+}
+@media (max-width: 760px) and (max-height: 720px) {
+  .has-peer .conversation-list {
+    max-height: 50px;
   }
 }
 </style>

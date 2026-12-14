@@ -70,7 +70,11 @@ watch(
 </script>
 
 <template>
-  <NConfigProvider :theme="naiveTheme" :theme-overrides="themeOverrides">
+  <NConfigProvider
+    :theme="naiveTheme"
+    :theme-overrides="themeOverrides"
+    :class="{ 'chat-viewport': $route.name === 'chat' }"
+  >
     <PageTransitionOverlay />
     <NotificationCenter />
     <div class="transfer-tray">
@@ -127,6 +131,34 @@ watch(
 </template>
 
 <style scoped>
+.chat-viewport {
+  display: grid;
+  height: 100dvh;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.chat-viewport .asset-cdn-shell {
+  grid-area: 2 / 1;
+  padding-block: 3px;
+}
+.chat-viewport .recaptcha-attribution {
+  grid-area: 2 / 2;
+  align-self: center;
+  padding-block: 3px;
+}
+@media (max-width: 600px) {
+  .chat-viewport .asset-cdn-shell {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 2px 4px;
+    font-size: 11px;
+  }
+  .chat-viewport .recaptcha-attribution {
+    padding-inline: 6px;
+    font-size: 11px;
+  }
+}
 .asset-cdn-shell {
   display: flex;
   align-items: center;

@@ -1176,6 +1176,34 @@ async function logout() {
   transition: margin-left 0.2s ease-in-out;
 }
 
+.chat-viewport .app-shell {
+  grid-area: 1 / 1 / 2 / -1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.chat-viewport .content {
+  min-height: 0;
+  padding-block: calc(var(--topbar-height) + 12px) 12px;
+}
+.chat-viewport .site-footer {
+  flex: none;
+  padding-block: 8px;
+}
+@media (max-height: 720px) {
+  .chat-viewport .content {
+    padding-block: calc(var(--topbar-height) + 6px) 6px;
+  }
+  .chat-viewport .site-footer {
+    padding-block: 4px;
+    font-size: 12px;
+  }
+  .chat-viewport .site-footer nav {
+    gap: 2px 12px;
+  }
+}
+
 @supports (backdrop-filter: blur(30px)) {
   :global(
     .app-shell.has-personal-background.has-panel-backdrop-blur
@@ -1242,6 +1270,28 @@ async function logout() {
 
   .navigation-top .user-name {
     display: none;
+  }
+
+  .chat-viewport .app-shell.navigation-top {
+    --topbar-height: 86px;
+  }
+  .chat-viewport .navigation-top .topbar {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    grid-template-rows: 32px 34px;
+    gap: 4px;
+    padding-inline: 8px;
+    align-items: center;
+  }
+  .chat-viewport .navigation-top .topbar-left {
+    display: contents;
+  }
+  .chat-viewport .navigation-top .top-navigation {
+    grid-row: 2;
+  }
+  .chat-viewport .navigation-top .toolbar {
+    grid-area: 1 / 3;
+    gap: 2px;
   }
 
   .app-shell.navigation-side.side-submode-icon,

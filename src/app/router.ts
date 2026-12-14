@@ -100,6 +100,7 @@ const routes: RouteRecordRaw[] = [
       },
       {
         path: 'chat',
+        name: 'chat',
         component: ChatPage,
         meta: { title: 'nav.chat', authRequired: true },
       },

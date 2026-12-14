@@ -425,7 +425,8 @@ try {
   viewer = false
   emptyChat = true
   await page.goto(`${base}/chat?user=${id(2)}`)
-  await page.getByRole('heading', { name: '聊天', exact: true }).waitFor()
+  await page.getByRole('region', { name: '聊天', exact: true }).waitFor()
+  assert.equal(await page.locator('.chat-page h1').count(), 0)
   await page.getByText('暂无会话，搜索用户开始聊天', { exact: true }).waitFor()
   await page.getByText('暂无消息', { exact: true }).waitFor()
   await page
@@ -470,6 +471,36 @@ try {
     })
     throw error
   }
+  async function checkChatLayout() {
+    await page.locator('.chat-heading input').waitFor()
+    const layout = await page.evaluate(async () => {
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      )
+      const rect = (selector) =>
+        document.querySelector(selector).getBoundingClientRect()
+      const field = rect('.chat-heading input')
+      const button = rect('.chat-heading form button')
+      return {
+        overflow: document.documentElement.scrollHeight - innerHeight,
+        sendBottom: rect('.send-message').bottom,
+        viewport: innerHeight,
+        gap: button.left - field.right,
+        offset: button.top - field.top,
+        inputHeight: field.height,
+        buttonHeight: button.height,
+      }
+    })
+    assert(
+      layout.overflow <= 1 && layout.sendBottom <= layout.viewport,
+      JSON.stringify(layout),
+    )
+    assert.equal(layout.gap, 0)
+    assert.equal(layout.offset, 0)
+    assert.equal(layout.inputHeight, layout.buttonHeight)
+    assert(layout.inputHeight <= 32)
+  }
+  await checkChatLayout()
   await page.locator('.cm-content').fill('**Unsent draft**')
   const chatSeparator = page.getByRole('separator', {
     name: '拖动调整聊天记录与消息输入区域高度',
@@ -620,6 +651,7 @@ try {
     animations: 'disabled',
   })
   await page.setViewportSize({ width: 390, height: 844 })
+  await checkChatLayout()
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

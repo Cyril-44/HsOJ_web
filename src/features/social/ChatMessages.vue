@@ -14,7 +14,6 @@ const props = defineProps<{
   conversationId?: string
   before: number | null
   loading: boolean
-  height: string
 }>()
 const emit = defineEmits<{ older: [] }>()
 const { t } = useI18n(),
@@ -103,14 +102,6 @@ function fetchMessages(event: Event) {
     class="chat-history"
     :aria-busy="loading"
   >
-    <button
-      v-if="before"
-      class="older-history"
-      :disabled="loading"
-      @click="emit('older')"
-    >
-      {{ $t('social.older') }}
-    </button>
     <vue-advanced-chat
       v-if="ready"
       :current-user-id="currentUserId"
@@ -141,7 +132,7 @@ function fetchMessages(event: Event) {
       :styles="styles"
       :text-messages="labels"
       :auto-scroll="scrolling"
-      :height="height"
+      height="100%"
       @fetch-messages="fetchMessages"
     >
       <div
@@ -179,15 +170,13 @@ function fetchMessages(event: Event) {
 </template>
 <style scoped>
 .chat-history {
-  min-height: 200px;
+  min-height: 0;
   min-width: 0;
   overscroll-behavior: contain;
 }
-.chat-history > p {
-  padding: 16px;
-}
 vue-advanced-chat {
   display: block;
+  height: 100%;
   min-width: 0;
   --chat-message-bg: var(--surface-muted);
 }

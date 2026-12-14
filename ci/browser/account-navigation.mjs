@@ -210,7 +210,7 @@ function makeContextMocks({ authenticated }) {
         }
         if (
           method === 'GET' &&
-          ['/problems', '/discussions', '/contests', '/blogs'].includes(path)
+          ['/problems', '/discussions', '/contests', '/blogs', '/virtual-participations'].includes(path)
         )
           return envelope(route, {
             items: [],
@@ -433,7 +433,7 @@ try {
   assert(await chatLink.evaluate((link) => link === document.activeElement))
   await chatLink.click()
   await page.waitForURL(`**/chat`)
-  await page.getByRole('heading', { name: '聊天' }).waitFor()
+  await page.getByRole('region', { name: '聊天' }).waitFor()
   assert(
     await chatLink.evaluate((link) =>
       link.classList.contains('router-link-active'),
