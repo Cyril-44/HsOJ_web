@@ -1,3 +1,12 @@
+/*! Twemoji by Twemoji contributors, CC BY 4.0. Flag subset and credits in /third-party/twemoji.txt */
+@font-face {
+  font-family: 'HsOJ Flags';
+  src: url('./fonts/twemoji-flags.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+1F1E6-1F1FF, U+1F38C, U+1F3C1, U+1F3F3-1F3F4, U+1F6A9,
+    U+E0061-E007A, U+E007F, U+200D, U+2620, U+26A7, U+1F308;
+}
+
 :root {
   color-scheme: light;
   --bg: #f5f7fb;
@@ -15,7 +24,7 @@
   --button-radius: 4px;
   --button-hover-overlay: #7aa7ef18;
   --shadow: 0 4px 18px #17203314;
-  font-family: Inter, system-ui, sans-serif;
+  font-family: 'HsOJ Flags', Inter, system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
 }
@@ -76,6 +85,20 @@
 body {
   margin: 0;
   min-width: 320px;
+}
+/* Naive UI and the Markdown editor each install their own font stack. */
+:root body {
+  font-family: 'HsOJ Flags', v-sans, system-ui, -apple-system, BlinkMacSystemFont,
+    'Segoe UI', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol';
+}
+:root .md-editor-preview {
+  font-family: 'HsOJ Flags', -apple-system, BlinkMacSystemFont, 'Segoe UI Variable',
+    'Segoe UI', system-ui, ui-sans-serif, Helvetica, Arial, sans-serif,
+    'Apple Color Emoji', 'Segoe UI Emoji';
+}
+:root .md-editor .cm-editor .cm-scroller {
+  font-family: 'HsOJ Flags', source-code-pro, Menlo, Monaco, Consolas,
+    'Courier New', monospace;
 }
 a {
   color: inherit;

@@ -407,6 +407,9 @@ onBeforeUnmount(() => {
 .reaction-picker-mount :deep(emoji-picker) {
   width: 100%;
   height: 100%;
+  --emoji-font-family: 'HsOJ Flags', 'Twemoji Mozilla', 'Apple Color Emoji',
+    'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji', 'EmojiOne Color',
+    'Android Emoji', sans-serif;
   --border-radius: 0px;
   --border-size: 0px;
   --background: var(--surface-raised, var(--surface, #ffffff));
