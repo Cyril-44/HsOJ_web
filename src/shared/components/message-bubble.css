@@ -1,0 +1,42 @@
+.message-row {
+  --bubble: var(--surface-raised);
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+}
+.own-message {
+  --avatar-background: #326ac2;
+  --bubble: color-mix(in srgb, var(--primary) 20%, var(--surface));
+  flex-direction: row-reverse;
+}
+.message-bubble {
+  position: relative;
+  min-width: 0;
+  padding: 8px 13px;
+  border-radius: 15px 15px 15px 4px;
+  background: var(--bubble);
+  color: var(--text);
+  box-shadow: 0 1px 2px #00000017;
+  overflow-wrap: anywhere;
+}
+.own-message .message-bubble {
+  border-radius: 15px 15px 4px;
+}
+.message-bubble::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  bottom: 0;
+  left: -7px;
+  width: 12px;
+  height: 14px;
+  background: var(--bubble);
+  clip-path: path('M 0 14 Q 7 11 7 0 L 12 0 L 12 14 Z');
+}
+.own-message .message-bubble::before {
+  left: auto;
+  right: -7px;
+  transform: scaleX(-1);
+}

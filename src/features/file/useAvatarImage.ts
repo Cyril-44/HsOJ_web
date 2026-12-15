@@ -1,4 +1,4 @@
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 import { fileApi } from './api'
 import {
   createResourceUrl,
@@ -34,7 +34,6 @@ async function rasterizeSvg(blob: Blob) {
   }
 }
 
-// One resource per participant, even when the same avatar appears in many rows.
 export function useAvatarImage(source: () => string | null | undefined) {
   const imageUrl = ref('')
   let requestSequence = 0
@@ -94,7 +93,7 @@ export function useAvatarImage(source: () => string | null | undefined) {
   watch([source, resourceGeneration], ([value]) => void load(value ?? ''), {
     immediate: true,
   })
-  onBeforeUnmount(() => {
+  onScopeDispose(() => {
     requestSequence++
     releaseCurrent()
   })

@@ -212,6 +212,13 @@ try {
     })
     let data = { items: [], total: 0, page: 1, pageSize: 20 }
     if (path === '/auth/me') data = actor
+    else if (path === `/users/${owner.id}/profile`)
+      data = { ...owner, avatarUrl: `/assets/${id(99)}` }
+    else if (path === `/personal/files/${id(99)}/raw`)
+      return route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle fill="teal" cx="16" cy="16" r="16"/></svg>',
+      })
     else if (path === '/auth/recaptcha-policy')
       data = {
         deploymentEnabled: false,
@@ -393,6 +400,7 @@ try {
     name: 'Revision number',
   })
   assert.equal(await revisionInput.inputValue(), '2', 'latest is selected by default')
+  assert.equal(await reply.locator('.message-avatar').count(), 0)
   assert.equal(
     calls.filter((call) => call.path.startsWith(`/blogs/${post.slug}/comments/${id(30)}/revisions`)).length,
     0,
@@ -524,6 +532,27 @@ try {
   await viewerPage
     .getByText('Latest discussion body', { exact: true })
     .waitFor()
+  const bubbles = viewerPage.locator('.discussion-bubble')
+  await bubbles.nth(3).waitFor()
+  await bubbles.locator('.message-avatar img').nth(2).waitFor()
+  assert.equal(
+    calls.filter((call) => call.path === `/personal/files/${id(99)}/raw`).length,
+    1,
+    'the opening post and replies share one avatar per author',
+  )
+  assert.equal(await bubbles.locator('time[title]').count(), 4)
+  assert.deepEqual(
+    await bubbles.evaluateAll((rows) =>
+      rows.map((row) => {
+        const avatar = row.querySelector('.message-avatar').getBoundingClientRect()
+        const bubble = row.querySelector('.message-bubble').getBoundingClientRect()
+        if (avatar.right <= bubble.left) return 'left'
+        if (avatar.left >= bubble.right) return 'right'
+        return 'overlap'
+      }),
+    ),
+    ['left', 'left', 'left', 'right'],
+  )
   const discussionActions = viewerPage.locator('.content-actions')
   assert.equal(
     await discussionActions

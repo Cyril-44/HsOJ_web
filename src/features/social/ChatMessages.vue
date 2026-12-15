@@ -2,9 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NTooltip } from 'naive-ui'
-import { useAvatarImage } from '../file/useAvatarImage'
+import MessageAvatar from '../../shared/components/MessageAvatar.vue'
 import { useTheme } from '../../shared/theme/useTheme'
-import { useUserNames } from '../../shared/user-names/useUserNames'
 import MarkdownRenderer from '../../shared/components/MarkdownRenderer.vue'
 import { chatTimeline } from './chat-history'
 import type { Message } from './api'
@@ -22,32 +21,6 @@ const props = defineProps<{
 const emit = defineEmits<{ older: [] }>()
 const { t, locale } = useI18n(),
   { isDark } = useTheme()
-const { resolveIdentity } = useUserNames()
-function useParticipant(id: () => string, name: () => string) {
-  const identity = computed(() =>
-    props.messages.length ? resolveIdentity(id()) : null,
-  )
-  const { imageUrl, handleImageError } = useAvatarImage(
-    () => identity.value?.avatarUrl,
-  )
-  return computed(() => {
-    const label = identity.value?.displayName || name()
-    return {
-      label,
-      initial: Array.from(label.trim())[0]?.toLocaleUpperCase() ?? '?',
-      image: imageUrl.value,
-      handleImageError,
-    }
-  })
-}
-const self = useParticipant(
-  () => props.currentUserId,
-  () => props.currentUserName,
-)
-const peer = useParticipant(
-  () => props.peerId,
-  () => props.peerName,
-)
 const ready = ref(false)
 const hydrated = ref(false)
 let disposed = false
@@ -78,12 +51,6 @@ const rooms = computed(() =>
   ]),
 )
 const timeline = computed(() => chatTimeline(props.messages, locale.value))
-const rows = computed(() =>
-  timeline.value.map((message) => ({
-    ...message,
-    author: message.senderId === props.currentUserId ? self.value : peer.value,
-  })),
-)
 const libraryMessages = computed(() =>
   !hydrated.value
     ? '[]'
@@ -183,27 +150,17 @@ function fetchMessages(event: Event) {
         <slot name="header" />
       </div>
       <article
-        v-for="message in rows"
+        v-for="message in timeline"
         :key="message.id"
         :slot="`message_${message.id}`"
-        class="chat-message"
+        class="chat-message message-row"
         :class="{ 'own-message': message.senderId === currentUserId }"
       >
-        <RouterLink
-          class="message-avatar"
-          :to="`/users/${message.senderId}/profile`"
-          :title="message.author.label"
-          :aria-label="message.author.label"
-        >
-          <img
-            v-if="message.author.image"
-            :src="message.author.image"
-            alt=""
-            referrerpolicy="no-referrer"
-            @error="message.author.handleImageError"
-          >
-          <span v-else>{{ message.author.initial }}</span>
-        </RouterLink>
+        <MessageAvatar
+          :key="message.senderId"
+          :user-id="message.senderId"
+          :display-name="message.senderId === currentUserId ? currentUserName : peerName"
+        />
         <NTooltip
           :delay="180"
           :show-arrow="false"
@@ -228,6 +185,7 @@ function fetchMessages(event: Event) {
     </vue-advanced-chat>
   </div>
 </template>
+<style scoped src="../../shared/components/message-bubble.css"></style>
 <style scoped>
 .chat-history {
   min-height: 0;
@@ -240,66 +198,7 @@ vue-advanced-chat {
   min-width: 0;
 }
 .chat-message {
-  --bubble: var(--surface-raised);
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  max-width: 100%;
-  min-width: 0;
   padding: 4px 8px;
-}
-.own-message {
-  --bubble: color-mix(in srgb, var(--primary) 20%, var(--surface));
-  flex-direction: row-reverse;
-}
-.message-avatar {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  overflow: hidden;
-  background: #137f86;
-  font-size: 14px;
-  font-weight: 600;
-  color: white;
-}
-.own-message .message-avatar {
-  background: #326ac2;
-}
-.message-avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.message-bubble {
-  position: relative;
-  min-width: 0;
-  padding: 8px 13px;
-  border-radius: 15px 15px 15px 4px;
-  background: var(--bubble);
-  color: var(--text);
-  box-shadow: 0 1px 2px #00000017;
-  overflow-wrap: anywhere;
-}
-.own-message .message-bubble {
-  border-radius: 15px 15px 4px;
-}
-.message-bubble::before {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: -7px;
-  width: 12px;
-  height: 14px;
-  background: var(--bubble);
-  clip-path: path('M 0 14 Q 7 11 7 0 L 12 0 L 12 14 Z');
-}
-.own-message .message-bubble::before {
-  left: auto;
-  right: -7px;
-  transform: scaleX(-1);
 }
 .message-bubble :deep(.md-editor-preview) {
   font-size: 14px;

@@ -11,6 +11,7 @@ import ReasonAction from '../shared/components/ReasonAction.vue'
 import PermissionGuard from '../shared/components/PermissionGuard.vue'
 import ReplyList from '../shared/content/ReplyList.vue'
 import ReplyComposer from '../shared/content/ReplyComposer.vue'
+import DiscussionBubble from '../shared/content/DiscussionBubble.vue'
 import ContentHistoryDrawer from '../shared/content/ContentHistoryDrawer.vue'
 import UserIdentity from '../shared/components/UserIdentity.vue'
 import { useWorkspace } from '../shared/domain/useWorkspace'
@@ -237,10 +238,6 @@ async function run<TResult>(
       errorMessage.value = getApiErrorMessage(error)
   }
 }
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString()
-}
 </script>
 
 <template>
@@ -344,10 +341,13 @@ function formatTime(iso: string): string {
           </template>
         </div>
       </div>
-      <!-- OP -->
-      <div class="card discussion-op">
+      <DiscussionBubble
+        v-if="!isEditing"
+        class="discussion-op"
+        :post="discussion"
+      >
         <div class="discussion-op-head">
-          <h1 v-show="!isEditing">{{ discussion.title }}</h1>
+          <h1>{{ discussion.title }}</h1>
           <span class="discussion-op-badges">
             <span v-if="discussion.isPinned" :title="$t('discussion.pinned')"
               >📌</span
@@ -371,29 +371,33 @@ function formatTime(iso: string): string {
             :fallback-label="$t('discussion.op')"
             compact
           />
-          · {{ formatTime(discussion.createdAt) }} ·
           {{ $t('discussion.floorCount', { n: discussion.floorCount }) }}
         </p>
         <p v-if="discussion.deletedAt" class="error-message">
           {{ $t('discussion.retractedNote') }}
         </p>
 
-        <MarkdownRenderer v-show="!isEditing" :source="discussion.body" />
-
-        <!-- OP 编辑表单 -->
-        <form v-if="isEditing" class="discussion-edit-form" @submit.prevent>
-          <label>
-            {{ $t('discussion.threadTitle') }}
-            <input v-model="editTitle" maxlength="200" />
-          </label>
-          <div class="editor-field">
-            <div class="field-label">
-              {{ $t('discussion.opBody') }}
-            </div>
-            <MarkdownEditor v-model="editBody" />
+        <MarkdownRenderer :source="discussion.body" />
+      </DiscussionBubble>
+      <form
+        v-else
+        class="card discussion-edit-form"
+        @submit.prevent
+      >
+        <label>
+          {{ $t('discussion.threadTitle') }}
+          <input
+            v-model="editTitle"
+            maxlength="200"
+          >
+        </label>
+        <div class="editor-field">
+          <div class="field-label">
+            {{ $t('discussion.opBody') }}
           </div>
-        </form>
-      </div>
+          <MarkdownEditor v-model="editBody" />
+        </div>
+      </form>
 
       <div v-show="!isEditing" class="discussion-replies-workspace">
         <!-- 楼层 -->
@@ -405,6 +409,7 @@ function formatTime(iso: string): string {
           :api="floors"
           :can-moderate="canModerate"
           :allow-reactions="!isLocked"
+          bubbles
           show-bulk-thread-controls
           :query="{ sort: 'floor', order: 'asc' }"
           @reply-to="(reply) => (replyTarget = reply)"
@@ -439,9 +444,7 @@ function formatTime(iso: string): string {
 
 <style scoped>
 .discussion-op {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  margin-block: 16px;
 }
 
 .content-actionbar {
@@ -516,6 +519,11 @@ function formatTime(iso: string): string {
   align-items: center;
   gap: 10px;
 }
+.discussion-op-head h1 {
+  margin: 0;
+  font-size: 1.3rem;
+  line-height: 1.35;
+}
 
 .discussion-op-badges {
   display: inline-flex;
@@ -529,7 +537,12 @@ function formatTime(iso: string): string {
 }
 
 .discussion-op-meta {
-  font-size: 13px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12px;
 }
 
 .discussion-edit-form {

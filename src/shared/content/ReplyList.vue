@@ -15,6 +15,7 @@ import ReasonAction from '../components/ReasonAction.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SearchPanel from '../components/SearchPanel.vue'
 import UserIdentity from '../components/UserIdentity.vue'
+import DiscussionBubble from './DiscussionBubble.vue'
 import ReplyReactions from './ReplyReactions.vue'
 import { useAuthStore } from '../../features/auth/stores/auth'
 import { getApiErrorMessage } from '../api/http'
@@ -26,6 +27,7 @@ const props = withDefaults(
     api: ReplyApi
     query?: { q?: string; sort?: 'floor' | 'createdAt'; order?: 'asc' | 'desc' }
     canModerate?: boolean
+    bubbles?: boolean
     showFloorNumbers?: boolean
     showBulkThreadControls?: boolean
     allowReplyTo?: boolean
@@ -34,6 +36,7 @@ const props = withDefaults(
   {
     query: undefined,
     canModerate: false,
+    bubbles: false,
     showFloorNumbers: true,
     showBulkThreadControls: false,
     allowReplyTo: true,
@@ -634,12 +637,14 @@ defineExpose({ reload: () => load(1) })
       {{ $t('reply.noReplies') }}
     </div>
     <div v-else class="reply-list">
-      <article
+      <component
+        :is="bubbles ? DiscussionBubble : 'article'"
         v-for="{ reply, depth } in flatRows"
         :id="`reply-${reply.id}`"
         :key="reply.id"
-        class="card reply-item"
-        :class="{ 'reply-item--retracted': reply.deletedAt }"
+        v-bind="bubbles ? { post: reply } : {}"
+        class="reply-item"
+        :class="{ card: !bubbles, 'reply-item--retracted': reply.deletedAt }"
         :style="{ '--reply-depth': depth }"
       >
         <div class="reply-head">
@@ -689,9 +694,10 @@ defineExpose({ reload: () => load(1) })
             :tags="reply.authorTags ?? []"
             compact
           />
-          <span class="muted reply-time">{{
-            new Date(reply.createdAt).toLocaleString()
-          }}</span>
+          <span
+            v-if="!bubbles"
+            class="muted reply-time"
+          >{{ new Date(reply.createdAt).toLocaleString() }}</span>
           <span class="reply-actions-bar">
             <span
               v-if="reply.revisionNo > 1 && editingId !== reply.id"
@@ -846,7 +852,7 @@ defineExpose({ reload: () => load(1) })
         >
           {{ $t('common.loadMore') }}
         </button>
-      </article>
+      </component>
       <button
         v-if="hasMore"
         class="secondary"
@@ -924,11 +930,12 @@ defineExpose({ reload: () => load(1) })
   flex-direction: column;
   gap: 8px;
 }
-.reply-item {
+.reply-item.card {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 10px 12px;
   margin-left: calc(min(var(--reply-depth), 5) * 18px);
   border-left: 3px solid color-mix(in srgb, var(--primary) 25%, var(--border));
 }
@@ -942,8 +949,22 @@ defineExpose({ reload: () => load(1) })
   gap: 8px;
   font-size: 13px;
 }
-.reply-item {
-  padding: 10px 12px;
+.discussion-bubble .reply-head {
+  gap: 4px 10px;
+}
+.discussion-bubble .reply-floor {
+  color: var(--muted);
+}
+.discussion-bubble .reply-parent {
+  border: 0;
+  border-left: 2px solid var(--primary);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
+  color: var(--primary);
+  opacity: 1;
+  padding: 3px 7px;
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 .reply-floor {
   font-weight: 700;
@@ -1084,7 +1105,7 @@ defineExpose({ reload: () => load(1) })
   padding: 3px 8px;
 }
 @media (max-width: 650px) {
-  .reply-item {
+  .reply-item.card {
     margin-left: calc(min(var(--reply-depth), 3) * 8px);
     padding: 10px;
   }
