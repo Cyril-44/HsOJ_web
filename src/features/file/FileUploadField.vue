@@ -740,9 +740,24 @@ async function submit() {
           :disabled="busy"
           @click="openPicker"
         >
-          <span aria-hidden="true">{{
-            phase === 'uploading' ? progress + '%' : '📁'
-          }}</span>
+          <span
+            v-if="phase === 'uploading'"
+            aria-hidden="true"
+          >{{ progress }}%</span>
+          <svg
+            v-else
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m21 11-8.5 8.5a6 6 0 0 1-8.5-8.5L12 3a4 4 0 0 1 5.66 5.66l-8 8a2 2 0 0 1-2.83-2.83L14 6.66" />
+          </svg>
         </button>
         <input
           ref="fileInput"

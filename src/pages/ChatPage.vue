@@ -355,10 +355,10 @@ onMounted(() => {
     :aria-label="$t('nav.chat')"
   >
     <div
-      class="chat-layout"
+      class="card chat-layout"
       :class="{ 'has-peer': peer }"
     >
-      <aside class="card conversation-list">
+      <aside class="conversation-list">
         <UserPicker
           :model-value="peer"
           :selected-label="current?.peerName"
@@ -399,7 +399,7 @@ onMounted(() => {
             :link="false"
             compact
           />
-          <span>{{ item.preview }}</span>
+          <span class="conversation-preview">{{ item.preview }}</span>
           <time>{{ new Date(item.updatedAt).toLocaleString() }}</time>
         </button>
         <p
@@ -419,13 +419,14 @@ onMounted(() => {
       <div
         v-if="peer"
         ref="thread"
-        class="card chat-thread"
+        class="chat-thread"
         :style="{ gridTemplateRows: `${historyHeight}px ${handleHeight}px minmax(0, 1fr)` }"
       >
         <ChatMessages
           :key="`${current?.id || peer}:${appliedQuery}:${messages[0]?.id ?? ''}`"
           :messages="messages"
           :current-user-id="auth.user?.id ?? ''"
+          :current-user-name="auth.user?.displayName ?? ''"
           :peer-id="peer"
           :peer-name="current?.peerName || peer.slice(0, 8)"
           :conversation-id="current?.id"
@@ -507,13 +508,26 @@ onMounted(() => {
             :aria-busy="sending || undefined"
             @click="send"
           >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m21.5 2.5-7 19-4-8-8-4zM10.5 13.5l11-11" />
+            </svg>
             {{ $t('social.send') }}
           </button>
         </div>
       </div>
       <div
         v-else
-        class="card chat-empty"
+        class="chat-empty"
       >
         {{ $t('social.chooseUser') }}
       </div>
@@ -529,10 +543,18 @@ onMounted(() => {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  gap: 12px;
+  padding: 0;
+  overflow: clip;
+}
+.chat-empty {
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  color: var(--muted);
 }
 .conversation-list {
   padding: 10px;
+  border-right: 1px solid var(--border);
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -599,7 +621,7 @@ time {
   font-size: 11px;
 }
 .chat-thread {
-  --composer-min: 232px;
+  --composer-min: 196px;
   padding: 0;
   min-width: 0;
   min-height: 0;
@@ -688,32 +710,47 @@ time {
   font-size: inherit;
 }
 .chat-composer {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 6px;
   min-height: 0;
   padding: 0 8px 8px;
 }
 .chat-composer .markdown-editor-shell {
-  flex: 1;
-  min-height: 0;
-  gap: 6px;
+  display: contents;
 }
 .chat-composer :deep(.md-editor) {
-  flex: 1;
+  grid-area: 2 / 1 / 3 / -1;
   min-height: 0;
+}
+.chat-composer :deep(.upload-field) {
+  min-width: 0;
+  max-height: 88px;
+  overflow: auto;
+}
+.chat-composer :deep(.upload-row:has(.upload-pick)) {
+  flex-wrap: nowrap;
+}
+.chat-composer :deep(.upload-submit) {
+  flex: none;
+  white-space: nowrap;
+}
+.chat-composer :deep(.upload-url) {
+  min-width: 0;
+  flex: 1 1 120px;
 }
 @media (max-height: 660px) {
   .chat-thread {
-    --composer-min: 180px;
+    --composer-min: 144px;
   }
   .chat-composer :deep(.md-editor-footer) {
     display: none;
   }
 }
 .send-message {
-  align-self: flex-end;
-  flex: none;
+  grid-area: 1 / 2;
+  align-self: start;
   min-height: 30px;
   padding: 0 16px;
   font-size: 13px;
@@ -726,7 +763,10 @@ time {
   .chat-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
-    gap: 8px;
+  }
+  .conversation-list {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
   }
   .chat-layout.has-peer {
     grid-template-rows: auto minmax(0, 1fr);
@@ -735,6 +775,19 @@ time {
     max-height: clamp(54px, 16dvh, 144px);
     padding: 6px 8px;
   }
+  .has-peer .conversation-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px 8px;
+    padding: 6px 10px;
+  }
+  .has-peer .conversation-row time {
+    grid-area: 1 / 2;
+  }
+  .has-peer .conversation-preview {
+    grid-column: 1 / -1;
+  }
   .chat-heading {
     gap: 8px;
     padding: 6px 8px;
@@ -742,21 +795,21 @@ time {
   .chat-heading form button {
     padding-inline: 8px;
   }
+  .send-message {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 440px) {
+  .chat-composer :deep(.upload-row > :is(button, select)) {
+    padding-inline: 4px;
+  }
+  .send-message svg {
+    display: none;
+  }
 }
 @media (max-height: 500px) and (min-width: 761px) {
   .chat-thread {
     --composer-min: 136px;
-  }
-  .chat-composer {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .chat-composer .markdown-editor-shell {
-    display: contents;
-  }
-  .chat-composer :deep(.md-editor) {
-    grid-area: 2 / 1 / 3 / -1;
   }
 }
 @media (max-width: 760px) and (max-height: 720px) {

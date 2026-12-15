@@ -118,8 +118,6 @@ export default {
       'Unable to connect to the chat server. Reconnecting automatically.',
     searchMessages: 'Search messages',
     older: 'Load earlier messages',
-    newMessages: 'New messages',
-    conversationStarted: 'Conversation started on',
     me: 'Me',
     send: 'Send',
     sendMessage: 'Send message',

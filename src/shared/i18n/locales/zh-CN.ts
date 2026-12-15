@@ -112,8 +112,6 @@ export default {
     connectionError: '聊天服务器连接失败，正在自动重连。',
     searchMessages: '搜索聊天记录',
     older: '加载更早消息',
-    newMessages: '新消息',
-    conversationStarted: '会话开始于',
     me: '我',
     send: '发送',
     sendMessage: '发送消息',

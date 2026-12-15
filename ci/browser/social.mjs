@@ -112,6 +112,17 @@ try {
       })
     let data = { items: [] }
     if (path === '/auth/me') data = currentUser()
+    else if (path === `/users/${id(2)}/profile`)
+      data = {
+        userId: id(2),
+        displayName: 'Alice',
+        avatarUrl: `/assets/${id(99)}`,
+      }
+    else if (path === `/personal/files/${id(99)}/raw`)
+      return route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle fill="teal" cx="16" cy="16" r="16"/></svg>',
+      })
     else if (path === '/auth/recaptcha-policy')
       data = {
         deploymentEnabled: false,
@@ -481,9 +492,19 @@ try {
         document.querySelector(selector).getBoundingClientRect()
       const field = rect('.chat-heading input')
       const button = rect('.chat-heading form button')
+      const contacts = rect('.conversation-list')
+      const thread = rect('.chat-thread')
+      const upload = rect('.chat-composer .upload-row')
+      const send = rect('.send-message')
       return {
+        paneGap:
+          innerWidth > 760
+            ? thread.left - contacts.right
+            : thread.top - contacts.bottom,
+        actionOffset: send.top - upload.top,
+        actionGap: send.left - upload.right,
         overflow: document.documentElement.scrollHeight - innerHeight,
-        sendBottom: rect('.send-message').bottom,
+        sendBottom: send.bottom,
         viewport: innerHeight,
         gap: button.left - field.right,
         offset: button.top - field.top,
@@ -496,11 +517,37 @@ try {
       JSON.stringify(layout),
     )
     assert.equal(layout.gap, 0)
+    assert.equal(layout.paneGap, 0)
+    assert.equal(layout.actionOffset, 0)
+    assert(layout.actionGap >= 0)
     assert.equal(layout.offset, 0)
     assert.equal(layout.inputHeight, layout.buttonHeight)
     assert(layout.inputHeight <= 32)
   }
   await checkChatLayout()
+  const composer = page.locator('.chat-composer')
+  await composer.locator('input[type=file]').setInputFiles({
+    name: 'chat-note.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Draft attachment'),
+  })
+  await composer.getByText('chat-note.txt', { exact: true }).waitFor()
+  await checkChatLayout()
+  await composer.locator('.upload-remove').click()
+  assert.equal(await composer.locator('.upload-queue').count(), 0)
+  const firstBubble = page.locator('.chat-message .message-bubble').first()
+  await page.locator('.chat-message .message-avatar img').first().waitFor()
+  await page
+    .locator('vue-advanced-chat .vac-text-started')
+    .filter({ hasText: /\d{2}:\d{2}/ })
+    .waitFor()
+  assert.equal(await page.locator('.chat-message time').count(), 0)
+  await firstBubble.hover()
+  await page.locator(`time.message-time[datetime="${now}"]`).waitFor()
+  assert.match(
+    await page.locator('.message-time').innerText(),
+    /\d{2}:\d{2}:\d{2}/,
+  )
   await page.locator('.cm-content').fill('**Unsent draft**')
   const chatSeparator = page.getByRole('separator', {
     name: '拖动调整聊天记录与消息输入区域高度',
@@ -569,6 +616,27 @@ try {
     .locator('.chat-message')
     .getByText('Live arrival', { exact: true })
     .waitFor()
+  await page.locator('.own-message .message-avatar').first().waitFor()
+  assert.equal(
+    await page.locator('.chat-message').evaluateAll((rows) =>
+      rows.every((row) => {
+        const avatar = row
+          .querySelector('.message-avatar')
+          .getBoundingClientRect()
+        const bubble = row
+          .querySelector('.message-bubble')
+          .getBoundingClientRect()
+        return row.classList.contains('own-message')
+          ? avatar.left >= bubble.right
+          : avatar.right <= bubble.left
+      }),
+    ),
+    true,
+  )
+  assert.equal(
+    reads.filter((path) => path === `/personal/files/${id(99)}/raw`).length,
+    1,
+  )
   await page.waitForTimeout(250)
   assert.equal(
     await page.evaluate(() => window.__chatNotifications.length),

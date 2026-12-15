@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { NTooltip } from 'naive-ui'
+import { useAvatarImage } from '../file/useAvatarImage'
 import { useTheme } from '../../shared/theme/useTheme'
+import { useUserNames } from '../../shared/user-names/useUserNames'
 import MarkdownRenderer from '../../shared/components/MarkdownRenderer.vue'
-import UserIdentity from '../../shared/components/UserIdentity.vue'
+import { chatTimeline } from './chat-history'
 import type { Message } from './api'
 
 const props = defineProps<{
   messages: Message[]
   currentUserId: string
+  currentUserName: string
   peerId: string
   peerName: string
   conversationId?: string
@@ -16,8 +20,34 @@ const props = defineProps<{
   loading: boolean
 }>()
 const emit = defineEmits<{ older: [] }>()
-const { t } = useI18n(),
+const { t, locale } = useI18n(),
   { isDark } = useTheme()
+const { resolveIdentity } = useUserNames()
+function useParticipant(id: () => string, name: () => string) {
+  const identity = computed(() =>
+    props.messages.length ? resolveIdentity(id()) : null,
+  )
+  const { imageUrl, handleImageError } = useAvatarImage(
+    () => identity.value?.avatarUrl,
+  )
+  return computed(() => {
+    const label = identity.value?.displayName || name()
+    return {
+      label,
+      initial: Array.from(label.trim())[0]?.toLocaleUpperCase() ?? '?',
+      image: imageUrl.value,
+      handleImageError,
+    }
+  })
+}
+const self = useParticipant(
+  () => props.currentUserId,
+  () => props.currentUserName,
+)
+const peer = useParticipant(
+  () => props.peerId,
+  () => props.peerName,
+)
 const ready = ref(false)
 const hydrated = ref(false)
 let disposed = false
@@ -47,14 +77,18 @@ const rooms = computed(() =>
     },
   ]),
 )
-const ordered = computed(() =>
-  [...props.messages].sort((a, b) => a.sequence - b.sequence),
+const timeline = computed(() => chatTimeline(props.messages, locale.value))
+const rows = computed(() =>
+  timeline.value.map((message) => ({
+    ...message,
+    author: message.senderId === props.currentUserId ? self.value : peer.value,
+  })),
 )
 const libraryMessages = computed(() =>
   !hydrated.value
     ? '[]'
     : JSON.stringify(
-        ordered.value.map((item) => ({
+        timeline.value.map((item) => ({
           _id: item.id,
           // Markdown is rendered only through our sanitized native-slot content.
           content: '\u200b',
@@ -63,8 +97,8 @@ const libraryMessages = computed(() =>
             item.senderId === props.currentUserId
               ? t('social.me')
               : props.peerName,
-          date: new Date(item.createdAt).toLocaleDateString(),
-          timestamp: new Date(item.createdAt).toLocaleTimeString(),
+          date: item.groupTime,
+          timestamp: item.fullTime,
           disableActions: true,
           disableReactions: true,
         })),
@@ -75,8 +109,7 @@ const labels = computed(() =>
     ROOMS_EMPTY: t('common.empty'),
     ROOM_EMPTY: t('common.empty'),
     MESSAGES_EMPTY: t('social.noMessages'),
-    NEW_MESSAGES: t('social.newMessages'),
-    CONVERSATION_STARTED: t('social.conversationStarted'),
+    CONVERSATION_STARTED: '',
   }),
 )
 const styles = JSON.stringify({
@@ -85,7 +118,14 @@ const styles = JSON.stringify({
     background: 'var(--surface)',
     borderStyle: 'none',
   },
-  content: { background: 'var(--surface)' },
+  container: { borderRadius: '0', boxShadow: 'none' },
+  header: { background: 'var(--surface)' },
+  content: { background: 'color-mix(in srgb, var(--primary) 6%, var(--surface))' },
+  message: {
+    backgroundDate: 'transparent',
+    colorDate: 'var(--muted)',
+    colorStarted: 'var(--muted)',
+  },
 })
 const scrolling = JSON.stringify({
   send: { new: true, newAfterScrollUp: true },
@@ -113,6 +153,7 @@ function fetchMessages(event: Event) {
       "
       :rooms-loaded="true"
       :show-rooms-list="false"
+      :show-new-messages-divider="false"
       :show-footer="false"
       :show-audio="false"
       :show-files="false"
@@ -142,22 +183,41 @@ function fetchMessages(event: Event) {
         <slot name="header" />
       </div>
       <article
-        v-for="message in ordered"
+        v-for="message in rows"
         :key="message.id"
         :slot="`message_${message.id}`"
         class="chat-message"
         :class="{ 'own-message': message.senderId === currentUserId }"
       >
-        <div class="message-heading">
-          <UserIdentity
-            :user-id="message.senderId"
-            :display-name="
-              message.senderId === currentUserId ? $t('social.me') : peerName
-            "
-            compact
-          /><time>{{ new Date(message.createdAt).toLocaleString() }}</time>
-        </div>
-        <MarkdownRenderer :source="message.body" />
+        <RouterLink
+          class="message-avatar"
+          :to="`/users/${message.senderId}/profile`"
+          :title="message.author.label"
+          :aria-label="message.author.label"
+        >
+          <img
+            v-if="message.author.image"
+            :src="message.author.image"
+            alt=""
+            referrerpolicy="no-referrer"
+            @error="message.author.handleImageError"
+          >
+          <span v-else>{{ message.author.initial }}</span>
+        </RouterLink>
+        <NTooltip
+          :delay="180"
+          :show-arrow="false"
+        >
+          <template #trigger>
+            <div class="message-bubble">
+              <MarkdownRenderer :source="message.body" />
+            </div>
+          </template>
+          <time
+            class="message-time"
+            :datetime="message.createdAt"
+          >{{ message.fullTime }}</time>
+        </NTooltip>
       </article>
       <span
         slot="messages-empty"
@@ -178,29 +238,81 @@ vue-advanced-chat {
   display: block;
   height: 100%;
   min-width: 0;
-  --chat-message-bg: var(--surface-muted);
 }
 .chat-message {
+  --bubble: var(--surface-raised);
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: 100%;
   min-width: 0;
+  padding: 4px 8px;
+}
+.own-message {
+  --bubble: color-mix(in srgb, var(--primary) 20%, var(--surface));
+  flex-direction: row-reverse;
+}
+.message-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #137f86;
+  font-size: 14px;
+  font-weight: 600;
+  color: white;
+}
+.own-message .message-avatar {
+  background: #326ac2;
+}
+.message-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.message-bubble {
+  position: relative;
+  min-width: 0;
+  padding: 8px 13px;
+  border-radius: 15px 15px 15px 4px;
+  background: var(--bubble);
+  color: var(--text);
+  box-shadow: 0 1px 2px #00000017;
   overflow-wrap: anywhere;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-muted);
+}
+.own-message .message-bubble {
+  border-radius: 15px 15px 4px;
+}
+.message-bubble::before {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: -7px;
+  width: 12px;
+  height: 14px;
+  background: var(--bubble);
+  clip-path: path('M 0 14 Q 7 11 7 0 L 12 0 L 12 14 Z');
+}
+.own-message .message-bubble::before {
+  left: auto;
+  right: -7px;
+  transform: scaleX(-1);
+}
+.message-bubble :deep(.md-editor-preview) {
+  font-size: 14px;
+  line-height: 1.55;
+}
+.message-bubble :deep(.md-editor-preview > :first-child) {
+  margin-top: 0;
+}
+.message-bubble :deep(.md-editor-preview > :last-child) {
+  margin-bottom: 0;
 }
 .chat-toolbar {
   width: 100%;
   min-width: 0;
-}
-.message-heading {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 6px;
-  font-size: 12px;
-}
-.message-heading time {
-  font-size: 11px;
-  color: var(--muted);
 }
 </style>
