@@ -541,17 +541,19 @@ try {
     'the opening post and replies share one avatar per author',
   )
   assert.equal(await bubbles.locator('time[title]').count(), 4)
-  assert.deepEqual(
+  assert(
     await bubbles.evaluateAll((rows) =>
-      rows.map((row) => {
+      rows.every((row) => {
         const avatar = row.querySelector('.message-avatar').getBoundingClientRect()
         const bubble = row.querySelector('.message-bubble').getBoundingClientRect()
-        if (avatar.right <= bubble.left) return 'left'
-        if (avatar.left >= bubble.right) return 'right'
-        return 'overlap'
+        return (
+          avatar.right <= bubble.left &&
+          Math.abs(avatar.top - bubble.top) < 1 &&
+          Math.abs(bubble.right - row.getBoundingClientRect().right) < 1
+        )
       }),
     ),
-    ['left', 'left', 'left', 'right'],
+    'all discussion authors have a top-left avatar and a full-width bubble',
   )
   const discussionActions = viewerPage.locator('.content-actions')
   assert.equal(

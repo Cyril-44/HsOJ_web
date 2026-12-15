@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useAuthStore } from '../../features/auth/stores/auth'
 import MessageAvatar from '../components/MessageAvatar.vue'
 
 const props = defineProps<{
   post: { authorId: string; authorDisplayName?: string; createdAt: string }
 }>()
 const { locale } = useI18n()
-const auth = useAuthStore()
 const sentAt = computed(() => new Date(props.post.createdAt))
 const briefTime = computed(() =>
   sentAt.value.toLocaleString(locale.value, {
@@ -22,10 +20,7 @@ const briefTime = computed(() =>
 </script>
 
 <template>
-  <article
-    class="discussion-bubble message-row"
-    :class="{ 'own-message': post.authorId === auth.user?.id }"
-  >
+  <article class="discussion-bubble message-row">
     <MessageAvatar
       :key="post.authorId"
       :user-id="post.authorId"
@@ -44,15 +39,22 @@ const briefTime = computed(() =>
 <style scoped src="../components/message-bubble.css"></style>
 <style scoped>
 .discussion-bubble {
-  margin-inline: calc(var(--reply-depth, 0) * 20px);
+  align-items: flex-start;
+  margin-inline-start: calc(var(--reply-depth, 0) * 20px);
 }
 .message-bubble {
+  flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px 10px;
-  max-width: 88%;
   padding: 10px 14px;
+  border-radius: 4px 15px 15px;
   box-shadow: 0 1px 3px #0000001a;
+}
+.message-bubble::before {
+  top: 0;
+  bottom: auto;
+  transform: scaleY(-1);
 }
 .message-bubble > :slotted(*) {
   grid-column: 1 / -1;
@@ -69,10 +71,6 @@ time {
   font-size: 11px;
   white-space: nowrap;
 }
-.message-bubble:has(.reply-edit) {
-  flex: 1;
-  max-width: none;
-}
 .message-bubble :deep(.md-editor-preview > :first-child) {
   margin-top: 0;
 }
@@ -85,7 +83,7 @@ time {
 }
 @media (max-width: 760px) {
   .discussion-bubble {
-    margin-inline: calc(min(var(--reply-depth, 0), 3) * 7px) 0;
+    margin-inline-start: calc(min(var(--reply-depth, 0), 3) * 7px);
     gap: 8px;
   }
   .discussion-bubble .message-avatar {
@@ -93,7 +91,6 @@ time {
     height: 30px;
   }
   .message-bubble {
-    max-width: none;
     padding: 8px 10px;
   }
 }
