@@ -172,6 +172,19 @@ export const problemApi = {
     ),
   grants: (slug: string) =>
     unwrapResponse<ProblemACL>(http.get(`/problems/${slug}/acl`)),
+  transferOwnership: (
+    slug: string,
+    payload: {
+      expectedProblemId: string
+      expectedOwnerId: string
+      expectedRevision: number
+      newOwnerId: string
+      reason: string
+    },
+  ) =>
+    unwrapResponse<ProblemACL & { previousOwnerId: string; newOwnerId: string }>(
+      http.patch(`/problems/${encodeURIComponent(slug)}/owner`, payload),
+    ),
   updateACLSettings: (
     slug: string,
     payload: {

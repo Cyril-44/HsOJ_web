@@ -1937,6 +1937,10 @@ export default {
     },
   },
   problemAccess: {
+    transfer: '转移所有权',
+    transferConfirm: '确认将题目「{slug}」的所有者从 {from} 改为 {to} 吗？',
+    transferRecord: '转移题目所有权 · {from} → {to}',
+    transferred: '题目所有权已转移给 {name}',
     owner: '题目主体',
     immutable: '不可更改',
     scope: '当前作用域',

@@ -10,7 +10,12 @@ import { getApiErrorMessage } from '../../../shared/api/http'
 import PaginationBar from '../../../shared/components/PaginationBar.vue'
 
 export type GrantSubjectOption = { id: string; label: string }
-const props = defineProps<{ kind: 'user' | 'team' }>()
+const props = defineProps<{
+  kind: 'user' | 'team'
+  single?: boolean
+  excludeId?: string
+  activeOnly?: boolean
+}>()
 const model = defineModel<GrantSubjectOption[]>({ required: true })
 const emit = defineEmits<{ resolved: [items: GrantSubjectOption[]] }>()
 const { t } = useI18n()
@@ -59,7 +64,7 @@ async function load(target = 1) {
       }
     } else {
       const response = await (auth.user?.role === 'admin'
-        ? siteAdminApi.users(params)
+        ? siteAdminApi.users({ ...params, active: props.activeOnly || undefined })
         : authApi.listUsers(params))
       result = {
         items: response.items.map((item) => ({
@@ -110,9 +115,15 @@ function show() {
   if (!loaded || loading.value) void load()
 }
 function toggle(item: GrantSubjectOption) {
-  model.value = selected.value.has(item.id)
-    ? model.value.filter((entry) => entry.id !== item.id)
-    : [...model.value, item]
+  if (item.id === props.excludeId) return
+  if (selected.value.has(item.id)) {
+    model.value = model.value.filter((entry) => entry.id !== item.id)
+  } else if (props.single) {
+    model.value = [item]
+    open.value = false
+  } else {
+    model.value = [...model.value, item]
+  }
 }
 function outside(event: MouseEvent) {
   // A page click can replace its own loading/result DOM before bubbling here.
@@ -158,7 +169,9 @@ onBeforeUnmount(() => {
         :aria-label="t('problemAccess.unselect', { name: item.label })"
         @click="toggle(item)"
       >
-        {{ item.label }} <span aria-hidden="true">×</span>
+        {{ item.label }}
+        <span v-if="single" class="mono">{{ item.id.slice(0, 8) }}</span>
+        <span aria-hidden="true">×</span>
       </button>
     </div>
     <div
@@ -183,7 +196,8 @@ onBeforeUnmount(() => {
             :class="{ selected: selected.has(item.id) }"
           >
             <input
-              type="checkbox"
+              :type="single ? 'radio' : 'checkbox'"
+              :disabled="item.id === excludeId"
               :checked="selected.has(item.id)"
               @change="toggle(item)"
             />
@@ -251,6 +265,8 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 .subject-chips button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 3px 8px;
   border: 0;
   border-radius: 4px;
@@ -282,6 +298,10 @@ onBeforeUnmount(() => {
   padding: 6px 10px;
   cursor: pointer;
   font-size: 13px;
+}
+.subject-option:has(input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .subject-option:hover,
 .subject-option.selected {

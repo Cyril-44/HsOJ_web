@@ -8,6 +8,7 @@ export type User = {
   displayName: string
   preferredLocale: Locale
   role: UserRole
+  isSiteOwner?: boolean
   tags?: string[]
   /** Effective platform capabilities, returned by GET /auth/me. */
   adminPermissions?: import('../admin/capabilities').AdminCapability[]

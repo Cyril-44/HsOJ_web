@@ -330,6 +330,13 @@ watch([canAssignGrants, problem], ([allowed, loaded]) => {
 })
 const restoringRevisionId = ref('')
 const aclRefreshKey = ref(0)
+function applyACLHead(revision: number, ownerId?: string) {
+  const current = problem.value
+  if (!current || revision < (current.sectionVersions?.acl ?? 0)) return
+  if (ownerId) current.ownerId = ownerId
+  coordinator.acceptSectionVersion('acl', revision)
+  current.sectionVersions = { ...current.sectionVersions, acl: revision }
+}
 const forkDialog = ref<InstanceType<typeof ProblemForkDialog> | null>(null)
 const slugDialog = ref<InstanceType<typeof ProblemSlugDialog> | null>(null)
 const fileIOEnabled = computed({
@@ -1003,6 +1010,11 @@ function applyRemoteSnapshot(snapshot: ProblemEditorSnapshot) {
     const localAcl =
       coordinator.sectionVersions.value.acl ?? coordinator.version.value
     if ((remoteVersions.acl ?? 0) > localAcl) {
+      if (current.ownerId !== snapshot.ownerId) {
+        current.ownerId = snapshot.ownerId
+        current.permissions = snapshot.permissions
+        aclRefreshKey.value++
+      }
       coordinator.acceptSectionVersion('acl', remoteVersions.acl!)
     }
 
@@ -1806,6 +1818,9 @@ onBeforeUnmount(() => {
             v-if="editorPanel === 'grants' && canAssignGrants"
             :slug="slug"
             :owner-id="problem?.ownerId ?? ''"
+            :problem-id="problem?.id"
+            @acl-synced="applyACLHead"
+            @updated="coordinator.broadcastChange(['acl'])"
           />
 
           <template v-if="editorPanel === 'statement'">

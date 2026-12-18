@@ -13,7 +13,7 @@ const problem = { id: id(4), slug: 'grants-fixture', ownerId: user.id, bank, ban
 const rule = (n, subjectKind, subjectId, permission, effect = 'allow', extra = {}) => ({ id: id(n), subjectKind, ...(subjectId ? { subjectId } : {}), permission, effect, expiresAt: null, teamRoles: [], ...extra })
 let acl = [rule(101, 'sitewide', undefined, 'view'), rule(102, 'sitewide', undefined, 'edit'), rule(103, 'user', id(11), 'view'), rule(104, 'user', id(12), 'edit', 'deny'), rule(105, 'user', id(13), 'view', 'allow', { expiresAt: '2020-01-01T00:00:00Z' }), rule(106, 'team', id(51), 'edit', 'allow', { teamRoles: ['admin'] })]
 let aclVersion = 1, serial = 200, conflict = false, failWrite = false, failTeamSearch = true, testdataDownloadsEnabled = false
-const writes = [], settingsWrites = [], reads = [], errors = []
+const transfers = [], writes = [], settingsWrites = [], reads = [], errors = []
 let startOld, releaseOld
 const oldStarted = new Promise(resolve => { startOld = resolve })
 const oldGate = new Promise(resolve => { releaseOld = resolve })
@@ -36,6 +36,19 @@ try {
     else if (path === '/problems/catalog/types') data = { items: [{ code: 'traditional', displayName: '传统题', isEnabled: true }] }
     else if (path === '/problems/catalog/languages') data = { items: [] }
     else if (path === '/problems/grants-fixture/editor') data = problem
+    else if (path === '/problems/grants-fixture/owner' && method === 'PATCH') {
+      const body = request.postDataJSON()
+      assert(request.headers()['idempotency-key'])
+      assert.equal(body.expectedProblemId, problem.id)
+      assert.equal(body.expectedOwnerId, problem.ownerId)
+      assert.equal(body.expectedRevision, aclVersion)
+      assert.equal(body.newOwnerId, id(15))
+      assert.ok(body.reason.trim())
+      transfers.push(body)
+      if (transfers.length === 1) { aclVersion++; return fail(409, 'revision_conflict') }
+      data = { revision: ++aclVersion, items: acl, testdataDownloadsEnabled, previousOwnerId: problem.ownerId, newOwnerId: body.newOwnerId }
+      problem.ownerId = body.newOwnerId
+    }
     else if (path === '/problems/grants-fixture/acl/settings' && method === 'PATCH') {
       const body = request.postDataJSON()
       settingsWrites.push(body)
@@ -64,6 +77,8 @@ try {
         aclVersion++
       }
       data = { revision: aclVersion, items: acl, testdataDownloadsEnabled }
+    } else if (path === '/admin/users' && url.searchParams.get('active') === 'true') {
+      data = { items: [user, ...[14, 15].map(n => ({ id: id(n), displayName: '协作者 ' + n }))], total: 3 }
     } else if (path === '/admin/users' || path === '/users') {
       const q = url.searchParams.get('q') || '', page = Number(url.searchParams.get('page') || 1), size = Number(url.searchParams.get('pageSize'))
       assert.equal(size, 10)
@@ -85,6 +100,7 @@ try {
   await tables.nth(1).getByText('算法团队', { exact: true }).waitFor()
   assert.equal(await scope.innerText(), '停用全站访问')
   assert.equal(await panel.locator('.owner-summary strong').innerText(), user.displayName)
+  assert.equal(await panel.locator('.transfer-toggle').count(), 0, 'Other administrators have no transfer button')
   assert.equal(await panel.locator('.owner-summary input, .owner-summary select').count(), 0)
   assert.equal(await scope.evaluate(button => button.classList.contains('sitewide-enabled')), true)
   assert.equal(await scope.getAttribute('aria-pressed'), 'true')
@@ -225,6 +241,41 @@ try {
   await panel.locator('.subject-option').first().waitFor()
   assert(reads.slice(beforePublicSearch).some(item => item.path === '/users'), 'A non-admin owner must use the ordinary user directory')
   assert(!reads.slice(beforePublicSearch).some(item => item.path === '/admin/users'))
+  assert.equal(await panel.locator('.transfer-toggle').count(), 0, 'Authors have no transfer button')
+  user.role = 'admin'
+  user.isSiteOwner = true
+  await page.reload()
+  await panel.locator('.transfer-toggle').click()
+  const form = panel.locator('.owner-transfer')
+  await form.getByRole('searchbox').focus()
+  const options = form.locator('.subject-option')
+  await options.last().waitFor()
+  assert(await options.first().getByRole('radio').isDisabled())
+  await options.nth(1).click()
+  await form.getByRole('searchbox').focus()
+  await options.nth(2).click()
+  assert.equal(await form.locator('.subject-chips button').count(), 1)
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  const transfer = form.getByRole('button', { name: '转移所有权', exact: true })
+  await transfer.click()
+  const confirm = page.locator('.confirm-popover')
+  await confirm.getByText(/协作者 15/).waitFor()
+  await confirm.locator('.cancel').click()
+  assert.equal(transfers.length, 0)
+  await transfer.click()
+  await confirm.locator('.confirm').click()
+  const alert = panel.locator(':scope > [role=alert]')
+  await alert.waitFor()
+  assert.equal(await panel.locator('.owner-summary strong').innerText(), user.displayName)
+  await alert.getByRole('button').click()
+  await alert.waitFor({ state: 'hidden' })
+  await transfer.click()
+  await confirm.locator('.confirm').click()
+  await form.waitFor({ state: 'hidden' })
+  assert.equal(transfers.length, 2)
+  await panel.locator('.owner-summary strong').filter({ hasText: '协作者 15' }).waitFor()
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.screenshot({ path: `${captureDir}/grants-transferred.png`, fullPage: true })
   assert.deepEqual(errors, [])
-  console.log('Problem grants: immutable owner; separate individual/team tables and selection; lazy paged search; stale response isolation; bulk mixed subjects; failures preserve drafts; one-batch sitewide changes preserve denials; 409 preserves intent through explicit refresh and retry; anchored reason confirmation; dark/mobile layout')
+  console.log('Problem grants: Site Owner only transfer, confirmation and revision conflicts; separate individual/team tables and selection; lazy paged search; stale response isolation; bulk mixed subjects; failures preserve drafts; one-batch sitewide changes preserve denials; 409 preserves intent through explicit refresh and retry; anchored reason confirmation; dark/mobile layout')
 } finally { releaseOld(); await browser.close() }

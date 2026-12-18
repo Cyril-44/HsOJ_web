@@ -2034,6 +2034,10 @@ export default {
     },
   },
   problemAccess: {
+    transfer: 'Transfer Ownership',
+    transferConfirm: 'Transfer “{slug}” from {from} to {to}?',
+    transferRecord: 'Transfer ownership · {from} → {to}',
+    transferred: 'Ownership transferred to {name}',
     owner: 'Problem owner',
     immutable: 'Cannot be changed',
     scope: 'Current scope',

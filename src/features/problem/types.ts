@@ -217,6 +217,9 @@ export type BatchProblemGrants = {
 }
 
 export type ProblemACL = {
+  currentOwnerId?: string
+  previousOwnerId?: string
+  newOwnerId?: string
   revision: number
   items: ProblemGrant[]
   testdataDownloadsEnabled: boolean

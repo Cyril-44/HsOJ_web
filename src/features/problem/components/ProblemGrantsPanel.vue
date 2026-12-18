@@ -27,13 +27,18 @@ import GrantSubjectPicker, {
 import ProblemGrantTable from './ProblemGrantTable.vue'
 import ACLHistoryDialog from './ACLHistoryDialog.vue'
 import ReasonAction from '../../../shared/components/ReasonAction.vue'
+import ConfirmDialog from '../../../shared/components/ConfirmDialog.vue'
 
 const props = defineProps<{
   slug: string
   ownerId: string
+  problemId?: string
   resource?: 'problem' | 'contest'
 }>()
-const emit = defineEmits<{ updated: [] }>()
+const emit = defineEmits<{
+  updated: []
+  aclSynced: [revision: number, ownerId?: string]
+}>()
 const client = computed(() =>
   props.resource === 'contest'
     ? { grants: contestApi.acl }
@@ -51,6 +56,16 @@ const saving = ref(false)
 const error = ref('')
 const historyOpen = ref(false)
 const adding = ref(false)
+const transferOpen = ref(false)
+const recipient = ref<GrantSubjectOption[]>([])
+const transferConfirm = ref<InstanceType<typeof ConfirmDialog>>()
+const canTransfer = computed(
+  () =>
+    props.resource !== 'contest' &&
+    !!props.problemId &&
+    auth.user?.role === 'admin' &&
+    auth.user.isSiteOwner,
+)
 const targetKind = ref<'user' | 'team' | 'sitewide'>('user')
 const people = ref<GrantSubjectOption[]>([])
 const teams = ref<GrantSubjectOption[]>([])
@@ -211,7 +226,11 @@ function apply(result: {
   revision: number
   items: ResourceGrant[]
   testdataDownloadsEnabled?: boolean
+  currentOwnerId?: string
+  newOwnerId?: string
 }) {
+  if (props.resource !== 'contest')
+    emit('aclSynced', result.revision, result.currentOwnerId ?? result.newOwnerId)
   grants.value = result.items
   revision.value = result.revision
   if (result.testdataDownloadsEnabled !== undefined)
@@ -279,6 +298,49 @@ async function save(reason: string) {
     teams.value = []
     adding.value = false
     notify(t('workspaceUpdates.grantsSaved'), 'success')
+  } catch (e) {
+    if (mounted && slug === props.slug) error.value = getApiErrorMessage(e)
+  } finally {
+    if (mounted && slug === props.slug) saving.value = false
+  }
+}
+
+function toggleTransfer() {
+  transferOpen.value = !transferOpen.value
+  recipient.value = []
+}
+
+async function transferOwnership() {
+  const { slug, problemId, ownerId } = props
+  const target = recipient.value[0]
+  if (
+    !canTransfer.value ||
+    !transferOpen.value ||
+    !problemId ||
+    !target ||
+    target.id === ownerId ||
+    canStartAction.value
+  )
+    return
+  saving.value = true
+  error.value = ''
+  try {
+    const result = await problemApi.transferOwnership(slug, {
+      expectedProblemId: problemId,
+      expectedOwnerId: ownerId,
+      expectedRevision: revision.value,
+      newOwnerId: target.id,
+      reason: t('problemAccess.transferRecord', {
+        from: ownerName.value,
+        to: target.label,
+      }),
+    })
+    if (!mounted || slug !== props.slug || problemId !== props.problemId) return
+    apply(result)
+    transferOpen.value = false
+    recipient.value = []
+    emit('updated')
+    notify(t('problemAccess.transferred', { name: target.label }), 'success')
   } catch (e) {
     if (mounted && slug === props.slug) error.value = getApiErrorMessage(e)
   } finally {
@@ -429,6 +491,8 @@ watch(
     teams.value = []
     selectedIds.value = []
     adding.value = false
+    transferOpen.value = false
+    recipient.value = []
     pending.value = null
     actionReason.value = ''
     actionError.value = ''
@@ -456,19 +520,31 @@ onBeforeUnmount(() => {
           ownerName.slice(0, 1)
         }}</span>
         <div>
-          <span class="summary-label"
-            >{{
-              t(
-                resource === 'contest'
-                  ? 'contest.access.owner'
-                  : 'problemAccess.owner',
-              )
-            }}
-            <span class="immutable-label">{{
-              t('problemAccess.immutable')
-            }}</span></span
-          ><strong :title="ownerId">{{ ownerName }}</strong>
+          <span class="summary-label">
+            {{ t(resource === 'contest' ? 'contest.access.owner' : 'problemAccess.owner') }}
+            <span
+              v-if="resource === 'contest'"
+              class="immutable-label"
+            >{{ t('problemAccess.immutable') }}</span>
+          </span>
+          <strong :title="ownerId">{{ ownerName }}</strong>
         </div>
+        <button
+          v-if="canTransfer"
+          type="button"
+          class="transfer-toggle"
+          :aria-expanded="transferOpen"
+          :disabled="canStartAction"
+          @click="toggleTransfer"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path d="M3 7h17l-4-4M21 17H4l4 4" />
+          </svg>
+          {{ t('problemAccess.transfer') }}
+        </button>
       </div>
       <div class="scope-summary">
         <span class="summary-label">{{ t('problemAccess.scope') }}</span
@@ -533,6 +609,51 @@ onBeforeUnmount(() => {
         }}</span>
       </div>
     </div>
+    <fieldset
+      v-if="canTransfer && transferOpen"
+      class="owner-transfer"
+      :disabled="canStartAction"
+      :aria-label="t('problemAccess.transfer')"
+    >
+      <GrantSubjectPicker
+        v-model="recipient"
+        kind="user"
+        single
+        active-only
+        :exclude-id="ownerId"
+      />
+      <div class="transfer-actions">
+        <button
+          type="button"
+          class="secondary"
+          @click="toggleTransfer"
+        >
+          {{ t('common.cancel') }}
+        </button>
+        <button
+          type="button"
+          class="primary"
+          :disabled="!recipient[0] || recipient[0].id === ownerId"
+          @click="transferConfirm?.show($event)"
+        >
+          {{ t('problemAccess.transfer') }}
+        </button>
+        <ConfirmDialog
+          v-if="recipient[0]"
+          :key="recipient[0].id + ownerId + revision"
+          ref="transferConfirm"
+          :title="t('problemAccess.transfer')"
+          :message="t('problemAccess.transferConfirm', {
+            slug,
+            from: ownerName,
+            to: recipient[0].label + ' (' + recipient[0].id.slice(0, 8) + ')',
+          })"
+          danger
+          compact
+          @confirm="transferOwnership"
+        />
+      </div>
+    </fieldset>
     <p class="access-hint">
       {{ t('problemAccess.accessHint') }}
     </p>
@@ -895,6 +1016,55 @@ onBeforeUnmount(() => {
   gap: 8px;
   color: var(--muted);
   font-size: 12px;
+}
+.transfer-toggle,
+.transfer-actions,
+.owner-transfer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.transfer-toggle {
+  flex: none;
+  gap: 5px;
+  border: 0;
+  border-radius: 5px;
+  padding: 6px 8px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+.transfer-toggle:hover,
+.transfer-toggle[aria-expanded='true'] {
+  background: var(--primary);
+  color: white;
+}
+.transfer-toggle svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+.owner-transfer {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.owner-transfer :deep(.subject-picker) {
+  flex: 1 1 280px;
+  max-width: 440px;
+}
+.transfer-actions button {
+  min-height: 36px;
 }
 .immutable-label {
   padding: 1px 4px;
