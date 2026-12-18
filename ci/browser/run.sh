@@ -7,7 +7,7 @@ if [[ $# -eq 0 ]]; then
   set -- "$@" ci/browser/social.mjs ci/browser/team-members.mjs ci/browser/team-detail-route-transition.mjs
   set -- "$@" ci/browser/paste-history.mjs ci/browser/admin-trash.mjs ci/browser/content-workspace.mjs ci/browser/submission-url-pagination.mjs ci/browser/search-panels.mjs ci/browser/management-search-panels.mjs
   set -- "$@" ci/browser/account-navigation.mjs ci/browser/markdown-attachments.mjs ci/browser/audit-log-groups.mjs
-  set -- "$@" ci/browser/favorites.mjs ci/browser/problem-sets.mjs ci/browser/site-pages.mjs ci/browser/problem-history.mjs ci/browser/download-progress.mjs ci/browser/page-transition-ripple.mjs ci/browser/statistics.mjs ci/browser/virtual-contest.mjs
+  set -- "$@" ci/browser/favorites.mjs ci/browser/problem-sets.mjs ci/browser/site-pages.mjs ci/browser/problem-history.mjs ci/browser/download-progress.mjs ci/browser/page-transition-ripple.mjs ci/browser/statistics.mjs ci/browser/virtual-contest.mjs ci/browser/tank-trouble.mjs
 fi
 
 server_mode="${BROWSER_SERVER_MODE:-dev}"
