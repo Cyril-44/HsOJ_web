@@ -21,17 +21,6 @@ server {
         add_header Cache-Control "no-cache";
     }
 
-    # 独立静态页面，目录下的资源不回退到 OJ。
-    location = /tank-trouble {
-        absolute_redirect off;
-        return 308 /tank-trouble/$is_args$args;
-    }
-    location ^~ /tank-trouble/ {
-        root /srv/HsOJ;
-        index index.html;
-        try_files $uri $uri/ =404;
-    }
-
     # SPA 路由回退
     location / {
         try_files $uri $uri/ /index.html;
