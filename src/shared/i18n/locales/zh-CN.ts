@@ -349,6 +349,7 @@ export default {
     termsOfService: '服务条款',
     privacyPolicy: '隐私政策',
     disclaimer: '免责声明',
+    serverStatus: '服务器状态',
     footerNavigation: '网站信息',
     error: '页面暂时无法访问，请稍后重试。',
   },

@@ -714,6 +714,13 @@ async function logout() {
         <RouterLink v-for="item in sitePageLinks" :key="item.path" :to="item.path">
           {{ $t(item.label) }}
         </RouterLink>
+        <a
+          href="https://stats.uptimerobot.com/0VmxOYz4Lc"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {{ $t('sitePages.serverStatus') }}
+        </a>
       </nav>
     </footer>
   </div>

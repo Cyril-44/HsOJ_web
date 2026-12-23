@@ -2,6 +2,7 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 
 const base = process.env.SMOKE_URL
+const statusUrl = 'https://stats.uptimerobot.com/0VmxOYz4Lc'
 assert(base)
 const browser = await chromium.launch({ headless: true })
 const calls = []
@@ -46,6 +47,9 @@ try {
 
   await page.goto(`${base}/about`)
   await page.getByRole('heading', { name: 'about zh-CN', exact: true }).waitFor()
+  const footer = page.locator('.site-footer nav')
+  const status = footer.locator(`a[href="${statusUrl}"]`)
+  assert.equal(await status.innerText(), '服务器状态')
   await page.locator('.n-base-selection').click()
   await page.getByText('English', { exact: true }).last().click()
   await page.getByRole('heading', { name: 'about en-US', exact: true }).waitFor()
@@ -70,7 +74,15 @@ try {
     }),
     'public content and footer should fit a mobile viewport',
   )
-  assert.equal(await page.locator('.site-footer nav a').count(), 4)
+  assert.equal(await footer.locator('a').count(), 5)
+  assert.equal(await status.innerText(), 'Server Status')
+
+  await context.route(url => url.pathname.startsWith('/api/'), route => route.abort('connectionrefused'))
+  await context.route(statusUrl, route => route.fulfill({ contentType: 'text/html', body: 'Status' }))
+  await page.goto(`${base}/`)
+  const [popup] = await Promise.all([page.waitForEvent('popup'), status.click()])
+  await popup.waitForURL(statusUrl)
+  await popup.close()
   assert.deepEqual(errors, [])
   await context.close()
 } finally {

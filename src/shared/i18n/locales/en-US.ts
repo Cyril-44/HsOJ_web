@@ -369,6 +369,7 @@ export default {
     termsOfService: 'Terms of Service',
     privacyPolicy: 'Privacy Policy',
     disclaimer: 'Disclaimer',
+    serverStatus: 'Server Status',
     footerNavigation: 'Site information',
     error: 'This page is temporarily unavailable. Please try again later.',
   },
