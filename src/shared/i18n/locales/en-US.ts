@@ -113,6 +113,7 @@ export default {
     reasons: { deletePaste: 'Delete Pastebin entry' },
     restorePaste:
       'Restore this Markdown as a new revision? Current visibility will be preserved.',
+    online: 'Online',
     offline: 'Offline',
     connectionError:
       'Unable to connect to the chat server. Reconnecting automatically.',

@@ -44,6 +44,38 @@ afterEach(() => {
 })
 
 describe('chat connection status', () => {
+  it('updates peer presence without reloading messages or notifying the user', async () => {
+    const controller = new AbortController()
+    const changed = vi.fn(),
+      notice = vi.fn(),
+      update = vi.fn()
+    const peerId = '00000000-0000-4000-8000-000000000002'
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          [[peerId], []]
+            .map(
+              (onlinePeerIds) =>
+                `event: chat.presence\ndata: ${JSON.stringify({ onlinePeerIds })}\n\n`,
+            )
+            .join(''),
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        ),
+      )
+    vi.stubGlobal('fetch', request)
+    const done = listenChat(controller.signal, changed, vi.fn(), notice, {
+      peerId,
+      update,
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(request.mock.calls[0][0]).toBe(`/api/chat/events?peerId=${peerId}`)
+    expect(update.mock.calls).toEqual([[[peerId]], [[]]])
+    expect(changed).not.toHaveBeenCalled()
+    expect(notice).not.toHaveBeenCalled()
+    controller.abort()
+    await done
+  })
   it('backs off persistent authorization failures after one credential refresh', async () => {
     const controller = new AbortController(),
       connection = vi.fn()
@@ -93,7 +125,7 @@ describe('chat connection status', () => {
       vi
         .fn()
         .mockResolvedValueOnce(
-          new Response('event: chat.ping\ndata: {"ping":true}\n\n', {
+          new Response('event: chat.presence\ndata: {"onlinePeerIds":[]}\n\n', {
             headers: { 'Content-Type': 'text/event-stream' },
           }),
         )

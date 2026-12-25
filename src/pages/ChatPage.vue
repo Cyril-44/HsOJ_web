@@ -11,7 +11,8 @@ import {
 } from '../features/social/api'
 import UserPicker from '../features/social/UserPicker.vue'
 import ChatMessages from '../features/social/ChatMessages.vue'
-import UserIdentity from '../shared/components/UserIdentity.vue'
+import ChatPeer from '../features/social/ChatPeer.vue'
+import { UUID_PATTERN } from '../shared/forms/validation'
 import { mergeChatHistory } from '../features/social/chat-history'
 import { useAuthStore } from '../features/auth/stores/auth'
 import MarkdownEditor from '../shared/components/MarkdownEditor.vue'
@@ -120,7 +121,18 @@ const visibleConversations = computed(
       (item) => item.peerId !== auth.user?.id,
     ) ?? [],
 )
+const onlinePeers = ref(new Set<string>())
+let presenceTimer: ReturnType<typeof setTimeout> | undefined
+function setPresence(ids: string[]) {
+  clearTimeout(presenceTimer)
+  onlinePeers.value = new Set(ids)
+  if (ids.length) {
+    presenceTimer = setTimeout(() => onlinePeers.value.clear(), 50_000)
+  }
+}
 const controller = new AbortController()
+let stream: AbortController | undefined
+let selectedRecipient = ''
 let generation = 0,
   refreshRunning = false,
   refreshAgain = false
@@ -188,6 +200,8 @@ async function handleChatNotice(notice: {
 onBeforeUnmount(() => {
   generation++
   controller.abort()
+  stream?.abort()
+  clearTimeout(presenceTimer)
   if (connectionNotice !== undefined) dismissNotification(connectionNotice)
 })
 async function loadConversations(page = conversations.value?.page ?? 1) {
@@ -248,6 +262,8 @@ async function selectPeer() {
     const item = await chatApi.withPeer(peer.value)
     if (run !== generation || controller.signal.aborted) return
     current.value = item ?? undefined
+    // The stream already watches every existing conversation.
+    if (!item && selectedRecipient !== peer.value) connectChat(peer.value)
     await loadMessages()
   } catch (cause) {
     if (run === generation) error.value = getApiErrorMessage(cause)
@@ -332,11 +348,19 @@ watch(
 onMounted(() => {
   void refresh()
   void selectPeer()
+  connectChat(peer.value)
+})
+function connectChat(recipient: string) {
+  stream?.abort()
+  stream = new AbortController()
+  const { signal } = stream
+  selectedRecipient = UUID_PATTERN.test(recipient) ? recipient : ''
   void listenChat(
-    controller.signal,
+    signal,
     () => void refresh(),
     (value) => {
-      if (controller.signal.aborted) return
+      if (signal.aborted) return
+      if (!value) setPresence([])
       if (!value && !offline.value)
         connectionNotice = notify(t('social.connectionError'), 'error')
       if (value && connectionNotice !== undefined) {
@@ -346,8 +370,9 @@ onMounted(() => {
       offline.value = !value
     },
     (notice) => void handleChatNotice(notice),
+    { peerId: selectedRecipient, update: setPresence },
   )
-})
+}
 </script>
 <template>
   <section
@@ -392,12 +417,10 @@ onMounted(() => {
           :class="{ active: item.peerId === peer }"
           @click="chooseUser(item.peerId)"
         >
-          <UserIdentity
-            tag="strong"
+          <ChatPeer
             :user-id="item.peerId"
             :display-name="item.peerName"
-            :link="false"
-            compact
+            :online="onlinePeers.has(item.peerId)"
           />
           <span class="conversation-preview">{{ item.preview }}</span>
           <time>{{ new Date(item.updatedAt).toLocaleString() }}</time>
@@ -436,10 +459,11 @@ onMounted(() => {
         >
           <template #header>
             <header class="chat-heading">
-              <UserIdentity
+              <ChatPeer
                 :user-id="peer"
                 :display-name="current?.peerName"
-                compact
+                :online="onlinePeers.has(peer)"
+                link
               />
               <button
                 v-if="before"
@@ -609,7 +633,7 @@ onMounted(() => {
   color: var(--muted);
   padding: 12px 8px;
 }
-.conversation-row span {
+.conversation-preview {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -656,14 +680,6 @@ time {
   justify-content: space-between;
   padding: 7px 12px;
   border-bottom: 1px solid var(--border);
-}
-.chat-heading .user-identity {
-  flex-wrap: nowrap;
-}
-.chat-heading :deep(.user-identity-name) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .chat-heading form {
   display: flex;

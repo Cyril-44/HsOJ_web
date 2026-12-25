@@ -108,6 +108,7 @@ export default {
     reasons: { deletePaste: '删除剪贴板内容' },
     restorePaste:
       '确认将此版本的 Markdown 恢复为新修订？当前公开设置保持不变。',
+    online: '在线',
     offline: '离线',
     connectionError: '聊天服务器连接失败，正在自动重连。',
     searchMessages: '搜索聊天记录',

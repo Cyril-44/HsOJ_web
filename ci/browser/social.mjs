@@ -191,10 +191,13 @@ try {
         (item) => item.version === Number(path.split('/').at(-1)),
       )
     else if (path === '/chat/events') {
+      const presence = `event: chat.presence\ndata: ${JSON.stringify({ onlinePeerIds: [id(2)] })}\n\n`
       if (chatServiceOffline) {
         failedConnections++
         return failure(503, 'live_unavailable')
       }
+      if (emptyChat && url.searchParams.get('peerId') === id(2))
+        return route.fulfill({ contentType: 'text/event-stream', body: presence })
       if (liveSent && nextLiveNotices.length) {
         const notices = nextLiveNotices
         nextLiveNotices = []
@@ -211,13 +214,14 @@ try {
       if (liveSent)
         return route.fulfill({
           contentType: 'text/event-stream',
-          body: 'event: chat.sync\ndata: {"sync":true}\n\n',
+          body: presence + 'event: chat.sync\ndata: {"sync":true}\n\n',
         })
       await liveGate
       liveSent = true
       return route.fulfill({
         contentType: 'text/event-stream',
         body: [
+          presence,
           `event: chat.changed\ndata: ${JSON.stringify({ notice: JSON.stringify({ conversationId: id(11), sequence: 2 }) })}\n\n`,
           `event: chat.changed\ndata: ${JSON.stringify({ notice: JSON.stringify({ conversationId: id(11), sequence: 2 }) })}\n\n`,
           `event: chat.changed\ndata: ${JSON.stringify({ notice: JSON.stringify({ conversationId: id(11), sequence: 3 }) })}\n\n`,
@@ -440,6 +444,8 @@ try {
   assert.equal(await page.locator('.chat-page h1').count(), 0)
   await page.getByText('暂无会话，搜索用户开始聊天', { exact: true }).waitFor()
   await page.getByText('暂无消息', { exact: true }).waitFor()
+  const onlineHeader = page.locator('.chat-heading .presence-dot.online[aria-label="在线"]')
+  await onlineHeader.waitFor()
   await page
     .locator('vue-advanced-chat .vac-loader-wrapper:visible')
     .waitFor({ state: 'hidden' })
@@ -525,6 +531,7 @@ try {
     assert(layout.inputHeight <= 32)
   }
   await checkChatLayout()
+  await page.locator('.chat-heading .presence-dot[aria-label="离线"]').waitFor()
   const composer = page.locator('.chat-composer')
   await composer.locator('input[type=file]').setInputFiles({
     name: 'chat-note.txt',
@@ -617,6 +624,10 @@ try {
     .getByText('Live arrival', { exact: true })
     .waitFor()
   await page.locator('.own-message .message-avatar').first().waitFor()
+  await page.locator('.conversation-row .presence-dot.online').waitFor()
+  await onlineHeader.hover()
+  await page.getByText('在线', { exact: true }).waitFor()
+  await page.mouse.move(0, 0)
   assert.equal(
     await page.locator('.chat-message').evaluateAll((rows) =>
       rows.every((row) => {
@@ -757,7 +768,7 @@ try {
   assert.equal(
     await page.locator('.connection-state').count(),
     0,
-    'healthy Chat must not display a presence indicator',
+    'healthy Chat must not display a server outage',
   )
   assert.equal(
     await page.locator('.notification-error').count(),
@@ -767,6 +778,7 @@ try {
   await page.locator('.cm-content').fill('Draft retained through disconnection')
   chatServiceOffline = true
   await page.getByText('离线', { exact: true }).waitFor()
+  assert.equal(await page.locator('.presence-dot.online').count(), 0)
   await page
     .locator('.notification-error')
     .getByText('聊天服务器连接失败，正在自动重连。', { exact: true })
@@ -784,6 +796,7 @@ try {
   )
   chatServiceOffline = false
   await page.locator('.connection-state').waitFor({ state: 'hidden' })
+  await onlineHeader.waitFor()
   await page.locator('.notification-error').waitFor({ state: 'hidden' })
   assert.match(
     await page.locator('.cm-content').innerText(),

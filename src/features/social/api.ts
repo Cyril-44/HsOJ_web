@@ -178,7 +178,11 @@ export async function listenChat(
     conversationId: string
     sequence: number
   }) => void = () => {},
+  presence?: { peerId: string; update: (onlinePeerIds: string[]) => void },
 ) {
+  const query = presence?.peerId
+    ? `?peerId=${encodeURIComponent(presence.peerId)}`
+    : ''
   let delay = 500
   let refreshed = false
   let captchaRetried = false
@@ -189,7 +193,7 @@ export async function listenChat(
       const { headers: captcha } = captchaRetried
         ? await resolveRecaptchaHeaders('/chat/events', 'GET', true)
         : await resolveRecaptchaHeaders('/chat/events', 'GET')
-      const response = await fetch(`${apiBaseUrl}/chat/events`, {
+      const response = await fetch(`${apiBaseUrl}/chat/events${query}`, {
         signal,
         credentials: 'include',
         headers: {
@@ -225,9 +229,14 @@ export async function listenChat(
       const decoder = new SubmissionEventDecoder()
       for (;;) {
         const part = await reader.read()
-        if (part.done) break
+        if (part.done || signal.aborted) break
         for (const raw of decoder.push(part.value)) {
-          const event = JSON.parse(raw) as { sync?: boolean; notice?: string }
+          const event = JSON.parse(raw) as {
+            sync?: boolean
+            notice?: string
+            onlinePeerIds?: string[]
+          }
+          if (event.onlinePeerIds) presence?.update(event.onlinePeerIds)
           if (event.sync || event.notice) changed()
           if (event.notice) {
             try {
