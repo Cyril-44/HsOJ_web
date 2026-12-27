@@ -205,6 +205,8 @@ try {
         revision: { revisionNo: 1, enabled: {} },
         catalog: [],
       }
+    else if (path === '/personal/files/import/domains')
+      data = { domains: ['pixeldrain.com', 'tmpfile.link', 'file.io'] }
     else if (path === '/problems/catalog/banks') data = { items: [bank] }
     else if (path === '/problems/catalog/types')
       data = {
@@ -589,13 +591,13 @@ try {
     'removing the last image reference revokes its object URL',
   )
 
+  assert.equal(await editor.locator('.upload-submit').count(), 0)
   // Authoritative response MIME wins over the browser File.type for uploads.
   await editor.locator('input[type=file]').setInputFiles({
     name: 'browser-says-png.png',
     mimeType: 'image/png',
     buffer: png,
   })
-  await editor.locator('.upload-submit').click()
   await editor
     .locator(`a[data-file-id="${ids.directRaster}"]`)
     .waitFor({ state: 'attached' })
@@ -616,7 +618,6 @@ try {
     mimeType: 'image/jpeg',
     buffer: Buffer.from('%PDF-fixture'),
   })
-  await editor.locator('.upload-submit').click()
   await editor
     .locator(`a[data-file-id="${ids.directDocument}"]`)
     .waitFor({ state: 'attached' })
@@ -632,8 +633,17 @@ try {
   )
 
   await editor.locator('.upload-method').selectOption('link')
-  await editor.locator('.upload-url').fill('https://pixeldrain.com/u/fixture')
-  await editor.locator('.upload-submit').click()
+  const linkInput = editor.locator('.upload-url')
+  const hosts = page.locator('.upload-domain-popover')
+  assert.equal(await editor.locator('.file-import-domain-links').count(), 0)
+  await linkInput.hover()
+  await hosts.getByRole('link', { name: /pixeldrain/ }).waitFor()
+  assert.deepEqual(await hosts.locator('a').evaluateAll(nodes => nodes.map(a => a.hostname)),
+    ['pixeldrain.com', 'tmpfile.link', 'file.io'])
+  await page.mouse.move(0, 0)
+  await hosts.waitFor({ state: 'hidden' })
+  await linkInput.fill('https://pixeldrain.com/u/fixture')
+  await linkInput.press('Enter')
   await editor
     .locator(`a[data-file-id="${ids.importedRaster}"]`)
     .waitFor({ state: 'attached' })

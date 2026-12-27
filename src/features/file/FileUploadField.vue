@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { NPopover } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { fileApi, isValidImportUrl } from './api'
 import { uploadBatches } from './upload-queue'
@@ -295,6 +296,12 @@ function pick(event: Event) {
     state: 'pending',
   }))
   input.value = ''
+  if (props.compact && !useUploadMenu.value && selected.length) void submit()
+}
+
+function submitLink(event: KeyboardEvent) {
+  if (event.isComposing || event.repeat || !url.value.trim()) return
+  void submit()
 }
 function chooseMenuMode(next: Method) {
   uploadError.value = ''
@@ -575,6 +582,7 @@ async function submit() {
   } finally {
     phase.value = 'idle'
     progress.value = 0
+    if (props.compact && !useUploadMenu.value) queue.value = []
     if (uploaded.length) emit('completed', uploaded)
   }
 }
@@ -730,14 +738,26 @@ async function submit() {
     :class="{ 'upload-field--compact': compact }"
   >
     <div class="upload-row">
-      <!-- 选文件控件（无文字标签）；链接方式下显示站点跳转 + 链接框 -->
+      <select
+        v-model="method"
+        class="upload-method"
+        :aria-label="t('fileImport.providerLabel')"
+        :disabled="busy || disabled"
+      >
+        <option value="direct">
+          {{ t('fileImport.providerDirect') }}
+        </option>
+        <option v-if="linkAvailable" value="link">
+          {{ t('fileImport.providerLink') }}
+        </option>
+      </select>
       <template v-if="method === 'direct'">
         <button
           type="button"
           class="upload-pick"
-          :title="t('fileImport.pickFile')"
-          :aria-label="t('fileImport.pickFile')"
-          :disabled="busy"
+          :title="compact && buttonLabel ? buttonLabel : t('fileImport.pickFile')"
+          :aria-label="compact && buttonLabel ? buttonLabel : t('fileImport.pickFile')"
+          :disabled="busy || disabled"
           @click="openPicker"
         >
           <span
@@ -766,45 +786,71 @@ async function submit() {
           :accept="accept"
           :multiple="multiple || undefined"
           :webkitdirectory="directory || undefined"
-          :disabled="busy"
+          :disabled="busy || disabled"
           @change="pick"
         />
       </template>
       <template v-else>
-        <FileImportDomainLinks class="upload-site-link" />
-        <input
-          v-model="url"
-          type="url"
-          class="upload-url"
-          :placeholder="t('fileImport.placeholder')"
-          :disabled="busy"
-          spellcheck="false"
-        />
+        <NPopover
+          trigger="hover"
+          placement="bottom-start"
+          display-directive="show"
+          :show-arrow="false"
+          :delay="120"
+          :disabled="busy || disabled"
+        >
+          <template #trigger>
+            <input
+              v-model="url"
+              type="text"
+              inputmode="url"
+              class="upload-url"
+              :placeholder="t('fileImport.placeholder')"
+              :aria-label="t('fileImport.providerLink')"
+              :disabled="busy || disabled"
+              autocomplete="off"
+              spellcheck="false"
+              @keydown.enter.stop.prevent="submitLink"
+            />
+          </template>
+          <FileImportDomainLinks class="upload-domain-popover" feedback />
+        </NPopover>
+        <button
+          type="button"
+          class="upload-link-action"
+          :title="t('fileImport.submitHost')"
+          :aria-label="t('fileImport.submitHost')"
+          :disabled="busy || disabled || !url.trim()"
+          @click="submit"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path v-if="busy" class="upload-spinner" d="M21 12a9 9 0 1 1-9-9" />
+            <path v-else d="M12 17V3m-6 6 6-6 6 6M4 16v4h16v-4" />
+          </svg>
+        </button>
       </template>
-      <select
-        v-model="method"
-        class="upload-method"
-        :aria-label="t('fileImport.providerLabel')"
-        :disabled="busy"
-      >
-        <option value="direct">
-          {{ t('fileImport.providerDirect') }}
-        </option>
-        <option v-if="linkAvailable" value="link">
-          {{ t('fileImport.providerLink') }}
-        </option>
-      </select>
       <button
+        v-if="!compact && method === 'direct'"
         type="button"
         class="secondary upload-submit"
-        :disabled="busy || (pickedFiles.length === 0 && method === 'direct')"
+        :disabled="busy || disabled || !pickedFiles.length"
         @click="submit"
       >
         {{ buttonLabel || t('fileImport.submitHost') }}
       </button>
     </div>
     <ul
-      v-if="method === 'direct' && queue.length"
+      v-if="!compact && method === 'direct' && queue.length"
       class="upload-queue"
       :aria-label="t('fileImport.pendingFiles')"
     >
@@ -841,7 +887,7 @@ async function submit() {
       </li>
     </ul>
     <progress
-      v-if="phase === 'uploading' && progress > 0"
+      v-if="!compact && phase === 'uploading' && progress > 0"
       max="100"
       :value="progress"
       aria-label="upload progress"
@@ -906,6 +952,7 @@ async function submit() {
 .upload-field--compact .upload-row {
   width: fit-content;
   max-width: 100%;
+  flex-wrap: nowrap;
   gap: 0;
   border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
   border-radius: 4px;
@@ -914,6 +961,7 @@ async function submit() {
 .upload-field--compact
   .upload-row
   > :is(button, select, input:not([type='file'])) {
+  height: 28px;
   min-height: 28px;
   min-width: 0;
   margin: 0;
@@ -928,7 +976,7 @@ async function submit() {
   font-size: 12px;
   line-height: 18px;
 }
-.upload-field--compact .upload-row > :last-child {
+.upload-field--compact .upload-row > button {
   border-inline-end: none;
 }
 .upload-field--compact .upload-row > :is(button, select):hover:not(:disabled) {
@@ -944,11 +992,15 @@ async function submit() {
   cursor: not-allowed;
 }
 .upload-field--compact .upload-row > .upload-url {
-  min-width: 160px;
+  width: 18rem;
+  min-width: 0;
+  color: var(--text);
+  background: var(--surface);
 }
-.upload-field--compact .upload-site-link :deep(a) {
-  padding: 4px 8px;
+.upload-field--compact .upload-method {
+  flex: none;
 }
+.upload-link-action,
 .upload-pick {
   flex: none;
   display: inline-flex;
@@ -969,18 +1021,30 @@ async function submit() {
 .upload-method {
   width: auto;
 }
-.upload-site-link :deep(a) {
-  white-space: nowrap;
-  color: var(--primary);
-  text-decoration: none;
+.upload-domain-popover {
+  max-width: min(320px, calc(100vw - 56px));
+  max-height: min(240px, 40vh);
+  overflow: auto;
   font-size: 13px;
 }
-.upload-site-link :deep(a:hover) {
+.upload-domain-popover :deep(a) {
+  color: var(--primary);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.upload-domain-popover :deep(a:hover) {
   text-decoration: underline;
 }
 .upload-url {
-  flex: 1;
-  min-width: 200px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.upload-spinner {
+  transform-origin: center;
+  animation: upload-spin 0.8s linear infinite;
+}
+@keyframes upload-spin {
+  to { transform: rotate(360deg); }
 }
 progress {
   width: 100%;

@@ -745,17 +745,6 @@ time {
   max-height: 88px;
   overflow: auto;
 }
-.chat-composer :deep(.upload-row:has(.upload-pick)) {
-  flex-wrap: nowrap;
-}
-.chat-composer :deep(.upload-submit) {
-  flex: none;
-  white-space: nowrap;
-}
-.chat-composer :deep(.upload-url) {
-  min-width: 0;
-  flex: 1 1 120px;
-}
 @media (max-height: 660px) {
   .chat-thread {
     --composer-min: 144px;

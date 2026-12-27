@@ -188,7 +188,7 @@ try {
   await apply('pdf')
   assert.equal(await sections.count(), 1)
   assert.equal(await panel.locator('.section-type').inputValue(), 'pdf')
-  assert((await panel.locator('.upload-submit').boundingBox()).height <= 30, 'PDF upload must be compact')
+  assert((await panel.locator('.upload-pick').boundingBox()).height <= 30, 'PDF upload must be compact')
   await apply('standard')
   await panel.getByRole('button', { name: '将当前内容转换为自定义板块', exact: true }).click()
   async function checkMovement(className) {
@@ -328,7 +328,7 @@ try {
   await page.waitForFunction(() => !document.querySelector('.block-move, .block-enter-active, .block-leave-active'))
   assert(await sections.first().locator('.section-title-input').evaluate((node) => parseFloat(getComputedStyle(node).fontSize) >= 18),
     'section titles must be larger than body text')
-  assert((await sections.first().locator('.upload-submit').boundingBox()).height <= 30, 'Markdown upload must be compact')
+  assert((await sections.first().locator('.upload-pick').boundingBox()).height <= 30, 'Markdown upload must be compact')
   const actions = sections.first().locator('.section-actions')
   const buttons = actions.locator('button')
   const actionBoxes = await actions.locator(':scope > *').evaluateAll((nodes) => nodes.map((node) => {

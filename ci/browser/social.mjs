@@ -123,6 +123,8 @@ try {
         contentType: 'image/svg+xml',
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle fill="teal" cx="16" cy="16" r="16"/></svg>',
       })
+    else if (path === '/personal/files/upload' || path === '/personal/files/import')
+      data = { id: id(98), name: path.endsWith('upload') ? 'chat-note.txt' : 'linked.txt', contentType: 'text/plain' }
     else if (path === '/auth/recaptcha-policy')
       data = {
         deploymentEnabled: false,
@@ -538,9 +540,13 @@ try {
     mimeType: 'text/plain',
     buffer: Buffer.from('Draft attachment'),
   })
-  await composer.getByText('chat-note.txt', { exact: true }).waitFor()
+  await composer.locator('.cm-content').getByText(/chat-note/).first().waitFor()
   await checkChatLayout()
-  await composer.locator('.upload-remove').click()
+  await composer.locator('.upload-method').selectOption('link')
+  await composer.locator('.upload-url').fill('https://tmpfile.link/linked.txt')
+  await composer.locator('.upload-link-action').click()
+  await composer.locator('.cm-content').getByText(/linked/).first().waitFor()
+  await composer.locator('.upload-method').selectOption('direct')
   assert.equal(await composer.locator('.upload-queue').count(), 0)
   const firstBubble = page.locator('.chat-message .message-bubble').first()
   await page.locator('.chat-message .message-avatar img').first().waitFor()

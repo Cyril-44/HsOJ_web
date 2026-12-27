@@ -2,21 +2,26 @@
 import { onMounted, ref } from 'vue'
 import { fileApi } from './api'
 
-const domains = ref<string[]>([])
+defineProps<{ feedback?: boolean }>()
+const domains = ref<string[]>()
+const failed = ref(false)
 onMounted(async () => {
   try {
     domains.value = await fileApi.importDomains()
   } catch {
-    domains.value = []
+    failed.value = true
   }
 })
 </script>
 
 <template>
   <div
-    v-if="domains.length"
+    v-if="domains?.length || feedback"
     class="file-import-domain-links"
   >
+    <span v-if="failed">{{ $t('common.requestFailed') }}</span>
+    <span v-else-if="!domains">{{ $t('common.loading') }}</span>
+    <span v-else-if="!domains.length">{{ $t('common.empty') }}</span>
     <a
       v-for="domain in domains"
       :key="domain"
