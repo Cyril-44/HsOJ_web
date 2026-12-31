@@ -9,7 +9,9 @@ try {
   page.on('request', request => {
     if (new URL(request.url()).pathname.startsWith('/api/')) errors.push(request.url())
   })
-  await page.goto(`${process.env.SMOKE_URL}/tank-trouble?source=smoke`)
+  await page.goto(`${process.env.SMOKE_URL}/TankMaze?source=smoke`)
+  assert.equal(new URL(page.url()).pathname, '/TankMaze/')
+  assert.match(await page.locator('#foot').innerText(), /TankMaze\s+v\d+\.\d+\.\d+/)
   assert.equal(new URL(page.url()).search, '?source=smoke')
   const servers = await page.evaluate(() => fetch('./servers.json').then(response => response.json()))
   assert.ok(Array.isArray(servers))

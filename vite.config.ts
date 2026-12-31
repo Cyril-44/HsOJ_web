@@ -3,16 +3,16 @@ import vue from '@vitejs/plugin-vue'
 import { pdfAssets } from './build/pdf-assets'
 
 // Serve the standalone game before Vite's SPA fallback. Its server list is relative.
-function serveTankTrouble(server: ViteDevServer | PreviewServer) {
+function serveTankMaze(server: ViteDevServer | PreviewServer) {
   server.middlewares.use((req, res, next) => {
     const url = req.url ?? ''
     const path = url.split('?', 1)[0]
-    if (path === '/tank-trouble') {
-      res.writeHead(308, { Location: '/tank-trouble/' + url.slice(path.length) })
+    if (path === '/TankMaze') {
+      res.writeHead(308, { Location: '/TankMaze/' + url.slice(path.length) })
       res.end()
       return
     }
-    if (path === '/tank-trouble/') {
+    if (path === '/TankMaze/') {
       req.url = path + 'index.html' + url.slice(path.length)
     }
     next()
@@ -26,9 +26,9 @@ export default defineConfig(({ command, mode }) => {
   return {
     plugins: [
       {
-        name: 'tank-trouble',
-        configureServer: serveTankTrouble,
-        configurePreviewServer: serveTankTrouble,
+        name: 'tank-maze',
+        configureServer: serveTankMaze,
+        configurePreviewServer: serveTankMaze,
       },
       vue({
         template: {
