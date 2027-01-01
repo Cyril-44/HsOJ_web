@@ -57,10 +57,12 @@ const isAuthor = computed(() => post.value?.authorId === auth.user?.id)
 const historyPage = (page: number) => postApi.revisionsPage(slug.value, page)
 const historyRevision = async (revisionNo: number) =>
   (await postApi.revision(slug.value, revisionNo)).revision
+const isVoting = ref(false)
 let loadGeneration = 0
 
 async function load(resource = slug.value) {
   const request = ++loadGeneration
+  isVoting.value = false
   isUpdatingSettings.value = false
   if (!resource) {
     post.value = null
@@ -271,20 +273,23 @@ function formatTime(iso: string): string {
   return new Date(iso).toLocaleString()
 }
 
-const isVoting = ref(false)
 async function submitVote(target: 'like' | 'dislike') {
   if (!post.value || !auth.isAuthenticated || isVoting.value) return
-  const next = post.value.myVote === target ? 'none' : target
+  const request = loadGeneration
+  const article = post.value
+  const next = article.myVote === target ? 'none' : target
   isVoting.value = true
   try {
     const summary = await postApi.vote(slug.value, next)
-    post.value.likeCount = summary.likeCount
-    post.value.dislikeCount = summary.dislikeCount
-    post.value.myVote = summary.myVote ?? ''
+    if (request !== loadGeneration || post.value !== article) return
+    article.likeCount = summary.likeCount
+    article.dislikeCount = summary.dislikeCount
+    article.myVote = summary.myVote ?? ''
   } catch (error: unknown) {
-    errorMessage.value = getApiErrorMessage(error)
+    if (request === loadGeneration)
+      errorMessage.value = getApiErrorMessage(error)
   } finally {
-    isVoting.value = false
+    if (request === loadGeneration) isVoting.value = false
   }
 }
 </script>

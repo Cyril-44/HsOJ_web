@@ -79,6 +79,7 @@ const sliderState = ref<Partial<Record<PermissionCode, TriToggleValue>>>({})
 const adminSliderState = ref<Partial<Record<AdminCapability, TriToggleValue>>>(
   {},
 )
+// Reset applies to the entire draft until the dialog is reopened.
 const forceResetOverrides = ref(false)
 const initialTags = ref<string[]>([])
 const editedTags = ref<string[]>([])
@@ -232,7 +233,6 @@ watch(
 )
 
 function applyPresetShutdown() {
-  forceResetOverrides.value = false
   sliderState.value = {
     ...sliderState.value,
     'discussion.create':
@@ -255,7 +255,6 @@ function applyPresetReset() {
 }
 
 function setState(code: PermissionCode, value: TriToggleValue) {
-  forceResetOverrides.value = false
   sliderState.value = {
     ...sliderState.value,
     [code]: value,
@@ -263,7 +262,6 @@ function setState(code: PermissionCode, value: TriToggleValue) {
 }
 
 function setAdminState(code: AdminCapability, value: TriToggleValue) {
-  forceResetOverrides.value = false
   adminSliderState.value = {
     ...adminSliderState.value,
     [code]: value,

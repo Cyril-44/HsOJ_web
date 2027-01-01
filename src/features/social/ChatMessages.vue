@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import zhEmojiDataUrl from 'emoji-picker-element-data/zh/cldr/data.json?url'
+import enEmojiDataUrl from 'emoji-picker-element-data/en/emojibase/data.json?url'
 import { NTooltip } from 'naive-ui'
 import MessageAvatar from '../../shared/components/MessageAvatar.vue'
 import { useTheme } from '../../shared/theme/useTheme'
@@ -124,6 +126,7 @@ function fetchMessages(event: Event) {
       :show-footer="false"
       :show-audio="false"
       :show-files="false"
+      :emoji-data-source="locale.startsWith('zh') ? zhEmojiDataUrl : enEmojiDataUrl"
       :show-emojis="false"
       :show-send-icon="false"
       :textarea-auto-focus="false"

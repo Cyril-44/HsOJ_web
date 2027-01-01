@@ -440,6 +440,14 @@ try {
   )
 
   viewer = false
+  const externalEmojiRequests = []
+  await page.route('https://cdn.jsdelivr.net/**', async (route) => {
+    if (route.request().url().includes('emoji-picker-element-data')) {
+      externalEmojiRequests.push(route.request().url())
+      return route.abort()
+    }
+    await route.continue()
+  })
   emptyChat = true
   await page.goto(`${base}/chat?user=${id(2)}`)
   await page.getByRole('region', { name: '聊天', exact: true }).waitFor()
@@ -782,6 +790,9 @@ try {
     'normal stream renewal must stay silent',
   )
   await page.locator('.cm-content').fill('Draft retained through disconnection')
+  const emojiSource = await page.locator('vue-advanced-chat').evaluate(el => el.emojiDataSource)
+  assert(emojiSource && new URL(emojiSource, base).origin === new URL(base).origin)
+  assert.deepEqual(externalEmojiRequests, [])
   chatServiceOffline = true
   await page.getByText('离线', { exact: true }).waitFor()
   assert.equal(await page.locator('.presence-dot.online').count(), 0)

@@ -528,6 +528,33 @@ try {
     'an off-page parent target must be loaded directly',
   )
 
+  // Hold A's vote response until another slug has loaded in this document.
+  const delayedVote = Promise.withResolvers()
+  await viewerPage.route('**/blogs/second-post', route =>
+    route.fulfill(json({ post: { ...post, slug: 'second-post', id: id(81), likeCount: 7 }, revisions: [] })),
+  )
+  await viewerPage.route('**/blogs/second-post/comments*', route =>
+    route.fulfill(json({ items: [], total: 0 })),
+  )
+  await viewerPage.route(`**/blogs/${post.slug}/vote`, async route => {
+    await delayedVote.promise
+    await route.fulfill(json({ likeCount: 999, dislikeCount: 0, myVote: 'like' }))
+  })
+  const voting = viewerPage.waitForRequest(`**/blogs/${post.slug}/vote`)
+  await viewerPage.locator('.blog-vote-btn').first().click()
+  await voting
+  await viewerPage.evaluate(() => {
+    history.pushState(history.state, '', '/blogs/second-post')
+    dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+  })
+  const likes = viewerPage.locator('.blog-vote-btn').first()
+  await likes.locator('.vote-count', { hasText: '7' }).waitFor()
+  const response = viewerPage.waitForResponse(`**/blogs/${post.slug}/vote`)
+  delayedVote.resolve()
+  await (await response).finished()
+  await viewerPage.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  assert.equal(await likes.locator('.vote-count').innerText(), '7')
+  assert(await likes.isEnabled())
   await viewerPage.goto(`${base}/discussions/${discussion.id}`)
   await viewerPage
     .getByText('Latest discussion body', { exact: true })
