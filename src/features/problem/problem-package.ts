@@ -160,6 +160,27 @@ function findMatchingSelectedPath(
   return undefined
 }
 
+export function packageMetadataLoader(
+  selected: PackageFile[],
+  files: Array<{ id: string; path: string }>,
+  read: MetadataLoader,
+): MetadataLoader {
+  const byPath = new Map(files.map((file) => [file.path, file.id]))
+  const common = selected[0]?.name.split('/').slice(0, -1) ?? []
+  for (const file of selected) {
+    while (common.length && !file.name.startsWith(common.join('/') + '/'))
+      common.pop()
+  }
+  return async (name) => {
+    const clean = name.replace(/^\.\//, '')
+    const path = clean.includes('/')
+      ? selected.find((file) => file.name === clean)?.name
+      : findMatchingSelectedPath(selected, [clean]) ?? [...common, clean].join('/')
+    const id = path && byPath.get(path)
+    return id ? read(id) : null
+  }
+}
+
 /**
  * 生成导入方案。`loader` 按文件名取元数据内容（元数据文件通常很小）。
  */
@@ -169,7 +190,7 @@ export async function buildImportPlan(
 ): Promise<ImportPlan> {
   const warnings: string[] = []
   const names = new Set(selected.map((file) => file.name.replace(/^.*\//, '')))
-  // 元数据文件不必被勾选：只要在题目文件空间里（loader 能取到）就参与识别。
+  // 只探测显式选中的配置和所选文件公共目录下的配置。
   const has = async (name: string) => {
     if (names.has(name)) return true
     return (await loader(name)) !== null

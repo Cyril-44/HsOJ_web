@@ -155,13 +155,10 @@ const selectedFileCount = computed(() => normalizedSelectedPaths.value.length)
 
 function switchFileTab(next: FileHistoryTab) {
   if (fileTab.value === next) return
-  const sourceChanged =
-    (fileTab.value === 'before') !== (next === 'before') && next !== 'logs'
   fileTab.value = next
-  if (next !== 'logs') {
-    fileDirectory.value = ''
-    if (sourceChanged) selectedFilePaths.value = []
-  }
+  fileDirectory.value = ''
+  selectedFilePaths.value = []
+  pendingFileRestore.value = null
 }
 
 function updateDirSelection(ids: string[]) {

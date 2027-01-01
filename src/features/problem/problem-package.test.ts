@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { __testing, buildImportPlan } from './problem-package'
+import { __testing, buildImportPlan, packageMetadataLoader } from './problem-package'
 
 const file = (id: string, name: string) => ({ id, name, size: 10 })
 
 describe('problem package import', () => {
+  it('只在选中目录探测配置，不借用根目录或其他目录的同名文件', async () => {
+    const selected = [file('in', 'A/1.in'), file('ans', 'A/1.ans')]
+    const rows = [{ id: 'b', path: 'B/problem.json' }, { id: 'root', path: 'problem.json' }]
+    const loader = packageMetadataLoader(selected, rows, async (id) => id)
+    expect(await loader('problem.json')).toBeNull()
+    expect(await loader('B/problem.json')).toBeNull()
+    rows.push({ id: 'a', path: 'A/problem.json' })
+    expect(await packageMetadataLoader(selected, rows, async (id) => id)('problem.json')).toBe('a')
+  })
+
   it('洛谷/SYZOJ 平面配对：in+out、in+ans、落单输入', async () => {
     const plan = await buildImportPlan(
       [

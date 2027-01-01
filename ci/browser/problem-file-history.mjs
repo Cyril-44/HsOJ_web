@@ -421,6 +421,14 @@ try {
 
   await drawer.locator('.history-snapshot-switch').getByRole('button', { name: '操作前', exact: true }).click()
   await drawer.locator('.history-files-section .file-manager-row[data-entry-path="cases"]').dblclick()
+  await drawer.locator('.file-manager-row[data-entry-path="cases/1.in"] .file-manager-checkbox').check()
+  const tabs = drawer.locator('.history-snapshot-switch')
+  for (const name of ['操作日志', '操作后']) {
+    await tabs.getByRole('button', { name, exact: true }).click()
+  }
+  assert(await drawer.locator('.history-files-actions button.primary').isDisabled())
+  await tabs.getByRole('button', { name: '操作前', exact: true }).click()
+  await drawer.locator('.history-files-section .file-manager-row[data-entry-path="cases"]').dblclick()
   const deletedRow = drawer.locator('.history-files-section .file-manager-row[data-entry-path="cases/deleted.in"]')
   await deletedRow.waitFor()
   await deletedRow.locator('.file-manager-checkbox').check()

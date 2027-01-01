@@ -35,7 +35,7 @@ import {
 } from '../problem-file-tree'
 import { useProblemEditorSession } from '../editor-session'
 import { useAuthStore } from '../../auth/stores/auth'
-import { buildImportPlan, type ImportPlan } from '../problem-package'
+import { buildImportPlan, packageMetadataLoader, type ImportPlan } from '../problem-package'
 
 const editorSession = useProblemEditorSession()
 const problemFilesApi = createProblemFilesApi(editorSession)
@@ -706,39 +706,16 @@ async function importSelected() {
   importing.value = true
   errorMessage.value = ''
   try {
-    const byPath = new Map(fileRows.value.map((file) => [file.path, file]))
-    const dirs = selectedFiles.value.map((file) => parentPath(file.path))
-    let commonDir = dirs[0] ?? ''
-    for (const dir of dirs.slice(1)) {
-      while (
-        commonDir &&
-        dir !== commonDir &&
-        !dir.startsWith(`${commonDir}/`)
-      ) {
-        commonDir = parentPath(commonDir)
-      }
-    }
-    const loader = async (name: string) => {
-      const clean = name.replace(/^\.\//, '')
-      const preferred =
-        commonDir && !clean.startsWith(`${commonDir}/`)
-          ? byPath.get(`${commonDir}/${clean}`)
-          : undefined
-      const file =
-        preferred ??
-        byPath.get(clean) ??
-        [...byPath.values()].find(
-          (candidate) =>
-            candidate.path.replace(/^.*\//, '') === clean ||
-            candidate.path.endsWith(`/${clean}`),
-        )
-      return file ? problemFilesApi.text(props.slug, file.id) : null
-    }
     const mapped = selectedFiles.value.map((file) => ({
       ...file,
       name: file.path,
     }))
+    const slug = props.slug
+    const loader = packageMetadataLoader(mapped, fileRows.value, (id) =>
+      problemFilesApi.text(slug, id),
+    )
     const plan = await buildImportPlan(mapped, loader)
+    if (props.slug !== slug) return
     if (plan.groups.every((group) => group.cases.length === 0)) {
       if (plan.warnings.length > 0) {
         notify(plan.warnings.join('；'), 'warning')
