@@ -510,11 +510,18 @@ try {
   assert(activation.findIndex(write => write.path.endsWith('/editor')) < activation.findIndex(write => write.path === '/problems/configured-language/publish'))
   assert.equal(problems.get('configured-language').currentRevision.state, 'active')
 
-  console.log('Empty code has a concise validation message')
+  console.log('An enabled empty checker is saved as a draft asset')
   await page.locator('.pane-actions button').click()
   await page.locator('.pane-actions').getByRole('button',{name:'启用',exact:true}).click()
+  const emptyCheckerSaved = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/problems/configured-language/editor' &&
+    response.request().method() === 'PATCH',
+  )
   await saveDraft()
-  await page.getByText('代码不能为空', { exact: true }).waitFor()
+  await (await emptyCheckerSaved).finished()
+  const savedConfig = problems.get('configured-language').currentRevision
+  assert.deepEqual(savedConfig.typeConfig.checker, { kind: 'testlib', source: { text: '' } })
+  assert.equal(savedConfig.state, 'draft')
   await page.locator('.pane-actions button').click()
   await page.clock.resume()
 
