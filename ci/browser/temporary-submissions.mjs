@@ -128,7 +128,6 @@ try {
  await popover.getByRole('button',{name:'提交',exact:true}).click()
  await linkReady
  await page.locator('.upload-queue progress').waitFor()
- await page.screenshot({path:'/home/cyril/.gemini/antigravity/brain/ac459888-8542-4278-8e1e-e3eb771cb6f5/captures/unified-upload-temporary-dark.png',fullPage:true,animations:'disabled'})
  releaseLink()
 
  await page.getByText('checker.cpp',{exact:true}).first().waitFor()

@@ -250,7 +250,6 @@ try {
   await ansPopover.getByRole('button', { name: /直接上传文件/ }).click()
   const full = 'x'.repeat(2000) + '\nFULL_BYTES'
   await ansPopover.locator('input[type=file]').setInputFiles([{ name: 'answer1.out', mimeType: 'text/plain', buffer: Buffer.from(full) }, { name: 'answer2.out', mimeType: 'text/plain', buffer: Buffer.from('second') }])
-  await page.screenshot({ path: '/home/cyril/.gemini/antigravity/brain/ac459888-8542-4278-8e1e-e3eb771cb6f5/captures/unified-upload-answers-light.png', fullPage: true, animations: 'disabled' })
   await ansPopover.getByRole('button', { name: '提交', exact: true }).click()
   const preview = page.locator('.answer-editor textarea')
   await preview.waitFor()

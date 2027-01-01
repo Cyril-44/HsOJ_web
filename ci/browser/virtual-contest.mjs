@@ -426,11 +426,6 @@ try {
   assert.equal(virtualCancelRequests.length, 0, 'canceling confirmation must not end virtual session')
   await endEarlyBtn.click()
   await confirmPopover.waitFor()
-  await page.screenshot({
-    path: '/home/cyril/.gemini/antigravity/brain/ac459888-8542-4278-8e1e-e3eb771cb6f5/captures/virtual-end-early-confirm.png',
-    fullPage: true,
-    animations: 'disabled',
-  })
   const patchResponse = page.waitForResponse(
     (res) =>
       new URL(res.url()).pathname ===
