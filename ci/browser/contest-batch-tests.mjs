@@ -313,7 +313,8 @@ try {
       path === `/contests/${enabledId}/batches` &&
       request.method() === 'POST'
     ) {
-      postCount++
+      // The retry reuses the failed fixture without advancing to the stitched upload.
+      if (postCount !== 2 || !request.headers()['content-type']?.includes('application/json')) postCount++
       const ct = request.headers()['content-type'] ?? ''
       if (postCount === 1) {
         assert.match(
@@ -475,6 +476,21 @@ try {
   await page.getByText('The file host is rate-limiting; try again later').waitFor()
   assert.equal(await page.locator('.batch-stats-btn').count(), 0, 'failed preparation has no statistics link')
   assert(!(await page.locator('.upload-queue').innerText()).includes('https://tmpfile.link/batch.zip'), 'credential-bearing links are not copied into the upload queue')
+  await page.getByRole('button', { name: 'Retry batch' }).waitFor()
+  assert.equal(await page.locator('.batch-staged-item').count(), 0, 'failed batch stays separate from staging')
+  // Stage unrelated input, then retry the failed URL batch in the same tab.
+  await page.getByRole('button', { name: /Upload batch files/ }).click()
+  await popover.getByRole('button', { name: /Upload files directly/ }).click()
+  await popover.locator('input[type=file]').first().setInputFiles({
+    name: 'unrelated.zip', mimeType: 'application/zip', buffer: Buffer.from('unrelated'),
+  })
+  await popover.getByRole('button', { name: 'Submit', exact: true }).click()
+  const retry = page.waitForResponse(res =>
+    new URL(res.url()).pathname === `/api/contests/${enabledId}/batches` && res.request().method() === 'POST',
+  )
+  await page.getByRole('button', { name: 'Retry batch' }).click()
+  assert.equal((await retry).request().postDataJSON().url, 'https://tmpfile.link/batch.zip')
+  assert.match(await page.locator('.batch-staged-item').innerText(), /unrelated.zip/)
   await page.reload()
   await page.getByText('The file host is rate-limiting; try again later').waitFor()
   assert.equal(postCount, 2, 'link import also creates a batch request')
@@ -489,6 +505,7 @@ try {
     buffer: Buffer.from('zip part 1'),
   })
   await popover.getByRole('button', { name: 'Submit', exact: true }).click()
+  assert.equal(await page.getByRole('button', { name: 'Retry batch' }).count(), 0, 'new files cannot retry a batch after reload')
   await page.getByRole('button', { name: /Add more files/ }).click()
   await popover.waitFor()
   await popover.getByRole('button', { name: /Upload files directly/ }).click()

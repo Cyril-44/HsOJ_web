@@ -27,7 +27,7 @@ import type {
  * - csp：参赛者赛后放榜，管理者实时可见；按每题最后一次提交计分；
  * - noi：参赛者视角隐藏总榜，仅展示单题得分与提交次数配额（x/limit）；
  * - acm：AC 数 + 罚时 + 气泡格；进入封榜窗口自动切换「已封榜」样式并
- *   暂停轮询，管理员（isManager / freeze.bypassed）始终实时。
+ *   定期检查解封，管理员（isManager / freeze.bypassed）始终实时。
  *
  * 服务端返回的 ScoreboardFreeze 为最终真值（freeze.isFrozen），
  * 本地时间预判只用于首屏与轮询调度，避免客户端时钟误差。
@@ -62,7 +62,8 @@ const isLoading = ref(true)
 const errorMessage = useNotificationMessage('error')
 const hiddenCode = ref('') // 403 scoreboard_hidden 等服务端策略码
 const now = ref(new Date())
-let pollTimer: ReturnType<typeof setInterval> | null = null
+let disposed = false
+let pollTimer: ReturnType<typeof setTimeout> | null = null
 let clockTimer: ReturnType<typeof setInterval> | null = null
 
 const policy = computed(() =>
@@ -140,7 +141,8 @@ async function loadBoard() {
     }
   } finally {
     isLoading.value = false
-    schedulePolling()
+    now.value = new Date()
+    if (!disposed) schedulePolling()
   }
 }
 
@@ -159,7 +161,7 @@ function formatDurationClock(totalSeconds: number): string {
   return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':')
 }
 
-/** 按策略调度轮询：虚拟实时赛每 5 秒同步；hidden/own-only/封榜/已结束 → 不轮询。 */
+/** 按策略调度轮询：虚拟实时赛每 5 秒同步；封榜期间检查提前解封，并在预计解封时刷新。 */
 function schedulePolling() {
   stopPolling()
   const baseInterval = policy.value.refreshIntervalMs
@@ -169,16 +171,29 @@ function schedulePolling() {
     !policy.value.isEnded
       ? Math.min(baseInterval ?? 5_000, 5_000)
       : baseInterval
-  const frozenPaused =
-    isFrozen.value && !freezeBypassed.value && !props.isManager
-  if (!interval || frozenPaused) return
-  pollTimer = setInterval(() => {
+  let delay = interval
+  if (isFrozen.value && !freezeBypassed.value && !props.isManager) {
+    const release = props.timing.unfrozenAt ?? props.timing.endsAt
+    const remaining = Date.parse(release) - Date.now()
+    delay = remaining > 0 ? Math.min(remaining + 100, 30_000) : 5_000
+  }
+  if (!delay) return
+  pollTimer = setTimeout(() => {
+    pollTimer = null
     if (document.visibilityState === 'visible') void loadBoard()
-  }, interval)
+    else document.addEventListener('visibilitychange', resumePolling)
+  }, delay)
+}
+
+function resumePolling() {
+  if (document.visibilityState !== 'visible') return
+  document.removeEventListener('visibilitychange', resumePolling)
+  void loadBoard()
 }
 
 function stopPolling() {
-  if (pollTimer) clearInterval(pollTimer)
+  document.removeEventListener('visibilitychange', resumePolling)
+  if (pollTimer) clearTimeout(pollTimer)
   pollTimer = null
 }
 
@@ -223,6 +238,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   stopPolling()
   if (clockTimer) clearInterval(clockTimer)
 })

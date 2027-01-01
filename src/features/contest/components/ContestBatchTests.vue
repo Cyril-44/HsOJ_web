@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, shallowReactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { contestApi } from '../api'
 import type { ContestBatch, ContestProblem } from '../types'
@@ -53,7 +53,7 @@ const maxArchiveBytes = computed(() => runs.page?.maxUploadBytes)
 const stopConfirm = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 const batch = ref<ContestBatch | null>(null)
 const stagedGroups = ref<StagedGroup[]>([])
-const retrySnapshots = new Map<string, StagedGroup[]>()
+const retrySnapshots = shallowReactive(new Map<string, StagedGroup[]>())
 let stagedSeq = 0
 const monitor = ref<InstanceType<typeof BatchMonitor> | null>(null)
 const uploading = ref(false)
@@ -125,9 +125,11 @@ function formatBytes(bytes: number): string {
   return `${bytes} B`
 }
 
-const stagedLocalBytes = computed(() => {
+const stagedLocalBytes = computed(() => totalLocalBytes(stagedGroups.value))
+
+function totalLocalBytes(groups: StagedGroup[]) {
   let total = 0
-  for (const group of stagedGroups.value) {
+  for (const group of groups) {
     if (group.kind === 'zip') total += group.file.size
     else if (group.kind === 'folder')
       for (const item of group.files) total += item.file.size
@@ -135,7 +137,7 @@ const stagedLocalBytes = computed(() => {
       for (const file of group.files) total += file.size
   }
   return total
-})
+}
 
 const stagedItemSummary = computed(() => {
   let files = 0
@@ -250,14 +252,15 @@ function clearStagedGroups() {
   error.value = ''
 }
 
-function startStagedBatch() {
-  if (!props.canCreate || uploading.value || stagedGroups.value.length === 0)
+function startStagedBatch(retryId?: string) {
+  const groups = retryId ? retrySnapshots.get(retryId) : stagedGroups.value
+  if (!props.canCreate || uploading.value || !groups?.length)
     return
   if (!uploadQueue.canEnqueue()) {
     notify(t('uploadQueue.capacity'), 'error')
     return
   }
-  for (const group of stagedGroups.value) {
+  for (const group of groups) {
     if (group.kind === 'loose') {
       const c = group.contestant.trim()
       if (
@@ -273,7 +276,7 @@ function startStagedBatch() {
       }
     }
   }
-  if (maxArchiveBytes.value && stagedLocalBytes.value > maxArchiveBytes.value) {
+  if (maxArchiveBytes.value && totalLocalBytes(groups) > maxArchiveBytes.value) {
     error.value = t('contest.batch.tooLarge', {
       limit: formatBytes(maxArchiveBytes.value),
     })
@@ -282,7 +285,7 @@ function startStagedBatch() {
   }
 
   error.value = ''
-  const snapshot = stagedGroups.value.slice()
+  const snapshot = groups.map((group) => ({ ...group }))
   const contestId = props.contestId
   const uploadId = createUploadId()
 
@@ -386,7 +389,7 @@ function startStagedBatch() {
       }
     },
   })
-  if (accepted) stagedGroups.value = []
+  if (accepted && !retryId) stagedGroups.value = []
 }
 
 function updateView(value: ContestBatch) {
@@ -398,11 +401,8 @@ function updateView(value: ContestBatch) {
     // Keep menu rows stable while the monitor refreshes counts and logs.
     Object.assign(item, value, { entries: [], activePrograms: [], logs: [] })
   }
-  if (value.status === 'failed') {
-    const staged = retrySnapshots.get(value.id)
-    if (staged) stagedGroups.value = staged
+  if (value.status !== 'failed' && value.status !== 'preparing')
     retrySnapshots.delete(value.id)
-  } else if (value.status !== 'preparing') retrySnapshots.delete(value.id)
 }
 
 function selectBatch(item: ContestBatch) {
@@ -626,7 +626,7 @@ onUnmounted(() => {
             type="button"
             class="primary"
             :disabled="uploading"
-            @click="startStagedBatch"
+            @click="startStagedBatch()"
           >
             {{ $t('contest.batch.startBatch') }}
           </button>
@@ -815,8 +815,9 @@ onUnmounted(() => {
           <button
             type="button"
             class="text-button"
-            :disabled="uploading || stagedGroups.length === 0"
-            @click="startStagedBatch"
+            v-if="canCreate && retrySnapshots.has(batch.id)"
+            :disabled="uploading"
+            @click="startStagedBatch(batch.id)"
           >
             {{ $t('contest.batch.retryPreparation') }}
           </button>

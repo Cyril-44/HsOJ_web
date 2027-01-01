@@ -104,7 +104,7 @@ try {
     } else if (path.startsWith(`/contests/${contest.id}/problems/`)) data = { problem: problem(path.split('/').at(-1)) }
     else if (path === `/contests/${contest.id}/submissions`) data = { items: [submission()], total: 1, page: 1, pageSize: 50 }
     else if (path === '/problems') data = { items: [{ ...problem('A'), currentRevision: problem('A').currentRevision }], total: 1, page: 1, pageSize: 10 }
-    else if (path === `/contests/${contest.id}/scoreboard`) data = { contestId: contest.id, format: contest.format, generatedAt: now, entries: [{ rank: 1, userId: user.id, totalScore: 100, penaltyMinutes: 12, runtimeMs: 42, problems: [{ label: 'A', score: 100, isSolved: true, attempts: 1, penaltyMinutes: 12, runtimeMs: 42, submissionId: id(7) }] }], freeze: { isFrozen: false, bypassed: false } }
+    else if (path === `/contests/${contest.id}/scoreboard`) data = { contestId: contest.id, format: contest.format, generatedAt: now, entries: [{ rank: 1, userId: user.id, totalScore: 100, penaltyMinutes: 12, runtimeMs: 42, problems: [{ label: 'A', score: 100, isSolved: true, attempts: 1, penaltyMinutes: 12, runtimeMs: 42, submissionId: id(7) }] }], freeze: { isFrozen: contest.format === 'acm' && contest.freezeMinutes > 0 && Date.now() < Date.parse(contest.endsAt), bypassed: false } }
     else if (path === '/problems/catalog/languages') data = { items: [{ language: 'cpp', version: '17' }] }
     else if (path === `/contests/${contest.id}/submit`) {
       await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { code: 'testdata_unpublished', message: 'Fixture submission retained' } }) }); return
@@ -462,6 +462,14 @@ try {
   assert.equal(reads.filter(path=>path===`/contests/${contest.id}/invitations`).length,inviteReadsBefore)
   assignPermissions=true
   manager=false
+  contest.format='acm'
+  contest.freezeMinutes=5
+  contest.endsAt=new Date(Date.now()+3000).toISOString()
+  await page.goto(`${base}/contests/${contest.id}`)
+  await page.getByRole('tab',{name:'排行榜',exact:true}).click()
+  await page.locator('.scoreboard-table--frozen').waitFor()
+  await page.locator('.scoreboard-table:not(.scoreboard-table--frozen)').waitFor({timeout:10000})
+  contest.freezeMinutes=0
   console.log('Contest end transition exposes ordinary global problem links despite readProblems=false')
   readProblems=false
   contest.startsAt=new Date(Date.now()-60000).toISOString()
